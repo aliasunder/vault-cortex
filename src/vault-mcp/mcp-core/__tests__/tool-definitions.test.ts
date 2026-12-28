@@ -4086,7 +4086,7 @@ describe("file tool handlers", () => {
         properties: { status: "new" },
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
-        template: "Templates/Meeting.md",
+        templatePath: "Templates/Meeting.md",
         dailyNotesFolder: "Journal",
       },
       // The handler builds its request logger inside the call, so the test

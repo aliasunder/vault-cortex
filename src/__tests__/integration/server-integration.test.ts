@@ -3679,16 +3679,16 @@ describe("notes from the vault's templates", () => {
       "---\ntags: [daily]\n---\n# {{title}}\nWritten {{date}}",
       "utf8",
     )
-    // The server's own clock decides the date in the note, so the test reads
-    // the day before and after the write
-    const dayBefore = DateTime.now().toISODate()
-    const found = await callTool({
+    // The server's own clock decides the date in the note, so the test reads the
+    // date once before the write and once after it
+    const dateBeforeWrite = DateTime.now().toISODate()
+    const dailyNoteResult = await callTool({
       client,
       name: "vault_get_daily_note",
       args: { date: "2026-03-05" },
     })
-    const missingDay = JSON.parse(textContent(found))
-    expect(missingDay).toEqual({
+    const missingDailyNote = JSON.parse(textContent(dailyNoteResult))
+    expect(missingDailyNote).toEqual({
       path: "Journal/2026/March 5th.md",
       content: null,
       exists: false,
@@ -3699,17 +3699,17 @@ describe("notes from the vault's templates", () => {
       client,
       name: "vault_write_note",
       args: {
-        path: missingDay.path,
-        template: missingDay.template,
+        path: missingDailyNote.path,
+        template: missingDailyNote.template,
         body: "- first entry\n",
         properties: { mood: "calm" },
       },
     })
-    const dayAfter = DateTime.now().toISODate()
+    const dateAfterWrite = DateTime.now().toISODate()
 
     expect(textContent(written)).toBe("Wrote Journal/2026/March 5th.md")
-    const expectedNotes = [dayBefore, dayAfter].map((day) => {
-      return `---\ntags: [daily]\nmood: calm\n---\n# 2026/March 5th\nWritten ${day}\n- first entry\n`
+    const expectedNotes = [dateBeforeWrite, dateAfterWrite].map((date) => {
+      return `---\ntags: [daily]\nmood: calm\n---\n# 2026/March 5th\nWritten ${date}\n- first entry\n`
     })
     expect(expectedNotes).toContain(
       await readFile(join(server.vaultPath, "Journal/2026/March 5th.md"), "utf8"),

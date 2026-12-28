@@ -612,7 +612,7 @@ Returns: "Wrote <path>".`,
           // createNote refuses an existing one
           if (template) {
             return noteTemplates.createNote(
-              { ...writeParams, template, dailyNotesFolder: config.dailyNotesFolder },
+              { ...writeParams, templatePath: template, dailyNotesFolder: config.dailyNotesFolder },
               reqLogger,
             )
           }

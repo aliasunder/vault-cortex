@@ -56,10 +56,14 @@ const readTemplate = async (
   }
 }
 
-/** The placeholder values for the new note. A daily note made from the daily
- *  template gets the title findDailyNoteTitle builds and Obsidian's default
- *  formats, because the Daily notes plugin ignores the Templates plugin's.
- *  `{{date}}` is today in a daily note for any day, as Obsidian writes it. */
+/** The placeholder values for the new note, as Obsidian gives them:
+ *  - An ordinary note gets its file name as the title, and the Templates plugin's
+ *    date and time formats.
+ *  - A daily note, made from the template in the daily note settings, keeps the
+ *    folders of its date format in the title ("2026/05/2026-05-13"). It gets
+ *    Obsidian's default formats, because the Daily notes plugin ignores the
+ *    Templates plugin's.
+ *  - `{{date}}` is always today, even in a daily note for another day. */
 const resolveTemplateValues = async (
   params: {
     vaultPath: string
@@ -83,6 +87,7 @@ const resolveTemplateValues = async (
     logger,
   )
 
+  // Null means an ordinary note
   if (dailyNoteTitle !== null) {
     return { title: dailyNoteTitle, now, ...DEFAULT_TEMPLATE_FORMATS }
   }
@@ -94,21 +99,22 @@ const resolveTemplateValues = async (
 /** Puts the body below the filled-in template's text, and the properties into the
  *  template's own properties block. With no properties to add, the template's text
  *  stays as written, apart from a line break added at its end when it has none.
- *  Throws when the note would open with a block the server cannot keep. */
-const composeNoteText = (params: {
+ *  Throws when the note would open with `---` lines that hold something other than
+ *  properties, because the server could not edit such a note afterwards. */
+const addPropertiesAndBody = (params: {
   templateText: string
   properties: Record<string, unknown>
   body: string
 }): string => {
   const { templateText, properties, body } = params
-  const bodyNeedsNewLine = Boolean(templateText) && !templateText.endsWith("\n")
-  const templateWithBody = `${templateText}${bodyNeedsNewLine ? "\n" : ""}${body}`
+  const templateNeedsLineBreak = Boolean(templateText) && !templateText.endsWith("\n")
+  const templateWithBody = `${templateText}${templateNeedsLineBreak ? "\n" : ""}${body}`
   const hasPropertiesToAdd = Object.keys(properties).length > 0
 
   if (!hasPropertiesToAdd) {
-    // Gives the text back unchanged, or throws for a block the server cannot keep.
-    // writeNote refuses such a block too, but only after it has created the
-    // note's folders, and its error does not name the template.
+    // Called for its check of the opening `---` lines, and for the line break it
+    // adds at the end. writeNote makes the same check, but only after it has
+    // created the note's folders, and its error does not name the template.
     return joinNoteKeepingBlock({ textBeforeBody: "", body: templateWithBody })
   }
 
@@ -124,8 +130,9 @@ const composeNoteText = (params: {
   return joinNoteKeepingBlock({ textBeforeBody: mergedPropertiesBlock, body: textBelowBlock })
 }
 
-/** Composes the new note's text from the template note's. When the template
- *  cannot start a note, the error names it. */
+/** Fills in the template's placeholders and adds the properties and body. An error
+ *  that the template causes is thrown again as an UnusableTemplateError, which
+ *  names the template. */
 const composeNoteFromTemplate = (params: {
   templatePath: string
   templateText: string
@@ -136,22 +143,23 @@ const composeNoteFromTemplate = (params: {
   const { templatePath, templateText, templateValues, properties, body } = params
 
   try {
-    return composeNoteText({
+    return addPropertiesAndBody({
       templateText: expandTemplatePlaceholders({ templateText, values: templateValues }),
       properties,
       body,
     })
   } catch (error) {
-    // The template can start this note. The call only has to name every spelling
-    // of the property, and the tool layer's step for this error says so.
-    const isUnclearSpelling =
+    // The template has both `Tags` and `tags`, for example, and the caller sent
+    // only one of them. It can still start this note: this error tells the caller
+    // to send both.
+    const isTwoSpellingsError =
       error instanceof UnsupportedPropertiesBlockError && error.kind === "two-spellings"
 
-    if (isUnclearSpelling) throw error
+    if (isTwoSpellingsError) throw error
 
-    // For the two block errors, the tool layer adds steps that repair the note
-    // holding the block (describeToolErrorRemedy). Here that note is the user's
-    // template, so an error with its own remedy replaces them.
+    // The client's advice for the two block errors is to repair the note that holds
+    // the block (describeToolErrorRemedy). Here that note is the user's template,
+    // which must stay as it is, so these errors are not passed on.
     const isTemplateError =
       error instanceof UnsupportedPropertiesBlockError ||
       error instanceof UnkeepableOpeningBlockError ||
@@ -164,16 +172,16 @@ const composeNoteFromTemplate = (params: {
 
 /** Creates a note from a template note, its placeholders filled in.
  *  - An existing note is always refused.
- *  - A caller's property wins over a new-note default, which wins over the
- *    template's. Null leaves a property out, even one the template
- *    sets.
+ *  - A property in `properties` wins over one in `newNoteProperties`, the server's
+ *    defaults, which wins over the template's. Null leaves a property out, even one
+ *    the template sets.
  *  - `advisories` adds a sentence about Templater commands to the ones a
  *    write gives. */
 const createNote = async (
   params: {
     vaultPath: string
     path: string
-    template: string
+    templatePath: string
     body: string
     properties?: Record<string, unknown> | undefined
     newNoteProperties?: Record<string, unknown> | undefined
@@ -186,7 +194,7 @@ const createNote = async (
   const {
     vaultPath,
     path,
-    template,
+    templatePath,
     body,
     properties,
     newNoteProperties,
@@ -196,46 +204,53 @@ const createNote = async (
   assertPathHasExtension(path, ".md")
   assertNoControlCharacters(body, "body")
 
-  const templatePath = resolveVaultRelativePath({ vaultPath, notePath: template })
+  const canonicalTemplatePath = resolveVaultRelativePath({ vaultPath, notePath: templatePath })
   const templateConfig = await readTemplateConfig({ vaultPath }, logger)
   const templateText = await readTemplate(
-    { vaultPath, templatePath, templateFolder: templateConfig.folder },
+    {
+      vaultPath,
+      templatePath: canonicalTemplatePath,
+      templateFolder: templateConfig.folder,
+    },
     logger,
   )
 
   // Checked before any other work on the text, because filling it in and reading
   // its properties take many times its size in memory
   if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
-    throw new UnusableTemplateError({ templatePath, reason: "it is over 5 MB" })
+    throw new UnusableTemplateError({
+      templatePath: canonicalTemplatePath,
+      reason: "it is over 5 MB",
+    })
   }
 
   // writeNote checks the joined text and would name the body for a character
   // that the template holds
-  assertNoControlCharacters(templateText, `template "${templatePath}"`)
+  assertNoControlCharacters(templateText, `template "${canonicalTemplatePath}"`)
 
   const templateValues = await resolveTemplateValues(
     {
       vaultPath,
       canonicalNotePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
-      canonicalTemplatePath: templatePath,
+      canonicalTemplatePath,
       dailyNotesFolder,
       templateFormats: templateConfig,
     },
     logger,
   )
   const noteText = composeNoteFromTemplate({
-    templatePath,
+    templatePath: canonicalTemplatePath,
     templateText,
     templateValues,
     properties: { ...newNoteProperties, ...properties },
     body,
   })
 
-  // Titles, merged properties and the body can make the note far larger than its
-  // template, so a short call could write that much again each time
+  // Limits what one call can write. Titles, merged properties and the body can make
+  // the note far larger than its template.
   if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
     throw new UnusableTemplateError({
-      templatePath,
+      templatePath: canonicalTemplatePath,
       reason: "the new note would be over 5 MB",
     })
   }

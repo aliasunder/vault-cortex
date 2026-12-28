@@ -53,9 +53,8 @@ const resolvePlaceholder = (params: {
 }
 
 /** Replaces every placeholder in one pass, so a title that itself reads
- *  `{{date}}` stays as it is. A date placeholder anywhere counts, the
- *  properties block and code included, as in Obsidian. Throws
- *  TooManyPlaceholdersError past the limit. */
+ *  `{{date}}` stays as it is. Placeholders in the properties block and in code are
+ *  replaced too, as in Obsidian. Throws TooManyPlaceholdersError past the limit. */
 export const expandTemplatePlaceholders = (params: {
   templateText: string
   values: TemplateValues

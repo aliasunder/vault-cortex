@@ -335,14 +335,14 @@ export const findDailyNoteTitle = async (
   logger: Logger,
 ): Promise<string | null> => {
   const { vaultPath, canonicalNotePath, canonicalTemplatePath, dailyNotesFolder } = params
-  const { folder, templatePath } = await readDailyNotesConfig(
+  const dailyNotesConfig = await readDailyNotesConfig(
     { vaultPath, envSettings: { folder: dailyNotesFolder } },
     logger,
   )
 
-  if (canonicalTemplatePath !== templatePath) return null
+  if (canonicalTemplatePath !== dailyNotesConfig.templatePath) return null
 
-  const folderPrefix = folder ? `${folder}/` : ""
+  const folderPrefix = dailyNotesConfig.folder ? `${dailyNotesConfig.folder}/` : ""
 
   if (!canonicalNotePath.startsWith(folderPrefix)) return null
   return canonicalNotePath.slice(folderPrefix.length, -".md".length)

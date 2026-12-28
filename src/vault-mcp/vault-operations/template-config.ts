@@ -18,7 +18,8 @@ type TemplateSettings = {
 }
 
 /** Obsidian's default formats for `{{date}}` and `{{time}}`. A note made from
- *  the daily template always uses them, whatever templates.json sets. */
+ *  the daily template, in the daily notes folder, always uses them, whatever
+ *  templates.json sets. */
 export const DEFAULT_TEMPLATE_FORMATS = { dateFormat: "YYYY-MM-DD", timeFormat: "HH:mm" } as const
 
 const DEFAULT_SETTINGS: TemplateSettings = { folder: "", ...DEFAULT_TEMPLATE_FORMATS }
@@ -30,8 +31,8 @@ const parseTextSetting = (settingValue: unknown): string | undefined => {
 
 /** Reads the Templates settings on every call, so a change in Obsidian applies
  *  to the next note. A missing file gives Obsidian's defaults. So does one that
- *  cannot be read or parsed, with a `warn`: the settings only format dates and
- *  word one error. */
+ *  cannot be read or parsed, with a `warn`, because a wrong setting here only
+ *  changes how a date is written or which folder an error names. */
 export const readTemplateConfig = async (
   params: { vaultPath: string },
   logger: Logger,

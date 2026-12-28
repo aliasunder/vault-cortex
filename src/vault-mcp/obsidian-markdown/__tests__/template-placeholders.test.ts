@@ -102,12 +102,14 @@ describe("expandTemplatePlaceholders", () => {
 
   it("fills in a format of 100 characters and leaves a longer one as written", () => {
     const longestFormat = `[${"x".repeat(94)}]YYYY`
-    const tooLong = `{{date:[${"x".repeat(95)}]YYYY}}`
+    const placeholderWithTooLongFormat = `{{date:[${"x".repeat(95)}]YYYY}}`
 
     expect(
       expandTemplatePlaceholders({ templateText: `{{date:${longestFormat}}}`, values: VALUES }),
     ).toBe(`${"x".repeat(94)}2026`)
-    expect(expandTemplatePlaceholders({ templateText: tooLong, values: VALUES })).toBe(tooLong)
+    expect(
+      expandTemplatePlaceholders({ templateText: placeholderWithTooLongFormat, values: VALUES }),
+    ).toBe(placeholderWithTooLongFormat)
   })
 
   it("fills in 1,000 placeholders and refuses one more", () => {

@@ -49,10 +49,11 @@ const toFormatPart = (matchedText: string): FormatPart => {
 
   if (isLiteral) return { kind: "text", text: matchedText.slice(1, -1) }
 
-  // The localized tokens are already expanded, so an "L" left here is text, from
-  // an escaped "\LL" for example. Moment would write it as a whole date.
-  // A letter that is no token, such as "b", counts as one, because Moment writes
-  // it as it is.
+  // - An "L" left here is text, from an escaped "\LL" for example, because the
+  //   localized tokens are already expanded. Given that "L" alone, Moment would
+  //   write a whole date.
+  // - A letter that is no token, such as "b", is still passed to Moment as one,
+  //   because Moment writes it unchanged.
   const isToken = /^[A-Za-z]+$/.test(matchedText) && !isLocalizedToken(matchedText)
 
   if (isToken) return { kind: "token", token: matchedText }
@@ -61,7 +62,8 @@ const toFormatPart = (matchedText: string): FormatPart => {
 
 /** Splits a format into its tokens and the text between them. */
 const splitFormat = (momentFormat: string): FormatPart[] => {
-  // Expanded before the split, as Moment does. In "ML", the "M" joins the "MM"
+  // Localized tokens are expanded before the split, as in Moment, because the
+  // expanded text can join the token before it. In "ML", the "M" joins the "MM"
   // that "L" expands to, and Moment writes "Dec/26/2026".
   const expandedFormat = expandLocalizedTokens(momentFormat)
   const matchedTexts = expandedFormat.match(FORMAT_PART_RE) ?? []
@@ -70,8 +72,8 @@ const splitFormat = (momentFormat: string): FormatPart[] => {
 
 /** Gives the same text as Moment's `date.format(momentFormat)`, without filling the
  *  server's memory. Moment remembers every format it is given until the server
- *  stops, and a template's formats come from a client. So Moment only gets the
- *  format's tokens here, one at a time, and there are few of those.
+ *  stops, and a client can write templates with any number of formats. So Moment
+ *  only gets a format's tokens here, one at a time, and it knows about 80 of them.
  *  The text is the same only in English, because some languages choose a month's
  *  ending from the whole format. */
 const formatWithoutCaching = (params: { date: moment.Moment; momentFormat: string }): string => {
@@ -82,19 +84,20 @@ const formatWithoutCaching = (params: { date: moment.Moment; momentFormat: strin
   return writtenParts.join("")
 }
 
-/** Converts a Luxon date to the Moment date that shows the same day, time and time
- *  zone offset. */
+/** Converts a Luxon date in the server's time zone to the Moment date that shows
+ *  the same day, time and time zone offset. The timestamp gives that for every date
+ *  except some from before time zones had whole-minute offsets. */
 const luxonToMoment = (dateTime: DateTime): moment.Moment => {
   const { year, month, day, hour, minute, second, millisecond } = dateTime
-  // In the order Moment takes them. It counts months from 0.
+  // Moment takes these values in this order, and counts months from 0
   const dayAndTime = [year, month - 1, day, hour, minute, second, millisecond]
-  const fromTimestamp = moment(dateTime.toMillis())
-  const showsSameDayAndTime = isDeepStrictEqual(fromTimestamp.toArray(), dayAndTime)
+  const momentFromTimestamp = moment(dateTime.toMillis())
+  const showsSameDayAndTime = isDeepStrictEqual(momentFromTimestamp.toArray(), dayAndTime)
 
-  // The timestamp also gives the right offset in the hour that clocks repeat in
-  // autumn. That hour has the same day and time twice, and from those alone Moment
-  // takes the first, so `Z` would be an hour off in the second.
-  if (showsSameDayAndTime) return fromTimestamp
+  // The timestamp is used when it can be, because when clocks go back in autumn,
+  // one hour happens twice with the same day and time. From the day and time alone,
+  // Moment picks the first, so `Z` would be an hour off in the second.
+  if (showsSameDayAndTime) return momentFromTimestamp
 
   // Luxon rounds an old time zone offset, such as New York's in 1850, to the
   // minute, so for Moment the timestamp of that day's midnight falls on the day
