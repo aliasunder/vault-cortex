@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.11.1] — 2026-12-28
+
+### Features
+
+- **oauth:** Content policy that lets the sign-in and setup pages run only the server's own script (#1030)
+
+### Documentation
+
+- Clearer Tailscale steps and wording in the agent install guide (#1031)
+- Install guide that an AI agent leads, with one line to paste in the README and deploy guides (#1025)
+
 ## [1.11.0] — 2026-12-27
 
 ### Features
