@@ -64,9 +64,9 @@ What it does:
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints your connection details — the MCP URL, how to connect your client,
-   and the [`copy-auth-token`](#copy-auth-token) command for your auth token.
-   Where init finds no clipboard, such as on a server over SSH, it shows the
-   token itself
+   and the command that copies your auth token
+   ([`copy-auth-token`](#copy-auth-token)). Where init finds no clipboard, such
+   as on a server over SSH, it shows the token itself
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -125,7 +125,7 @@ Flags:
   another container already publishes is refused
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
   and `--instance-name` when the name is already in use. It never shows the
-  auth token
+  auth token, which is `MCP_AUTH_TOKEN` in the folder's `.env`
 
 Non-interactive example:
 
@@ -317,8 +317,8 @@ npx vault-cortex@latest copy-auth-token
 The command never shows the token, so an AI agent can run it for you without
 the token ending up in your chat.
 
-When it can't reach a clipboard, for example over SSH or on a Linux desktop
-without `wl-copy` (from the `wl-clipboard` package), `xclip` or `xsel`, it
+On a Linux desktop, it needs `wl-copy` (from the `wl-clipboard` package),
+`xclip` or `xsel`. Where it can't reach a clipboard, such as over SSH, it
 copies nothing and tells you where the token is.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.

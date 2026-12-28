@@ -124,9 +124,9 @@ The server listens at `http://localhost:8000/mcp`.
   apps on other computers in your home network, see
   [Other computers on your network](#other-computers-on-your-network).
 
-Each app needs the server's token, which is `MCP_AUTH_TOKEN` in `.env`. If you
-set up with the CLI, this command puts it on your clipboard. Run it from the
-folder you ran `init` in:
+Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
+with the CLI, copy it to your clipboard with this command, run from the folder
+you ran `init` in:
 
 ```bash
 npx vault-cortex@latest copy-auth-token
