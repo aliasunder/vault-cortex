@@ -339,9 +339,10 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
      `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
    - For an install on this computer, if it has Node.js, you can offer to put the token
-     on the user's clipboard with the command below, right before they paste it. It
-     prints nothing. Its last word is `pbcopy`, for macOS. Put `clip` there on Windows,
-     and `wl-copy` or `xclip -selection clipboard` on Linux.
+     on the user's clipboard with the command below. It prints nothing. The user runs it
+     once the consent page is open, because copying anything after it, such as
+     `<address>`, replaces the token. Its last word is `pbcopy`, for macOS. Put `clip`
+     there on Windows, and `wl-copy` or `xclip -selection clipboard` on Linux.
 
    ```bash
    node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
