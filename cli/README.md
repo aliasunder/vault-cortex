@@ -38,6 +38,8 @@ manages the container so you don't have to.
 - [`logs`](#logs) — show the server's logs, live or after the fact
 - [`down`](#down) — stop and remove the container; your data stays
 - [`list`](#list) — show every install on this machine, with its folder
+- [`copy-auth-token`](#copy-auth-token) — put the token your apps ask for on
+  your clipboard
 - [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync auth token
   for remote setups
 
@@ -61,8 +63,10 @@ What it does:
    keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
-5. Prints your connection details — the MCP URL, your auth token, and how to
-   connect your client
+5. Prints your connection details — the MCP URL, how to connect your client,
+   and the [`copy-auth-token`](#copy-auth-token) command for your auth token.
+   Where init finds no clipboard, such as on a server over SSH, it shows the
+   token itself
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -120,7 +124,8 @@ Flags:
 - `--port <port>` — host port for this install (default `8000`); a port
   another container already publishes is refused
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
-  and `--instance-name` when the name is already in use
+  and `--instance-name` when the name is already in use. It never shows the
+  auth token
 
 Non-interactive example:
 
@@ -299,6 +304,23 @@ there when it says `compose`.
 A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check
 it with `docker volume inspect` before you remove it.
+
+## copy-auth-token
+
+Put the token your apps ask for (`MCP_AUTH_TOKEN`) on your clipboard, ready to
+paste on the consent page:
+
+```bash
+npx vault-cortex@latest copy-auth-token
+```
+
+The command never shows the token, so an AI agent can run it for you without
+the token ending up in your chat.
+
+Over SSH, or on Linux without `wl-copy` (from the `wl-clipboard` package),
+`xclip` or `xsel`, it copies nothing and tells you where the token is.
+
+Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 ## get-sync-token
 

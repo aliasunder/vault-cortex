@@ -33,7 +33,7 @@ npx vault-cortex@latest init
 
 The CLI asks for your vault path, writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
-prints the token with the connection details for your MCP client
+prints the connection details for your MCP client
 ([CLI reference →](../../cli/)). At the vault path prompt, type the path with
 or without quotes, or drag the folder into the terminal.
 
@@ -123,6 +123,14 @@ The server listens at `http://localhost:8000/mcp`.
   [remote quickstart](../remote/) for access from other devices. To connect
   apps on other computers in your home network, see
   [Other computers on your network](#other-computers-on-your-network).
+
+Each app needs the server's token, which is `MCP_AUTH_TOKEN` in `.env`. If you
+set up with the CLI, this command puts it on your clipboard. Run it from the
+folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest copy-auth-token
+```
 
 ### Claude Code
 
@@ -826,7 +834,8 @@ consent form removes every space and line break from what you paste before
 checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest copy-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
   colon in that entry.
 

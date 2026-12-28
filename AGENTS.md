@@ -51,18 +51,18 @@ obsidian-headless/ # Lockfile-pinned obsidian-headless Sync CLI for the :remote 
 rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and services in etc/s6-overlay/, and usr/local/bin/get-sync-token, an in-container terminal sign-in to Obsidian that prints the Sync token for .env
 templates/memory/ # About Me/ memory file templates for new vaults
 deploy/ # End-user quickstarts (no clone needed): local/ and remote/ (guide, compose file, .env.example), render/ and railway/ (one-click guides; the Railway template definition lives in CONTRIBUTING.md)
-assets/ # Static assets (not shipped in Docker)
-scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open with a header comment saying what they do
+assets/ # Not shipped in Docker
+scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
-  adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
+  adapters/ # The outside world: docker, health, host-port, prompts, clipboard, env-file, compose-file, vault, token, obsidian-api, vault-key
   rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
   steps/ # Workflow pieces commands compose: deployment, install-manager, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
-  commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
-  __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
+  commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token, copy-auth-token; lifecycle holds start, restart, logs, down
+  __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and fake docker and xclip binaries in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
