@@ -66,7 +66,7 @@ What it does:
 5. Prints your connection details — the MCP URL, how to connect your client,
    and the command that copies your auth token
    ([`copy-auth-token`](#copy-auth-token)). Where init finds no clipboard, such
-   as on a server over SSH, it shows the token itself
+   as on a server over SSH, it shows the token itself, except with `--yes`
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
