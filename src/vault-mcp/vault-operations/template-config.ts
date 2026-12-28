@@ -24,12 +24,8 @@ export const DEFAULT_TEMPLATE_FORMATS = { dateFormat: "YYYY-MM-DD", timeFormat: 
 const DEFAULT_SETTINGS: TemplateSettings = { folder: "", ...DEFAULT_TEMPLATE_FORMATS }
 
 /** The setting's text, or undefined when it is missing, empty or not text. */
-const readTextSetting = (
-  settings: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined => {
-  const value = settings[key]
-  return typeof value === "string" && value ? value : undefined
+const parseTextSetting = (settingValue: unknown): string | undefined => {
+  return typeof settingValue === "string" && settingValue ? settingValue : undefined
 }
 
 /** Reads the Templates settings on every call, so a change in Obsidian applies
@@ -37,11 +33,11 @@ const readTextSetting = (
  *  cannot be read or parsed, with a `warn`: the settings only format dates and
  *  word one error. */
 export const readTemplateConfig = async (
-  vaultPath: string,
+  params: { vaultPath: string },
   logger: Logger,
 ): Promise<TemplateSettings> => {
   try {
-    const fileContent = await readFileOrNull(join(vaultPath, ".obsidian", "templates.json"))
+    const fileContent = await readFileOrNull(join(params.vaultPath, ".obsidian", "templates.json"))
 
     if (fileContent === null) return DEFAULT_SETTINGS
 
@@ -49,9 +45,9 @@ export const readTemplateConfig = async (
     // Valid JSON can be `null` or a bare value, which has no keys to read.
     const settings = isRecord(parsedConfig) ? parsedConfig : {}
     return {
-      folder: normalizePathSetting(readTextSetting(settings, "folder") ?? ""),
-      dateFormat: readTextSetting(settings, "dateFormat") ?? DEFAULT_SETTINGS.dateFormat,
-      timeFormat: readTextSetting(settings, "timeFormat") ?? DEFAULT_SETTINGS.timeFormat,
+      folder: normalizePathSetting(parseTextSetting(settings.folder) ?? ""),
+      dateFormat: parseTextSetting(settings.dateFormat) ?? DEFAULT_SETTINGS.dateFormat,
+      timeFormat: parseTextSetting(settings.timeFormat) ?? DEFAULT_SETTINGS.timeFormat,
     }
   } catch (error) {
     logger.warn("cannot read templates config, using defaults", { error: describeError(error) })

@@ -91,36 +91,37 @@ const resolveTemplateValues = async (
   return { title: posix.basename(canonicalNotePath, ".md"), now, dateFormat, timeFormat }
 }
 
-/** Puts the properties into the filled-in template's own block, and the body
- *  below its text. With no properties to add, the text stays as written, apart
- *  from a line break added at its end when it has none. Throws when the note would
- *  open with a block the server cannot keep. */
+/** Puts the body below the filled-in template's text, and the properties into the
+ *  template's own properties block. With no properties to add, the template's text
+ *  stays as written, apart from a line break added at its end when it has none.
+ *  Throws when the note would open with a block the server cannot keep. */
 const composeNoteText = (params: {
   templateText: string
   properties: Record<string, unknown>
   body: string
 }): string => {
   const { templateText, properties, body } = params
-  const needsLineBreak = Boolean(templateText) && !templateText.endsWith("\n")
-  const separator = needsLineBreak ? "\n" : ""
-  const textWithBody = `${templateText}${separator}${body}`
+  const bodyNeedsNewLine = Boolean(templateText) && !templateText.endsWith("\n")
+  const templateWithBody = `${templateText}${bodyNeedsNewLine ? "\n" : ""}${body}`
+  const hasPropertiesToAdd = Object.keys(properties).length > 0
 
-  if (Object.keys(properties).length === 0) {
+  if (!hasPropertiesToAdd) {
+    // Gives the text back unchanged, or throws for a block the server cannot keep.
     // writeNote refuses such a block too, but only after it has created the
     // note's folders, and its error does not name the template.
-    return joinNoteKeepingBlock({ textBeforeBody: "", body: textWithBody })
+    return joinNoteKeepingBlock({ textBeforeBody: "", body: templateWithBody })
   }
 
-  // Split after the join, because the body can complete a properties block:
-  // when the template is empty, or opens with a --- line that nothing closes.
-  const note = splitNoteKeepingBlock(textWithBody)
-  return joinNoteKeepingBlock({
-    textBeforeBody: mergePropertiesIntoBlock({
-      textBeforeBody: note.textBeforeBody,
-      updates: properties,
-    }),
-    body: note.body,
+  // The properties block is looked for in the joined text, not in the template,
+  // because the body can complete one: when the template is empty, or opens with a
+  // --- line that nothing closes.
+  const { textBeforeBody: propertiesBlock, body: textBelowBlock } =
+    splitNoteKeepingBlock(templateWithBody)
+  const mergedPropertiesBlock = mergePropertiesIntoBlock({
+    textBeforeBody: propertiesBlock,
+    updates: properties,
   })
+  return joinNoteKeepingBlock({ textBeforeBody: mergedPropertiesBlock, body: textBelowBlock })
 }
 
 /** Composes the new note's text from the template note's. When the template
@@ -136,7 +137,7 @@ const composeNoteFromTemplate = (params: {
 
   try {
     return composeNoteText({
-      templateText: expandTemplatePlaceholders(templateText, templateValues),
+      templateText: expandTemplatePlaceholders({ templateText, values: templateValues }),
       properties,
       body,
     })
@@ -196,7 +197,7 @@ const createNote = async (
   assertNoControlCharacters(body, "body")
 
   const templatePath = resolveVaultRelativePath({ vaultPath, notePath: template })
-  const templateConfig = await readTemplateConfig(vaultPath, logger)
+  const templateConfig = await readTemplateConfig({ vaultPath }, logger)
   const templateText = await readTemplate(
     { vaultPath, templatePath, templateFolder: templateConfig.folder },
     logger,

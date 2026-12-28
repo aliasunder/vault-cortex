@@ -31,34 +31,49 @@ const MAX_PLACEHOLDERS = 1_000
 /** Thrown for a template with more than MAX_PLACEHOLDERS placeholders. */
 export class TooManyPlaceholdersError extends Error {}
 
+/** The text one placeholder stands for.
+ *  - `dateOrTime` is the word in `{{date}}` or `{{time}}`, and undefined for
+ *    `{{title}}`.
+ *  - `placeholderFormat` is what follows the colon in `{{date:YYYY}}`, if any. */
+const resolvePlaceholder = (params: {
+  dateOrTime: string | undefined
+  placeholderFormat: string | undefined
+  values: TemplateValues
+}): string => {
+  const { dateOrTime, placeholderFormat, values } = params
+
+  if (!dateOrTime) return values.title
+
+  const defaultFormat = dateOrTime.toLowerCase() === "date" ? values.dateFormat : values.timeFormat
+  return formatObsidianDate({
+    dateTime: values.now,
+    // `{{date:}}` has an empty format, which means the default one
+    momentFormat: placeholderFormat || defaultFormat,
+  })
+}
+
 /** Replaces every placeholder in one pass, so a title that itself reads
  *  `{{date}}` stays as it is. A date placeholder anywhere counts, the
  *  properties block and code included, as in Obsidian. Throws
  *  TooManyPlaceholdersError past the limit. */
-export const expandTemplatePlaceholders = (
-  templateText: string,
-  values: TemplateValues,
-): string => {
+export const expandTemplatePlaceholders = (params: {
+  templateText: string
+  values: TemplateValues
+}): string => {
+  const { templateText, values } = params
   const placeholderCount = templateText.match(PLACEHOLDER_RE)?.length ?? 0
 
   if (placeholderCount > MAX_PLACEHOLDERS) {
     throw new TooManyPlaceholdersError(`more than ${MAX_PLACEHOLDERS} placeholders`)
   }
 
-  const expandPlaceholder = (
-    _placeholder: string,
-    dateOrTime: string | undefined,
-    ownFormat: string | undefined,
-  ): string => {
-    if (!dateOrTime) return values.title
-
-    const defaultFormat =
-      dateOrTime.toLowerCase() === "date" ? values.dateFormat : values.timeFormat
-    // `{{date:}}` has an empty format, which means the default one
-    return formatObsidianDate(values.now, ownFormat || defaultFormat)
-  }
-
-  return templateText.replace(PLACEHOLDER_RE, expandPlaceholder)
+  return templateText.replace(
+    PLACEHOLDER_RE,
+    // String.replace passes the match, then the two groups of PLACEHOLDER_RE
+    (_placeholder, dateOrTime: string | undefined, placeholderFormat: string | undefined) => {
+      return resolvePlaceholder({ dateOrTime, placeholderFormat, values })
+    },
+  )
 }
 
 /** Whether the text holds a command of the Templater plugin (`<% … %>`). */

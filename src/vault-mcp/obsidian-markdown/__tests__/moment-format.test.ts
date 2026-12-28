@@ -115,7 +115,10 @@ describe("formatObsidianDate", () => {
     },
   ])("writes $format as Obsidian does", ({ format, expected }) => {
     const written = DAYS.map((day) => {
-      return formatObsidianDate(DateTime.fromISO(`${day}T15:04:05`), format)
+      return formatObsidianDate({
+        dateTime: DateTime.fromISO(`${day}T15:04:05`),
+        momentFormat: format,
+      })
     })
     expect(written).toEqual(expected)
   })
@@ -123,7 +126,9 @@ describe("formatObsidianDate", () => {
   it("keeps the day of a date whose time zone offset then held seconds", () => {
     // New York was 4 h 56 min 2 s behind UTC until 1883
     const day = DateTime.fromISO("1850-01-01", { zone: "America/New_York" })
-    expect(formatObsidianDate(day, "YYYY-MM-DD HH:mm")).toBe("1850-01-01 00:00")
+    expect(formatObsidianDate({ dateTime: day, momentFormat: "YYYY-MM-DD HH:mm" })).toBe(
+      "1850-01-01 00:00",
+    )
   })
 
   it("keeps the offset of a time in the hour that clocks repeat in autumn", () => {
@@ -133,15 +138,18 @@ describe("formatObsidianDate", () => {
     })
     // New York reads 1:30 AM twice that night, first at -04:00, then at -05:00
     const secondHalfPastOne = DateTime.fromISO("2026-11-01T01:30:00-05:00")
-    expect(formatObsidianDate(secondHalfPastOne, "YYYY-MM-DDTHH:mmZ")).toBe(
-      "2026-11-01T01:30-05:00",
-    )
+    const written = formatObsidianDate({
+      dateTime: secondHalfPastOne,
+      momentFormat: "YYYY-MM-DDTHH:mmZ",
+    })
+    expect(written).toBe("2026-11-01T01:30-05:00")
   })
 })
 
 describe("formatObsidianDate with an empty format", () => {
   it("writes no text", () => {
-    expect(formatObsidianDate(DateTime.fromISO("2026-12-26T15:04:05"), "")).toBe("")
+    const dateTime = DateTime.fromISO("2026-12-26T15:04:05")
+    expect(formatObsidianDate({ dateTime, momentFormat: "" })).toBe("")
   })
 })
 
@@ -158,7 +166,7 @@ describe("formatObsidianDate on random formats", () => {
       ),
       { minLength: 1, maxLength: 20 },
     )
-    .map((pieces) => pieces.join(""))
+    .map((formatParts) => formatParts.join(""))
 
   it("writes the text Moment writes for the whole format", async () => {
     const dates = [
@@ -167,8 +175,9 @@ describe("formatObsidianDate on random formats", () => {
     ]
 
     await fc.assert(
-      fc.property(fc.constantFrom(...dates), randomFormat, (date, format) => {
-        expect(formatObsidianDate(date, format)).toBe(moment(date.toMillis()).format(format))
+      fc.property(fc.constantFrom(...dates), randomFormat, (dateTime, momentFormat) => {
+        const momentText = moment(dateTime.toMillis()).format(momentFormat)
+        expect(formatObsidianDate({ dateTime, momentFormat })).toBe(momentText)
       }),
       fixedRuns(5_000),
     )
@@ -182,8 +191,8 @@ describe("formatObsidianDate on random formats", () => {
     const now = DateTime.fromISO("2026-12-26T15:04:05")
 
     await fc.assert(
-      fc.property(randomFormat, (format) => {
-        formatObsidianDate(now, format)
+      fc.property(randomFormat, (momentFormat) => {
+        formatObsidianDate({ dateTime: now, momentFormat })
       }),
       fixedRuns(5_000),
     )

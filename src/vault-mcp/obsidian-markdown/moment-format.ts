@@ -11,69 +11,106 @@ import moment from "moment"
  *  `MM/DD/YYYY`. */
 const LOCALIZED_TOKENS = ["LTS", "LT", "L", "LL", "LLL", "LLLL", "l", "ll", "lll", "llll"] as const
 
-const isLocalizedToken = (piece: string): piece is (typeof LOCALIZED_TOKENS)[number] => {
-  return LOCALIZED_TOKENS.some((token) => token === piece)
+const isLocalizedToken = (text: string): text is (typeof LOCALIZED_TOKENS)[number] => {
+  return LOCALIZED_TOKENS.some((token) => token === text)
 }
 
 /** Matches a localized token. A [literal] and a token after a backslash match
  *  too, so that a caller can leave them alone. Copied from Moment 2.31.0
  *  (`localFormattingTokens`). */
-const LOCALIZED_PIECE_RE = /\[[^[]*\]|\\?(?:LTS|LT|LL?L?L?|l{1,4})/g
+const LOCALIZED_TOKEN_RE = /\[[^[]*\]|\\?(?:LTS|LT|LL?L?L?|l{1,4})/g
 
-/** Matches each piece Moment cuts a format into: a [literal], a token, or any
+/** Matches one part of a format as Moment splits it: a [literal], a token, or any
  *  other single character, the last two with a backslash before them or not.
  *  Copied from Moment 2.31.0 (`formattingTokens`), its two oddities included:
- *  a literal runs to the last "]" before the next "[", and `w|` is one piece. */
-const FORMAT_PIECE_RE =
+ *  a literal runs to the last "]" before the next "[", and `w|` is one part. */
+const FORMAT_PART_RE =
   /\[[^[]*\]|\\e|\\?(?:eHHmm|[Hh]mm(?:ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(?:ggg?)?|GG(?:GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|.)/g
 
-/** Writes the date as Moment's own `format` does, but gives Moment one token at
- *  a time. Moment keeps every format it has written for the life of the process,
- *  and a template's formats come from a client, so whole formats would fill the
- *  server's memory. The tokens are a small fixed set. The text is the same only in
- *  English, because some locales choose a month's ending from the whole format. */
-const writeTokenByToken = (date: moment.Moment, momentFormat: string): string => {
+/** One part of a date format. In `YYYY [week] W`, `YYYY` and `W` are tokens, which
+ *  stand for a value of the date, and the word and the spaces are text. */
+type FormatPart = { kind: "token"; token: string } | { kind: "text"; text: string }
+
+/** Replaces each localized token with the format it stands for, so `L` becomes
+ *  `MM/DD/YYYY`. */
+const expandLocalizedTokens = (momentFormat: string): string => {
+  return momentFormat.replace(LOCALIZED_TOKEN_RE, (matchedText) => {
+    return isLocalizedToken(matchedText)
+      ? moment.localeData().longDateFormat(matchedText)
+      : matchedText
+  })
+}
+
+/** Reads one match of FORMAT_PART_RE as a token or as the text it leaves in the
+ *  written date, without its brackets or backslash. */
+const toFormatPart = (matchedText: string): FormatPart => {
+  // A "[" that nothing closes is matched alone, and is plain text
+  const isLiteral = matchedText.length > 1 && matchedText.startsWith("[")
+
+  if (isLiteral) return { kind: "text", text: matchedText.slice(1, -1) }
+
+  // The localized tokens are already expanded, so an "L" left here is text, from
+  // an escaped "\LL" for example. Moment would write it as a whole date.
+  // A letter that is no token, such as "b", counts as one, because Moment writes
+  // it as it is.
+  const isToken = /^[A-Za-z]+$/.test(matchedText) && !isLocalizedToken(matchedText)
+
+  if (isToken) return { kind: "token", token: matchedText }
+  return { kind: "text", text: matchedText.replaceAll("\\", "") }
+}
+
+/** Splits a format into its tokens and the text between them. */
+const splitFormat = (momentFormat: string): FormatPart[] => {
   // Expanded before the split, as Moment does. In "ML", the "M" joins the "MM"
   // that "L" expands to, and Moment writes "Dec/26/2026".
-  const expandedFormat = momentFormat.replace(LOCALIZED_PIECE_RE, (piece) => {
-    return isLocalizedToken(piece) ? date.localeData().longDateFormat(piece) : piece
+  const expandedFormat = expandLocalizedTokens(momentFormat)
+  const matchedTexts = expandedFormat.match(FORMAT_PART_RE) ?? []
+  return matchedTexts.map(toFormatPart)
+}
+
+/** Gives the same text as Moment's `date.format(momentFormat)`, without filling the
+ *  server's memory. Moment remembers every format it is given until the server
+ *  stops, and a template's formats come from a client. So Moment only gets the
+ *  format's tokens here, one at a time, and there are few of those.
+ *  The text is the same only in English, because some languages choose a month's
+ *  ending from the whole format. */
+const formatWithoutCaching = (params: { date: moment.Moment; momentFormat: string }): string => {
+  const { date, momentFormat } = params
+  const writtenParts = splitFormat(momentFormat).map((part) => {
+    return part.kind === "token" ? date.format(part.token) : part.text
   })
-  const pieces = expandedFormat.match(FORMAT_PIECE_RE) ?? []
+  return writtenParts.join("")
+}
 
-  const writtenPieces = pieces.map((piece) => {
-    // A "[" that nothing closes is a piece of its own, and plain text
-    const isLiteral = piece.length > 1 && piece.startsWith("[")
+/** Converts a Luxon date to the Moment date that shows the same day, time and time
+ *  zone offset. */
+const luxonToMoment = (dateTime: DateTime): moment.Moment => {
+  const { year, month, day, hour, minute, second, millisecond } = dateTime
+  // In the order Moment takes them. It counts months from 0.
+  const dayAndTime = [year, month - 1, day, hour, minute, second, millisecond]
+  const fromTimestamp = moment(dateTime.toMillis())
+  const showsSameDayAndTime = isDeepStrictEqual(fromTimestamp.toArray(), dayAndTime)
 
-    if (isLiteral) return piece.slice(1, -1)
+  // The timestamp also gives the right offset in the hour that clocks repeat in
+  // autumn. That hour has the same day and time twice, and from those alone Moment
+  // takes the first, so `Z` would be an hour off in the second.
+  if (showsSameDayAndTime) return fromTimestamp
 
-    // The split can leave a bare "L", from an escaped "\LL" for example. It is
-    // text, but Moment would write it as a whole date.
-    const mayBeToken = /^[A-Za-z]+$/.test(piece) && !isLocalizedToken(piece)
-
-    if (mayBeToken) return date.format(piece)
-    return piece.replaceAll("\\", "")
-  })
-
-  return writtenPieces.join("")
+  // Luxon rounds an old time zone offset, such as New York's in 1850, to the
+  // minute, so for Moment the timestamp of that day's midnight falls on the day
+  // before.
+  return moment(dayAndTime)
 }
 
 /** Writes a date the way Obsidian writes it for the format, with month and
  *  weekday names in English. An empty format gives no text, so callers pass their
  *  default format instead. */
-export const formatObsidianDate = (dateTime: DateTime, momentFormat: string): string => {
-  const { year, month, day, hour, minute, second, millisecond } = dateTime
-  const dateFields = [year, month - 1, day, hour, minute, second, millisecond]
-  const sameInstant = moment(dateTime.toMillis())
-
-  // Neither the timestamp nor the fields alone give Moment every date:
-  // - Luxon rounds an old time zone offset such as New York's in 1850 to the
-  //   minute, so the timestamp of that day's midnight falls on the day before
-  //   for Moment. The fields keep the day.
-  // - The hour that clocks repeat in autumn has the same fields twice, and
-  //   Moment takes the first, so `Z` would be an hour off in the second. The
-  //   timestamp keeps the offset.
-  const readsSameFields = isDeepStrictEqual(sameInstant.toArray(), dateFields)
-  return writeTokenByToken(readsSameFields ? sameInstant : moment(dateFields), momentFormat)
+export const formatObsidianDate = (params: {
+  dateTime: DateTime
+  momentFormat: string
+}): string => {
+  const { dateTime, momentFormat } = params
+  return formatWithoutCaching({ date: luxonToMoment(dateTime), momentFormat })
 }
 
 /** Matches Moment.js [literal] escape groups, such as [Daily Note]. Moment runs
@@ -172,5 +209,6 @@ export const matchesDailyNoteName = (params: {
 
   // Moment parses "2026-01-07" under "YYYY-M-D", but Obsidian names that day
   // "2026-1-7", so only the date's own text is its daily note's name.
-  return writeTokenByToken(parsedDate, momentFormat).toLowerCase() === lowercaseName
+  const dailyNoteName = formatWithoutCaching({ date: parsedDate, momentFormat })
+  return dailyNoteName.toLowerCase() === lowercaseName
 }

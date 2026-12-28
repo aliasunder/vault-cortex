@@ -69,7 +69,7 @@ describe("expandTemplatePlaceholders", () => {
       expected: "New note\r\n2026-12-26\r\nend",
     },
   ])("fills in $label", ({ template, expected }) => {
-    expect(expandTemplatePlaceholders(template, VALUES)).toBe(expected)
+    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(expected)
   })
 
   it.each([
@@ -81,41 +81,42 @@ describe("expandTemplatePlaceholders", () => {
     { label: "a Templater command", template: "<% tp.file.title %>" },
     { label: "a placeholder that never closes", template: "{{title}\n{{date:YYYY}" },
   ])("leaves $label as written", ({ template }) => {
-    expect(expandTemplatePlaceholders(template, VALUES)).toBe(template)
+    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(template)
   })
 
   it("uses the given default formats", () => {
-    const expanded = expandTemplatePlaceholders("{{date}} {{time}} {{date:YYYY}}", {
-      ...VALUES,
-      dateFormat: "DD.MM.YYYY",
-      timeFormat: "h:mm A",
+    const expanded = expandTemplatePlaceholders({
+      templateText: "{{date}} {{time}} {{date:YYYY}}",
+      values: { ...VALUES, dateFormat: "DD.MM.YYYY", timeFormat: "h:mm A" },
     })
     expect(expanded).toBe("26.12.2026 2:08 PM 2026")
   })
 
   it("does not fill in a placeholder that the title itself holds", () => {
-    expect(expandTemplatePlaceholders("# {{title}}", { ...VALUES, title: "{{date}} $& $1" })).toBe(
-      "# {{date}} $& $1",
-    )
+    const expanded = expandTemplatePlaceholders({
+      templateText: "# {{title}}",
+      values: { ...VALUES, title: "{{date}} $& $1" },
+    })
+    expect(expanded).toBe("# {{date}} $& $1")
   })
 
   it("fills in a format of 100 characters and leaves a longer one as written", () => {
     const longestFormat = `[${"x".repeat(94)}]YYYY`
     const tooLong = `{{date:[${"x".repeat(95)}]YYYY}}`
 
-    expect(expandTemplatePlaceholders(`{{date:${longestFormat}}}`, VALUES)).toBe(
-      `${"x".repeat(94)}2026`,
-    )
-    expect(expandTemplatePlaceholders(tooLong, VALUES)).toBe(tooLong)
+    expect(
+      expandTemplatePlaceholders({ templateText: `{{date:${longestFormat}}}`, values: VALUES }),
+    ).toBe(`${"x".repeat(94)}2026`)
+    expect(expandTemplatePlaceholders({ templateText: tooLong, values: VALUES })).toBe(tooLong)
   })
 
   it("fills in 1,000 placeholders and refuses one more", () => {
-    expect(expandTemplatePlaceholders("{{title}}".repeat(1_000), VALUES)).toBe(
-      "New note".repeat(1_000),
-    )
-    expect(() => expandTemplatePlaceholders("{{title}}".repeat(1_001), VALUES)).toThrow(
-      new TooManyPlaceholdersError("more than 1000 placeholders"),
-    )
+    expect(
+      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_000), values: VALUES }),
+    ).toBe("New note".repeat(1_000))
+    expect(() =>
+      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_001), values: VALUES }),
+    ).toThrow(new TooManyPlaceholdersError("more than 1000 placeholders"))
   })
 
   it("reads a line of unclosed placeholders in linear time", () => {
@@ -126,7 +127,9 @@ describe("expandTemplatePlaceholders", () => {
         const template = `{{title}}${"{{date:".repeat(size)}`
         const expected = `New note${"{{date:".repeat(size)}`
         return () => {
-          expect(expandTemplatePlaceholders(template, VALUES) === expected).toBe(true)
+          expect(
+            expandTemplatePlaceholders({ templateText: template, values: VALUES }) === expected,
+          ).toBe(true)
         }
       },
     })
