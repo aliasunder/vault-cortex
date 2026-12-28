@@ -130,7 +130,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
   const memberCommand = program
     .command("member")
     .description(
-      "Add, remove or list the people who share this install, or get a person's secret (their MEMBER_SECRETS entries)",
+      "Add, remove or list the people who share this install (their MEMBER_SECRETS entries), or get a person's secret",
     )
 
   memberCommand

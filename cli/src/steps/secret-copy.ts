@@ -14,7 +14,7 @@ export type SecretCopyDeps = {
 }
 
 /** The outcome when a command chose not to copy: how the user gets the secret depends on a clipboard. */
-const leaveClipboardAlone = (clipboard: Clipboard): SecretCopyOutcome => {
+const chooseUncopiedOutcome = (clipboard: Clipboard): SecretCopyOutcome => {
   return clipboard.hasProgram() ? "not-copied" : "no-clipboard"
 }
 
@@ -26,9 +26,9 @@ const copyAtEnd = (
   const { secret, flags } = params
   const { clipboard, outputIsTerminal } = deps
 
-  if (flags.clipboard === false) return leaveClipboardAlone(clipboard)
+  if (flags.clipboard === false) return chooseUncopiedOutcome(clipboard)
   if (!outputIsTerminal) return "not-a-terminal"
   return clipboard.write(secret) ? "copied" : "no-clipboard"
 }
 
-export const secretCopy = { copyAtEnd, leaveClipboardAlone }
+export const secretCopy = { copyAtEnd, chooseUncopiedOutcome }

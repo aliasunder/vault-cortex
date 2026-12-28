@@ -1,4 +1,3 @@
-import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { readEnvAuthToken } from "../rules/env-values.js"
 import {
@@ -10,6 +9,7 @@ import {
   SHOW_NEEDS_TERMINAL,
 } from "../rules/messages.js"
 import { requireInitializedDir } from "../steps/deployment.js"
+import type { SecretCopyDeps } from "../steps/secret-copy.js"
 
 export type GetAuthTokenFlags = {
   dir?: string
@@ -17,11 +17,7 @@ export type GetAuthTokenFlags = {
   show?: boolean
 }
 
-export type GetAuthTokenDeps = {
-  prompts: Prompts
-  clipboard: Clipboard
-  outputIsTerminal: boolean
-}
+export type GetAuthTokenDeps = SecretCopyDeps & { prompts: Prompts }
 
 /**
  * Copies MCP_AUTH_TOKEN from an install's .env to the clipboard, or prints it

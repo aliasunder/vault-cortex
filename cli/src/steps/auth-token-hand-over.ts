@@ -32,7 +32,7 @@ const copyAfterStart = (
   const { targetDir, flags } = params
   const secret = readSavedAuthToken(targetDir)
 
-  if (!secret) return secretCopy.leaveClipboardAlone(deps.clipboard)
+  if (!secret) return secretCopy.chooseUncopiedOutcome(deps.clipboard)
   return secretCopy.copyAtEnd({ secret, flags }, deps)
 }
 
@@ -43,8 +43,8 @@ const copyAfterStart = (
  *   a member's secret on the clipboard to send, and would send their own token
  *   in its place.
  * - The data volume must not exist yet. It holds the apps' sign-ins, so without
- *   it an app is connected next. When Docker can't list its volumes, nothing is
- *   copied.
+ *   it no app is connected, and the user connects one next. When Docker can't
+ *   list its volumes, nothing is copied.
  */
 const findStartObstacle = (
   deployment: Deployment,
@@ -54,7 +54,10 @@ const findStartObstacle = (
   const members = parseMemberSecrets(readMemberSecretInputs(readEnvValuesOnDisk(targetDir)))
   const listsNoMember = members.kind === "ok" && members.memberSecrets.length === 0
 
-  if (!listsNoMember) return "members-listed"
+  if (!listsNoMember) {
+    // Without a clipboard neither copy command works, so the text names --show.
+    return deps.clipboard.hasProgram() ? "members-listed" : "no-clipboard"
+  }
   const volumeNames = deps.docker.listVolumeNames()
   const dataVolume = instanceVolumeMounts({ mode, instanceName }).find(
     (volumeMount) => volumeMount.mountPath === SERVER_DATA_PATH,
@@ -62,7 +65,7 @@ const findStartObstacle = (
   const isFirstStart = volumeNames && dataVolume && !volumeNames.includes(dataVolume.name)
 
   if (isFirstStart) return undefined
-  return secretCopy.leaveClipboardAlone(deps.clipboard)
+  return secretCopy.chooseUncopiedOutcome(deps.clipboard)
 }
 
 /** Says what happened to the auth token, with the green mark when it was copied. */

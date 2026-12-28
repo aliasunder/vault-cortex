@@ -1,3 +1,4 @@
+import type { Clipboard } from "../adapters/clipboard.js"
 import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -27,6 +28,7 @@ export type ConfigureDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  clipboard: Clipboard
 }
 
 /**
@@ -80,7 +82,7 @@ const resolveSavePermission = (
  * install the CLI does not run is refused before the first question.
  */
 export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): Promise<number> => {
-  const { prompts, docker, fetchFn } = deps
+  const { prompts, docker } = deps
 
   prompts.intro("vault-cortex configure")
 
@@ -162,6 +164,6 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
         outro: "Configure complete.",
       },
     },
-    { prompts, docker, fetchFn },
+    deps,
   )
 }

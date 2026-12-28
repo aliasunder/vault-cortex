@@ -1,20 +1,20 @@
 import { dirname, join } from "node:path"
 
-import type { Clipboard } from "../adapters/clipboard.js"
+import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { applyEnvValues } from "../rules/env-edits.js"
 import { detectMode, parseEnvValues } from "../rules/env-values.js"
 import {
   buildNoEnvFoundMessage,
-  describeSecretCopied,
-  describeShownSecret,
+  COMPOSE_START_AGAIN,
   SHOW_NEEDS_TERMINAL,
   startServerLine,
   vaultCortexCommand,
 } from "../rules/messages.js"
 import { describeInstallFolderProblem, resolveTargetDir } from "../steps/deployment.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
+import type { SecretCopyDeps } from "../steps/secret-copy.js"
 import { unsavedSecret } from "../steps/unsaved-secret.js"
 
 export type GetSyncTokenFlags = {
@@ -23,14 +23,18 @@ export type GetSyncTokenFlags = {
   show?: boolean
 }
 
-export type GetSyncTokenDeps = {
-  prompts: Prompts
-  fetchFn: typeof fetch
-  clipboard: Clipboard
-  outputIsTerminal: boolean
-}
+export type GetSyncTokenDeps = SecretCopyDeps & { prompts: Prompts; fetchFn: typeof fetch }
 
 const TOKEN_CAPTURE_FAILED = "Could not capture the Sync token."
+
+/** How to start the server with the new token. Only a Compose file in the folder tells a Compose install apart here. */
+const describeStartWithToken = (targetDir: string): string => {
+  if (!folderHoldsComposeFile(targetDir)) return startServerLine(targetDir)
+  return (
+    `Start the server:\n  Compose install: ${COMPOSE_START_AGAIN}\n` +
+    `  CLI install:     ${vaultCortexCommand("start", targetDir)}`
+  )
+}
 
 /** True for the text of a remote install's .env, the only one the token belongs in. */
 const isRemoteEnv = (envContent: string | undefined): envContent is string => {
@@ -58,35 +62,21 @@ const describeMissingTokenLine = (params: {
 
 const SYNC_TOKEN_LABELS = {
   secretLabel: "your Sync token",
-  showCommand: vaultCortexCommand("get-sync-token --show"),
+  copyCommand: vaultCortexCommand("get-sync-token"),
 }
 
-/** Signs in and copies the token, or shows it. How it reaches the user is settled before the sign-in. */
+/** Signs in and copies the token, or shows it. */
 const handOverSyncToken = async (show: boolean, deps: GetSyncTokenDeps): Promise<number> => {
   const { prompts } = deps
-  const delivery = await unsavedSecret.chooseDelivery({ ...SYNC_TOKEN_LABELS, show }, deps)
+  const makeSecret = async (): Promise<string | undefined> => {
+    const token = await captureObsidianToken(deps)
 
-  if (delivery === "none") return 1
-  const secret = await captureObsidianToken(deps)
-
-  if (!secret) {
-    prompts.error(TOKEN_CAPTURE_FAILED)
-    return 1
+    if (!token) prompts.error(TOKEN_CAPTURE_FAILED)
+    return token
   }
-  const delivered = await unsavedSecret.deliver({ ...SYNC_TOKEN_LABELS, delivery, secret }, deps)
+  const handedOver = await unsavedSecret.handOver({ ...SYNC_TOKEN_LABELS, show, makeSecret }, deps)
 
-  switch (delivered) {
-    case "none":
-      return 1
-    case "copied":
-      prompts.success(
-        `${describeSecretCopied(SYNC_TOKEN_LABELS.secretLabel)} It isn't saved anywhere.\nPaste it before you copy anything else.`,
-      )
-      break
-    case "show":
-      prompts.print(describeShownSecret({ secretLabel: SYNC_TOKEN_LABELS.secretLabel, secret }))
-      break
-  }
+  if (!handedOver) return 1
   prompts.outro("Done.")
   return 0
 }
@@ -127,7 +117,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
     return 1
   }
   envFile.replace(envFilePath, applyEnvValues(envContent, { OBSIDIAN_AUTH_TOKEN: token }))
-  prompts.log(`Sync token written to ${envFilePath}\n\n${startServerLine(targetDir)}`)
+  prompts.log(`Sync token written to ${envFilePath}\n\n${describeStartWithToken(targetDir)}`)
   prompts.outro("Done.")
   return 0
 }

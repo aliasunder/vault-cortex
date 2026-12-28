@@ -1,71 +1,74 @@
 /** Hands over a secret that the CLI saves nowhere, so it is lost unless the user gets it now. */
 
-import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { describeSecretNotCopied } from "../rules/messages.js"
+import {
+  describeSecretCopied,
+  describeSecretNotCopied,
+  describeShownSecret,
+} from "../rules/messages.js"
+import type { SecretCopyDeps } from "./secret-copy.js"
 
-type UnsavedSecretDeps = {
-  prompts: Prompts
-  clipboard: Clipboard
-  outputIsTerminal: boolean
-}
+type UnsavedSecretDeps = SecretCopyDeps & { prompts: Prompts }
 
 type UnsavedSecretLabels = {
   /** What the question and the messages call the secret, such as "your Sync token". */
   secretLabel: string
-  /** The command that shows the secret, for output that is not a terminal. */
-  showCommand: string
+  /** The command to run again at a terminal, with --show added. */
+  copyCommand: string
 }
 
-/** How the secret will reach the user, or "none" after telling them why it won't. */
-type Delivery = "copy" | "show" | "none"
-
-/** Without a clipboard, asks before it shows the secret. Output that is not a terminal has nobody to ask. */
+/** Whether the user agrees to see the secret. Output that is not a terminal has nobody to ask. */
 const askToShow = async (
   labels: UnsavedSecretLabels,
   deps: UnsavedSecretDeps,
-): Promise<"show" | "none"> => {
-  const { secretLabel, showCommand } = labels
+): Promise<boolean> => {
+  const { secretLabel, copyCommand } = labels
   const { prompts, outputIsTerminal } = deps
 
   if (!outputIsTerminal) {
-    prompts.error(describeSecretNotCopied({ outcome: "no-clipboard", secretLabel, showCommand }))
-    return "none"
+    prompts.error(describeSecretNotCopied({ outcome: "no-clipboard", secretLabel, copyCommand }))
+    return false
   }
   const showIt = await prompts.confirm(
     `No clipboard here. Show ${secretLabel} on this screen?`,
     false,
   )
 
-  if (showIt) return "show"
-  prompts.error("Nothing copied or shown.")
-  return "none"
+  if (!showIt) prompts.error("Nothing copied or shown.")
+  return showIt
 }
 
 /**
- * Settles how the secret reaches the user before it is made, so a "no" wastes
- * no sign-in and leaves no secret behind.
+ * Makes the secret, then copies or shows it. False after saying why the user
+ * didn't get it.
  */
-const chooseDelivery = async (
-  params: UnsavedSecretLabels & { show: boolean },
+const handOver = async (
+  params: UnsavedSecretLabels & {
+    show: boolean
+    /** Returns undefined after reporting why there is no secret. */
+    makeSecret: () => Promise<string | undefined>
+  },
   deps: UnsavedSecretDeps,
-): Promise<Delivery> => {
-  if (params.show) return "show"
-  if (deps.clipboard.hasProgram()) return "copy"
-  return askToShow(params, deps)
+): Promise<boolean> => {
+  const { secretLabel, show, makeSecret } = params
+  const { prompts, clipboard } = deps
+  const triesClipboard = !show && clipboard.hasProgram()
+
+  // Asked before the secret is made, so a "no" wastes no sign-in.
+  if (!show && !triesClipboard && !(await askToShow(params, deps))) return false
+  const secret = await makeSecret()
+
+  if (!secret) return false
+  if (triesClipboard && clipboard.write(secret)) {
+    prompts.success(
+      `${describeSecretCopied(secretLabel)} It isn't saved anywhere.\nPaste it before you copy anything else.`,
+    )
+    return true
+  }
+  // A clipboard program was found and then took nothing.
+  if (triesClipboard && !(await askToShow(params, deps))) return false
+  prompts.print(describeShownSecret({ secretLabel, secret }))
+  return true
 }
 
-/**
- * Copies the secret when that was the choice, and asks to show it when the
- * clipboard then takes nothing. The caller prints what the answer calls for.
- */
-const deliver = async (
-  params: UnsavedSecretLabels & { delivery: "copy" | "show"; secret: string },
-  deps: UnsavedSecretDeps,
-): Promise<"copied" | "show" | "none"> => {
-  if (params.delivery === "show") return "show"
-  if (deps.clipboard.write(params.secret)) return "copied"
-  return askToShow(params, deps)
-}
-
-export const unsavedSecret = { chooseDelivery, deliver }
+export const unsavedSecret = { handOver }

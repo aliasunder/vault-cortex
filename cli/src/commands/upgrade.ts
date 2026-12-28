@@ -1,3 +1,4 @@
+import type { Clipboard } from "../adapters/clipboard.js"
 import { imageForMode, type DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { containerStart } from "../steps/container-start.js"
@@ -11,6 +12,7 @@ export type UpgradeDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  clipboard: Clipboard
 }
 
 /**
@@ -19,7 +21,7 @@ export type UpgradeDeps = {
  * from the image already on disk.
  */
 export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promise<number> => {
-  const { prompts, docker, fetchFn } = deps
+  const { prompts, docker } = deps
 
   prompts.intro("vault-cortex upgrade")
 
@@ -61,6 +63,6 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
         outro: "Upgrade complete.",
       },
     },
-    { prompts, docker, fetchFn },
+    deps,
   )
 }

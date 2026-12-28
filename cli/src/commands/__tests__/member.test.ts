@@ -25,6 +25,7 @@ import {
 } from "../../adapters/docker.js"
 import { buildDaemonUnavailableMessage, buildSetupModeMessage } from "../../rules/messages.js"
 import {
+  allOutput,
   createRecordingClipboard,
   createRecordingDocker,
   createScriptedPrompts,
@@ -313,9 +314,9 @@ const savedNotReady = (params: {
   fixCommand?: string
 }): string => {
   const { targetDir, reason, fix, fixCommand } = params
-  const fixLine = fixCommand ? `  npx vault-cortex@latest ${fixCommand}\n` : ""
+  const fixLines = fixCommand ? `${fix}:\n  npx vault-cortex@latest ${fixCommand}` : `${fix}.`
   return (
-    `alex is saved. Nothing copied: ${reason}.\n${fix}, then copy alex's secret:\n${fixLine}` +
+    `alex is saved. Nothing copied: ${reason}.\n${fixLines}\nThen copy alex's secret:\n` +
     `  npx vault-cortex@latest member get-secret 'alex' --dir '${targetDir}'`
   )
 }
@@ -346,7 +347,7 @@ const composeSteps = (params: {
       `  npx vault-cortex@latest start --dir '${targetDir}'`
     : ""
   return (
-    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then:\n" +
+    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then, with the Compose files and options you started it with:\n" +
     "  docker compose up -d\n" +
     `  npx vault-cortex@latest member get-secret ${nameArgument} --dir '${targetDir}'` +
     cliStart
@@ -361,18 +362,6 @@ const noContainerRemedy = (targetDir: string): string => {
     "If Docker Compose runs it, edit MEMBER_SECRETS by hand, as its setup guide shows:\n" +
     "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
   )
-}
-
-/** Everything a scripted run printed, on every channel, for checking where a secret went. */
-const allOutput = (scripted: ReturnType<typeof createScriptedPrompts>): string => {
-  return [
-    ...scripted.errors,
-    ...scripted.warnings,
-    ...scripted.logs,
-    ...scripted.successes,
-    ...scripted.outros,
-    ...scripted.prints,
-  ].join("\n")
 }
 
 const countOccurrences = (text: string, part: string): number => text.split(part).length - 1
@@ -541,9 +530,10 @@ describe("runMemberAdd on a running install", () => {
     expect(added.exitCode).toBe(0)
     expect(added.copiedTexts).toEqual([])
     expect(added.scripted.successes).toEqual([])
+    expect(added.scripted.warnings).toEqual([])
     expect(added.scripted.logs).toEqual([
       "Starting container...",
-      `${text}\n  npx vault-cortex@latest member get-secret 'alex'${showFlag} --dir '${added.targetDir}'`,
+      `${text}\n  npx vault-cortex@latest member get-secret 'alex' --dir '${added.targetDir}'${showFlag}`,
     ])
     expect(added.scripted.outros).toEqual(["Member added."])
     expect(allOutput(added.scripted)).not.toContain(NEW_SECRET)
@@ -791,8 +781,9 @@ describe("runMemberAdd on a running install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.scripted.warnings).toEqual([
       "alex is saved, but the restart failed.\n" +
-        "Fix the problem above and restart. The secret works after that.\n" +
-        `  npx vault-cortex@latest restart --dir '${added.targetDir}'`,
+        "Fix the problem above and restart:\n" +
+        `  npx vault-cortex@latest restart --dir '${added.targetDir}'\n` +
+        "The secret works after that.",
       LOOPBACK_NOTE,
     ])
     expect(added.scripted.prints).toEqual([
@@ -908,13 +899,13 @@ describe("runMemberAdd on a running install", () => {
     {
       label: "the https address, with no note about this computer",
       publicUrlLine: "PUBLIC_URL=https://vault.example.com\n",
-      address: () => "https://vault.example.com/mcp",
+      address: "https://vault.example.com/mcp",
       warnings: [],
     },
     {
       label: "an https address that names this computer, with the note",
       publicUrlLine: "PUBLIC_URL=https://localhost:8443\n",
-      address: () => "https://localhost:8443/mcp",
+      address: "https://localhost:8443/mcp",
       warnings: [
         "https://localhost:8443/mcp works only on this computer. For another computer, give the server an https address:\n" +
           "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people",
@@ -930,9 +921,25 @@ describe("runMemberAdd on a running install", () => {
     })
 
     expect(added.scripted.successes).toEqual([
-      secretCopied({ targetDir: added.targetDir, address: address() }),
+      secretCopied({ targetDir: added.targetDir, address }),
     ])
     expect(added.scripted.warnings).toEqual(warnings)
+  })
+
+  it("links the remote guide in a remote install's note about this computer", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningRemote] })
+
+    const added = await runAdd({
+      envContent: remoteEnv("http://localhost:8000"),
+      docker,
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.scripted.warnings).toEqual([
+      "http://localhost:8000/mcp works only on this computer. For another computer, give the server an https address:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people",
+    ])
   })
 
   it("prints PUBLIC_URL as written for a remote install, where a local install prints its origin", async () => {
@@ -1074,6 +1081,7 @@ describe("runMemberAdd refusals", () => {
     const envContent = params.envContent ?? localEnv()
     const { targetDir, envFilePath } = makeInstall(envContent)
     const scripted = createScriptedPrompts()
+    const { clipboard, copiedTexts } = createRecordingClipboard()
     const exitCode = await runMemberAdd(
       params.name ?? "alex",
       { dir: targetDir },
@@ -1081,10 +1089,11 @@ describe("runMemberAdd refusals", () => {
         prompts: scripted.prompts,
         docker: params.docker,
         fetchFn: fetchNever,
-        clipboard: createRecordingClipboard().clipboard,
+        clipboard,
         outputIsTerminal: true,
       },
     )
+    expect(copiedTexts).toEqual([])
     const changedCalls = (params.calls ?? []).filter((call) => !call.startsWith("lookup:"))
     return {
       exitCode,
@@ -1258,58 +1267,27 @@ describe("runMemberAdd refusals", () => {
     expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
   })
 
-  it("refuses, writing nothing and printing no secret, when .env changed while it ran", async () => {
-    const { targetDir, envFilePath } = makeInstall(localEnv())
-    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
-    const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
+  it.each([
+    { label: "no container holds the name", lookups: [{ kind: "none" as const }] },
+    { label: "the server runs", lookups: [runningCli] },
+  ])(
+    "writes, copies, prints and re-creates nothing when .env changed while it ran and $label",
+    async ({ lookups }) => {
+      const { docker, calls } = createMemberDocker({ lookups })
+      changeEnvAfterFirstRead()
 
-    const exitCode = await runMemberAdd(
-      "alex",
-      { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker,
-        fetchFn: fetchNever,
-        clipboard: createRecordingClipboard().clipboard,
-        outputIsTerminal: true,
-      },
-    )
+      const added = await runAdd({ docker, fetchFn: fetchOk })
 
-    expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
-    ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(`${localEnv()}${OTHER_WRITER_LINE}`)
-    expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
-  })
-
-  it("re-creates nothing when .env changed while it ran on a running install", async () => {
-    const { targetDir, envFilePath } = makeInstall(localEnv())
-    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
-    const scripted = createScriptedPrompts()
-    changeEnvAfterFirstRead()
-
-    const exitCode = await runMemberAdd(
-      "alex",
-      { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker,
-        fetchFn: fetchOk,
-        clipboard: createRecordingClipboard().clipboard,
-        outputIsTerminal: true,
-      },
-    )
-
-    expect(exitCode).toBe(1)
-    expect(calls).toEqual(["lookup:vault-cortex"])
-    expect(scripted.errors).toEqual([
-      `${targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
-    ])
-    expect(readFileSync(envFilePath, "utf8")).toBe(`${localEnv()}${OTHER_WRITER_LINE}`)
-    expect(allOutput(scripted).includes(NEW_SECRET)).toBe(false)
-  })
+      expect(added.exitCode).toBe(1)
+      expect(calls.filter((call) => /^(rm|run):/.test(call))).toEqual([])
+      expect(added.scripted.errors).toEqual([
+        `${added.targetDir}/.env changed while the command ran, so nothing was written. Run the command again.`,
+      ])
+      expect(added.envContent).toBe(`${localEnv()}${OTHER_WRITER_LINE}`)
+      expect(added.copiedTexts).toEqual([])
+      expect(allOutput(added.scripted)).not.toContain(NEW_SECRET)
+    },
+  )
 })
 
 describe("runMemberAdd on a Docker Compose install", () => {
@@ -1323,7 +1301,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(calls).toEqual(["lookup:vault-cortex"])
     expect(added.copiedTexts).toEqual([`alex:${NEW_SECRET}`])
     expect(added.scripted.successes).toEqual([
-      "alex's entry is on your clipboard. It isn't saved anywhere.",
+      "alex's entry is on your clipboard. It isn't saved anywhere.\nPaste it before you copy anything else.",
     ])
     expect(added.scripted.logs).toEqual([composeSteps({ targetDir: added.targetDir })])
     expect(added.scripted.errors).toEqual([])
@@ -1337,6 +1315,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     const added = await runAdd({ docker, flags: { show: true } })
 
     expect(added.exitCode).toBe(0)
+    expect(added.envUnchanged).toBe(true)
     expect(added.copiedTexts).toEqual([])
     expect(added.scripted.prints).toEqual([`Nothing copied. alex's entry:\n  alex:${NEW_SECRET}`])
     expect(added.scripted.logs).toEqual([composeSteps({ targetDir: added.targetDir })])
@@ -1367,6 +1346,60 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(allOutput(declined.scripted)).not.toContain(NEW_SECRET)
   })
 
+  it("makes no secret visible when the copy fails with redirected output, where nobody can answer", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ docker, clipboard: failingClipboard, outputIsTerminal: false })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.asked).toEqual([])
+    expect(added.scripted.errors).toEqual([
+      "Nothing copied: no clipboard here. To see alex's entry, run this in your own terminal:\n" +
+        `  npx vault-cortex@latest member add 'alex' --dir '${added.targetDir}' --show`,
+    ])
+    expect(allOutput(added.scripted)).not.toContain(NEW_SECRET)
+  })
+
+  it("shows the entry with --show and --no-clipboard together", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({ docker, flags: { show: true, clipboard: false } })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.copiedTexts).toEqual([])
+    expect(added.scripted.prints).toEqual([`Nothing copied. alex's entry:\n  alex:${NEW_SECRET}`])
+  })
+
+  it("refuses a list the server would refuse before it asks whether to show the entry", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCompose()] })
+
+    const added = await runAdd({
+      envContent: localEnv("MEMBER_SECRETS=sam:short"),
+      docker,
+      clipboard: noClipboard,
+    })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.asked).toEqual([])
+    expect(added.scripted.errors).toEqual([
+      `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${added.targetDir}/.env.`,
+    ])
+  })
+
+  it("adds the CLI's start to the --no-clipboard refusal when only a Compose file said Compose", async () => {
+    const { docker } = createMemberDocker({ lookups: [{ kind: "none" }] })
+
+    const added = await runAdd({ docker, flags: { clipboard: false }, withComposeFile: true })
+
+    expect(added.exitCode).toBe(1)
+    expect(added.scripted.errors).toEqual([
+      "This install is managed by Docker Compose, so member add saves nothing. To see the new entry instead of copying it, run:\n" +
+        `  npx vault-cortex@latest member add 'alex' --dir '${added.targetDir}' --show\n` +
+        "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
+        `  npx vault-cortex@latest start --dir '${added.targetDir}'`,
+    ])
+  })
+
   it("names --show when --no-clipboard leaves nowhere to put the entry", async () => {
     const { docker } = createMemberDocker({ lookups: [runningCompose()] })
 
@@ -1376,7 +1409,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.copiedTexts).toEqual([])
     expect(added.scripted.errors).toEqual([
       "This install is managed by Docker Compose, so member add saves nothing. To see the new entry instead of copying it, run:\n" +
-        `  npx vault-cortex@latest member add 'alex' --show --dir '${added.targetDir}'`,
+        `  npx vault-cortex@latest member add 'alex' --dir '${added.targetDir}' --show`,
     ])
   })
 
@@ -1493,7 +1526,7 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.scripted.asked).toEqual([])
     expect(added.scripted.errors).toEqual([
       "Nothing copied: no clipboard here. To see alex's entry, run this in your own terminal:\n" +
-        `  npx vault-cortex@latest member add 'alex' --show --dir '${added.targetDir}'`,
+        `  npx vault-cortex@latest member add 'alex' --dir '${added.targetDir}' --show`,
     ])
     expect(allOutput(added.scripted)).not.toContain(NEW_SECRET)
   })
@@ -1558,7 +1591,9 @@ describe("runMemberAdd on a Docker Compose install", () => {
         withComposeFile: true,
       })
       const listedLead =
-        `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+        `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To copy their secret:\n` +
+        `  npx vault-cortex@latest member get-secret 'alex' --dir '${added.targetDir}'\n` +
+        `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart"
 
       expect(added.exitCode).toBe(1)
@@ -1594,7 +1629,9 @@ describe("runMemberAdd on a Docker Compose install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.envUnchanged).toBe(true)
     expect(added.scripted.errors).toEqual([
-      `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To give them a new secret, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
+      `"alex" already has an entry in MEMBER_SECRETS in ${added.targetDir}/.env. To copy their secret:\n` +
+        `  npx vault-cortex@latest member get-secret 'alex' --dir '${added.targetDir}'\n` +
+        `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
     expect(allOutput(added.scripted).includes(NEW_SECRET)).toBe(false)
@@ -1644,6 +1681,26 @@ describe("runMemberAdd while Docker does not answer", () => {
       }),
     ])
     expect(added.scripted.outros).toEqual(["Member added."])
+  })
+
+  it("shows the saved secret with --show, and says that it works after a restart", async () => {
+    const { docker } = createUnansweredDocker()
+
+    const added = await runAdd({ docker, flags: { show: true } })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(localEnv(`MEMBER_SECRETS=alex:${NEW_SECRET}`))
+    expect(added.copiedTexts).toEqual([])
+    expect(added.scripted.warnings).toEqual([
+      "alex is saved, but Docker did not answer.\n" +
+        "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d):\n" +
+        `  npx vault-cortex@latest restart --dir '${added.targetDir}'\n` +
+        "The secret works after that.",
+      LOOPBACK_NOTE,
+    ])
+    expect(added.scripted.prints).toEqual([
+      `Nothing copied. alex's secret:\n  ${NEW_SECRET}\nSend it to alex with this address: http://localhost:8000/mcp`,
+    ])
   })
 
   it("refuses a MEMBER_SECRETS line in a form the CLI doesn't read, and says to rewrite it", async () => {
@@ -2684,6 +2741,7 @@ describe("runMemberGetSecret", () => {
     expect(got.scripted.successes).toEqual([
       "alex's secret is on your clipboard.\nSend it to alex first, then this address: http://localhost:8000/mcp",
     ])
+    expect(got.scripted.logs).toEqual(["The secret works once the server runs with this .env."])
     expect(got.scripted.warnings).toEqual([LOOPBACK_NOTE])
     expect(got.scripted.outros).toEqual(["Done."])
     expect(allOutput(got.scripted)).not.toContain(SECRET_A)
@@ -2697,6 +2755,7 @@ describe("runMemberGetSecret", () => {
     expect(got.scripted.prints).toEqual([
       `Nothing copied. alex's secret:\n  ${SECRET_A}\nSend it to alex with this address: http://localhost:8000/mcp`,
     ])
+    expect(got.scripted.logs).toEqual(["The secret works once the server runs with this .env."])
     expect(allOutput(got.scripted)).not.toContain(SECRET_B)
   })
 
@@ -2708,14 +2767,18 @@ describe("runMemberGetSecret", () => {
     expect(allOutput(got.scripted)).not.toContain(SECRET_A)
   })
 
-  it("exits 1 and names --show when no clipboard takes the secret", async () => {
-    const got = await runGet({ clipboard: noClipboard })
+  it.each([
+    { label: "no clipboard program is found", clipboard: noClipboard },
+    { label: "the clipboard program takes nothing", clipboard: failingClipboard },
+  ])("exits 1 and names --show when $label", async ({ clipboard }) => {
+    const got = await runGet({ clipboard })
 
     expect(got.exitCode).toBe(1)
     expect(got.scripted.errors).toEqual([
       "Nothing copied: no clipboard here. To see alex's secret, run this in your own terminal:\n" +
-        `  npx vault-cortex@latest member get-secret 'alex' --show --dir '${got.targetDir}'`,
+        `  npx vault-cortex@latest member get-secret 'alex' --dir '${got.targetDir}' --show`,
     ])
+    expect(got.scripted.successes).toEqual([])
     expect(allOutput(got.scripted)).not.toContain(SECRET_A)
   })
 
@@ -2767,9 +2830,7 @@ describe("runMemberGetSecret", () => {
     const got = await runGet({ envContent: localEnv(`export MEMBER_SECRETS=alex:${SECRET_A}`) })
 
     expect(got.exitCode).toBe(1)
-    expect(got.scripted.warnings).toEqual([
-      expect.stringContaining("A member on that line may be missing from this list."),
-    ])
+    expect(got.scripted.warnings).toEqual([unreadMemberLineWarning(got.targetDir)])
     expect(got.scripted.errors).toEqual([
       `No member named "alex" in ${got.targetDir}/.env. No members are saved in ${got.targetDir}/.env.`,
     ])

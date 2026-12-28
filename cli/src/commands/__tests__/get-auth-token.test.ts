@@ -7,6 +7,7 @@ import {
   authTokenTexts,
   createRecordingClipboard,
   createScriptedPrompts,
+  failingClipboard,
   noClipboard,
   noEnvFoundMessage,
   showNeedsTerminal,
@@ -108,13 +109,16 @@ describe("runGetAuthToken", () => {
     expect(copiedTexts).toEqual(["abc123deadbeef"])
   })
 
-  it("exits 1 and names --show when no clipboard takes the token", async () => {
+  it.each([
+    { label: "no clipboard program is found", clipboard: noClipboard },
+    { label: "the clipboard program takes nothing", clipboard: failingClipboard },
+  ])("exits 1 and names --show when $label", async ({ clipboard }) => {
     const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
     const scripted = createScriptedPrompts()
 
     const exitCode = await runGetAuthToken(
       { dir: targetDir },
-      { prompts: scripted.prompts, clipboard: noClipboard, outputIsTerminal: true },
+      { prompts: scripted.prompts, clipboard, outputIsTerminal: true },
     )
 
     expect(exitCode).toBe(1)

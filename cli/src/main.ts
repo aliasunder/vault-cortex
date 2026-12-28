@@ -19,16 +19,16 @@ import { buildProgram } from "./program.js"
 export const run = async (version: string): Promise<void> => {
   const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const clipboard = createClipboard()
-  // Only at a terminal does a command print a secret, or change the clipboard
-  // without having been asked to.
+  // With redirected output, no command shows a secret, and init, start and
+  // member add on a CLI install leave the clipboard alone.
   const outputIsTerminal = process.stdout.isTTY === true
   const program = buildProgram({
     version,
     runInit: (flags) => runInit(flags, { ...deps, clipboard, outputIsTerminal }),
-    runConfigure: (flags) => runConfigure(flags, deps),
-    runUpgrade: (flags) => runUpgrade(flags, deps),
+    runConfigure: (flags) => runConfigure(flags, { ...deps, clipboard }),
+    runUpgrade: (flags) => runUpgrade(flags, { ...deps, clipboard }),
     runStart: (flags) => runStart(flags, { ...deps, clipboard, outputIsTerminal }),
-    runRestart: (flags) => runRestart(flags, deps),
+    runRestart: (flags) => runRestart(flags, { ...deps, clipboard }),
     runLogs: (flags) => runLogs(flags, deps),
     runDown: (flags) => runDown(flags, deps),
     runList: () => runList(deps),

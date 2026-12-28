@@ -15,6 +15,7 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import { runGetSyncToken, type GetSyncTokenFlags } from "../get-sync-token.js"
 import type { Clipboard } from "../../adapters/clipboard.js"
 import {
+  allOutput,
   createRecordingClipboard,
   createScriptedPrompts,
   failingClipboard,
@@ -61,11 +62,12 @@ describe("runGetSyncToken without --dir", () => {
       clipboard: params.clipboard ?? recording.clipboard,
       outputIsTerminal,
     })
-    const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
-    const output = [logs, successes, warnings, errors, prints, outros, spinnerMessages]
-      .flat()
-      .join("\n")
-    return { exitCode, scripted, output, copiedTexts: recording.copiedTexts }
+    return {
+      exitCode,
+      scripted,
+      output: allOutput(scripted),
+      copiedTexts: recording.copiedTexts,
+    }
   }
 
   it.each([
@@ -139,6 +141,18 @@ describe("runGetSyncToken without --dir", () => {
     expect(result.output).not.toContain("my-sync-token")
   })
 
+  it("shows no token when the copy fails with redirected output, where nobody can answer", async () => {
+    const result = await runWithoutDir({ clipboard: failingClipboard, outputIsTerminal: false })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.scripted.confirmCalls).toEqual([])
+    expect(result.scripted.errors).toEqual([
+      "Nothing copied: no clipboard here. To see your Sync token, run this in your own terminal:\n" +
+        "  npx vault-cortex@latest get-sync-token --show",
+    ])
+    expect(result.output).not.toContain("my-sync-token")
+  })
+
   it("asks nothing with redirected output and no clipboard, and names --show", async () => {
     const result = await runWithoutDir({
       clipboard: noClipboard,
@@ -195,6 +209,27 @@ describe("runGetSyncToken with --dir", () => {
     expect(scripted.asked).toEqual([])
   })
 
+  it("copies nothing and shows no token, because .env holds it", async () => {
+    const targetDir = makeTempTargetDir()
+    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=\n")
+    const scripted = createScriptedPrompts(["user@example.com", "password"])
+    const { clipboard, copiedTexts } = createRecordingClipboard()
+
+    const exitCode = await runGetSyncToken(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchSigninSuccess("new-sync-token"),
+        clipboard,
+        outputIsTerminal: true,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(copiedTexts).toEqual([])
+    expect(allOutput(scripted)).not.toContain("new-sync-token")
+  })
+
   it("writes the token to the .env of a relative --dir and prints its absolute start command", async () => {
     const targetDir = makeTempTargetDir()
     writeFileSync(
@@ -219,6 +254,30 @@ describe("runGetSyncToken with --dir", () => {
     expect(scripted.logs).toEqual([
       `Sync token written to ${join(targetDir, ".env")}\n\n` +
         `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'`,
+    ])
+  })
+
+  it("gives Compose's start first in a folder that holds a Compose file, as the remote guide's does", async () => {
+    const targetDir = makeTempTargetDir()
+    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=\n")
+    writeFileSync(join(targetDir, "docker-compose.yml"), "services: {}\n")
+    const scripted = createScriptedPrompts(["user@example.com", "password"])
+
+    const exitCode = await runGetSyncToken(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchSigninSuccess("new-sync-token"),
+        ...terminalWithoutClipboard,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      `Sync token written to ${join(targetDir, ".env")}\n\n` +
+        "Start the server:\n" +
+        "  Compose install: docker compose up -d, with the Compose files and options you started it with\n" +
+        `  CLI install:     npx vault-cortex@latest start --dir '${targetDir}'`,
     ])
   })
 

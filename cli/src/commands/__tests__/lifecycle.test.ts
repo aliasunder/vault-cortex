@@ -29,11 +29,13 @@ import {
   failingClipboard,
   fetchNever,
   fetchOk,
+  noClipboard,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
   permissionDeniedGuidance,
   runOnFakeTimers,
   terminalWithoutClipboard,
+  workingClipboard,
   noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
@@ -648,6 +650,64 @@ describe("the copy of the auth token when start has the server up", () => {
     expect(copiedTexts).toEqual(["abc123"])
   })
 
+  it.each([
+    { label: "on a later start", flags: {}, volumeNames: ["vault-cortex_mcp_data"] },
+    { label: "with --no-clipboard", flags: { clipboard: false }, volumeNames: [] },
+  ])(
+    "names get-auth-token --show $label where no clipboard program is found",
+    async (startCase) => {
+      const targetDir = makeTempTargetDir("vault-cli-start-")
+      writeLocalEnv(targetDir)
+      const scripted = createScriptedPrompts()
+
+      const exitCode = await runStart(
+        { dir: targetDir, ...startCase.flags },
+        {
+          prompts: scripted.prompts,
+          clipboard: noClipboard,
+          outputIsTerminal: true,
+          docker: { ...dockerReady, listVolumeNames: () => startCase.volumeNames },
+          fetchFn: fetchOk,
+        },
+      )
+
+      expect(exitCode).toBe(0)
+      expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
+    },
+  )
+
+  it.each([
+    {
+      label: "copies the token on its first start, though another install's data exists",
+      volumeNames: ["vault-cortex_mcp_data", "work_vault_data"],
+      copiedTexts: ["abc123"],
+    },
+    {
+      label: "leaves the clipboard alone on a later start",
+      volumeNames: ["work_mcp_data"],
+      copiedTexts: [],
+    },
+  ])("on a remote install named work, $label", async ({ volumeNames, copiedTexts }) => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeRemoteEnv(targetDir)
+    appendFileSync(join(targetDir, ".env"), "INSTANCE_NAME=work\n")
+    const recording = createRecordingClipboard()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: createScriptedPrompts().prompts,
+        clipboard: recording.clipboard,
+        outputIsTerminal: true,
+        docker: { ...dockerReady, listVolumeNames: () => volumeNames },
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(recording.copiedTexts).toEqual(copiedTexts)
+  })
+
   it("names get-auth-token --show when the clipboard takes nothing", async () => {
     const targetDir = makeTempTargetDir("vault-cli-start-")
     writeLocalEnv(targetDir)
@@ -666,6 +726,46 @@ describe("the copy of the auth token when start has the server up", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.successes).toEqual([])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
+  })
+
+  it("names get-auth-token --show with a member listed where no clipboard program is found", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    appendFileSync(join(targetDir, ".env"), `MEMBER_SECRETS=alex:${"0123456789abcdef".repeat(4)}\n`)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        ...terminalWithoutClipboard,
+        docker: dockerReady,
+        fetchFn: fetchOk,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
+  })
+
+  it.each([
+    { label: "once the server is up", fetchFn: fetchOk },
+    {
+      label: "while it waits at its Obsidian Sync sign-in page",
+      fetchFn: async () => Response.json({ ok: true, mode: "setup" }),
+    },
+  ])("restart names get-auth-token --show over SSH $label", async ({ fetchFn }) => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, clipboard: noClipboard, fetchFn },
+    )
+
+    expect(exitCode).toBe(0)
     expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
   })
 
@@ -692,6 +792,7 @@ describe("the copy of the auth token when start has the server up", () => {
     expect(exitCode).toBe(0)
     expect(copiedTexts).toEqual([])
     expect(scripted.successes).toEqual([])
+    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
   })
 
   it("copies nothing while the server waits at its Obsidian Sync sign-in page", async () => {
@@ -754,7 +855,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -768,7 +874,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -788,7 +899,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -809,7 +925,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -827,7 +948,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -848,7 +974,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -872,7 +1003,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -889,7 +1025,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -911,7 +1052,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerPullSpy, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerPullSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -933,7 +1079,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -971,7 +1122,12 @@ describe("runRestart", () => {
 
     await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(
@@ -992,7 +1148,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1025,7 +1186,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerRecordingRemoval, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerRecordingRemoval,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1053,7 +1219,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1080,7 +1251,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1100,7 +1276,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchSetupMode },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchSetupMode,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1145,7 +1326,12 @@ describe("runRestart", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runRestart(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerRestarting, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: dockerRestarting,
+          clipboard: workingClipboard,
+          fetchFn: fetchNever,
+        },
       )
     })
 
@@ -1169,6 +1355,7 @@ describe("runRestart", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchRecorder,
       },
     )
@@ -1207,6 +1394,7 @@ describe("runRestart", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchPublicUrlDown,
       },
     )
@@ -1246,6 +1434,7 @@ describe("runRestart", () => {
       {
         prompts: scripted.prompts,
         docker: dockerRunFails,
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -1277,6 +1466,7 @@ describe("runRestart", () => {
       {
         prompts: scripted.prompts,
         docker: dockerRemoveFails,
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -1306,7 +1496,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerFirstStart, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerFirstStart,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1322,7 +1517,12 @@ describe("runRestart", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runRestart(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReady,
+          clipboard: workingClipboard,
+          fetchFn: fetchNever,
+        },
       )
     })
 
@@ -1352,6 +1552,7 @@ describe("runRestart", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchRecorder,
       },
     )
@@ -1377,7 +1578,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchRecorder },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchRecorder,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1408,7 +1614,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1467,7 +1678,12 @@ describe("runRestart", () => {
 
       const exitCode = await runRestart(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: recording.docker,
+          clipboard: workingClipboard,
+          fetchFn: fetchNever,
+        },
       )
 
       expect(exitCode).toBe(1)
@@ -1495,7 +1711,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1515,7 +1736,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1539,7 +1765,12 @@ describe("runRestart", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1655,6 +1886,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
       {
         prompts: scripted.prompts,
         docker: { ...dockerReady, stopAndRemoveContainer: () => false, dockerRun },
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -1707,7 +1939,12 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runRestart(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReady,
+          clipboard: workingClipboard,
+          fetchFn: fetchNever,
+        },
       )
     })
 
@@ -1814,7 +2051,12 @@ describe("a container under the install's name that runs another image", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: foreign.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: foreign.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1869,7 +2111,12 @@ describe("commands on a local install whose VAULT_PATH names no folder", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -2048,7 +2295,7 @@ describe("start and restart on an install the CLI does not run", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -2109,7 +2356,7 @@ describe("start and restart on an install the CLI does not run", () => {
 
     const exitCode = await runRestart(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)

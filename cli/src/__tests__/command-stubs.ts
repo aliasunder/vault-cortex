@@ -30,6 +30,7 @@ type TextCall = {
 
 export type ScriptedPrompts = {
   prompts: Prompts
+  intros: string[]
   asked: string[]
   errors: string[]
   warnings: string[]
@@ -54,6 +55,7 @@ export type ScriptedPrompts = {
  */
 export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedPrompts => {
   const remaining = [...answers]
+  const intros: string[] = []
   const asked: string[] = []
   const errors: string[] = []
   const warnings: string[] = []
@@ -93,7 +95,9 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 
   const prompts: Prompts = {
-    intro: () => {},
+    intro: (message) => {
+      intros.push(message)
+    },
     outro: (message) => {
       outros.push(message)
     },
@@ -160,6 +164,7 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
 
   return {
     prompts,
+    intros,
     asked,
     errors,
     warnings,
@@ -175,6 +180,23 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 }
 
+/** Everything a scripted run put on the screen, on every channel, for checking where a secret went. */
+export const allOutput = (scripted: ScriptedPrompts): string => {
+  return [
+    scripted.intros,
+    scripted.asked,
+    scripted.errors,
+    scripted.warnings,
+    scripted.logs,
+    scripted.successes,
+    scripted.prints,
+    scripted.outros,
+    scripted.spinnerMessages,
+  ]
+    .flat()
+    .join("\n")
+}
+
 /** A clipboard whose program is found and takes every text, recorded in order. */
 export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts: string[] } => {
   const copiedTexts: string[] = []
@@ -187,6 +209,9 @@ export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts:
   }
   return { clipboard, copiedTexts }
 }
+
+/** A computer whose clipboard takes everything, for tests that don't check what it got. */
+export const workingClipboard: Clipboard = { hasProgram: () => true, write: () => true }
 
 /** A computer whose clipboard program is found but takes nothing, as inside an agent's sandbox. */
 export const failingClipboard: Clipboard = { hasProgram: () => true, write: () => false }
@@ -512,12 +537,12 @@ export const authTokenTexts = (targetDir: string) => ({
     `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n` +
     "To copy a member's secret:\n" +
     `  npx vault-cortex@latest member get-secret <name> --dir '${targetDir}'`,
-  notRunning:
-    "Nothing copied: the server isn't running. To start it:\n" +
+  notStarted:
+    "Nothing copied: the server wasn't started. To start it:\n" +
     `  npx vault-cortex@latest start --dir '${targetDir}'`,
   noClipboard:
     "Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n" +
-    `  npx vault-cortex@latest get-auth-token --show --dir '${targetDir}'`,
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}' --show`,
   notATerminal:
     "Nothing copied: not a terminal. To copy your auth token:\n" +
     `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,

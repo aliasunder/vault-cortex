@@ -19,6 +19,7 @@ import {
   fetchOk,
   notRunningGuidance,
   runOnFakeTimers,
+  workingClipboard,
   noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
@@ -60,7 +61,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -74,7 +80,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -88,7 +99,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -124,7 +140,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -149,7 +170,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -180,7 +206,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -204,7 +235,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerSpy,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -242,7 +278,7 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(0)
@@ -264,6 +300,7 @@ describe("runUpgrade", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchRecorder,
       },
     )
@@ -304,6 +341,7 @@ describe("runUpgrade", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchPublicUrlDown,
       },
     )
@@ -342,7 +380,7 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -368,6 +406,7 @@ describe("runUpgrade", () => {
       {
         prompts: scripted.prompts,
         docker: dockerPullFails,
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -393,6 +432,7 @@ describe("runUpgrade", () => {
       {
         prompts: scripted.prompts,
         docker: dockerRunFails,
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -429,7 +469,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerPortTaken, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerPortTaken,
+        clipboard: workingClipboard,
+        fetchFn: fetchNever,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -451,7 +496,12 @@ describe("runUpgrade", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReady,
+        clipboard: workingClipboard,
+        fetchFn: fetchOk,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -478,7 +528,12 @@ describe("runUpgrade", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runUpgrade(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReady,
+          clipboard: workingClipboard,
+          fetchFn: fetchNever,
+        },
       )
     })
 
@@ -509,6 +564,7 @@ describe("runUpgrade", () => {
       {
         prompts: scripted.prompts,
         docker: dockerReady,
+        clipboard: workingClipboard,
         fetchFn: fetchRecorder,
       },
     )
@@ -531,7 +587,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -555,7 +611,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
 
     const exitCode = await runUpgrade(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -586,6 +642,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
             return docker.dockerRun(params)
           },
         },
+        clipboard: workingClipboard,
         fetchFn: fetchOk,
       },
     )
@@ -623,6 +680,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
       {
         prompts: scripted.prompts,
         docker: { ...docker, lookUpInstallContainer },
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -651,6 +709,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
       {
         prompts: scripted.prompts,
         docker: { ...docker, publishedHostPorts: () => undefined },
+        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -675,7 +734,7 @@ describe("runUpgrade on an install the CLI does not run", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runUpgrade(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+        { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
       )
     })
 

@@ -785,7 +785,8 @@ connect only while this computer is on.
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`. It restarts a running server and copies
 alex's secret to your clipboard. `member get-secret alex` copies the secret
-again, and `member remove alex` signs them out; see [`member`](../../cli/#member).
+again, and `member remove alex` signs them out, which also
+restarts the server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 

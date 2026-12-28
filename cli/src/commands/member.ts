@@ -4,7 +4,6 @@ import {
   type InstallContainer,
   type Mode,
 } from "../adapters/docker.js"
-import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { urlNamesLoopbackHost } from "../rules/bind-address.js"
@@ -26,9 +25,8 @@ import {
 } from "../rules/member-secrets.js"
 import {
   buildLoopbackMemberNote,
-  composeEntryShowCommand,
+  composeEntryCommand,
   describeAdditionNotReady,
-  describeAdditionWithoutDocker,
   describeComposeEntrySteps,
   describeComposeFormRefusal,
   describeComposeMemberAlreadyListed,
@@ -45,6 +43,7 @@ import {
   describeRemovalOutcome,
   describeShownMemberSecret,
   describeUnreadMemberLine,
+  MEMBER_SECRET_NEEDS_SERVER,
   memberOutcomeSucceeded,
   type ComposeEvidence,
   type MemberOutcome,
@@ -53,8 +52,6 @@ import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
   describeOtherStorageRefusal,
-  describeSecretCopied,
-  describeShownSecret,
   mcpUrlFor,
   SHOW_NEEDS_TERMINAL,
 } from "../rules/messages.js"
@@ -85,11 +82,7 @@ export type MemberListDeps = {
 
 export type MemberAddDeps = MemberChangeDeps & SecretCopyDeps
 
-export type MemberGetSecretDeps = {
-  prompts: Prompts
-  clipboard: Clipboard
-  outputIsTerminal: boolean
-}
+export type MemberGetSecretDeps = SecretCopyDeps & { prompts: Prompts }
 
 /** A CLI install, with the container holding its name when one does. */
 type CliInstall = InitializedDir & { kind: "cli"; container: InstallContainer | undefined }
@@ -190,25 +183,6 @@ const holdsUnreadMemberLine = (envContent: string): boolean => {
   return findComposeFormProblem(envContent)?.kind === "other-form"
 }
 
-/**
- * Prints the command's outcome text, as a log when the outcome succeeded and
- * a warning otherwise, then the outro on success. Returns the exit code.
- */
-const finishMemberChange = (
-  params: { outcome: MemberOutcome; outcomeMessage: string; successOutro: string },
-  prompts: Prompts,
-): number => {
-  const { outcome, outcomeMessage, successOutro } = params
-
-  if (memberOutcomeSucceeded(outcome)) {
-    prompts.log(outcomeMessage)
-    prompts.outro(successOutro)
-    return 0
-  }
-  prompts.warn(outcomeMessage)
-  return 1
-}
-
 /** The address to send with a new member's secret, when PUBLIC_URL is one the server accepts. */
 const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined => {
   const publicUrl = readEnvPublicUrl(envValues)
@@ -300,6 +274,11 @@ const handOverComposeEntry = async (
     )
     return 1
   }
+  // Said before the question whether to show the entry, which it would make pointless.
+  if (currentRead.kind === "invalid") {
+    prompts.error(describeMemberSecretsFix({ problem: currentRead.message, targetDir }))
+    return 1
+  }
   if (listedNames.includes(memberName)) {
     prompts.error(
       describeComposeMemberAlreadyListed({
@@ -314,32 +293,24 @@ const handOverComposeEntry = async (
   const show = Boolean(flags.show)
 
   if (flags.clipboard === false && !show) {
-    prompts.error(describeComposeNeedsShow({ shownName: memberName, targetDir }))
+    prompts.error(describeComposeNeedsShow({ shownName: memberName, evidence, targetDir }))
     return 1
   }
-  const labels = {
-    secretLabel: describeEntryLabel(memberName),
-    showCommand: composeEntryShowCommand({ shownName: memberName, targetDir }),
+  const makeSecret = async (): Promise<string | undefined> => {
+    const addition = prepareAddition({ memberName, install }, prompts)
+    return addition && formatMemberSecrets([{ name: memberName, secret: addition.secret }])
   }
-  const delivery = await unsavedSecret.chooseDelivery({ ...labels, show }, deps)
+  const handedOver = await unsavedSecret.handOver(
+    {
+      secretLabel: describeEntryLabel(memberName),
+      copyCommand: composeEntryCommand({ shownName: memberName, targetDir }),
+      show,
+      makeSecret,
+    },
+    deps,
+  )
 
-  if (delivery === "none") return 1
-  const addition = prepareAddition({ memberName, install }, prompts)
-
-  if (!addition) return 1
-  const entry = formatMemberSecrets([{ name: memberName, secret: addition.secret }])
-  const delivered = await unsavedSecret.deliver({ ...labels, delivery, secret: entry }, deps)
-
-  switch (delivered) {
-    case "none":
-      return 1
-    case "copied":
-      prompts.success(`${describeSecretCopied(labels.secretLabel)} It isn't saved anywhere.`)
-      break
-    case "show":
-      prompts.print(describeShownSecret({ secretLabel: labels.secretLabel, secret: entry }))
-      break
-  }
+  if (!handedOver) return 1
   prompts.log(describeComposeEntrySteps({ shownName: memberName, evidence, targetDir }))
   prompts.outro("Nothing saved.")
   return 0
@@ -409,23 +380,25 @@ const finishAddition = (
   const { outcome, memberName, secret, install, flags } = params
   const { prompts } = deps
   const secretShown = Boolean(flags.show)
+
+  if (outcome.kind === "running") {
+    if (secretShown) showMemberSecret({ memberName, secret, install }, prompts)
+    else copyNewMemberSecret({ memberName, secret, install, flags }, deps)
+    prompts.outro("Member added.")
+    return 0
+  }
   const succeeded = memberOutcomeSucceeded(outcome)
+  const notReady = describeAdditionNotReady({
+    cause: outcome,
+    shownName: memberName,
+    targetDir: install.targetDir,
+    secretShown,
+  })
 
-  if (outcome.kind !== "running") {
-    const notReady = describeAdditionNotReady({
-      outcome,
-      shownName: memberName,
-      targetDir: install.targetDir,
-      secretShown,
-    })
+  if (succeeded) prompts.log(notReady)
+  else prompts.warn(notReady)
 
-    if (succeeded) prompts.log(notReady)
-    else prompts.warn(notReady)
-  }
   if (secretShown) showMemberSecret({ memberName, secret, install }, prompts)
-  else if (outcome.kind === "running") {
-    copyNewMemberSecret({ memberName, secret, install, flags }, deps)
-  }
   if (!succeeded) return 1
   prompts.outro("Member added.")
   return 0
@@ -458,10 +431,10 @@ const addMemberWithoutDocker = (
 
   if (!changeWritten) return 1
   prompts.warn(
-    describeAdditionWithoutDocker({
+    describeAdditionNotReady({
+      cause: { kind: "docker-unavailable", daemonStatus: install.daemonStatus },
       shownName: memberName,
       targetDir: install.targetDir,
-      daemonStatus: install.daemonStatus,
       secretShown: Boolean(flags.show),
     }),
   )
@@ -473,8 +446,8 @@ const addMemberWithoutDocker = (
 
 /**
  * `member add` on a CLI install: writes the entry and re-creates a running
- * container so the server reads it. A stopped container is left alone, with a
- * warning that Docker would resume it with the old settings.
+ * container so the server reads it. A stopped container is left alone, and the
+ * owner gets the command that starts it from the new .env.
  */
 const addMemberToCliInstall = async (
   params: { memberName: string; install: CliInstall; flags: MemberAddFlags },
@@ -627,7 +600,14 @@ const removeMemberFromCliInstall = async (
     targetDir: install.targetDir,
     mode: install.mode,
   })
-  return finishMemberChange({ outcome, outcomeMessage, successOutro: "Member removed." }, prompts)
+
+  if (!memberOutcomeSucceeded(outcome)) {
+    prompts.warn(outcomeMessage)
+    return 1
+  }
+  prompts.log(outcomeMessage)
+  prompts.outro("Member removed.")
+  return 0
 }
 
 /**
@@ -744,10 +724,7 @@ export const runMemberGetSecret = async (
   }
   const { memberSecrets } = memberSecretsRead
   const shownName = showMemberName(memberName)
-  // A name with an invisible character can be typed only as it is shown.
-  const member = memberSecrets.find((entry) => {
-    return entry.name === memberName || showMemberName(entry.name) === memberName
-  })
+  const member = memberSecrets.find((entry) => entry.name === memberName)
 
   if (!member) {
     if (holdsUnreadMemberLine(envContent)) prompts.warn(describeUnreadMemberLine(targetDir))
@@ -762,6 +739,7 @@ export const runMemberGetSecret = async (
   }
   if (flags.show) {
     showMemberSecret({ memberName, secret: member.secret, install: initialized }, prompts)
+    prompts.log(MEMBER_SECRET_NEEDS_SERVER)
     prompts.outro("Done.")
     return 0
   }
@@ -775,6 +753,7 @@ export const runMemberGetSecret = async (
     return 1
   }
   prompts.success(describeMemberSecretCopied({ shownName, mcpUrl, targetDir }))
+  prompts.log(MEMBER_SECRET_NEEDS_SERVER)
   warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
   prompts.outro("Done.")
   return 0

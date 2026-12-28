@@ -390,12 +390,12 @@ const handOverAuthToken = (
     case "running":
       return authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
     case "not-started":
-      return "not-running"
+      return "not-started"
     case "setup":
     case "starting":
     case "restarting":
     case "refused":
-      return secretCopy.leaveClipboardAlone(deps.clipboard)
+      return secretCopy.chooseUncopiedOutcome(deps.clipboard)
   }
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  describeAdditionWithoutDocker,
+  describeAdditionNotReady,
   describeComposeFormRefusal,
   describeComposeMemberRemoval,
   describeMemberAlreadyListed,
@@ -116,7 +116,7 @@ describe("describeComposeFormRefusal", () => {
   })
 })
 
-describe("describeAdditionWithoutDocker", () => {
+describe("describeAdditionNotReady", () => {
   it.each([
     {
       label: "a runtime refusing this user",
@@ -130,16 +130,17 @@ describe("describeAdditionWithoutDocker", () => {
     },
   ])("names $label as what kept the CLI from checking the server", ({ daemonStatus, status }) => {
     expect(
-      describeAdditionWithoutDocker({
+      describeAdditionNotReady({
+        cause: { kind: "docker-unavailable", daemonStatus },
         shownName: "alex",
         targetDir: "/srv/vault-cortex",
-        daemonStatus,
         secretShown: false,
       }),
     ).toBe(
       `alex is saved. Nothing copied: ${status}.\n` +
-        "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d), then copy alex's secret:\n" +
+        "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d):\n" +
         "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
+        "Then copy alex's secret:\n" +
         "  npx vault-cortex@latest member get-secret 'alex' --dir '/srv/vault-cortex'",
     )
   })

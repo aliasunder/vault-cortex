@@ -173,9 +173,7 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
-  | "get-sync-token --show"
   | "get-auth-token"
-  | "get-auth-token --show"
   | `member add ${string}`
   | `member remove ${string}`
   | `member get-secret ${string}`
@@ -482,7 +480,7 @@ const COMPOSE_TO_CLI_GUIDE_URL =
   "https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
 
 /** Said beside a docker compose command, because one run without the project's own files and options acts on another project. */
-const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
+export const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
 
 /**
  * The refusal of a command on an install Docker Compose runs:
@@ -780,9 +778,9 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${publicUrlToOrigin(publicUrl)}/mcp`
 }
 
-/** A secret's label at the start of a sentence. A label that opens with a member's name keeps the name as typed. */
+/** A secret's label at the start of a sentence. A label that opens with a member's name keeps the name as typed, even "your mom". */
 const startSentenceWith = (secretLabel: string): string => {
-  return secretLabel.replace(/^your /, "Your ")
+  return secretLabel.replace(/^your (auth|Sync) token$/, "Your $1 token")
 }
 
 /** The first line of every text that says a secret was copied. */
@@ -804,20 +802,21 @@ export const SHOW_NEEDS_TERMINAL =
 export type SecretCopyOutcome = "copied" | "not-copied" | "no-clipboard" | "not-a-terminal"
 
 /** Says that a secret was not copied, then gives the command that gets it. */
-export const describeSecretNotCopied = (
-  params:
-    | { outcome: "not-copied" | "not-a-terminal"; secretLabel: string; copyCommand: string }
-    | { outcome: "no-clipboard"; secretLabel: string; showCommand: string },
-): string => {
-  const { secretLabel } = params
+export const describeSecretNotCopied = (params: {
+  outcome: Exclude<SecretCopyOutcome, "copied">
+  secretLabel: string
+  /** The command that copies the secret, or shows it with --show added. */
+  copyCommand: string
+}): string => {
+  const { outcome, secretLabel, copyCommand } = params
 
-  switch (params.outcome) {
+  switch (outcome) {
     case "not-copied":
-      return `Nothing copied. To copy ${secretLabel}:\n  ${params.copyCommand}`
+      return `Nothing copied. To copy ${secretLabel}:\n  ${copyCommand}`
     case "not-a-terminal":
-      return `Nothing copied: not a terminal. To copy ${secretLabel}:\n  ${params.copyCommand}`
+      return `Nothing copied: not a terminal. To copy ${secretLabel}:\n  ${copyCommand}`
     case "no-clipboard":
-      return `Nothing copied: no clipboard here. To see ${secretLabel}, run this in your own terminal:\n  ${params.showCommand}`
+      return `Nothing copied: no clipboard here. To see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
   }
 }
 
@@ -831,15 +830,16 @@ export const AUTH_TOKEN_LABEL = "your auth token"
 /**
  * What a command that starts the server did with the auth token: how its copy
  * ended, or why it didn't try:
- * - "not-running": the server has to be started first;
+ * - "not-started": init did not start the server, though an older one may run;
  * - "members-listed": the owner may be about to send a member's secret.
  */
-export type AuthTokenHandOver = SecretCopyOutcome | "not-running" | "members-listed"
+export type AuthTokenHandOver = SecretCopyOutcome | "not-started" | "members-listed"
 
 /**
- * One line on what happened to the auth token, then the command for the user's
- * next step. Every command that starts the server ends with it, so the user
- * never has to guess what their clipboard holds.
+ * What happened to the auth token, then the command for the user's next step.
+ * init always prints it, and start, restart, upgrade and configure print it
+ * once the server is up, so the user never has to guess what their clipboard
+ * holds.
  */
 export const describeAuthTokenHandOver = (params: {
   handOver: AuthTokenHandOver
@@ -854,20 +854,15 @@ export const describeAuthTokenHandOver = (params: {
       return `${describeSecretCopied(secretLabel)}\nPaste it on the consent page when you connect an app. To copy it again:\n  ${copyCommand}`
     case "not-copied":
     case "not-a-terminal":
-      return describeSecretNotCopied({ outcome: handOver, secretLabel, copyCommand })
     case "no-clipboard":
-      return describeSecretNotCopied({
-        outcome: handOver,
-        secretLabel,
-        showCommand: vaultCortexCommand("get-auth-token --show", targetDir),
-      })
+      return describeSecretNotCopied({ outcome: handOver, secretLabel, copyCommand })
     case "members-listed":
       return (
         `${describeSecretNotCopied({ outcome: "not-copied", secretLabel, copyCommand })}\n` +
         `To copy a member's secret:\n  ${vaultCortexCommand("member get-secret <name>", targetDir)}`
       )
-    case "not-running":
-      return `Nothing copied: the server isn't running. To start it:\n  ${vaultCortexCommand("start", targetDir)}`
+    case "not-started":
+      return `Nothing copied: the server wasn't started. To start it:\n  ${vaultCortexCommand("start", targetDir)}`
   }
 }
 

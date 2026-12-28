@@ -1,3 +1,4 @@
+import type { Clipboard } from "../adapters/clipboard.js"
 import {
   type ContainerState,
   type DockerRunner,
@@ -40,6 +41,7 @@ import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from
 import { authTokenHandOver } from "./auth-token-hand-over.js"
 import type { Deployment } from "./deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
+import { secretCopy } from "./secret-copy.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
 
@@ -500,8 +502,8 @@ const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
  * process exit code:
  * - running: the server's address, completionWhenRunning's log, what happened to
  *   the auth token, then the outro; 0;
- * - setup: the sign-in steps, how to get the auth token, and a setup outro; 0, since the next step is the
- *   user's sign-in, not a fix;
+ * - setup: the sign-in steps, how to get the auth token, and a setup outro; 0,
+ *   since the next step is the user's sign-in, not a fix;
  * - any other outcome: only what the start sequence printed; 1.
  * Callers own any image-pull step.
  */
@@ -512,10 +514,10 @@ const recreate = async (
     /** Runs once the server is up. Without it, the auth token is not copied. */
     handOverAuthToken?: () => AuthTokenHandOver
   },
-  deps: ContainerStartDeps,
+  deps: ContainerStartDeps & { clipboard: Clipboard },
 ): Promise<number> => {
   const { deployment, completionWhenRunning, handOverAuthToken } = params
-  const { prompts } = deps
+  const { prompts, clipboard } = deps
   const { mode, publicUrl, targetDir } = deployment
   const manager = resolveStartableManager(deployment, deps)
 
@@ -525,7 +527,7 @@ const recreate = async (
 
   switch (startStatus) {
     case "running": {
-      const handOver = handOverAuthToken?.() ?? "not-copied"
+      const handOver = handOverAuthToken?.() ?? secretCopy.chooseUncopiedOutcome(clipboard)
       prompts.log(`MCP address: ${mcpUrlFor({ mode, publicUrl })}`)
       prompts.log(completionWhenRunning.log)
       authTokenHandOver.print({ handOver, targetDir }, prompts)
@@ -535,7 +537,10 @@ const recreate = async (
     case "setup":
       prompts.warn(buildSetupModeMessage({ publicUrl, targetDir }))
       // The sign-in page asks for the token too.
-      authTokenHandOver.print({ handOver: "not-copied", targetDir }, prompts)
+      authTokenHandOver.print(
+        { handOver: secretCopy.chooseUncopiedOutcome(clipboard), targetDir },
+        prompts,
+      )
       prompts.outro(SETUP_MODE_OUTRO)
       return 0
     case "restarting":

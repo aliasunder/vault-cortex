@@ -119,23 +119,33 @@ describe("run", () => {
     },
   )
 
-  it("gives each get command the clipboard and tells it that stdout is a terminal", async () => {
-    await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], true)
-    await runCliWithStdout(["get-sync-token"], true)
-    await runCliWithStdout(["member", "get-secret", "alex", "--dir", "/srv/vc"], true)
+  it.each([
+    { label: "a terminal", isTTY: true, outputIsTerminal: true },
+    {
+      label: "a pipe or a file (isTTY undefined), where --show must be refused",
+      isTTY: undefined,
+      outputIsTerminal: false,
+    },
+  ])(
+    "gives each get command the clipboard and tells it that stdout is $label",
+    async (stdoutCase) => {
+      await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], stdoutCase.isTTY)
+      await runCliWithStdout(["get-sync-token"], stdoutCase.isTTY)
+      await runCliWithStdout(["member", "get-secret", "alex", "--dir", "/srv/vc"], stdoutCase.isTTY)
 
-    const deps = {
-      prompts: expect.any(Object),
-      docker: expect.any(Object),
-      fetchFn: fetch,
-      clipboard: clipboardShape,
-      outputIsTerminal: true,
-    }
-    expect(runGetAuthToken).toHaveBeenCalledTimes(1)
-    expect(runGetAuthToken).toHaveBeenCalledWith({ dir: "/srv/vc" }, deps)
-    expect(runGetSyncToken).toHaveBeenCalledTimes(1)
-    expect(runGetSyncToken).toHaveBeenCalledWith({}, deps)
-    expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
-    expect(runMemberGetSecret).toHaveBeenCalledWith("alex", { dir: "/srv/vc" }, deps)
-  })
+      const deps = {
+        prompts: expect.any(Object),
+        docker: expect.any(Object),
+        fetchFn: fetch,
+        clipboard: clipboardShape,
+        outputIsTerminal: stdoutCase.outputIsTerminal,
+      }
+      expect(runGetAuthToken).toHaveBeenCalledTimes(1)
+      expect(runGetAuthToken).toHaveBeenCalledWith({ dir: "/srv/vc" }, deps)
+      expect(runGetSyncToken).toHaveBeenCalledTimes(1)
+      expect(runGetSyncToken).toHaveBeenCalledWith({}, deps)
+      expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
+      expect(runMemberGetSecret).toHaveBeenCalledWith("alex", { dir: "/srv/vc" }, deps)
+    },
+  )
 })

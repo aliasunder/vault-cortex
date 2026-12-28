@@ -74,7 +74,7 @@ describe("init local", () => {
     expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
     const token = readAuthToken(configDir)
     expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(result.transcript).toContain("Nothing copied: the server isn't running. To start it:")
+    expect(result.transcript).toContain("Nothing copied: the server wasn't started. To start it:")
     expect(result.transcript).not.toContain(token)
   })
 
@@ -560,7 +560,7 @@ describe("get-auth-token", () => {
 
     expect(result.exitCode).toBe(1)
     expect(result.transcript).toContain("Nothing copied: no clipboard here.")
-    expect(result.transcript).toContain("get-auth-token --show")
+    expect(result.transcript).toContain(`get-auth-token --dir '${configDir}' --show`)
     expect(result.transcript).not.toContain("test-token")
 
     const shownResult = await drivePty({
@@ -720,6 +720,27 @@ describe("member secrets", () => {
       expect(got.transcript).not.toContain(secret)
     },
   )
+})
+
+describe("member add on a Docker Compose install", () => {
+  it("asks before it shows the entry when no clipboard program is found, and saves nothing", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir, authToken: "f".repeat(64) })
+    writeFileSync(join(configDir, "compose.yaml"), "services: {}\n")
+    const envContent = readFileSync(join(configDir, ".env"), "utf8")
+    const question = "No clipboard here. Show alex's entry on this screen?"
+
+    const result = await drivePty({
+      args: ["member", "add", "alex", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [{ match: question, send: "y", label: "show → yes" }],
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toMatch(/Nothing copied\. alex's entry:\s+alex:[0-9a-f]{64}\s/)
+    expect(readFileSync(join(configDir, ".env"), "utf8")).toBe(envContent)
+  })
 })
 
 describe("non-interactive commands", () => {

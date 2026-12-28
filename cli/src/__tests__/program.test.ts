@@ -250,6 +250,30 @@ describe("buildProgram --dir help", () => {
   })
 })
 
+describe("buildProgram --show and --no-clipboard", () => {
+  it.each([
+    {
+      flag: "--show",
+      takenBy: ["init", "member add", "member get-secret", "get-sync-token", "get-auth-token"],
+    },
+    { flag: "--no-clipboard", takenBy: ["init", "start", "member add"] },
+  ])("only the commands that act on $flag take it", ({ flag, takenBy }) => {
+    const { program } = buildCapturingProgram()
+    const commandsByPath = program.commands.flatMap((command) => [
+      { path: command.name(), command },
+      ...command.commands.map((subcommand) => ({
+        path: `${command.name()} ${subcommand.name()}`,
+        command: subcommand,
+      })),
+    ])
+    const pathsWithFlag = commandsByPath
+      .filter(({ command }) => command.options.some((option) => option.long === flag))
+      .map(({ path }) => path)
+
+    expect(pathsWithFlag).toEqual(takenBy)
+  })
+})
+
 describe("buildProgram init", () => {
   it("passes all init flags through to runInit", async () => {
     const { program, initCalls } = buildCapturingProgram()
