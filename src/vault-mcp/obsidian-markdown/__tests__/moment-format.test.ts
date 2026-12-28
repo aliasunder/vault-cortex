@@ -327,6 +327,7 @@ describe("usesOnlyIsoWeeks", () => {
     { format: "gggg-[W]ww", expected: false },
     { format: "gggg-[W]WW", expected: false },
     { format: "YYYY-[Week]", expected: false },
+    { format: String.raw`YYYY-MM-DD \W`, expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
     expect(usesOnlyIsoWeeks(format)).toBe(expected)
   })
@@ -338,6 +339,7 @@ describe("repeatsNamesAtYearEnd", () => {
     { format: "yyyy-[W]ww", expected: true },
     { format: "YYYY-[Monday]-[W]WW", expected: true },
     { format: "YYYY-[W]ww-ddd", expected: true },
+    { format: String.raw`YYYY-\M-[W]ww`, expected: true },
     { format: "YYYY-MM-[w]ww", expected: false },
     { format: "YYYY-DDDD-[w]ww", expected: false },
     { format: "YYYY-[Q]Q-[W]ww", expected: false },

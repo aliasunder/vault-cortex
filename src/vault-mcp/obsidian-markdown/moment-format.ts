@@ -219,28 +219,33 @@ const findFileNameFormat = (momentFormat: string): string => {
   return literalEndsAtSlash ? fileNameFormat.slice(1) : `[${fileNameFormat}`
 }
 
-/** The format without its [literal] parts. "|" is no Moment token, so tokens on
- *  either side of a literal stay apart. */
-const cutLiterals = (momentFormat: string): string => momentFormat.replace(MOMENT_ESCAPE_RE, "|")
+/** The tokens of a format, without the text between them. */
+const listTokens = (momentFormat: string): string[] => {
+  return splitFormat(momentFormat).flatMap((part) => (part.kind === "token" ? [part.token] : []))
+}
 
 /** Whether the format numbers weeks by ISO 8601 alone: with `W` or `G` tokens,
  *  and without the `w` and `g` tokens that follow the week rule. */
 export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
-  const formatOutsideLiterals = cutLiterals(momentFormat)
-  return /[WG]/.test(formatOutsideLiterals) && !/[wg]/.test(formatOutsideLiterals)
+  const tokens = listTokens(momentFormat)
+  const hasIsoWeek = tokens.some((token) => /^[WG]/.test(token))
+  const hasRuleWeek = tokens.some((token) => /^[wg]/.test(token))
+  return hasIsoWeek && !hasRuleWeek
 }
 
 /** Whether the format can give the last days of a year the name of its first week.
  *  In US weeks, `YYYY-[W]ww` gives both January 1 and December 31, 2026 the name
  *  `2026-W01`.
  *  - A month, a day of the month or year, a quarter or the week's own year (`gggg`)
- *    tells the two apart, and so does a localized token such as `L`. A weekday does
- *    not: `YYYY-[W]ww-ddd` gives both days `2026-W01-Thu`.
+ *    tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives both days
+ *    `2026-W01-Thu`.
  *  - A format without a year counts as false, because its names repeat every year,
  *    whichever day names the note. */
 export const repeatsNamesAtYearEnd = (momentFormat: string): boolean => {
-  const formatOutsideLiterals = cutLiterals(momentFormat)
-  return /y/i.test(formatOutsideLiterals) && !/[MDLlQgG]/.test(formatOutsideLiterals)
+  const tokens = listTokens(momentFormat)
+  const hasYear = tokens.some((token) => /^y/i.test(token))
+  const tellsDaysApart = tokens.some((token) => /^[MDQgG]/.test(token))
+  return hasYear && !tellsDaysApart
 }
 
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a
@@ -250,7 +255,8 @@ export const repeatsNamesAtYearEnd = (momentFormat: string): boolean => {
  *  `ll` is not counted, so a link to a day not yet written in such a format
  *  counts as broken. */
 const namesCompleteDate = (momentFormat: string): boolean => {
-  const formatOutsideLiterals = cutLiterals(momentFormat)
+  // "|" is no Moment token, so tokens on either side of a literal stay apart
+  const formatOutsideLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, "|")
   // Moment writes the same year for "yyyy" as for "YYYY"
   const hasYear = /y/i.test(formatOutsideLiterals)
   const hasMonth = /M/.test(formatOutsideLiterals)
