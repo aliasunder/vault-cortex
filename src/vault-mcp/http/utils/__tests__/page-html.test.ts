@@ -94,6 +94,11 @@ const TAG_WITH_CODE_PATTERN = /<[^>]*\s(?:on[a-z]+|style)\s*=[^>]*>/gi
 const LOADED_FILE_PATTERN =
   /<(?:audio|embed|iframe|img|link|object|source|track|video)\b[^>]*>|\burl\(|@import\b/g
 
+const PAGES_WITH_A_PLACEHOLDER = EVERY_PAGE.filter(({ html }) => html.includes(' placeholder="'))
+
+/** Matches the style rule for a field's placeholder, capturing its colour and opacity. */
+const PLACEHOLDER_RULE_PATTERN = /input::placeholder\{color:([^;]+);opacity:([^;}]+)/
+
 describe("every page", () => {
   it.each(EVERY_PAGE)("allows exactly the script and the style it holds: $label", ({ html }) => {
     expect(readPolicy(html)).toBe(htmlToExpectedPolicy(html))
@@ -114,6 +119,13 @@ describe("every page", () => {
     const [script = ""] = readCodeBlocks(page.html, "script")
 
     expect(script.includes(SHOW_TOKEN_SCRIPT)).toBe(page.html.includes('class="reveal"'))
+  })
+
+  // Chrome's own placeholder grey is hard to read on the dark field.
+  it.each(PAGES_WITH_A_PLACEHOLDER)("shows a placeholder in a readable grey: $label", (page) => {
+    const [, color, opacity] = PLACEHOLDER_RULE_PATTERN.exec(page.html) ?? []
+
+    expect({ color, opacity }).toEqual({ color: "#a1a1aa", opacity: "1" })
   })
 
   // The policy allows whatever a page's script and style hold, so a value written into
