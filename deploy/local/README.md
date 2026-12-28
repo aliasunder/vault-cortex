@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -536,6 +536,24 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Point the server at one folder
+
+Set `VAULT_PATH` in `.env` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, then [re-create the container](#restart),
+and the agent can't read, search or change anything outside it. With
+`docker run`, put the folder after `source=` in the command instead.
+
+- **Links:** a move or rename doesn't update links in notes outside the folder,
+  or links written from the top of your vault, such as `[[Work/Plan]]`.
+- **Daily notes:** the server can't read Obsidian's settings from inside the
+  folder. If your daily notes are in it, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
+  not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
+  `YYYY-MM-DD`.
+- **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
+  `.trash` inside the folder and is removed after 30 days. To keep it, set
+  [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
+
 ## Deleting notes and files
 
 Deletes honor the "Deleted files" setting in Obsidian (Settings → Files and
@@ -567,11 +585,12 @@ there is nothing to set up; a change in Obsidian applies on the next call. When
 for new notes**. Daily notes kept there or in the vault root are not protected
 by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
-for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
-wins over `daily-notes.json`.
+If you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
+(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
+(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
+both in `.env`; a set value wins over `daily-notes.json`.
 
 `vault_get_daily_note` returns an error when the date format uses one of the
 unsupported tokens below. Change the format in Obsidian to one without them. If
