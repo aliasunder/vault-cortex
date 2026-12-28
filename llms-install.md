@@ -122,14 +122,15 @@ the [Render guide](./deploy/render/README.md) in this order:
 1. **Prerequisites,** once the user agrees to the cost. On Railway, the paid plan
    has to be active before the deploy.
 2. **Deploy.** Give the user the button's link and explain each field of the form.
-   They need the vault's exact name from Obsidian, and leave `OBSIDIAN_AUTH_TOKEN`
-   empty, so that step 4 applies before the vault is downloaded.
+   They need the vault's exact name from Obsidian. They leave `OBSIDIAN_AUTH_TOKEN`
+   empty, because they sign in on the setup page in step 5.
 3. **Your URL and token.** Ask the user for the address. They copy the token and
    keep it to themselves, because the setup page and each app ask for it.
-4. **Reading only, or no memory folder?** The user sets `READONLY_MODE` to `true` or
-   `MEMORY_ENABLED` to `false` on the page that holds the token. On Railway they
-   then apply the staged change. They wait for the new deploy.
-5. **Sign in to Obsidian Sync,** on the server's own page.
+4. **Reading only, or no memory folder?** Set this before step 5, which downloads the
+   vault. The user sets `READONLY_MODE` to `true` or `MEMORY_ENABLED` to `false` on the
+   page that holds the token. On Railway they then apply the staged change. They wait
+   for the new deploy.
+5. **Sign in to Obsidian Sync** on the setup page, `https://<host>/setup`.
 6. **Check it:** `curl https://<host>/healthz` answers `{"ok":true}` once the
    vault is downloaded, which can take several minutes. An answer with
    `"mode":"setup"` means the sign-in in step 5 is still to do. The address for
