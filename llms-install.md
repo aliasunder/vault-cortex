@@ -54,7 +54,8 @@ Ask only what you can't find out yourself, and say why you ask.
    internet, even when the user opens claude.ai on this computer.
 2. **Do you have Obsidian Sync?** Ask this only when an app is on claude.ai, a phone or
    a computer outside the home. For those apps, the server usually runs on another
-   machine, which gets the vault through Obsidian Sync.
+   machine, which gets the vault through Obsidian Sync. If they don't have it, ask
+   whether the computer with the vault can stay on.
 3. **Do you have a server of your own, or should a hosting service run Vault Cortex?**
    Ask this only when the answer to question 2 is yes.
 4. **May the apps change your notes, or only read them?** By default they can change
@@ -66,13 +67,13 @@ Ask only what you can't find out yourself, and say why you ask.
 
 ## 2. Choose
 
-| Where the apps are                                                | Obsidian Sync      | Setup                                                                                                                                                                                                                                           |
-| ----------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Only on this computer, such as Claude Code or Cursor              | Not needed         | [This computer](#3-this-computer)                                                                                                                                                                                                               |
-| On this computer and on others in the same home                   | Not needed         | [This computer](#3-this-computer), if it holds the vault and stays on. If another computer does, the user starts you there. Apps on the other computers then change that one vault over the home network                                        |
-| claude.ai, a phone or computers elsewhere; the user has no server | They have it       | [One click on Railway or Render](#4-one-click-on-railway-or-render). Apps on this computer can use it too                                                                                                                                       |
-| claude.ai, a phone or computers elsewhere; the user has a server  | They have it       | [Their own server](#5-their-own-server). Apps on this computer can use it too                                                                                                                                                                   |
-| claude.ai, a phone or computers elsewhere                         | They don't have it | The user picks one of two: get [Obsidian Sync](https://obsidian.md/sync) and take one of the two rows above, or use [this computer](#3-this-computer) with an `https` address. The second can be free, and works only while this computer is on |
+| Where the apps are                                                | Obsidian Sync      | Setup                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Only on this computer, such as Claude Code or Cursor              | Not needed         | [This computer](#3-this-computer)                                                                                                                                                                                                                                                                                            |
+| On this computer and on others in the same home                   | Not needed         | [This computer](#3-this-computer), if it holds the vault. If another computer does, the user starts you there. Apps on the other computers then change that one vault, while the computer that holds it is awake                                                                                                             |
+| claude.ai, a phone or computers elsewhere; the user has no server | They have it       | [One click on Railway or Render](#4-one-click-on-railway-or-render). Apps on this computer can use it too                                                                                                                                                                                                                    |
+| claude.ai, a phone or computers elsewhere; the user has a server  | They have it       | [Their own server](#5-their-own-server). Apps on this computer can use it too                                                                                                                                                                                                                                                |
+| claude.ai, a phone or computers elsewhere                         | They don't have it | The user picks one of two: get [Obsidian Sync](https://obsidian.md/sync) and take one of the two rows above, or use [this computer](#3-this-computer) with an `https` address. The second is free with Tailscale Funnel. It works only while this computer is awake, and the apps see the notes as they are on this computer |
 
 Before the user picks a setup with Obsidian Sync, tell them what each setup costs and
 which account it needs. The table under
@@ -209,9 +210,9 @@ guide instead, in this order:
    They also set `READONLY_MODE=true` if the apps only read, `MEMORY_ENABLED=false` for
    no memory folder, and `WINDOWS_MODE=true` on Windows. Ask them to read these settings
    to you, all but the token.
-4. The user runs `docker compose up -d` in that folder. `<address>` is
-   `http://localhost:8000/mcp`, or has their own port. Check the server as in step 6
-   above.
+4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
+   `<address>` is `http://localhost:8000/mcp`, or has their own port. Check the server
+   as in step 6 above.
 
 Where step 7 or 8 above uses the settings command or `restart`, the user edits `.env`
 and runs `docker compose up -d` again instead. In section 6, they copy the token from
@@ -257,9 +258,11 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 [remote guide](./deploy/remote/README.md):
 
 1. **Prerequisites.** The command in step 3 also needs Node.js 22.12 or newer. To get
-   it, read the part **Don't have Node.js installed?** under **Setup**. Then run
-   `npx vault-cortex@latest list`. If it shows an install, ask the user whose it is and
-   which vault it serves:
+   it, read the part **Don't have Node.js installed?** under **Setup**, or
+   [Node.js](https://nodejs.org/en/download) for another system. Then
+   `npx vault-cortex@latest list` shows the installs on the server. If you can't run it,
+   ask the user to read you its rows, which hold no secret. If there is an install, ask
+   whose it is and which vault it serves:
    - The user's own, for this vault: use it. If a setting doesn't match the answers, the
      user changes it with `npx vault-cortex@latest configure --dir "<its folder>"`. Ask
      the user for its `https` address:
@@ -271,7 +274,8 @@ command to the user. Steps 1 to 3 carry the names of sections in the
      step 2. In step 3, `init` asks for a new name and for that port.
 2. **HTTPS access.** The user picks one of these options and sets it up for port 8000:
    - With a domain: a Cloudflare Tunnel or a reverse proxy.
-   - Without a domain: Tailscale Funnel, as in section 3, step 7.
+   - Without a domain: Tailscale Funnel. Section 3, step 7 says how, and the user does
+     it on the server.
 
    Skip the other options under **HTTPS access** in the remote guide, because they leave
    port 8000 open to the internet. If that section tells the user to change `.env`,
@@ -311,10 +315,10 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    - After Railway or Render, the user has it already.
    - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
      `MCP_AUTH_TOKEN=`.
-   - For an install on this computer, you can offer to put the token on the user's
-     clipboard with the command below. It prints nothing. Its last word is `pbcopy`, for
-     macOS. Put `clip` there on Windows, and `wl-copy` or `xclip -selection clipboard`
-     on Linux.
+   - For an install on this computer, if it has Node.js, you can offer to put the token
+     on the user's clipboard with the command below. It prints nothing. Its last word is
+     `pbcopy`, for macOS. Put `clip` there on Windows, and `wl-copy` or
+     `xclip -selection clipboard` on Linux.
 
    ```bash
    node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
@@ -323,15 +327,18 @@ command to the user. Steps 1 to 3 carry the names of sections in the
 2. **Add the server to each app,** one app after the other. When the user signs in from
    the app, the server's consent page opens in their browser. There they paste the token
    and approve.
-   - `<name>` is `vault-cortex`. If an app already has a server with that name at
-     `<address>`, that app is done. If it has that name at another address, use another
-     name, because an app such as Codex replaces the old server without a warning.
+   - `<name>` is `vault-cortex`. First look at the servers that the app has, with a
+     command such as `claude mcp list` or `codex mcp list`. If one has that name at
+     `<address>`, keep it, and go on to the next app. If it has that name at another
+     address, use another name, because an app such as Codex replaces the old server
+     without a warning.
    - An app's settings file can hold keys for other servers, so never print the file.
      Change it with a script that prints only the names and addresses of its servers and
      keeps every other entry.
    - For an app on another computer, the user does what both columns of the table say,
      on that computer. If `<address>` starts with `http:`, the app can't use the consent
-     page. The user then adds the token as a header, `Authorization: Bearer <token>`.
+     page. The user then skips the sign-in and adds the token as a header,
+     `Authorization: Bearer <token>`.
      [Other computers on your network](./deploy/local/README.md#other-computers-on-your-network)
      shows how for Claude Code and Claude Desktop. For another app, look up how it takes
      a header.
@@ -340,7 +347,7 @@ command to the user. Steps 1 to 3 carry the names of sections in the
    | App                                                                                                                | You                                                                                                                                                                                                                              | The user                                                                                                                                                                           |
    | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
    | Claude Code                                                                                                        | `claude mcp add --scope user --transport http <name> <address>`                                                                                                                                                                  | Runs `claude mcp login <name>` in their own terminal, or `/mcp` in a new session                                                                                                   |
-   | Codex                                                                                                              | `codex mcp add <name> --url <address>`, which waits until the user has approved                                                                                                                                                  | Approves                                                                                                                                                                           |
+   | Codex                                                                                                              | `codex mcp add <name> --url <address>`, in the background, because it waits until the user has approved                                                                                                                          | Approves                                                                                                                                                                           |
    | OpenCode                                                                                                           | `opencode mcp add --global --url <address> <name>`                                                                                                                                                                               | Runs `opencode mcp auth <name>` in their own terminal                                                                                                                              |
    | Cursor                                                                                                             | Add `"<name>": { "url": "<address>" }` under `mcpServers` in `~/.cursor/mcp.json`                                                                                                                                                | Signs in from Cursor's MCP settings                                                                                                                                                |
    | Cline                                                                                                              | Add `"<name>": { "type": "streamableHttp", "url": "<address>" }` under `mcpServers` in Cline's MCP settings file. The user clicks **Configure MCP Servers** and tells you its path                                               | Clicks **Authenticate**                                                                                                                                                            |
