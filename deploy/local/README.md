@@ -538,10 +538,10 @@ or another setting has already hidden.
 
 ## Point the server at one folder
 
-Set `VAULT_PATH` to one folder of your vault, such as
-`/Users/you/Documents/MyVault/Work`, and the agent can't read, search or change
-anything outside it. With `docker run`, put the folder after `source=` in the
-command instead.
+Set `VAULT_PATH` in `.env` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, then [re-create the container](#restart),
+and the agent can't read, search or change anything outside it. With
+`docker run`, put the folder after `source=` in the command instead.
 
 - **Links:** a move or rename doesn't update links in notes outside the folder,
   or links written from the top of your vault, such as `[[Work/Plan]]`.
