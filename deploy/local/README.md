@@ -548,18 +548,11 @@ folder has no `.obsidian` folder; choose to use it anyway.
 
 The server no longer sees the rest of your vault, so three things change:
 
-- **Links:** a link counts as broken when its note is outside the folder, or
-  when it is written from the top of your vault, such as `[[Work/Plan]]` with the
-  server pointed at `Work`. When the agent moves or renames a note, those links
-  keep its old path, and so do the links in notes outside the folder.
-- **Obsidian's settings:** the server can't read them, so it uses its defaults.
-  - If your daily notes are in the folder, set `DAILY_NOTES_FOLDER`, as a path
-    inside it, and `DAILY_NOTES_FORMAT` (see [Daily notes](#daily-notes)).
-  - A note the agent deletes goes to a `.trash` folder inside the folder for 30
-    days, whatever Obsidian is set to (see
-    [Deleting notes and files](#deleting-notes-and-files)).
-- **Memory:** the server creates the memory folder inside the folder. To
-  prevent that, turn memory off (see [Memory](#memory)).
+- **Links:** a link to a note outside the folder counts as broken, and so does
+  one written from the top of your vault, such as `[[Work/Plan]]`.
+- **Obsidian's settings:** the server can't read them. For daily notes in the
+  folder, set `DAILY_NOTES_FOLDER` (see [Daily notes](#daily-notes)).
+- **Memory:** the [memory folder](#memory) is created inside the folder.
 
 ## Deleting notes and files
 
