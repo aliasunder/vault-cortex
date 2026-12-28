@@ -436,6 +436,7 @@ type SecurityHeaders = {
   contentTypeOptions: string | null
   referrerPolicy: string | null
   robotsTag: string | null
+  documentPolicy: string | null
   openerPolicy: string | null
   poweredBy: string | null
 }
@@ -448,6 +449,7 @@ export const readSecurityHeaders = (response: Response): SecurityHeaders => ({
   contentTypeOptions: response.headers.get("x-content-type-options"),
   referrerPolicy: response.headers.get("referrer-policy"),
   robotsTag: response.headers.get("x-robots-tag"),
+  documentPolicy: response.headers.get("document-policy"),
   openerPolicy: response.headers.get("cross-origin-opener-policy"),
   poweredBy: response.headers.get("x-powered-by"),
 })
@@ -460,6 +462,7 @@ export const EXPECTED_SECURITY_HEADERS: SecurityHeaders = {
   contentTypeOptions: "nosniff",
   referrerPolicy: "same-origin",
   robotsTag: "noindex",
+  documentPolicy: "force-load-at-top",
   openerPolicy: null,
   poweredBy: null,
 }

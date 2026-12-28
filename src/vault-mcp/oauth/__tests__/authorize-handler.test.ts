@@ -433,6 +433,10 @@ describe("/authorize redirect addresses", () => {
 })
 
 describe("/authorize consent page", () => {
+  /** Matches the request's number wherever the page writes it: after `Type ` in the caption
+   *  and in the field's `aria-label` and `title`, and in the field's `pattern`. */
+  const SHOWN_NUMBER_PATTERN = /(?<=Type |pattern="\\s\*)\d{4}/g
+
   const GRANT_ROW = '<div class="value">Everything this server\'s tools can do in your vault</div>'
 
   it.each([
@@ -501,6 +505,7 @@ describe("/authorize consent page", () => {
       return (await response.text())
         .replaceAll(client.client_id, "CLIENT_ID")
         .replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
+        .replaceAll(SHOWN_NUMBER_PATTERN, "NUMBER")
     }
 
     const pageWithoutMembers = await renderPage([])

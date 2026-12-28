@@ -11,6 +11,7 @@ const readPage = async (baseUrl: string): Promise<Record<string, unknown>> => {
     contentTypeOptions: response.headers.get("x-content-type-options"),
     referrerPolicy: response.headers.get("referrer-policy"),
     robotsTag: response.headers.get("x-robots-tag"),
+    documentPolicy: response.headers.get("document-policy"),
     openerPolicy: response.headers.get("cross-origin-opener-policy"),
     body: await response.text(),
   }
@@ -27,6 +28,7 @@ describe("securityHeaders", () => {
       contentTypeOptions: "nosniff",
       referrerPolicy: "same-origin",
       robotsTag: "noindex",
+      documentPolicy: "force-load-at-top",
       openerPolicy: null,
       body: "page body",
     })
@@ -44,6 +46,7 @@ describe("ownerPageHeaders", () => {
       contentTypeOptions: "nosniff",
       referrerPolicy: "same-origin",
       robotsTag: "noindex",
+      documentPolicy: "force-load-at-top",
       openerPolicy: "same-origin",
       body: "page body",
     })
