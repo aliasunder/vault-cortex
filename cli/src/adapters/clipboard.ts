@@ -49,9 +49,7 @@ const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
     { usable: Boolean(env.DISPLAY), command: "xclip", args: ["-selection", "clipboard"] },
     { usable: Boolean(env.DISPLAY), command: "xsel", args: ["--clipboard", "--input"] },
   ]
-  return candidates
-    .filter(({ usable, command }) => usable && isOnPath(command, env))
-    .map(({ command, args }) => ({ command, args }))
+  return candidates.filter(({ usable, command }) => usable && isOnPath(command, env))
 }
 
 /**

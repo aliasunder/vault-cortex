@@ -42,7 +42,9 @@ export const runCopyAuthToken = async (
     prompts.error(describeEnvFix({ problem, targetDir }))
     return 1
   }
-  if (!clipboard.write(authToken)) {
+  const copied = clipboard.write(authToken)
+
+  if (!copied) {
     prompts.error(describeAuthTokenNotCopied({ targetDir, platform }))
     return 1
   }

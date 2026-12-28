@@ -743,6 +743,10 @@ export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: st
   )
 }
 
+const publicUrlToOrigin = (publicUrl: string): string => {
+  return URL.parse(publicUrl)?.origin ?? publicUrl
+}
+
 /**
  * The MCP endpoint clients connect to. A local install uses PUBLIC_URL's
  * origin: sign-in works only at PUBLIC_URL, which a kept .env may point at
@@ -752,7 +756,7 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   const { mode, publicUrl } = params
 
   if (mode === "remote") return `${publicUrl}/mcp`
-  return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
+  return `${publicUrlToOrigin(publicUrl)}/mcp`
 }
 
 /**
@@ -840,10 +844,10 @@ const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }):
 // docs link) differ. Sharing these blocks keeps the two messages in lockstep.
 // `mcpUrl` is the full endpoint (`<base>/mcp`); `healthUrl` is `<base>/healthz`.
 
-const connectUrlBlock = (mcpUrl: string, tokenLine: string): string => {
+const connectUrlBlock = (mcpUrl: string, authTokenBlock: string): string => {
   return `Connect your MCP client:
   ${paint("dim", "URL:")}        ${paint("cyan", mcpUrl)}
-  ${tokenLine}`
+  ${authTokenBlock}`
 }
 
 // OAuth connect instruction + the Claude Code walkthrough — shared by every
@@ -944,8 +948,7 @@ export const buildLocalConnectMessage = (params: {
 }): string => {
   const { targetDir, instanceName, authToken, startStatus, publicUrl } = params
 
-  const parsedPublicUrl = URL.parse(publicUrl)
-  const baseUrl = parsedPublicUrl?.origin ?? publicUrl
+  const baseUrl = publicUrlToOrigin(publicUrl)
   const mcpUrl = mcpUrlFor({ mode: "local", publicUrl })
 
   // validatePublicUrl accepts plain http only at localhost, so over http the
@@ -955,7 +958,7 @@ export const buildLocalConnectMessage = (params: {
   // Flush-left on purpose: this is printed as plain text (see paint), so
   // leading whitespace would render as literal indentation.
   const clientCaveat =
-    parsedPublicUrl?.protocol === "https:"
+    URL.parse(publicUrl)?.protocol === "https:"
       ? HTTPS_CLIENTS_CAVEAT
       : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
 and Claude Mobile can't reach a localhost address.
@@ -969,7 +972,7 @@ it with mcp-remote:
 
   const startLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  const tokenLine = tokenBlock({ targetDir, authToken })
+  const authTokenBlock = tokenBlock({ targetDir, authToken })
 
   // Once the server is confirmed up, the smoke test is dropped — the CLI just
   // verified this exact URL, so re-printing it reads as leftover homework.
@@ -989,7 +992,7 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(mcpUrl, tokenLine)}
+${connectUrlBlock(mcpUrl, authTokenBlock)}
 
 ${connectGuidance(mcpUrl, instanceName)}
 
@@ -1029,7 +1032,7 @@ export const buildRemoteConnectMessage = (params: {
     hasObsidianToken,
   })
 
-  const tokenLine = tokenBlock({ targetDir, authToken })
+  const authTokenBlock = tokenBlock({ targetDir, authToken })
   const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
 
   // Over https every client converges — nothing to set up. Over http the Claude
@@ -1056,7 +1059,7 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(mcpUrl, tokenLine)}
+${connectUrlBlock(mcpUrl, authTokenBlock)}
 
 ${connectGuidance(mcpUrl, instanceName)}
 
