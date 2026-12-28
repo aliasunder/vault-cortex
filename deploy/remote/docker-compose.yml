@@ -37,15 +37,17 @@ services:
       SYNC_EXCLUDED_FOLDERS: ${SYNC_EXCLUDED_FOLDERS:-}
       SYNC_FILE_TYPES: ${SYNC_FILE_TYPES:-}
       # Obsidian config-category sync (default: core and community plugin data
-      # plus app, so the vault's daily-notes settings and new-note location
-      # reach the server). "none" disables; the category values are listed in
-      # .env.example.
+      # plus app, so the vault's daily-notes and templates settings and new-note
+      # location reach the server). "none" disables; the category values are
+      # listed in .env.example.
       SYNC_CONFIGS: ${SYNC_CONFIGS:-core-plugin-data,community-plugin-data,app}
       # --- MCP server ---
       PORT: "8000"
       HOST: "0.0.0.0"
       VAULT_PATH: /vault
       INDEX_DB_PATH: /data/index.db
+      # Tells the server's pages which steps to show for changing a setting.
+      INSTALL_METHOD: compose
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
       PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL to your server's public URL}"
       # Consent-page secrets for other people who share this vault, and the property
@@ -55,6 +57,8 @@ services:
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
+      # The page that lists the signed-in apps (see .env.example). "false" turns it off.
+      SIGN_INS_PAGE_ENABLED: ${SIGN_INS_PAGE_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1
       # when a proxy or tunnel that writes X-Forwarded-For sits in front;

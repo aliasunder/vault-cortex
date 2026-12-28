@@ -862,6 +862,75 @@ describe("note already exists", () => {
     })
     expectToolError(result, 'note already exists: "Projects/alpha.md"')
   })
+
+  it("vault_write_note with a template never replaces a note, even with overwrite", async () => {
+    const notePath = join(serverVaultPath, "Projects/alpha.md")
+    const contentBefore = await readFile(notePath, "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: "Projects/alpha.md",
+        template: "Projects/beta.md",
+        body: "",
+        overwrite: true,
+      },
+    })
+
+    expect(result).toEqual(toolErrorResult('[Error]: note already exists: "Projects/alpha.md"'))
+    expect(await readFile(notePath, "utf8")).toBe(contentBefore)
+  })
+})
+
+// ── Template refusals ────────────────────────────────────────
+
+describe("template refusals", () => {
+  it("vault_write_note names the template that does not exist", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "Templates/None.md", body: "" },
+    })
+
+    expect(result).toEqual(toolErrorResult('[Error]: template not found: "Templates/None.md"'))
+  })
+
+  it("vault_write_note names the template that holds a control character", async () => {
+    const templatePath = join(serverVaultPath, "control-template.md")
+    onTestFinished(() => rm(templatePath, { force: true }))
+    await writeFile(templatePath, "a\u0007b\n", "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "control-template.md", body: "" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: template "control-template.md" contains a control character (U+0007 at position 1) — control characters other than tab, LF, and CR are not allowed',
+      ),
+    )
+  })
+
+  it("vault_write_note refuses a template whose properties block is not valid YAML", async () => {
+    const templatePath = join(serverVaultPath, "broken-template.md")
+    onTestFinished(() => rm(templatePath, { force: true }))
+    await writeFile(templatePath, "---\ntitle: <% a %>: <% b %>\n---\n", "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/from-template.md", template: "broken-template.md", body: "" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: template "broken-template.md" cannot start a note: the note would open with a properties block the server cannot keep: properties block is not valid YAML at line 2, column 8: Nested mappings are not allowed in compact mappings. Write the note with body and properties instead, and leave the template as it is.',
+      ),
+    )
+  })
 })
 
 // ── Path is not a file ───────────────────────────────────────
@@ -1843,6 +1912,39 @@ describe("unreadable properties blocks", () => {
       content: [{ type: "text", text: "Wrote Two Spellings.md" }],
     })
     expect(await readFile(fullPath, "utf8")).toBe("---\nTags:\n  - rules\n  - new\n---\nNew body\n")
+  })
+
+  it("refuses tags for a template that spells the key two ways, and the step it names lets the call through", async () => {
+    await plantNote(
+      "Two Spellings Template.md",
+      "---\nTags: [rules]\ntags: [stray]\n---\n# Rules\n",
+    )
+    const newNotePath = join(serverVaultPath, "From Two Spellings.md")
+    onTestFinished(() => rm(newNotePath, { force: true }))
+    const newNote = {
+      path: "From Two Spellings.md",
+      template: "Two Spellings Template.md",
+      body: "",
+    }
+
+    const refused = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { ...newNote, properties: { tags: ["new"] } },
+    })
+
+    expect(refused).toEqual(toolErrorResult(TWO_SPELLINGS_ERROR))
+
+    const repaired = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { ...newNote, properties: { Tags: ["new"], tags: null } },
+    })
+
+    expect(repaired).toEqual({
+      content: [{ type: "text", text: "Wrote From Two Spellings.md" }],
+    })
+    expect(await readFile(newNotePath, "utf8")).toBe("---\nTags:\n  - new\n---\n# Rules\n")
   })
 
   /** The refusal of a write that would leave a single-value block at the top of a note. */

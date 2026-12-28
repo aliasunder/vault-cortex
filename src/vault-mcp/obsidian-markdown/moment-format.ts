@@ -1,125 +1,124 @@
-/** Converts Obsidian's Moment.js date formats to Luxon, and tells whether a note
- *  name is a date as a daily-note format writes it. Obsidian stores daily-note
- *  formats in Moment tokens, and the server renders and parses dates with Luxon. */
+/** Writes dates in Obsidian's date formats, and tells whether a note name is a
+ *  date as a daily-note format writes it. A format is a Moment.js format string,
+ *  so Moment itself writes and reads the dates here. Every other date in the
+ *  server is a Luxon DateTime. */
 
-import { DateTime } from "luxon"
+import { isDeepStrictEqual } from "node:util"
+import type { DateTime } from "luxon"
+import moment from "moment"
 
-/** Moment token → Luxon token pairs, ordered longest-first. */
-const MOMENT_TO_LUXON: ReadonlyArray<readonly [string, string]> = [
-  // 4-char tokens
-  ["YYYY", "yyyy"],
-  ["dddd", "cccc"],
-  ["MMMM", "MMMM"],
-  ["DDDD", "ooo"], // day of year, zero-padded (001–365)
-  // 3-char tokens
-  ["ddd", "ccc"],
-  ["MMM", "MMM"],
-  ["DDD", "o"], // day of year, minimum digits (1–365)
-  // 2-char tokens
-  ["YY", "yy"],
-  ["MM", "MM"],
-  ["DD", "dd"],
-  ["HH", "HH"],
-  ["hh", "hh"],
-  ["mm", "mm"],
-  ["ss", "ss"],
-  // 1-char tokens
-  ["D", "d"], // day of month, no padding (1–31)
-  ["M", "M"], // month number, no padding (1–12) — identity, pinned
-  ["A", "a"],
-]
+/** The tokens that stand for a whole format of the locale, such as `L` for
+ *  `MM/DD/YYYY`. */
+const LOCALIZED_TOKENS = ["LTS", "LT", "L", "LL", "LLL", "LLLL", "l", "ll", "lll", "llll"] as const
 
-/** Matches Moment.js [literal] escape groups — e.g. [Daily Note]. */
-const MOMENT_ESCAPE_RE = /\[([^\]]*)\]/g
-
-/** Matches any known Moment token — alternation order is longest-first
- *  (from MOMENT_TO_LUXON). */
-const MOMENT_TOKEN_RE = new RegExp(
-  MOMENT_TO_LUXON.map(([momentToken]) => momentToken).join("|"),
-  "g",
-)
-
-const MOMENT_TOKEN_MAP = new Map(MOMENT_TO_LUXON)
-
-/** Replaces Moment tokens with their Luxon equivalents in a single pass. */
-const convertMomentTokens = (formatSpan: string): string => {
-  return formatSpan.replace(MOMENT_TOKEN_RE, (match) => MOMENT_TOKEN_MAP.get(match) ?? match)
+const isLocalizedToken = (text: string): text is (typeof LOCALIZED_TOKENS)[number] => {
+  return LOCALIZED_TOKENS.some((token) => token === text)
 }
 
-/** Converts a Moment.js format string to Luxon format tokens. [literal]
- *  escapes become Luxon 'literal' quotes (single quotes doubled), and token
- *  replacement runs only OUTSIDE literals so literal text containing token
- *  letters ("[Week A]") is preserved verbatim. Unsupported Moment tokens are
- *  not refused here. The converted format then renders different text than
- *  Obsidian does, so a caller that builds or matches note names with it must
- *  check findUnsupportedTokens first. */
-export const momentToLuxonFormat = (momentFormat: string): string => {
-  return momentFormat
-    .split(MOMENT_ESCAPE_RE)
-    .map((segment, segmentIndex) => {
-      // Odd indices are the contents of [literal] escapes: splitting on a
-      // regex with a capturing group keeps each captured match in the result
-      // array, so segments alternate format span / literal contents.
-      const isLiteralContent = segmentIndex % 2 === 1
-      // Luxon wraps literal text in single quotes and escapes an embedded
-      // quote by doubling it ("it's" → 'it''s').
-      return isLiteralContent ? `'${segment.replace(/'/g, "''")}'` : convertMomentTokens(segment)
-    })
-    .join("")
+/** Matches a localized token. A [literal] and a token after a backslash match
+ *  too, so that a caller can leave them alone. Copied from Moment 2.31.0
+ *  (`localFormattingTokens`). */
+const LOCALIZED_TOKEN_RE = /\[[^[]*\]|\\?(?:LTS|LT|LL?L?L?|l{1,4})/g
+
+/** Matches one part of a format as Moment splits it: a [literal], a token, or any
+ *  other single character, the last two with a backslash before them or not.
+ *  Copied from Moment 2.31.0 (`formattingTokens`), its two oddities included:
+ *  a literal runs to the last "]" before the next "[", and `w|` is one part. */
+const FORMAT_PART_RE =
+  /\[[^[]*\]|\\e|\\?(?:eHHmm|[Hh]mm(?:ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(?:ggg?)?|GG(?:GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|.)/g
+
+/** One part of a date format. In `YYYY [week] W`, `YYYY` and `W` are tokens, which
+ *  stand for a value of the date, and the word and the spaces are text. */
+type FormatPart = { kind: "token"; token: string } | { kind: "text"; text: string }
+
+/** Replaces each localized token with the format it stands for, so `L` becomes
+ *  `MM/DD/YYYY`. */
+const expandLocalizedTokens = (momentFormat: string): string => {
+  return momentFormat.replace(LOCALIZED_TOKEN_RE, (matchedText) => {
+    return isLocalizedToken(matchedText)
+      ? moment.localeData().longDateFormat(matchedText)
+      : matchedText
+  })
 }
 
-/** Moment tokens the server doesn't render as Obsidian does. Each entry is a
- *  standalone regex pattern with boundary guards so it doesn't false-positive
- *  inside a supported token (e.g. dd inside ddd, D inside DD, L inside LL).
- *  Most boundary guards look only for the token's own letter family; the
- *  guards on e, Q and w refuse any adjacent letter. */
-const UNSUPPORTED_PATTERNS: ReadonlyArray<{ pattern: RegExp; token: string }> = [
-  { pattern: /DDDo/, token: "DDDo" },
-  { pattern: /(?<!D)Do/, token: "Do" },
-  { pattern: /Mo/, token: "Mo" },
-  { pattern: /wo/, token: "wo" },
-  { pattern: /(?<!d)dd(?!d)/, token: "dd" },
-  { pattern: /(?<!d)d(?!d)/, token: "d" },
-  { pattern: /(?<![A-Za-z])e(?![A-Za-z])/, token: "e" },
-  { pattern: /(?<!k)kk(?!k)/, token: "kk" },
-  { pattern: /(?<!k)k(?!k)/, token: "k" },
-  { pattern: /LLLL/, token: "LLLL" },
-  { pattern: /(?<!L)LLL(?!L)/, token: "LLL" },
-  { pattern: /(?<!L)LL(?!L)/, token: "LL" },
-  { pattern: /(?<!L)L(?![LT])/, token: "L" },
-  { pattern: /LTS/, token: "LTS" },
-  { pattern: /(?<!L)LT(?!S)/, token: "LT" },
-  { pattern: /(?<!Z)ZZ/, token: "ZZ" },
-  { pattern: /(?<!Z)Z(?!Z)/, token: "Z" },
-  { pattern: /(?<![A-Za-z])Q(?![A-Za-z])/, token: "Q" },
-  { pattern: /(?<![A-Za-z])w(?![A-Za-z])/, token: "w" },
-  // Luxon has its own local week tokens, but in many years their week numbers
-  // differ from Moment's even in English, so ww, gg and gggg must not be
-  // mapped to them.
-  { pattern: /ww/, token: "ww" },
-  { pattern: /(?<!g)gg(?!gg)/, token: "gg" },
-  { pattern: /gggg/, token: "gggg" },
-  { pattern: /(?<!G)GG(?!GG)/, token: "GG" },
-  { pattern: /GGGG/, token: "GGGG" },
-]
+/** Reads one match of FORMAT_PART_RE as a token or as the text it leaves in the
+ *  written date, without its brackets or backslash. */
+const toFormatPart = (matchedText: string): FormatPart => {
+  // A "[" that nothing closes is matched alone, and is plain text
+  const isLiteral = matchedText.length > 1 && matchedText.startsWith("[")
 
-/** The format's text outside [literal] escapes, each span joined by \0 so a
- *  token can't match across a literal. */
-const joinFormatSpans = (momentFormat: string): string => {
-  return momentFormat
-    .split(MOMENT_ESCAPE_RE)
-    .filter((_, segmentIndex) => segmentIndex % 2 === 0)
-    .join("\0")
+  if (isLiteral) return { kind: "text", text: matchedText.slice(1, -1) }
+
+  // - An "L" left here is text, from an escaped "\LL" for example, because the
+  //   localized tokens are already expanded. Given that "L" alone, Moment would
+  //   write a whole date.
+  // - A letter that is no token, such as "b", is still passed to Moment as one,
+  //   because Moment writes it unchanged.
+  const isToken = /^[A-Za-z]+$/.test(matchedText) && !isLocalizedToken(matchedText)
+
+  if (isToken) return { kind: "token", token: matchedText }
+  return { kind: "text", text: matchedText.replaceAll("\\", "") }
 }
 
-/** Returns unsupported Moment tokens present in the format string outside
- *  of [literal] escapes, or an empty array if none. */
-export const findUnsupportedTokens = (momentFormat: string): string[] => {
-  const joinedFormatSpans = joinFormatSpans(momentFormat)
-  return UNSUPPORTED_PATTERNS.filter(({ pattern }) => pattern.test(joinedFormatSpans)).map(
-    ({ token }) => token,
-  )
+/** Splits a format into its tokens and the text between them. */
+const splitFormat = (momentFormat: string): FormatPart[] => {
+  // Localized tokens are expanded before the split, as in Moment, because the
+  // expanded text can join the token before it. In "ML", the "M" joins the "MM"
+  // that "L" expands to, and Moment writes "Dec/26/2026".
+  const expandedFormat = expandLocalizedTokens(momentFormat)
+  const matchedTexts = expandedFormat.match(FORMAT_PART_RE) ?? []
+  return matchedTexts.map(toFormatPart)
 }
+
+/** Gives the same text as Moment's `date.format(momentFormat)`, without filling the
+ *  server's memory. Moment remembers every format it is given until the server
+ *  stops, and a client can write templates with any number of formats. So Moment
+ *  only gets a format's tokens here, one at a time, and it knows about 80 of them.
+ *  The text is the same only in English, because some languages choose a month's
+ *  ending from the whole format. */
+const formatWithoutCaching = (params: { date: moment.Moment; momentFormat: string }): string => {
+  const { date, momentFormat } = params
+  const writtenParts = splitFormat(momentFormat).map((part) => {
+    return part.kind === "token" ? date.format(part.token) : part.text
+  })
+  return writtenParts.join("")
+}
+
+/** Converts a Luxon date in the server's time zone to the Moment date that shows
+ *  the same day, time and time zone offset. The timestamp gives that for every date
+ *  except some from before time zones had whole-minute offsets. */
+const luxonToMoment = (dateTime: DateTime): moment.Moment => {
+  const { year, month, day, hour, minute, second, millisecond } = dateTime
+  // Moment takes these values in this order, and counts months from 0
+  const dayAndTime = [year, month - 1, day, hour, minute, second, millisecond]
+  const momentFromTimestamp = moment(dateTime.toMillis())
+  const showsSameDayAndTime = isDeepStrictEqual(momentFromTimestamp.toArray(), dayAndTime)
+
+  // The timestamp is used when it can be, because when clocks go back in autumn,
+  // one hour happens twice with the same day and time. From the day and time alone,
+  // Moment picks the first, so `Z` would be an hour off in the second.
+  if (showsSameDayAndTime) return momentFromTimestamp
+
+  // Luxon rounds an old time zone offset, such as New York's in 1850, to the
+  // minute, so for Moment the timestamp of that day's midnight falls on the day
+  // before.
+  return moment(dayAndTime)
+}
+
+/** Writes a date the way Obsidian writes it for the format, with month and
+ *  weekday names in English. An empty format gives no text, so callers pass their
+ *  default format instead. */
+export const formatObsidianDate = (params: {
+  dateTime: DateTime
+  momentFormat: string
+}): string => {
+  const { dateTime, momentFormat } = params
+  return formatWithoutCaching({ date: luxonToMoment(dateTime), momentFormat })
+}
+
+/** Matches Moment.js [literal] escape groups, such as [Daily Note]. Moment runs
+ *  one on to a later stray "]", which no known format has. */
+const MOMENT_ESCAPE_RE = /\[[^\]]*\]/g
 
 /** The format after its last "/", or the whole format when it has none.
  *  Obsidian treats the formatted text before that slash as folders,
@@ -127,81 +126,92 @@ export const findUnsupportedTokens = (momentFormat: string): string[] => {
  *  the file. */
 const findFileNameFormat = (momentFormat: string): string => {
   const lastSlashIndex = momentFormat.lastIndexOf("/")
+
+  if (lastSlashIndex === -1) return momentFormat
+
   const fileNameFormat = momentFormat.slice(lastSlashIndex + 1)
   const isSlashInLiteral = [...momentFormat.matchAll(MOMENT_ESCAPE_RE)].some((literal) => {
     const literalEnd = literal.index + literal[0].length
     return literal.index < lastSlashIndex && lastSlashIndex < literalEnd
   })
 
+  if (!isSlashInLiteral) return fileNameFormat
+
   // The cut leaves the rest of the literal and its "]", so reopen it, and
   // drop the literal entirely when nothing of it follows the slash:
   // "[a/b]YYYY" gives "[b]YYYY", and "[Journal/]YYYY" gives "YYYY".
-  return isSlashInLiteral ? `[${fileNameFormat}`.replace(/^\[\]/, "") : fileNameFormat
+  const literalEndsAtSlash = fileNameFormat.startsWith("]")
+  return literalEndsAtSlash ? fileNameFormat.slice(1) : `[${fileNameFormat}`
 }
 
-const YEAR_TOKENS: ReadonlySet<string> = new Set(["YYYY", "YY"])
-const MONTH_TOKENS: ReadonlySet<string> = new Set(["MMMM", "MMM", "MM", "M"])
-const DAY_OF_MONTH_TOKENS: ReadonlySet<string> = new Set(["DD", "D"])
-const DAY_OF_YEAR_TOKENS: ReadonlySet<string> = new Set(["DDDD", "DDD"])
-
-/** Whether the format's tokens fix one calendar day, one way: a year, plus a
- *  month and a day of the month, or a day of the year.
- *  - Luxon fills a missing unit from today's date, so a format without one
- *    would match names such as "07" or "1984" that are not dates.
- *  - Luxon throws, rather than returning an invalid date, on a name that
- *    also holds a week, or a day of the year beside a month or day. */
+/** Whether the format's tokens fix one calendar day: a year, plus a month and a
+ *  day of the month, or a day of the year. Moment fills a missing unit from
+ *  today's date, so a format without one would match names such as "07" or
+ *  "1984" that are not dates. A localized token such as
+ *  `ll` is not counted, so a link to a day not yet written in such a format
+ *  counts as broken. */
 const namesCompleteDate = (momentFormat: string): boolean => {
-  const joinedFormatSpans = joinFormatSpans(momentFormat)
-  const formatTokens = new Set(joinedFormatSpans.match(MOMENT_TOKEN_RE) ?? [])
-  const hasTokenFrom = (tokenGroup: ReadonlySet<string>): boolean => {
-    return [...tokenGroup].some((token) => formatTokens.has(token))
-  }
-  const hasMonthAndDay = hasTokenFrom(MONTH_TOKENS) && hasTokenFrom(DAY_OF_MONTH_TOKENS)
-  const hasMonthOrDay = hasTokenFrom(MONTH_TOKENS) || hasTokenFrom(DAY_OF_MONTH_TOKENS)
-  const hasDayOfYear = hasTokenFrom(DAY_OF_YEAR_TOKENS)
-  // Outside a literal, "W" is Moment's ISO week token, and an "o" or "k" has
-  // no Moment mapping, so it reaches Luxon as its day-of-year or week-year token.
-  const hasWeekOrOrdinalToken = /[Wok]/.test(joinedFormatSpans)
-  const fixesDayTwice = hasWeekOrOrdinalToken || (hasDayOfYear && hasMonthOrDay)
+  // "|" is no Moment token, so tokens on either side of a literal stay apart
+  const formatOutsideLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, "|")
+  // Moment writes the same year for "yyyy" as for "YYYY"
+  const hasYear = /y/i.test(formatOutsideLiterals)
+  const hasMonth = /M/.test(formatOutsideLiterals)
+  // D and DD are the day of the month; DDD and DDDD are the day of the year
+  const hasDayOfMonth = /(?<!D)D{1,2}(?!D)/.test(formatOutsideLiterals)
+  const hasDayOfYear = /D{3}/.test(formatOutsideLiterals)
 
-  if (fixesDayTwice) return false
-  return hasTokenFrom(YEAR_TOKENS) && (hasMonthAndDay || hasDayOfYear)
+  return hasYear && ((hasMonth && hasDayOfMonth) || hasDayOfYear)
 }
 
-/** The file-name part of a daily-note format, as a Luxon format. The object
- *  keeps a raw Moment format string from reaching matchesDailyNoteName. */
-type DailyNoteNameFormat = { luxonFormat: string }
+/** The file-name part of a daily-note format. The object keeps a format that
+ *  still has folders from reaching matchesDailyNoteName. */
+type DailyNoteNameFormat = { momentFormat: string }
 
-/** Converts a daily-note format (Moment tokens) to the Luxon format of the
- *  note's file name, for matchesDailyNoteName. Null when that file name
- *  holds an unsupported token or does not fix one calendar day one way, since
- *  no name can then be read back as a date. The folder part is not checked,
- *  because the names matched here carry no folder. */
+/** Reads the format of the note's file name out of a daily-note format, for
+ *  matchesDailyNoteName. Null when that file name does not fix one calendar
+ *  day, since no name can then be read back as a date. The folder part is not
+ *  checked, because the names matched here carry no folder. */
 export const dailyNoteFormatToNameFormat = (momentFormat: string): DailyNoteNameFormat | null => {
-  // Obsidian trims the formatted date before naming the file, so a format
-  // with a space at either end still names "2026-05-13.md".
-  const fileNameFormat = findFileNameFormat(momentFormat).trim()
+  const fileNameFormat = findFileNameFormat(momentFormat)
 
-  if (findUnsupportedTokens(fileNameFormat).length > 0) return null
   if (!namesCompleteDate(fileNameFormat)) return null
-
-  return { luxonFormat: momentToLuxonFormat(fileNameFormat) }
+  return { momentFormat: fileNameFormat }
 }
+
+/** The most bytes a file name holds on common disks. A name with more characters
+ *  than this has more bytes too. */
+const MAX_FILE_NAME_LENGTH = 255
 
 /** Whether a note name (no folder, no extension) is a date written exactly
- *  as the daily-note format writes it, ignoring letter case. */
+ *  as the daily-note format writes it, ignoring letter case, because a link
+ *  that differs from a file name only in case still resolves to it. */
 export const matchesDailyNoteName = (params: {
   name: string
   format: DailyNoteNameFormat
 }): boolean => {
-  const { name, format } = params
-  const parsedDate = DateTime.fromFormat(name, format.luxonFormat)
+  const { momentFormat } = params.format
 
-  if (!parsedDate.isValid) return false
+  // No daily note can have such a name, and Moment takes far longer to read a
+  // long run of digits when the format holds a month or weekday name
+  if (params.name.length > MAX_FILE_NAME_LENGTH) return false
 
-  // Luxon parses "2026-01-07" under "yyyy-M-d", but Obsidian names that day
-  // "2026-1-7", so only the date's own rendering is its daily note's name.
-  // Letter case is ignored because a link that differs from a file name
-  // only in case still resolves to it.
-  return parsedDate.toFormat(format.luxonFormat).toLowerCase() === name.toLowerCase()
+  const lowercaseName = params.name.toLowerCase()
+  // Moment reads month and weekday names in any letter case, but skips a
+  // [literal] only when it matches exactly, so the literals are lowercased like
+  // the name. Otherwise the "1" of "[Week 1]" would be read as part of the date.
+  const formatWithLowercaseLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, (literal) => {
+    return literal.toLowerCase()
+  })
+  // Not strict: a strict parse refuses the lowercased "t" of "YYYY-MM-DDTHHmm",
+  // and the comparison below decides anyway.
+  const parsedDate = moment(lowercaseName, formatWithLowercaseLiterals)
+
+  if (!parsedDate.isValid()) return false
+
+  // Moment parses "2026-01-07" under "YYYY-M-D", but Obsidian names that day
+  // "2026-1-7", so only the date's own text is its daily note's name.
+  // Trimmed because Obsidian trims it before naming the file, so a format with a
+  // space at either end still names "2026-05-13".
+  const dailyNoteName = formatWithoutCaching({ date: parsedDate, momentFormat }).trim()
+  return dailyNoteName.toLowerCase() === lowercaseName
 }

@@ -28,7 +28,7 @@ const innerTitleMatches = (text: string, block: string): unknown[] => {
   })
 }
 
-/** Markdown destination families. Each one builds a line where a scan that
+/** Line-scan families. Each one builds a line where a scan that
  *  rereads text per attempt would cost quadratic time, with its exact
  *  matchLinksInLine output. */
 const markdownFamilies: Record<string, (size: number) => { text: string; expected: unknown }> = {
@@ -81,6 +81,18 @@ const markdownFamilies: Record<string, (size: number) => { text: string; expecte
   "openers before one closer after an even backslash run": (size) => {
     const text = `${KEEP}${"[".repeat(size / 2)}${"\\".repeat(size / 2)}]`
     return { text, expected: [KEEP_MATCH] }
+  },
+  "image openers without a closer": (size) => {
+    return { text: keepThenRepeat("![", size), expected: [KEEP_MATCH] }
+  },
+  "links around images that never close": (size) => {
+    return { text: keepThenRepeat("[![a](b(", size), expected: [KEEP_MATCH] }
+  },
+  "wikilink openers before a lone bracket": (size) => {
+    return { text: keepThenRepeat("[[a]b", size), expected: [KEEP_MATCH] }
+  },
+  "wikilink openers with one closing bracket": (size) => {
+    return { text: keepThenRepeat("[[a]", size), expected: [KEEP_MATCH] }
   },
   "outer angle links failing after an inner link's title": (size) => {
     const block = '[a](< [b](x.md "t") > "x'

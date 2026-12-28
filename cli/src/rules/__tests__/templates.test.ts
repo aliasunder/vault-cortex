@@ -220,6 +220,29 @@ describe("port publishing in the compose templates", () => {
   })
 })
 
+describe("how the compose files name the install to the server", () => {
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml", installMethod: "compose" },
+    { composePath: "deploy/remote/docker-compose.yml", installMethod: "compose" },
+    { composePath: "docker-compose.yml", installMethod: "aws" },
+  ])("$composePath sets INSTALL_METHOD to $installMethod", ({ composePath, installMethod }) => {
+    expect(readComposeService(composePath).environment.INSTALL_METHOD).toBe(installMethod)
+  })
+})
+
+describe("the sign-ins page switch in the compose files", () => {
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes SIGN_INS_PAGE_ENABLED through, on by default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.SIGN_INS_PAGE_ENABLED).toBe(
+      "${SIGN_INS_PAGE_ENABLED:-true}",
+    )
+  })
+})
+
 describe("container log rotation in the compose files", () => {
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },
@@ -533,6 +556,23 @@ describe("env var consistency across deploy surfaces", () => {
       expect(cliOptional).toEqual(exampleOptional)
     },
   )
+
+  it("server.json lists every setting in the local .env.example that the image reads", () => {
+    // Docker Compose fills in the compose file with these. The registry install sets the port
+    // and the vault folder in its `docker run` arguments instead.
+    const composeOnlyVars = ["BIND_ADDRESS", "INSTANCE_NAME", "PORT", "VAULT_PATH"]
+    // The local guide leaves this setting out, because it is safe only behind a CDN that
+    // replaces the header on every request.
+    const registryOnlyVars = ["TRUST_CDN_CLIENT_IP_HEADER"]
+    const serverJson: { packages: Array<{ environmentVariables: Array<{ name: string }> }> } =
+      JSON.parse(readRepoFile("server.json"))
+    const manifestVars = serverJson.packages[0].environmentVariables.map(({ name }) => name)
+    const exampleVars = allEnvExampleVarNames(readRepoFile("deploy/local/.env.example"))
+
+    expect([...manifestVars, ...composeOnlyVars].toSorted()).toEqual(
+      [...exampleVars, ...registryOnlyVars].toSorted(),
+    )
+  })
 })
 
 describe("SYNC_CONFIGS default", () => {

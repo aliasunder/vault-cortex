@@ -3,11 +3,13 @@ import type { Server } from "node:http"
 import express from "express"
 import type { RequestHandler } from "express"
 
-/** Serves `GET /page` ("page body") behind `middleware` on a free local port
- *  until the test finishes, and returns the base URL. */
-export const serveWithMiddleware = async (middleware: RequestHandler): Promise<string> => {
+/** Serves `GET /page` ("page body") behind the middleware, in the order given, on a
+ *  free local port until the test finishes, and returns the base URL. */
+export const serveWithMiddleware = async (
+  ...middleware: ReadonlyArray<RequestHandler>
+): Promise<string> => {
   const app = express()
-  app.use(middleware)
+  app.use(...middleware)
   app.get("/page", (_req, res) => {
     res.send("page body")
   })

@@ -3,7 +3,14 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -516,12 +523,39 @@ Set `READONLY_MODE=true` in your `.env` to hide every tool that edits,
 creates, moves, or deletes notes or files. The memory folder is not auto-created.
 Connected clients can read and search but never edit.
 
-Need finer control? `DISABLED_TOOLS` hides exactly the tools you name,
+**Want one agent to only read while others write?** Set up a second install of
+the same vault, as [Run more than one vault](#run-more-than-one-vault)
+describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
+`init` asks what the install should do, choose **Give this install its own
+name**. Connect that agent to the second install only.
+
+**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
+
+## Point the server at one folder
+
+Set `VAULT_PATH` in `.env` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, then [re-create the container](#restart),
+and the agent can't read, search or change anything outside it. With
+`docker run`, put the folder after `source=` in the command instead.
+
+- **Links:** a move or rename doesn't update links in notes outside the folder,
+  or links written from the top of your vault, such as `[[Work/Plan]]`.
+- **Daily notes:** the server can't read Obsidian's settings from inside the
+  folder. If your daily notes are in it, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
+  not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
+  `YYYY-MM-DD`.
+- **Templates:** a template has to be in the folder too. Ask for your daily
+  template by name, because the server can't see which one is set in Obsidian.
+  Dates are written as `YYYY-MM-DD` unless the template sets a format.
+- **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
+  `.trash` inside the folder and is removed after 30 days. To keep it, set
+  [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
 
 ## Deleting notes and files
 
@@ -547,36 +581,31 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
-there is nothing to set up; a change in Obsidian applies on the next call. When
-**New file location** is empty, the server uses Obsidian's **Default location
-for new notes**. Daily notes kept there or in the vault root are not protected
-by default ([Data Integrity](../../README.md#data-integrity) says why).
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options, read from `.obsidian/daily-notes.json` in your
+vault, so there is nothing to set up; a change in Obsidian applies on the next
+call. When **New file location** is empty, the server uses Obsidian's **Default
+location for new notes**. Daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
-for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
-wins over `daily-notes.json`.
+For any other note made from a [template](../../README.md#templates), the
+server reads the date and time formats in Obsidian's Templates options the same
+way, from `.obsidian/templates.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
+If you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
+(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
+(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
+both in `.env`; a set value wins over `daily-notes.json`.
 
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -590,17 +619,18 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `PORT`                      | `8000`                                        | Host port the CLI and Compose publish the server on. The `docker run` command sets its own with `-p`                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network)). The CLI and Compose read it; the `docker run` command sets its own with `-p`                                                                                                         |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` command sets its own with `--name` and the volume name           |
-| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
+| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                      |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when the server can't reach the internet, so that new sign-ins register the client instead    |
+| `SIGN_INS_PAGE_ENABLED`     | `true`                                        | Serves the page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                                                                                    |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                        |
-| `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                              |
+| `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                      |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
 | `EMBEDDING_QUERY_PREFIX`    | none                                          | The words the model expects before a search, such as `query:`. The server adds the space after them                                                                                                                                                                                                                                                                                                                                     |
 | `EMBEDDING_PASSAGE_PREFIX`  | none                                          | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                               |
 | `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking, for lower latency or for a vault in another language, because the default reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                   |
-| `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`               | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                                                                       |
+| `RERANKER_MODEL`            | `Xenova/ms-marco-MiniLM-L-6-v2`               | The cross-encoder that reranks results, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Rerank in another language](#rerank-in-another-language)). Only takes effect when `RERANK_MODE` is `blended`                                                                                                                                                               |
 | `RERANKER_DTYPE`            | `q8`                                          | The precision of the reranker's weights, which picks the file in the model's `onnx/` folder: `q8` is `model_quantized.onnx`, `fp32` is `model.onnx`, and the others are `model_<value>.onnx`. Use `fp32` when the model has no `model_quantized.onnx`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`. An invalid value stops the server at startup                                                     |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                   |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                        |
@@ -653,6 +683,11 @@ another language, you can set one trained on that language or on many:
    that fits your language instead, see
    [Rerank in another language](#rerank-in-another-language).
 
+   The server keeps the embedding model version it first downloads. To choose it,
+   set `EMBEDDING_MODEL=owner/name@commit`, with the full commit hash from **Files
+   and versions**, then **History**, on the model's page. Changing it later embeds
+   the whole vault again.
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
    a note by keyword only until its turn comes.
@@ -687,6 +722,11 @@ per search as the default, and 300 to 700 MB of memory. To use one:
 
    If the model has no `onnx/model_quantized.onnx`, add `RERANKER_DTYPE=fp32`.
 
+   To choose the model's version, set `RERANKER_MODEL=owner/name@commit`. Step 2
+   of [Search in another language](#search-in-another-language) says where to
+   find the commit. Changing the reranker or its version does not embed the
+   vault again.
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 4. After the [server logs](#verify) show `embedding pass complete`, run a
@@ -698,10 +738,37 @@ With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
 entries, so with a slow model it can take longer than your MCP client waits.
 
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`<PUBLIC_URL>/oauth/sign-ins` (`http://localhost:8000/oauth/sign-ins` unless you
+changed it) in a browser and enter your `MCP_AUTH_TOKEN`. The page shows who
+approved each app, when it signed in and when it last checked in (an app in use
+does so about every 6 hours).
+
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it in your `.env` and apply the edit: see **Changed `.env`?** under
+  [Restart](#restart).
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  has the steps.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
+- **To turn the page off,** set `SIGN_INS_PAGE_ENABLED=false` in your `.env` and
+  apply the edit. No CLI command lists the signed-in apps or signs one out, so
+  turn the page on again if you lose a device.
+
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
+everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 A person on another computer needs an `https` address. Get one from a
 [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL` in your
@@ -710,22 +777,20 @@ connect only while this computer is on.
 
 **Set up with the CLI?** From the folder you ran `init` in, run
 `npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out; see
-[`member`](../../cli/#member).
+`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
+running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. Make a secret one of these ways:
-   - Run `openssl rand -hex 32`. On Windows, use the command in step 3 of
-     **Manual setup** under [Setup](#setup).
-   - With Compose, run `npx vault-cortex@latest member add alex --dir .` from
-     the Compose folder, which shows the entry to paste.
-2. List everyone on one line in your `.env`:
-   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`. A name can't hold a comma or a
-   colon.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
+   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+2. List everyone's entry on one line in your `.env`:
+   `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person, delete their entry and apply the edit the same way.
+To remove a person without the CLI, delete their entry and apply the edit the
+same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
@@ -738,14 +803,14 @@ What the names do and don't do:
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
-- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
-  name. Give yourself an entry too and sign your own clients in again with its
-  secret, so your notes get yours.
+- With `AUTHOR_PROPERTY=author`, a note a person's agent creates records the
+  name of the entry they signed in with. To get a name on your own notes too,
+  give yourself an entry and sign your own clients in again with its secret.
 
 ## Troubleshooting
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no
 longer has. Deleting the server's volumes (the **Stop and delete all volumes**
 commands under [Stop](#stop)) or starting a fresh install under a new name
 leaves the server without its record of connected clients, so the client's
@@ -772,15 +837,14 @@ make new sign-ins register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

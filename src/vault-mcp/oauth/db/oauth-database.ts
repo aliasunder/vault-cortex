@@ -19,6 +19,20 @@ const addRefreshTokenExpiryColumn = (db: Database.Database): void => {
   db.exec("ALTER TABLE refresh_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
 }
 
+/** Adds refresh_tokens.server_token_fingerprint to a database created before it
+ *  existed. Existing rows keep NULL, and so do rows an earlier version writes
+ *  after a rollback. */
+const addServerTokenFingerprintColumn = (db: Database.Database): void => {
+  const hasFingerprint = db
+    .prepare(
+      "SELECT 1 FROM pragma_table_info('refresh_tokens') WHERE name = 'server_token_fingerprint'",
+    )
+    .get()
+
+  if (hasFingerprint) return
+  db.exec("ALTER TABLE refresh_tokens ADD COLUMN server_token_fingerprint TEXT")
+}
+
 export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Database => {
   const db = new Database(dbPath)
   db.pragma("journal_mode = WAL") // concurrent reads during writes
@@ -26,13 +40,17 @@ export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Da
   // In these tables `client_id` is a sign-in's ID, or the app's registration in a
   // row an earlier version wrote. `token` is a key made from a refresh token
   // (refreshTokenStorageKey in sign-ins/active-sign-ins.ts), except in
-  // revoked_tokens, which holds an access token itself.
+  // revoked_tokens, which holds an access token itself. `revoked_clients` holds a
+  // cutoff for each ended sign-in, and its older access tokens are refused.
+  // `server_token_fingerprint` tells which MCP_AUTH_TOKEN a refresh token was saved
+  // under (serverTokenFingerprint in sign-ins/active-sign-ins.ts).
   db.exec(`
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,
       client_id TEXT NOT NULL,
       scopes TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
+      expires_at INTEGER NOT NULL,
+      server_token_fingerprint TEXT
     );
     CREATE TABLE IF NOT EXISTS revoked_tokens (
       token TEXT PRIMARY KEY,
@@ -50,6 +68,7 @@ export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Da
   `)
 
   addRefreshTokenExpiryColumn(db)
+  addServerTokenFingerprintColumn(db)
   prepareClientsTable(db, logger)
 
   // Rows whose key lacks the prefix hold raw tokens written by a version

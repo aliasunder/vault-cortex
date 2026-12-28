@@ -26,6 +26,7 @@ import { createUploadLinks } from "./uploads/upload-links.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
+  isGuessableToken,
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
   parseMemberSecrets,
@@ -36,10 +37,10 @@ import { logger } from "../logger.js"
 import { createClientIpResolver } from "./http/client-ip.js"
 import { KEEP_ALIVE_TIMEOUT_MS } from "./http/keep-alive.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
-import { forbidCaching } from "./http/middleware/forbid-caching.js"
+import { forbidCachingAndRewriting } from "./http/middleware/forbid-caching-and-rewriting.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { statOrNull } from "../utils/fs.js"
-import { securityHeaders } from "./http/middleware/security-headers.js"
+import { ownerPageHeaders, securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
 
 type ShutdownResources = {
@@ -193,6 +194,8 @@ export const startServer = async (): Promise<void> => {
     readOnlyMode: config.readOnlyMode,
     syncMode: config.syncMode ?? "none",
     cimdEnabled: config.cimdEnabled,
+    signInsPageEnabled: config.signInsPageEnabled,
+    installMethod: config.installMethod ?? "unknown",
     uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
     memoryDir: config.memoryDir,
@@ -331,18 +334,27 @@ export const startServer = async (): Promise<void> => {
       trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     })
 
+    // The setup's last page takes an answer without a `mode` as this server being
+    // ready (setup/pages/setup-page.ts).
     app.get("/healthz", (_req: Request, res: Response) => {
       res.json({ ok: true })
     })
 
-    // The :remote image serves the Sync sign-in page here while it has no
-    // token (setup/setup-server.ts); once configured, the same address says so
-    // instead of 404ing on a link from that flow or a guide.
+    // While the :remote image has no working token, setup/setup-server.ts runs in place
+    // of this server and serves the Sync sign-in page at this address. Once configured,
+    // the same address says so instead of 404ing on a link from that flow or a guide.
     //
     // Not cached, so the address shows setup mode's page again if the
     // container returns to setup mode.
-    app.get("/setup", forbidCaching, (_req: Request, res: Response) => {
+    app.use("/setup", forbidCachingAndRewriting, ownerPageHeaders)
+    app.get("/setup", (_req: Request, res: Response) => {
       res.type("html").send(renderSetupPage({ kind: "configured" }))
+    })
+
+    // A browser that reloads the last page of the setup can send its form here, and
+    // Safari always does. The form can hold the Obsidian password, so it is never read.
+    app.post("/setup", (_req: Request, res: Response) => {
+      res.redirect(303, "/setup")
     })
 
     app.use(
@@ -351,6 +363,8 @@ export const startServer = async (): Promise<void> => {
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
         cimdEnabled: config.cimdEnabled,
+        signInsPageEnabled: config.signInsPageEnabled,
+        installMethod: config.installMethod,
         resolveClientIp,
         logger,
       }),
@@ -363,7 +377,7 @@ export const startServer = async (): Promise<void> => {
     // randomness, since the server cannot measure randomness. Member secrets
     // never reach this check, because /mcp accepts none of them as a
     // bearer and parseMemberSecrets refuses one shorter than this.
-    const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+    const failedAuthLimiterEnabled = isGuessableToken(authToken)
 
     if (failedAuthLimiterEnabled) {
       logger.warn(
