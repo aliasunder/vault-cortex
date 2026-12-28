@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { buildProgram } from "../program.js"
 import type { ConfigureFlags } from "../commands/configure.js"
+import type { CopyAuthTokenFlags } from "../commands/copy-auth-token.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
@@ -18,6 +19,7 @@ const buildCapturingProgram = () => {
   const logsCalls: LogsFlags[] = []
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
+  const copyAuthTokenCalls: CopyAuthTokenFlags[] = []
   const listCallCount = { value: 0 }
   const memberCalls: string[] = []
   const program = buildProgram({
@@ -58,6 +60,10 @@ const buildCapturingProgram = () => {
       getSyncTokenCalls.push(flags)
       return 0
     },
+    runCopyAuthToken: async (flags) => {
+      copyAuthTokenCalls.push(flags)
+      return 0
+    },
     runMemberAdd: async (name: string, flags: MemberFlags) => {
       memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
       return 0
@@ -91,6 +97,7 @@ const buildCapturingProgram = () => {
     logsCalls,
     downCalls,
     getSyncTokenCalls,
+    copyAuthTokenCalls,
     listCallCount,
     memberCalls,
   }
@@ -169,6 +176,16 @@ describe("buildProgram list", () => {
   })
 })
 
+describe("buildProgram copy-auth-token", () => {
+  it("passes --dir through to runCopyAuthToken", async () => {
+    const { program, copyAuthTokenCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["copy-auth-token", "--dir", "/opt/work"], { from: "user" })
+
+    expect(copyAuthTokenCalls).toEqual([{ dir: "/opt/work" }])
+  })
+})
+
 describe("buildProgram --dir help", () => {
   it("describes --dir on every command that takes it", () => {
     const { program } = buildCapturingProgram()
@@ -199,6 +216,7 @@ describe("buildProgram --dir help", () => {
       "member remove": installDirDescription,
       "member list": installDirDescription,
       "get-sync-token": "directory containing .env to update with the token",
+      "copy-auth-token": installDirDescription,
     })
   })
 })

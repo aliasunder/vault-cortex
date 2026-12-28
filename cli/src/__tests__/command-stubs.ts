@@ -1,3 +1,4 @@
+import type { Clipboard } from "../adapters/clipboard.js"
 import {
   LOCAL_IMAGE,
   type DockerLogsParams,
@@ -166,6 +167,28 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     selectCalls,
     textCalls,
   }
+}
+
+/** A clipboard whose program is found and takes every text, recorded in order. */
+export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts: string[] } => {
+  const copiedTexts: string[] = []
+  const clipboard: Clipboard = {
+    hasProgram: () => true,
+    write: (text) => {
+      copiedTexts.push(text)
+      return true
+    },
+  }
+  return { clipboard, copiedTexts }
+}
+
+/** A computer where no clipboard program is found, such as a server over SSH. */
+export const noClipboard: Clipboard = { hasProgram: () => false, write: () => false }
+
+/** The init dependencies that let it show the token: a person at a terminal, and no clipboard program. */
+export const terminalWithoutClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
+  clipboard: noClipboard,
+  outputIsTerminal: true,
 }
 
 /**

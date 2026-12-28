@@ -163,6 +163,11 @@ export const readEnvInstanceName = (envValues: EnvValues): InstanceNameRead => {
   return { kind: "ok", instanceName }
 }
 
+/** Reads MCP_AUTH_TOKEN, trimmed as the server trims it; undefined when the line is missing or empty. */
+export const readEnvAuthToken = (envValues: EnvValues): string | undefined => {
+  return readEnvValue(envValues, "MCP_AUTH_TOKEN")?.trim() || undefined
+}
+
 /** Reads the host vault path; undefined when the line is missing or empty. */
 export const readEnvVaultPath = (envValues: EnvValues): string | undefined => {
   // parseEnvValues trims outside the quotes and this trims inside them, so a

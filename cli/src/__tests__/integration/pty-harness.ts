@@ -93,6 +93,13 @@ const cleanTranscript = (strippedOutput: string): string => {
   return cleanedLines.join("\n")
 }
 
+/** The variables that let the CLI find a clipboard on Linux. */
+const CLIPBOARD_VARIABLES: ReadonlySet<string> = new Set([
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "WSL_DISTRO_NAME",
+])
+
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
 
@@ -111,12 +118,17 @@ const drivePty = (options: PtyOptions): Promise<PtyResult> => {
     let exited = false
 
     const envEntries = Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !CLIPBOARD_VARIABLES.has(entry[0]),
     )
     const childEnv: Record<string, string> = {
       ...Object.fromEntries(envEntries),
       // Fake docker shim first on PATH so the CLI finds it
       PATH: `${FIXTURES_DIR}:${process.env.PATH}`,
+      // init's text depends on whether it finds a clipboard program. Without
+      // the variables above, Linux has none, and over SSH macOS has none, so a
+      // test sees the same text on both and never writes a real clipboard.
+      SSH_CONNECTION: "203.0.113.7 50000 203.0.113.8 22",
       ...extraEnv,
     }
 

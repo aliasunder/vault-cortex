@@ -173,6 +173,7 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
+  | "copy-auth-token"
   | `member add ${string}`
   | `member remove ${string}`
 
@@ -675,13 +676,8 @@ const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https
  * Over http the password would cross the network unencrypted, so only the
  * terminal route is offered.
  */
-const syncSignInLines = (params: {
-  publicUrl: string
-  targetDir: string
-  /** Where the page's auth token is: "below" in a connect message, the .env otherwise. */
-  authTokenWhere: string
-}): string => {
-  const { publicUrl, targetDir, authTokenWhere } = params
+const syncSignInLines = (params: { publicUrl: string; targetDir: string }): string => {
+  const { publicUrl, targetDir } = params
   const waitingLine =
     "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\nsyncing."
   const tokenCommand = `  ${vaultCortexCommand("get-sync-token", targetDir)}`
@@ -689,7 +685,7 @@ const syncSignInLines = (params: {
   if (isHttpsUrl(publicUrl)) {
     return (
       `${waitingLine} Open the page:\n  ${publicUrl}\n` +
-      `It asks for the auth token ${authTokenWhere} and your Obsidian password,\n` +
+      "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
       "and the server restarts itself when you finish.\n" +
       `Or sign in from this terminal:\n${tokenCommand}`
     )
@@ -734,7 +730,7 @@ const remoteStartLine = (params: {
   const statusLine = startStatusLine({ startStatus, instanceName, targetDir })
 
   if (!needsSignInLines(startStatus, obsidianTokenMissing)) return statusLine
-  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir, authTokenWhere: "below" })}`
+  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
 }
 
 /**
@@ -743,11 +739,7 @@ const remoteStartLine = (params: {
  */
 export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
   const { publicUrl, targetDir } = params
-  const signInLines = syncSignInLines({
-    publicUrl,
-    targetDir,
-    authTokenWhere: "(MCP_AUTH_TOKEN in .env)",
-  })
+  const signInLines = syncSignInLines({ publicUrl, targetDir })
   return (
     "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
     `work yet.\n${signInLines}`
@@ -766,33 +758,83 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
 }
 
-/** What start, restart, upgrade and configure print once the server answers. */
+/**
+ * What start, restart, upgrade and configure print once the server answers.
+ * Only a local install gets the copy command, because a remote one normally
+ * runs on a server with no clipboard.
+ */
 export const buildServerAddressMessage = (params: {
   mode: Mode
   publicUrl: string
   targetDir: string
 }): string => {
-  const { targetDir } = params
-  return `MCP address: ${mcpUrlFor(params)}\n` + `Auth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`
+  const { mode, targetDir } = params
+  const copyLine =
+    mode === "local" ? `\nCopy it:     ${vaultCortexCommand("copy-auth-token", targetDir)}` : ""
+  return (
+    `MCP address: ${mcpUrlFor(params)}\n` +
+    `Auth token:  MCP_AUTH_TOKEN in ${targetDir}/.env${copyLine}`
+  )
+}
+
+/** Said by copy-auth-token when the clipboard took the token. */
+export const describeAuthTokenCopied = (targetDir: string): string => {
+  return (
+    `Copied the auth token (MCP_AUTH_TOKEN in ${targetDir}/.env) to this computer's clipboard.\n` +
+    "Paste it on the consent page that opens when you connect an app."
+  )
 }
 
 /**
- * Auth-token block shared by both modes. tokenWritten distinguishes whether
- * this run's generated token actually landed in .env — when an existing .env
- * was kept, the connect message must point at the token on disk instead of one
- * that was never saved (pasting it would fail auth with no hint why). When the
- * token was written, it goes alone on its own line so selecting that line
- * copies just the token — no "Auth token: " prefix to trim.
+ * The error of copy-auth-token when no clipboard took the token. platform is a
+ * defaulted param so the Linux advice is testable.
  */
-const tokenBlock = (params: {
+export const describeAuthTokenNotCopied = (params: {
   targetDir: string
-  token: string
-  tokenWritten: boolean
+  platform?: NodeJS.Platform
 }): string => {
-  const { targetDir, token, tokenWritten } = params
-  return tokenWritten
-    ? `${paint("dim", "Auth token:")}\n  ${paint("cyan", token)}`
-    : `${paint("dim", "Auth token:")} use the existing MCP_AUTH_TOKEN in ${targetDir}/.env`
+  const { targetDir, platform = process.platform } = params
+  const linuxAdvice =
+    platform === "linux"
+      ? "\nOn Linux, this command needs a desktop session and one of these programs: wl-copy (package wl-clipboard), xclip or xsel."
+      : ""
+  return (
+    "No clipboard could be used from here, so nothing was copied.\n" +
+    `The auth token is the text after MCP_AUTH_TOKEN= in ${targetDir}/.env.${linuxAdvice}`
+  )
+}
+
+/**
+ * How a connect message gives the user the auth token:
+ * - "shown": the token itself;
+ * - "saved": where this run saved it;
+ * - "kept": where it is in an existing .env that this run left as it was. This
+ *   run's own token was never saved, so signing in with it would fail.
+ * The last two add the copy command when this computer has a clipboard program.
+ */
+export type AuthTokenDisplay =
+  { kind: "shown"; token: string } | { kind: "saved" | "kept"; clipboardFound: boolean }
+
+/**
+ * Auth-token block shared by both modes. A shown token goes alone on its own
+ * line so selecting that line copies just the token — no "Auth token: " prefix
+ * to trim.
+ */
+const tokenBlock = (params: { targetDir: string; authToken: AuthTokenDisplay }): string => {
+  const { targetDir, authToken } = params
+  const label = paint("dim", "Auth token:")
+
+  if (authToken.kind === "shown") return `${label}\n  ${paint("cyan", authToken.token)}`
+  const copyLines = authToken.clipboardFound
+    ? `\n  To copy it when an app asks for it, run:\n    ${vaultCortexCommand("copy-auth-token", targetDir)}`
+    : ""
+
+  switch (authToken.kind) {
+    case "saved":
+      return `${label} MCP_AUTH_TOKEN in ${targetDir}/.env${copyLines}`
+    case "kept":
+      return `${label} use the existing MCP_AUTH_TOKEN in ${targetDir}/.env${copyLines}`
+  }
 }
 
 // ── Shared connect-message blocks ───────────────────────────────────────────
@@ -818,7 +860,7 @@ const connectGuidance = (mcpUrl: string, instanceName: string): string => {
   return `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http ${instanceName} ${mcpUrl}
-  2. approve the browser consent page with the token above
+  2. approve the browser consent page with the auth token
   3. done — the client holds auto-refreshing access tokens; the token
      never sits in client config`
 }
@@ -899,12 +941,11 @@ and mobile), opencode, Cursor — from any device.`
 export const buildLocalConnectMessage = (params: {
   targetDir: string
   instanceName: string
-  token: string
+  authToken: AuthTokenDisplay
   startStatus: StartOfferStatus
   publicUrl: string
-  tokenWritten: boolean
 }): string => {
-  const { targetDir, instanceName, token, startStatus, publicUrl, tokenWritten } = params
+  const { targetDir, instanceName, authToken, startStatus, publicUrl } = params
 
   const parsedPublicUrl = URL.parse(publicUrl)
   const baseUrl = parsedPublicUrl?.origin ?? publicUrl
@@ -926,12 +967,12 @@ it with mcp-remote:
   "${instanceName}": {
     "command": "npx",
     "args": ["-y", "mcp-remote", "${mcpUrl}",
-      "--header", "Authorization: Bearer <token above>"]
+      "--header", "Authorization: Bearer <auth token>"]
   }`
 
   const startLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
+  const tokenLine = tokenBlock({ targetDir, authToken })
 
   // Once the server is confirmed up, the smoke test is dropped — the CLI just
   // verified this exact URL, so re-printing it reads as leftover homework.
@@ -972,25 +1013,17 @@ ${bottomRule()}`
   return connectMessage
 }
 
-/** Remote-mode "Connect" message. See tokenBlock for the tokenWritten rationale. */
+/** Remote-mode "Connect" message. */
 export const buildRemoteConnectMessage = (params: {
   targetDir: string
   instanceName: string
-  token: string
+  authToken: AuthTokenDisplay
   publicUrl: string
   startStatus: StartOfferStatus
   obsidianTokenMissing: boolean
-  tokenWritten: boolean
 }): string => {
-  const {
-    targetDir,
-    instanceName,
-    token,
-    publicUrl,
-    startStatus,
-    obsidianTokenMissing,
-    tokenWritten,
-  } = params
+  const { targetDir, instanceName, authToken, publicUrl, startStatus, obsidianTokenMissing } =
+    params
 
   const startLine = remoteStartLine({
     targetDir,
@@ -1000,7 +1033,7 @@ export const buildRemoteConnectMessage = (params: {
     obsidianTokenMissing,
   })
 
-  const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
+  const tokenLine = tokenBlock({ targetDir, authToken })
   const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
 
   // Over https every client converges — nothing to set up. Over http the Claude

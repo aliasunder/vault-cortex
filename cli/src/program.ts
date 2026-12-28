@@ -1,6 +1,7 @@
 import { Command } from "commander"
 
 import type { ConfigureFlags } from "./commands/configure.js"
+import type { CopyAuthTokenFlags } from "./commands/copy-auth-token.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
 import type { MemberFlags } from "./commands/member.js"
@@ -24,6 +25,7 @@ export type ProgramOptions = {
   runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
   runMemberList: (flags: MemberFlags) => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
+  runCopyAuthToken: (flags: CopyAuthTokenFlags) => Promise<number>
 }
 
 export const buildProgram = (options: ProgramOptions): Command => {
@@ -162,6 +164,16 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .option("--dir <path>", "directory containing .env to update with the token")
     .action(async (flags: GetSyncTokenFlags) => {
       process.exitCode = await options.runGetSyncToken(flags)
+    })
+
+  program
+    .command("copy-auth-token")
+    .description(
+      "Copy the token your apps ask for (MCP_AUTH_TOKEN in .env) to the clipboard, without showing it",
+    )
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .action(async (flags: CopyAuthTokenFlags) => {
+      process.exitCode = await options.runCopyAuthToken(flags)
     })
 
   program.action(() => {

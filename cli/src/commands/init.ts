@@ -1,5 +1,6 @@
 import { join } from "node:path"
 
+import type { Clipboard } from "../adapters/clipboard.js"
 import type { DockerRunner, Mode } from "../adapters/docker.js"
 import { envFile, type EnvWriteStatus } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -21,6 +22,7 @@ import {
   describeComposeFileStart,
   describeUncheckedNameStart,
   vaultCortexCommand,
+  type AuthTokenDisplay,
   type StartOfferStatus,
 } from "../rules/messages.js"
 import { containerStart } from "../steps/container-start.js"
@@ -51,6 +53,9 @@ export type InitDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  clipboard: Clipboard
+  /** Whether standard output is a terminal; the token is printed only to one. */
+  outputIsTerminal: boolean
   /** The platform init runs on. Defaults to this process's platform. */
   platform?: NodeJS.Platform
 }
@@ -371,6 +376,27 @@ const offerDockerRun = async (
   )
 }
 
+/**
+ * How the connect message gives the user the auth token. An AI agent that runs
+ * init keeps what it prints, so the token itself is shown only when both hold:
+ * - no clipboard program is found, so the copy command has nothing to try;
+ * - someone answered the questions at a terminal. An agent runs --yes, or
+ *   reads the output from a pipe.
+ */
+const chooseAuthTokenDisplay = (
+  params: { token: string; envWritten: boolean; flags: InitFlags },
+  deps: InitDeps,
+): AuthTokenDisplay => {
+  const { token, envWritten, flags } = params
+  const clipboardFound = deps.clipboard.hasProgram()
+
+  if (!envWritten) return { kind: "kept", clipboardFound }
+  const answeredAtTerminal = deps.outputIsTerminal && !flags.yes
+
+  if (clipboardFound || !answeredAtTerminal) return { kind: "saved", clipboardFound }
+  return { kind: "shown", token }
+}
+
 // Local flow: resolve vault path → resolve target dir → generate token →
 // write .env → optionally start the container → print connect instructions.
 // Returns a process exit code.
@@ -460,10 +486,9 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
     buildLocalConnectMessage({
       targetDir,
       instanceName,
-      token: mcpAuthToken,
+      authToken: chooseAuthTokenDisplay({ token: mcpAuthToken, envWritten, flags }, deps),
       startStatus,
       publicUrl,
-      tokenWritten: envWritten,
     }),
   )
   return 0
@@ -565,12 +590,11 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     buildRemoteConnectMessage({
       targetDir,
       instanceName,
-      token: mcpAuthToken,
+      authToken: chooseAuthTokenDisplay({ token: mcpAuthToken, envWritten, flags }, deps),
       publicUrl: effectivePublicUrl,
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
       obsidianTokenMissing: !readTargetObsidianToken(targetDir),
-      tokenWritten: envWritten,
     }),
   )
   return 0

@@ -128,11 +128,10 @@ describe("setup guide links", () => {
   const remoteHttpConnectMessage = buildRemoteConnectMessage({
     targetDir: "/srv/vault-cortex",
     instanceName: "vault-cortex",
-    token: "abc123deadbeef",
+    authToken: { kind: "shown", token: "abc123deadbeef" },
     publicUrl: "http://203.0.113.10:8000",
     startStatus: "running",
     obsidianTokenMissing: false,
-    tokenWritten: true,
   })
 
   /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
@@ -362,20 +361,18 @@ const expectedSectionRule = (label: string): string =>
 const localDefaults = {
   targetDir: "/home/user/vault-cortex",
   instanceName: "vault-cortex",
-  token: "abc123deadbeef",
+  authToken: { kind: "shown" as const, token: "abc123deadbeef" },
   startStatus: "not-started" as const,
   publicUrl: "http://localhost:8000",
-  tokenWritten: true,
 }
 
 const remoteDefaults = {
   targetDir: "/home/user/vault-cortex",
   instanceName: "vault-cortex",
-  token: "abc123deadbeef",
+  authToken: { kind: "shown" as const, token: "abc123deadbeef" },
   publicUrl: "https://vault.example.com",
   startStatus: "not-started" as const,
   obsidianTokenMissing: false,
-  tokenWritten: true,
 }
 
 // ── buildLocalConnectMessage ───────────────────────────────────────────────────
@@ -385,10 +382,9 @@ describe("buildLocalConnectMessage", () => {
     const message = buildLocalConnectMessage({
       targetDir: "/home/user/vault-cortex",
       instanceName: "vault-cortex",
-      token: "abc123deadbeef",
+      authToken: { kind: "shown", token: "abc123deadbeef" },
       startStatus: "not-started",
       publicUrl: "http://localhost:8123",
-      tokenWritten: true,
     })
 
     expect(message).toBe(`${expectedTopRule("Connect")}
@@ -406,7 +402,7 @@ Connect your MCP client:
 Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http vault-cortex http://localhost:8123/mcp
-  2. approve the browser consent page with the token above
+  2. approve the browser consent page with the auth token
   3. done — the client holds auto-refreshing access tokens; the token
      never sits in client config
 
@@ -417,7 +413,7 @@ it with mcp-remote:
   "vault-cortex": {
     "command": "npx",
     "args": ["-y", "mcp-remote", "http://localhost:8123/mcp",
-      "--header", "Authorization: Bearer <token above>"]
+      "--header", "Authorization: Bearer <auth token>"]
   }
 
 ${expectedSectionRule("Non-OAuth")}
@@ -578,24 +574,44 @@ ${expectedBottomRule()}`)
     )
   })
 
-  it("displays the token on its own line when tokenWritten is true", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      tokenWritten: true,
-    })
+  it.each([
+    {
+      label: "the token alone on its own line when it is shown",
+      authToken: { kind: "shown" as const, token: "abc123deadbeef" },
+      tokenLines: "  Auth token:\n  abc123deadbeef",
+    },
+    {
+      label: "where a saved token is, with the copy command",
+      authToken: { kind: "saved" as const, clipboardFound: true },
+      tokenLines:
+        "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+        "  To copy it when an app asks for it, run:\n" +
+        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+    },
+    {
+      label: "only where a saved token is when no clipboard program is found",
+      authToken: { kind: "saved" as const, clipboardFound: false },
+      tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+    },
+    {
+      label: "the token of a kept .env, with the copy command",
+      authToken: { kind: "kept" as const, clipboardFound: true },
+      tokenLines:
+        "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+        "  To copy it when an app asks for it, run:\n" +
+        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+    },
+    {
+      label: "only where the token of a kept .env is when no clipboard program is found",
+      authToken: { kind: "kept" as const, clipboardFound: false },
+      tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+    },
+  ])("gives $label", ({ authToken, tokenLines }) => {
+    const message = buildLocalConnectMessage({ ...localDefaults, authToken })
 
-    expect(message).toContain("Auth token:")
-    expect(message).toContain(localDefaults.token)
-    expect(message).not.toContain("use the existing MCP_AUTH_TOKEN")
-  })
-
-  it("points at the existing .env token when tokenWritten is false", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      tokenWritten: false,
-    })
-
-    expect(message).toContain(`use the existing MCP_AUTH_TOKEN in ${localDefaults.targetDir}/.env`)
+    expect(message).toContain(
+      `  URL:        http://localhost:8000/mcp\n${tokenLines}\n\nAdd the URL above`,
+    )
   })
 
   it("includes the targetDir in the settings paragraph", () => {
@@ -708,11 +724,10 @@ describe("buildRemoteConnectMessage", () => {
     const message = buildRemoteConnectMessage({
       targetDir: "/srv/vault-cortex",
       instanceName: "vault-cortex",
-      token: "abc123deadbeef",
+      authToken: { kind: "shown", token: "abc123deadbeef" },
       publicUrl: "https://vault.example.com",
       startStatus: "not-started",
       obsidianTokenMissing: true,
-      tokenWritten: true,
     })
 
     expect(message).toBe(`${expectedTopRule("Connect")}
@@ -722,7 +737,7 @@ Start the server:
 Until it's signed in to Obsidian Sync, it shows a sign-in page instead of
 syncing. Open the page:
   https://vault.example.com
-It asks for the auth token below and your Obsidian password,
+It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,
 and the server restarts itself when you finish.
 Or sign in from this terminal:
   npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'
@@ -737,7 +752,7 @@ Connect your MCP client:
 Add the URL above as a remote MCP server (leave Client ID/Secret empty),
 then approve the consent page with the token. For example, Claude Code:
   1. claude mcp add --scope user --transport http vault-cortex https://vault.example.com/mcp
-  2. approve the browser consent page with the token above
+  2. approve the browser consent page with the auth token
   3. done — the client holds auto-refreshing access tokens; the token
      never sits in client config
 
@@ -859,7 +874,7 @@ ${expectedBottomRule()}`)
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password,\n" +
+        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
         "and the server restarts itself when you finish.\n" +
         "Or sign in from this terminal:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
@@ -993,24 +1008,44 @@ ${expectedBottomRule()}`)
     expect(message).toContain("Reachable over https from any MCP client")
   })
 
-  it("displays the token on its own line when tokenWritten is true", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      tokenWritten: true,
-    })
+  it.each([
+    {
+      label: "the token alone on its own line when it is shown",
+      authToken: { kind: "shown" as const, token: "abc123deadbeef" },
+      tokenLines: "  Auth token:\n  abc123deadbeef",
+    },
+    {
+      label: "where a saved token is, with the copy command",
+      authToken: { kind: "saved" as const, clipboardFound: true },
+      tokenLines:
+        "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+        "  To copy it when an app asks for it, run:\n" +
+        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+    },
+    {
+      label: "only where a saved token is when no clipboard program is found",
+      authToken: { kind: "saved" as const, clipboardFound: false },
+      tokenLines: "  Auth token: MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+    },
+    {
+      label: "the token of a kept .env, with the copy command",
+      authToken: { kind: "kept" as const, clipboardFound: true },
+      tokenLines:
+        "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env\n" +
+        "  To copy it when an app asks for it, run:\n" +
+        "    npx vault-cortex@latest copy-auth-token --dir '/home/user/vault-cortex'",
+    },
+    {
+      label: "only where the token of a kept .env is when no clipboard program is found",
+      authToken: { kind: "kept" as const, clipboardFound: false },
+      tokenLines: "  Auth token: use the existing MCP_AUTH_TOKEN in /home/user/vault-cortex/.env",
+    },
+  ])("gives $label", ({ authToken, tokenLines }) => {
+    const message = buildRemoteConnectMessage({ ...remoteDefaults, authToken })
 
-    expect(message).toContain("Auth token:")
-    expect(message).toContain(remoteDefaults.token)
-    expect(message).not.toContain("use the existing MCP_AUTH_TOKEN")
-  })
-
-  it("points at the existing .env token when tokenWritten is false", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      tokenWritten: false,
-    })
-
-    expect(message).toContain(`use the existing MCP_AUTH_TOKEN in ${remoteDefaults.targetDir}/.env`)
+    expect(message).toContain(
+      `  URL:        https://vault.example.com/mcp\n${tokenLines}\n\nAdd the URL above`,
+    )
   })
 
   it("includes the image update command with the targetDir", () => {
@@ -1218,7 +1253,7 @@ describe("mcpUrlFor", () => {
 })
 
 describe("buildServerAddressMessage", () => {
-  it("names the MCP address and where the auth token is", () => {
+  it("names the MCP address, where the auth token is and the command that copies it", () => {
     expect(
       buildServerAddressMessage({
         mode: "local",
@@ -1227,6 +1262,20 @@ describe("buildServerAddressMessage", () => {
       }),
     ).toBe(
       "MCP address: http://localhost:8000/mcp\n" +
+        "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env\n" +
+        "Copy it:     npx vault-cortex@latest copy-auth-token --dir '/srv/vault-cortex'",
+    )
+  })
+
+  it("leaves the copy command out for a remote install, which normally has no clipboard", () => {
+    expect(
+      buildServerAddressMessage({
+        mode: "remote",
+        publicUrl: "https://vault.example.com",
+        targetDir: "/srv/vault-cortex",
+      }),
+    ).toBe(
+      "MCP address: https://vault.example.com/mcp\n" +
         "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env",
     )
   })

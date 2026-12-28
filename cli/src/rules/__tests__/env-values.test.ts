@@ -5,6 +5,7 @@ import {
   containsEnvLineBreak,
   detectMode,
   parseEnvValues,
+  readEnvAuthToken,
   readEnvBindAddress,
   readEnvInstanceName,
   readEnvObsidianToken,
@@ -255,6 +256,21 @@ describe("readEnvInstanceName", () => {
       kind: "invalid",
       message: `INSTANCE_NAME "${value}" is not a valid instance name — use at least two lowercase letters, digits, hyphens or underscores, starting with a letter or digit.`,
     })
+  })
+})
+
+describe("readEnvAuthToken", () => {
+  it.each([
+    { label: "no line", envContent: "PORT=8000\n" },
+    { label: "only a comment", envContent: "# MCP_AUTH_TOKEN=abc123\n" },
+    { label: "an empty value", envContent: "MCP_AUTH_TOKEN=\n" },
+    { label: "a quoted value of only spaces", envContent: 'MCP_AUTH_TOKEN="  "\n' },
+  ])("returns undefined for $label", ({ envContent }) => {
+    expect(readEnvAuthToken(parseEnvValues(envContent))).toBeUndefined()
+  })
+
+  it("takes off one pair of quotes and the spaces inside them", () => {
+    expect(readEnvAuthToken(parseEnvValues("MCP_AUTH_TOKEN=' abc123 '\n"))).toBe("abc123")
   })
 })
 

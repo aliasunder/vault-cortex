@@ -10,7 +10,7 @@
  */
 
 import { applyEnvValues } from "./env-edits.js"
-import { parseEnvValues, readEnvValue, type EnvValues } from "./env-values.js"
+import { parseEnvValues, readEnvAuthToken, readEnvValue, type EnvValues } from "./env-values.js"
 
 /** A member's name, which their sign-ins are recorded under, and their secret. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -149,7 +149,7 @@ export const readMemberSecretInputs = (
 ): { memberSecretsSetting: string | undefined; authToken: string } => {
   return {
     memberSecretsSetting: readEnvValue(envValues, MEMBER_SECRETS_SETTING),
-    authToken: readEnvValue(envValues, "MCP_AUTH_TOKEN")?.trim() ?? "",
+    authToken: readEnvAuthToken(envValues) ?? "",
   }
 }
 

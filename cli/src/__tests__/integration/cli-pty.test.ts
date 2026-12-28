@@ -23,6 +23,15 @@ const DOWN = "\x1b[B"
 /** Matches an active .env line that sets a local install's name, port or URL. */
 const LOCAL_IDENTITY_LINE = /^(PUBLIC_URL|INSTANCE_NAME|PORT)=/
 
+/** The token in the install's .env. */
+const readAuthToken = (configDir: string): string => {
+  const envContent = readFileSync(join(configDir, ".env"), "utf8")
+  const token = /^MCP_AUTH_TOKEN=(\S+)$/m.exec(envContent)?.[1]
+
+  if (!token) throw new Error("the .env holds no token")
+  return token
+}
+
 describe("init local", () => {
   it("completes the happy path (decline start)", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
@@ -63,8 +72,38 @@ describe("init local", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
-    expect(envContent).toMatch(/^MCP_AUTH_TOKEN=\S+$/m)
+    const token = readAuthToken(configDir)
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    // No clipboard program is found here, so the user reads the token off the screen.
+    expect(result.transcript).toContain(token)
   })
+
+  // The stand-in xclip is found through DISPLAY, which only Linux reads.
+  it.runIf(process.platform === "linux")(
+    "names the copy command in place of the token when a clipboard program is found",
+    async () => {
+      const { vaultDir, configDir } = createPtyWorkDir()
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+
+      const result = await drivePty({
+        args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
+        workDir: vaultDir,
+        prompts: [
+          { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+          { match: "Start the server now", send: "n\r", label: "start → no" },
+        ],
+        env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.promptsAnswered).toBe(result.totalPrompts)
+      expect(result.transcript).toContain(
+        `npx vault-cortex@latest copy-auth-token --dir '${configDir}'`,
+      )
+      expect(result.transcript).not.toContain(readAuthToken(configDir))
+      expect(existsSync(clipboardFile)).toBe(false)
+    },
+  )
 
   it("starts nothing beside a Compose file when enter answers the start offer", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
@@ -455,6 +494,45 @@ const startObsidianApiServer = (token: string): Promise<{ url: string; server: S
     })
   })
 }
+
+describe("copy-auth-token", () => {
+  it.runIf(process.platform === "linux")(
+    "puts exactly the token on the clipboard and shows it nowhere",
+    async () => {
+      const { vaultDir, configDir } = createPtyWorkDir()
+      seedEnv({ configDir, vaultDir })
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+
+      const result = await drivePty({
+        args: ["copy-auth-token", "--dir", configDir],
+        workDir: vaultDir,
+        prompts: [],
+        env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(result.transcript).toContain("Copied the auth token")
+      // seedEnv's token. The stand-in xclip prints it too, so this also shows that its output stays hidden.
+      expect(result.transcript).not.toContain("test-token")
+      expect(readFileSync(clipboardFile, "utf8")).toBe("test-token")
+    },
+  )
+
+  it("says where the token is when no clipboard program is found", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    const result = await drivePty({
+      args: ["copy-auth-token", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.transcript).toContain("No clipboard could be used from here")
+    expect(result.transcript).not.toContain("test-token")
+  })
+})
 
 describe("get-sync-token", () => {
   it("signs in and prints the token", async () => {

@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
+import { runCopyAuthToken } from "../commands/copy-auth-token.js"
+import { runInit } from "../commands/init.js"
 import { runMemberAdd } from "../commands/member.js"
 import { run } from "../main.js"
 
-// member.test.ts covers what member add does with its deps; this mock only records what the entry point passes.
+// Each command's own test file covers what it does with its deps; these mocks only record what the entry point passes.
+vi.mock("../commands/init.js", () => ({ runInit: vi.fn(async () => 0) }))
+vi.mock("../commands/copy-auth-token.js", () => ({ runCopyAuthToken: vi.fn(async () => 0) }))
 vi.mock("../commands/member.js", () => ({
   runMemberAdd: vi.fn(async () => 0),
   runMemberRemove: vi.fn(async () => 0),
@@ -14,8 +18,11 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-/** Runs the CLI's entry point for `member add alex` with stdout's isTTY set to `isTTY`. */
-const runMemberAddWithStdout = async (isTTY: boolean | undefined): Promise<void> => {
+/** Runs the CLI's entry point with these arguments and stdout's isTTY set to `isTTY`. */
+const runCliWithStdout = async (
+  cliArguments: ReadonlyArray<string>,
+  isTTY: boolean | undefined,
+): Promise<void> => {
   const originalArgv = process.argv
   const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY")
   onTestFinished(() => {
@@ -29,14 +36,18 @@ const runMemberAddWithStdout = async (isTTY: boolean | undefined): Promise<void>
     Reflect.deleteProperty(process.stdout, "isTTY")
   })
 
-  process.argv = ["node", "vault-cortex", "member", "add", "alex", "--dir", "/srv/vc"]
+  process.argv = ["node", "vault-cortex", ...cliArguments]
   Object.defineProperty(process.stdout, "isTTY", { value: isTTY, configurable: true })
   await run("0.0.0-test")
 }
 
+const MEMBER_ADD_ARGUMENTS = ["member", "add", "alex", "--dir", "/srv/vc"]
+
+const clipboardShape = { hasProgram: expect.any(Function), write: expect.any(Function) }
+
 describe("run", () => {
   it("lets member add print the secret when stdout is a terminal", async () => {
-    await runMemberAddWithStdout(true)
+    await runCliWithStdout(MEMBER_ADD_ARGUMENTS, true)
 
     expect(runMemberAdd).toHaveBeenCalledTimes(1)
     expect(runMemberAdd).toHaveBeenCalledWith(
@@ -53,7 +64,7 @@ describe("run", () => {
 
   // Node leaves isTTY undefined on a pipe or a file, so a check for "not false" would print the secret there.
   it("keeps member add's secret off stdout when isTTY is undefined, as on redirected output", async () => {
-    await runMemberAddWithStdout(undefined)
+    await runCliWithStdout(MEMBER_ADD_ARGUMENTS, undefined)
 
     expect(runMemberAdd).toHaveBeenCalledTimes(1)
     expect(runMemberAdd).toHaveBeenCalledWith(
@@ -64,6 +75,43 @@ describe("run", () => {
         docker: expect.any(Object),
         fetchFn: fetch,
         outputIsTerminal: false,
+      },
+    )
+  })
+  it.each([
+    { label: "a terminal", isTTY: true, outputIsTerminal: true },
+    {
+      label: "a pipe or a file, where isTTY is undefined",
+      isTTY: undefined,
+      outputIsTerminal: false,
+    },
+  ])("tells init that stdout is $label, and gives it the clipboard", async (stdoutCase) => {
+    await runCliWithStdout(["init", "--dir", "/srv/vc"], stdoutCase.isTTY)
+
+    expect(runInit).toHaveBeenCalledTimes(1)
+    expect(runInit).toHaveBeenCalledWith(
+      { dir: "/srv/vc" },
+      {
+        prompts: expect.any(Object),
+        docker: expect.any(Object),
+        fetchFn: fetch,
+        clipboard: clipboardShape,
+        outputIsTerminal: stdoutCase.outputIsTerminal,
+      },
+    )
+  })
+
+  it("gives copy-auth-token the clipboard", async () => {
+    await runCliWithStdout(["copy-auth-token", "--dir", "/srv/vc"], true)
+
+    expect(runCopyAuthToken).toHaveBeenCalledTimes(1)
+    expect(runCopyAuthToken).toHaveBeenCalledWith(
+      { dir: "/srv/vc" },
+      {
+        prompts: expect.any(Object),
+        docker: expect.any(Object),
+        fetchFn: fetch,
+        clipboard: clipboardShape,
       },
     )
   })
