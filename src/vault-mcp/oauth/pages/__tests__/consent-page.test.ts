@@ -554,6 +554,11 @@ const loadPageScript = ({
     return harness.press(button)
   }
 
+  /** Presses a key in the form, and says whether the browser goes on to act on it. */
+  const pressKey = (keyEvent: { key: string; repeat: boolean }): boolean => {
+    return form.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), keyEvent))
+  }
+
   const readPage = () => ({
     approveText: approve.textContent,
     denyText: deny.textContent,
@@ -574,6 +579,7 @@ const loadPageScript = ({
     pageWindow,
     pageDocument,
     press,
+    pressKey,
     readPage,
     readReadiness,
   }
@@ -797,6 +803,16 @@ describe("consent page interactions", () => {
       expect(isFirstPressSent({ loadWaitingPage, delayMs: 600 })).toBe(true)
     },
   )
+
+  it("takes only the first press of a held Enter, and every press of another key", () => {
+    const page = loadReadyPageScript()
+
+    expect({
+      enter: page.pressKey({ key: "Enter", repeat: false }),
+      enterRepeated: page.pressKey({ key: "Enter", repeat: true }),
+      letterRepeated: page.pressKey({ key: "a", repeat: true }),
+    }).toEqual({ enter: true, enterRepeated: false, letterRepeated: true })
+  })
 
   it.each([
     {

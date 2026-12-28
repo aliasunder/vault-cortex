@@ -155,7 +155,7 @@ const DECISION_READY_SCRIPT = `
   const message = form.querySelector('[role="status"]');
   // The page can become inactive between user actions.
   let readiness = 'inactive';
-  // Each activation replaces the pending wait.
+  // Each activation and each early press replaces the pending wait.
   let timer;
 
   const isActive = () => document.visibilityState === 'visible' && document.hasFocus();
@@ -199,6 +199,10 @@ const DECISION_READY_SCRIPT = `
       if (readiness !== 'ready') restartWait();
     });
   }
+  // A held Enter repeats by itself, and only its first press counts.
+  form.addEventListener('keydown', (event) => {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
+  });
   form.addEventListener('submit', (event) => {
     if (form.classList.contains('sent')) {
       event.preventDefault();
