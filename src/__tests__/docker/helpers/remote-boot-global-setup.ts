@@ -23,7 +23,7 @@ declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging needs an interface
   export interface ProvidedContext {
     remoteImage: string
-    remoteBootRunId: string
+    dockerRunId: string
   }
 }
 
@@ -53,17 +53,24 @@ const buildRunImage = async ({
   if (exitCode !== 0) throw new Error(`docker build of ${image} exited ${exitCode}`)
 }
 
-/** Throws before any test file runs when Docker cannot inspect the image
- *  REMOTE_IMAGE names. Without this check, every scenario fails at its own
- *  start. */
-export const assertSuppliedImagePresent = async (image: string): Promise<void> => {
+/** Fails before the scenarios start when Docker cannot inspect a caller-supplied image. */
+export const assertSuppliedImagePresent = async ({
+  image,
+  variableName,
+  buildCommand,
+}: {
+  image: string
+  variableName: string
+  buildCommand: string
+}): Promise<void> => {
   const inspection = await docker(["image", "inspect", image])
 
   if (inspection.code !== 0) {
+    const buildSentence = buildCommand.endsWith(".") ? buildCommand : `${buildCommand}.`
     // The message carries Docker's error, which tells a missing image apart
     // from a stopped daemon.
     throw new Error(
-      `REMOTE_IMAGE names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. npm run build:remote-image builds vault-cortex:remote-ci.`,
+      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. ${buildSentence}`,
     )
   }
 }
@@ -164,10 +171,15 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   )
 
   if (buildsOwnImage) await buildRunImage({ image, repositoryRoot: project.config.root })
-  else await assertSuppliedImagePresent(image)
+  else
+    await assertSuppliedImagePresent({
+      image,
+      variableName: "REMOTE_IMAGE",
+      buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+    })
 
   project.provide("remoteImage", image)
-  project.provide("remoteBootRunId", runId)
+  project.provide("dockerRunId", runId)
 
   return () => removeRunObjects({ runId, ownedImage: buildsOwnImage ? image : undefined })
 }

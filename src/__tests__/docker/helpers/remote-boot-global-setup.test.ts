@@ -16,7 +16,7 @@ const IMAGE = inject("remoteImage")
 
 // Built like the boot scenarios' names, so a reader of `docker ps` can tell
 // which run left an object behind.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 const uniqueName = (scenario: string): string => {
   return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
@@ -51,7 +51,13 @@ const capturePrintedLines = (): string[] => {
 
 describe("assertSuppliedImagePresent", () => {
   it("resolves for an image Docker can inspect", async () => {
-    await expect(assertSuppliedImagePresent(IMAGE)).resolves.toBeUndefined()
+    await expect(
+      assertSuppliedImagePresent({
+        image: IMAGE,
+        variableName: "REMOTE_IMAGE",
+        buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+      }),
+    ).resolves.toBeUndefined()
   })
 
   it("throws with Docker's inspect error and the build command for an image Docker cannot inspect", async () => {
@@ -64,7 +70,13 @@ describe("assertSuppliedImagePresent", () => {
     const premiseInspection = await docker(["image", "inspect", missingImage])
     expect(premiseInspection.code).not.toBe(0)
 
-    await expect(assertSuppliedImagePresent(missingImage)).rejects.toThrow(
+    await expect(
+      assertSuppliedImagePresent({
+        image: missingImage,
+        variableName: "REMOTE_IMAGE",
+        buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+      }),
+    ).rejects.toThrow(
       new Error(
         `REMOTE_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. npm run build:remote-image builds vault-cortex:remote-ci.`,
       ),

@@ -10,6 +10,25 @@ import { join } from "node:path"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { discoverAuthorizationServerMetadata } from "@modelcontextprotocol/client"
+import {
+  REDIRECT_URI,
+  base64Url,
+  isRegisteredClient,
+  isIssuedTokens,
+  registerClient,
+  buildAuthorizeUrl,
+  approveConsent,
+  authorize,
+  refresh,
+} from "./helpers/sign-in.js"
+import type { RegisteredClient } from "./helpers/sign-in.js"
+import {
+  INITIALIZE_OPENING,
+  DISCOVER_OPENING,
+  sendMcpOpening,
+  mcpResponseWithBearer,
+  mcpStatusWithBearer,
+} from "./helpers/mcp-opening.js"
 import { signJwt, verifyJwt } from "../../jwt.js"
 import {
   startServer,
@@ -29,25 +48,8 @@ import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 // 5-second default on a loaded machine. Tests that boot twice set their own.
 vi.setConfig({ testTimeout: 15_000 })
 
-const REDIRECT_URI = "http://127.0.0.1/callback"
 const TOKEN_A = "integration-token-before-rotation"
 const TOKEN_B = "integration-token-after-rotation"
-
-const base64Url = (buffer: Buffer): string =>
-  buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-
-type RegisteredClient = { client_id: string; client_secret: string }
-type IssuedTokens = { access_token: string; refresh_token: string; scope: string }
-
-const isRegisteredClient = (value: unknown): value is RegisteredClient =>
-  typeof value === "object" && value !== null && "client_id" in value && "client_secret" in value
-
-const isIssuedTokens = (value: unknown): value is IssuedTokens =>
-  typeof value === "object" &&
-  value !== null &&
-  "access_token" in value &&
-  "refresh_token" in value &&
-  "scope" in value
 
 /** Every structured line the server logged with this message, without the
  *  fields every line carries. */
@@ -65,218 +67,6 @@ const loggedLines = ({
       const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
       return fields
     })
-}
-
-type McpOpening = { headers: Record<string, string>; body: Record<string, unknown> }
-
-/** The first request of a client on the 2025 protocol. */
-const INITIALIZE_OPENING: McpOpening = {
-  headers: {},
-  body: {
-    jsonrpc: "2.0",
-    method: "initialize",
-    id: 1,
-    params: {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: { name: "test", version: "1.0.0" },
-    },
-  },
-}
-
-/** The first request of a client on protocol 2026-07-28. */
-const DISCOVER_OPENING: McpOpening = {
-  headers: { "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" },
-  body: {
-    jsonrpc: "2.0",
-    method: "server/discover",
-    id: 1,
-    params: {
-      _meta: {
-        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientCapabilities": {},
-      },
-    },
-  },
-}
-
-const sendMcpOpening = ({
-  port,
-  bearer,
-  opening,
-}: {
-  port: number
-  bearer: string
-  opening: McpOpening
-}): Promise<Response> => {
-  return fetch(`http://127.0.0.1:${port}/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      authorization: `Bearer ${bearer}`,
-      ...opening.headers,
-    },
-    body: JSON.stringify(opening.body),
-  })
-}
-
-/** Initialize over /mcp with the transport's required Accept header, so
- *  a valid bearer is distinguishable (200) from a rejected one (401). */
-const mcpResponseWithBearer = (port: number, bearer: string): Promise<Response> => {
-  return sendMcpOpening({ port, bearer, opening: INITIALIZE_OPENING })
-}
-
-const mcpStatusWithBearer = async (port: number, bearer: string): Promise<number> => {
-  const response = await mcpResponseWithBearer(port, bearer)
-  return response.status
-}
-
-const registerClient = async (port: number): Promise<RegisteredClient> => {
-  const response = await fetch(`http://127.0.0.1:${port}/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      client_name: "integration-test",
-      redirect_uris: [REDIRECT_URI],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: "none",
-    }),
-  })
-
-  if (response.status !== 201) throw new Error(`register: ${response.status}`)
-  const registered: unknown = await response.json()
-
-  if (!isRegisteredClient(registered)) throw new Error("malformed client")
-  return registered
-}
-
-const buildAuthorizeUrl = ({
-  port,
-  client,
-  challenge,
-  scope,
-}: {
-  port: number
-  client: RegisteredClient
-  challenge: string
-  scope: string
-}): URL => {
-  const authorizeUrl = new URL(`http://127.0.0.1:${port}/authorize`)
-  authorizeUrl.search = new URLSearchParams({
-    response_type: "code",
-    client_id: client.client_id,
-    redirect_uri: REDIRECT_URI,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    scope,
-  }).toString()
-  return authorizeUrl
-}
-
-/** Consent page → approve with the auth token → the address the browser is sent
- *  to, which carries the code. */
-const approveConsent = async ({
-  port,
-  client,
-  authToken,
-  challenge,
-  scope,
-}: {
-  port: number
-  client: RegisteredClient
-  authToken: string
-  challenge: string
-  scope: string
-}): Promise<URL> => {
-  const authorizeUrl = buildAuthorizeUrl({ port, client, challenge, scope })
-  const consentHtml = await (await fetch(authorizeUrl)).text()
-  const requestId = /name="request_id"\s+value="([^"]+)"/.exec(consentHtml)?.[1]
-
-  if (!requestId) throw new Error("consent page carried no request_id")
-
-  const decision = await fetch(`http://127.0.0.1:${port}/oauth/decide`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      request_id: requestId,
-      token: authToken,
-      action: "approve",
-    }),
-    redirect: "manual",
-  })
-  const location = decision.headers.get("location")
-
-  if (!location) throw new Error(`consent did not redirect: ${decision.status}`)
-  return new URL(location)
-}
-
-/** Consent page → approve with the auth token → PKCE code exchange. */
-const authorize = async ({
-  port,
-  client,
-  authToken,
-  scope = "vault",
-}: {
-  port: number
-  client: RegisteredClient
-  authToken: string
-  scope?: string
-}): Promise<IssuedTokens> => {
-  const verifier = base64Url(randomBytes(32))
-  const challenge = base64Url(createHash("sha256").update(verifier).digest())
-  const redirect = await approveConsent({ port, client, authToken, challenge, scope })
-  const code = redirect.searchParams.get("code")
-
-  if (!code) throw new Error("the consent redirect carried no code")
-
-  const tokenResponse = await fetch(`http://127.0.0.1:${port}/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: client.client_id,
-      client_secret: client.client_secret,
-      redirect_uri: REDIRECT_URI,
-    }),
-  })
-
-  if (tokenResponse.status !== 200) {
-    throw new Error(`token exchange: ${tokenResponse.status}`)
-  }
-  const issued: unknown = await tokenResponse.json()
-
-  if (!isIssuedTokens(issued)) throw new Error("malformed token response")
-  return issued
-}
-
-const refresh = ({
-  port,
-  client,
-  refreshToken,
-  scope,
-}: {
-  port: number
-  client: RegisteredClient
-  refreshToken: string
-  scope?: string
-}): Promise<Response> => {
-  const params = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: client.client_id,
-    client_secret: client.client_secret,
-  })
-
-  if (scope) params.set("scope", scope)
-  return fetch(`http://127.0.0.1:${port}/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: params,
-  })
 }
 
 describe("JSON parser placement", () => {
