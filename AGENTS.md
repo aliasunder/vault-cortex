@@ -467,7 +467,7 @@ Before integrating agent command setup, read [Agent command setup](./CONTRIBUTIN
 
 ## Code style
 
-<!-- distilled from vault Reference/code-standards-* on 2026-12-08; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
+<!-- distilled from vault Reference/code-standards-* on 2026-12-29; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
 
 These rules are authoring guidance, not a review checklist. Apply them
 while writing, not after, and only after the design step they cannot
@@ -476,38 +476,26 @@ section, read what that unit is responsible for and who it serves (its
 docstring, its header comment, the section's lead), write that sentence
 when it is missing or says only "helpers" or "shared", and judge the
 change against it. A change that does not fit goes to the unit that owns
-it, or the sentence changes and the change says so. The rules below
-constrain a unit's shape once its responsibility is known; none of them,
-DRY included, can say what a unit is for, and a rule or a reviewer's
-finding applied without that answer produces units that exist only to
-satisfy it.
+it, or the sentence changes and the change says so. Neither DRY nor a
+reviewer's finding replaces that step.
 
 - Wrong: a delete core that switches on which wrapper called it so the
   two wrappers can share one kind check, and a word table that templates
   two tools' descriptions because their sentences differ by a noun.
-- Right: each wrapper checks its own kind and the core's docstring says it
-  deletes a canonical path, and each tool states its own description.
+- Right: each wrapper checks its own kind, and each tool states its own
+  description.
 
-`eslint.config.ts` enforces this subset:
+`eslint.config.ts` enforces the Module layering bans and this subset:
 
-- No `function` declarations, and `type` over `interface`.
-- No `any` or `!` non-null assertions, and no `as` casts other than
-  `as const`.
-- No nested ternaries, and no `else` after `return`.
-- No single-character identifiers (lint allows `i`, `a`/`b`, `k`, `_`).
-- No empty `catch {}` blocks (lint does not flag `.catch(() => {})`).
-- A blank line between a declaration and the guard that consumes it.
-- Function complexity at most 20, and control statements (`if`, loops,
-  `switch`, `try`) nested at most 4 deep within one function.
+- No `function` declarations, `any`, `!`, `as` casts other than `as const`,
+  nested ternaries, `else` after `return`, empty `catch {}` blocks or
+  single-character identifiers (except `i`, `a`/`b`, `k`, `_`).
+- `type` over `interface`, and a blank line between a declaration and the
+  guard that consumes it.
+- Function complexity at most 20, and control statements at most 4 deep.
 - In `src/` only: no `console`; Luxon over `Date` and no `process.env`
-  member access outside `config.ts` (tests exempt). The rule misses a
-  destructured `import { env } from "node:process"`, which `logger.ts` uses
-  and `pdf-extractor.ts` uses for the environment allowlist handed to the
-  PDF child.
-- The Module layering bans (layer imports, `config.readOnlyMode`, a local
-  `TOOL_NAMES`).
-
-The rest are the author's responsibility at write time.
+  outside `config.ts` (tests exempt). The rule misses a destructured
+  `import { env } from "node:process"`.
 
 ### Tooling and project defaults
 
@@ -516,25 +504,29 @@ The rest are the author's responsibility at write time.
 - Call only built-ins that exist in every Node version the code runs on:
   26 for the server, 24 for the Lambda authorizer and the modules it
   imports, and 22.12 for the CLI.
-- Factory/closure pattern for stateful modules (see `search-index.ts`);
-  export style is under "Module layering" above.
-- Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
-  `.toISO()`, `.toISODate()`, `.toUnixInteger()`); no manual millisecond
+- Factory/closure pattern for stateful modules (see `search-index.ts`).
+- Luxon `DateTime` over the native `Date` API; no manual millisecond
   arithmetic or `setDate()` mutation. A date in a format the user set in
   Obsidian goes through `formatObsidianDate` (`moment-format.ts`), the one
   module that imports `moment`.
 - Standalone scripts are TypeScript (`.ts`, tsx-compatible), never
   `.mjs`/`.js`; `scripts/` meets the same bar as `src/`.
 - Default-on features get an explicit sentinel off switch
-  (`SYNC_CONFIGS=none`), never empty/unset semantics: the sentinel is
-  greppable and keeps `${VAR:-default}` compose interpolation working.
+  (`SYNC_CONFIGS=none`), never empty/unset semantics.
 - Public config switches are named for the user's mental model
-  (`READONLY_MODE`, the term users search for), not internal symmetry
-  (`WRITE_TOOLS_ENABLED`).
+  (`READONLY_MODE`), not internal symmetry (`WRITE_TOOLS_ENABLED`).
+- The CLI shows a secret, alone on its line, only at a terminal where no
+  AI agent's variable is set (`secret-visibility.ts`). An agent, a script
+  or a `--yes` run gets where it is saved, why it is hidden and the
+  command a person can run. Only a flag (`--copy`) copies it.
 - Pin what must match across machines: overrides to exact versions; a dev
   tool used locally and in CI to one version plus each platform's archive
   SHA-256, verified on first download, never a package manager's current
   version or an npm wrapper fetching an unverified binary.
+- Fix an advisory that has a patched release, even on a build-time-only
+  path, with an exact override scoped to the blocking parent, dropped once
+  its range admits the fix. No patch and a path that never runs: dismiss
+  it with a revisit note.
 - Vet a new dependency (maintainers, releases, downloads) before adopting
   it; at negligible adoption with a small core, write it locally.
   Established high-adoption libraries are exempt.
@@ -549,37 +541,36 @@ The rest are the author's responsibility at write time.
 - Category constants name the domain contrast they represent
   (`CONCRETE_STATUSES`, not `ALL_REAL_STATUSES`), and pipeline
   intermediates keep the domain noun on every step (`statusInput` →
-  `statusValues` → `expandedStatusValues`).
-- Alias generic destructured keys with their source when the use sites
-  do not show the destructure (`{ on: modifiedOn }` from
-  `filters.modified`). Bare keys are fine when self-describing or when
-  every use stays nearby.
+  `statusValues`).
+- Alias generic destructured keys with their source (`{ on: modifiedOn }`
+  from `filters.modified`). Bare keys are fine when self-describing or
+  when every use stays nearby.
 - Functions are named for their point. Side-effect functions say what
   they do (`collectWikilinksFrom` not `collect`); value-returning
   functions name the return (`getPdfEngine`, not `ensurePdfEngine`);
   converters go input noun → output noun. No trailing `Of`
-  (`laneRecordOf` → `findLaneRecord`); rename an existing one only when a
-  change already touches it. A docstring never excuses a vague name.
+  (`laneRecordOf` → `findLaneRecord`), and no leading `with` on a function
+  that returns an edited value (`applyEnvValues`); a callback wrapper keeps
+  it (`withExclusiveFileLock`). Rename an existing one only when a change
+  already touches it. A docstring never excuses a vague name.
+- CLI commands are named for what they do, under a parent command only
+  when they belong to it (`member add`).
 - Booleans are named for the affirmative state: `hardLinksSupported: false`,
   never `hardLinksUnsupported: true`. Guard booleans name the action they
-  control (`needsStatusFilter`). A double negative is a smell.
+  control (`needsStatusFilter`).
 - No planning-session coinages in identifiers; sweep new identifiers
   before landing.
-- Wire names (`snake_case`) and internal names (`camelCase`) are two
-  layers mapped at the handler boundary; see "MCP naming conventions".
 
 ### Structure and control flow
 
-- Early return from the simpler branch so the main path flows linearly;
-  in loops, `if (cond) { …; continue }` over `if/else if` chains.
+- Early return from the simpler branch; in loops,
+  `if (cond) { …; continue }` over `if/else if` chains.
 - `while (condition)` over `for (;;)` + `break` when the exit condition
   fits the loop head.
-- Never a chained ternary or a `let` assigned through if/else branches:
-  one `if … return` per branch in a small helper, or one named const per
-  step.
-- Extract a multi-clause condition into a named boolean:
-  `if (hasDeletedNotes)` over
-  `if (deletedPaths.length > 0 && deleteVectorsForNoteStmt && …)`.
+- Never a `let` assigned through if/else branches: one `if … return` per
+  branch in a small helper, or one named const per step.
+- Extract a multi-clause condition into a named boolean
+  (`if (hasDeletedNotes)`).
 - Blank lines separate logical sections inside a function; a comment
   never glues onto the previous statement.
 - Block bodies `{}` for any multiline function response; expression
@@ -590,19 +581,37 @@ The rest are the author's responsibility at write time.
 - Extract multi-step `.map()`/`.reduce()` callbacks into named functions
   when they build intermediates or nest chains; name non-trivial
   `.filter()` predicates. Conditional spreads and `.filter(Boolean)`
-  assembly are both fine; don't convert one to the other.
+  assembly are both fine.
 - Named params when a positional value hides its role at the call site,
   even for one literal; always above two args or for adjacent same-typed
   args. Keep a clear one- or two-arg call positional.
 - A boolean mode param means the function does two things: split it;
   the caller owns the gating.
+- A distinction checked again and again across a module is a design fault:
+  split the record or type that means two things. A better name, a shared
+  helper or an exhaustive switch keeps the fault.
+- A second way of doing one thing (`sessionless-handler.ts` beside
+  `session-handler.ts`) stays removable: deleting either breaks only its
+  own files and the wiring that passes it.
+- One module or setting knows each replaceable product or provider from
+  the first version (`adapters/docker.ts`); an adapter for a second one is
+  a separate decision. A client in `clients/` holds its service's caching
+  and deadlines, no business logic, and works for any call to that service.
+- State a process keeps for a while gets its own folder, table or key,
+  never a place another feature or the user empties (`.trash/`). A cache
+  that may be lost can share.
+- What a caller with no sign-in makes the server keep expires
+  (`PENDING_REQUEST_TTL_S`). A count may back that up when it sits far
+  above what one address can reach and drops the oldest entry, never
+  refuses a new one.
 - A parameter takes the general shape when it costs the same as the
   special case: a maximum heading level over a top-level-only switch. A
   tool input with only two meanings (`replace_all_occurrences`) stays a
   boolean.
 - A function marked `eslint-disable-next-line complexity` takes no new
   branch, and a function that a new branch pushes over the limit gets no
-  new disable. Split out the part being changed first, in its own commit.
+  new disable. Split out the part being changed first, in its own commit,
+  and never extract a helper only to stay under the limit.
 - Decomposition must earn its seams; DRY targets shared decisions, not
   repeated text. A one-expression SDK or Zod wrapper stays inline; a
   parameter a function only forwards is a wrong seam (compile config into
@@ -612,10 +621,8 @@ The rest are the author's responsibility at write time.
   search for the body of each helper the PR adds.
 - Plain values over thunks: when every caller passes
   `() => alreadyComputed`, accept the value.
-- Named records over positional tuples (`{ start, end }` over
-  `[start, end] as const`) and named locals over cryptic sub-expressions,
-  where it helps a line read on its own; this is judgment, not mechanical
-  extraction.
+- Named records over positional tuples and named locals over cryptic
+  sub-expressions, where it helps a line read on its own.
 - Named constants over bare mode, permission and other magic literals,
   with the one-line why at the definition; scope constants to where they
   are used.
@@ -633,9 +640,9 @@ The rest are the author's responsibility at write time.
 - A module reads top to bottom in the order the work happens: leaf
   helpers before their callers, and one place that owns each queue,
   lifecycle and outcome.
-- Prefer simple over clever; working is the floor, not the bar. Before
-  settling, ask whether fewer moving parts and fewer lines do the job.
-  Each line says what it does on its own.
+- Prefer simple over clever; working is the floor. Before settling, ask
+  whether fewer moving parts and fewer lines do the job. Each line says
+  what it does on its own.
 
 ### Immutability and data flow
 
@@ -645,10 +652,9 @@ The rest are the author's responsibility at write time.
   a comment saying why. Readability gates any refactor toward a more
   functional shape.
 - Never disguise mutation as a fold: a `reduce` that mutates its
-  accumulator (`acc.push(…)`, then `return acc`) is banned. A genuine
-  immutable fold returns a new value each step; a plain commented
-  `for…of` loop carries inherently sequential state (a parser threading
-  line-by-line state). A map plus a named sum is not a reduce.
+  accumulator (`acc.push(…)`) is banned. A genuine immutable fold returns
+  a new value each step; a plain commented `for…of` loop carries
+  inherently sequential state. A map plus a named sum is not a reduce.
 - A helper never mutates its inputs, and its signature says so: type
   collection params as `ReadonlyArray`, `ReadonlySet` or `Readonly<T>` and
   return new values. A `const` local collection may be mutated in a plain
@@ -657,37 +663,38 @@ The rest are the author's responsibility at write time.
   unambiguous; no always-present zero placeholders. Keep a field when
   `0`/`[]` is a legitimate value or it is structural attribution.
 - One meaning per result field. Data from another source gets its own
-  field (`body_tags` beside `tags`) so a caller can tell what it may
-  edit, and each field's description names the tool that edits it.
+  field (`body_tags` beside `tags`), and each field's description names
+  the tool that edits it.
 - Data-layer functions do not truncate output or return observability
-  data: presentation limits belong to the consumer, and the function has
-  the logger, so it logs at the site.
+  data: the consumer sets presentation limits, and the function logs at
+  the site.
 
 ### Types
 
-- No `as` or `!` (`as const` exempt); runtime guards or type-guard
-  functions instead. When a library returns `T | null` and the null case
-  is unreachable (`DateTime.fromJSDate(date).toISODate()` on a `Date` known
-  to be valid), throw on null, never `?? ""` or another sentinel.
+- Runtime guards or type-guard functions replace `as` and `!`. When a
+  library returns `T | null` and the null case is unreachable
+  (`DateTime.fromJSDate(date).toISODate()` on a `Date` known to be valid),
+  throw on null, never `?? ""` or another sentinel.
 - Truthy/falsy checks over explicit comparisons (`if (!taskLine)`),
   unless `0`, `""` or `false` are legitimate values. Optional chaining
   and nullish coalescing flatten guards (`heading?.text ?? "(none)"`).
   `Boolean(x)` over `!!x`. TS ≥5.5 infers `.filter()` predicates from
   bare null/undefined comparisons; `filter(Boolean)` does not narrow.
-- A param consumed only for truthiness is a boolean: type it `boolean`,
-  name it for the action it controls, and drop the dead value-or-`""`
-  sentinel.
+- No placeholder for an absent value: an optional setting reads as
+  `string | undefined` (never `.default("")`), a helper with nothing to
+  add returns `undefined` (not `{}` or `"none"`), and a param consumed
+  only for truthiness is a `boolean` named for the action it controls. A
+  user's off switch stays an explicit sentinel.
 - `type` over `interface` unless declaration merging or `implements` is
   genuinely needed. Type-only imports over structural duplication.
 - Model states in the type system. A field doc-commented "present only
   in mode X" becomes a discriminated union; a callback param with a
   closed set of instantiations becomes a discriminated field naming the
   domain choice (`format: "date" | "datetime"`). Branch on a union of
-  outcomes with an exhaustive `switch` naming every member, never an `if`
-  plus a ternary whose fallback catches the rest unnamed. Reuse
-  [type predicates](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates)
-  in filters over union members; keep `x is T` bodies to a short `&&`
-  chain, and turn a negated `in` or `||` into early returns.
+  outcomes with an exhaustive `switch` naming every member, never a
+  fallback that catches the rest unnamed. Reuse type predicates in filters
+  over union members; keep `x is T` bodies to a short `&&` chain, and turn
+  a negated `in` or `||` into early returns.
 - One discriminant per fact. Two result shapes for the same outcome plus
   a converter between them is a smell: merge into one
   status-discriminated union, and add new cases as members, never a
@@ -698,39 +705,42 @@ The rest are the author's responsibility at write time.
 - Per-operation try/catch: each catch encloses one operation with one
   failure meaning. Broad catch-alls are banned; bare `try/finally` for
   resource scoping is fine. `async/await` over `.then()`/`.catch()`
-  chains; where `.then()` or `.finally()` is the natural idiom
-  (promise-chain serialization queues), use it with a comment.
-- Every catch logs or re-throws: `.catch(() => {})` and empty catch
-  blocks are banned. Content rules are in "Logging" above.
+  chains; where `.then()` or `.finally()` is the natural idiom (a
+  promise-chain queue), use it with a comment.
+- Every catch logs or re-throws, so `.catch(() => {})` is banned. A
+  `describe*` helper it calls (`describeApiFailure`) takes no logger and
+  only returns text.
 - Three tiers at input boundaries: invalid → reject; valid with a
   surprising structural consequence → non-blocking advisory;
   machine-derived values (the stored value byte-exactly matches the
   tool's own earlier output) → auto-correct and report. User-authored
   values are never auto-corrected.
 - A file that can't work without an env var reads it with `.required()`
-  into a top-level const, so importing the file fails. Otherwise, the
-  function that needs the variable reads it.
+  into a top-level const. Otherwise, the function that needs the variable
+  reads it.
 - Required inputs are enforced at every entry point: fail fast at
   boot/load, not only the friendliest launcher. Making an
-  already-expected value mandatory is a bug fix, not a breaking change.
-  Breaking means a documented, supported call or read stops working, outside
-  the exceptions [VERSIONING.md](./VERSIONING.md) lists; accidental behaviour
-  and undocumented wire fields can change.
-- A declared schema and the runtime say the same thing: never advertise
-  a rejection the runtime doesn't perform. A stricter contract is a
-  runtime change first, then the schema.
+  already-expected value mandatory is a bug fix. Breaking means a
+  documented, supported call or read stops working, outside the exceptions
+  [VERSIONING.md](./VERSIONING.md) lists; accidental behaviour and
+  undocumented wire fields can change.
+- A declared schema never advertises a rejection the runtime doesn't
+  perform. A stricter contract is a runtime change first, then the schema.
 - A guard that cannot engage fails closed (lock not taken, settings file
-  present but unparseable): refuse and log why; never run unguarded. A
-  missing settings file takes the defaults; readers affecting only reads
-  or formatting fall back with a `warn`.
+  present but unparseable): refuse and log why. A missing settings file
+  takes the defaults; readers affecting only reads or formatting fall back
+  with a `warn`.
 - Error messages use the layer's own names (`includeChildren`, not
   `include_children`); a remedy that names an API param belongs in the
-  tool layer. The API-surface rule is under "Logging" above.
+  tool layer.
+- A rule that can fail in more than one way states itself once per
+  message, then what the input was ("VAULT_PATH must name an existing
+  folder, but /p is a file.").
 - A misleading error that invites destructive recovery is a bug: detect
   the real condition; refuse honestly at minimum, and implement the real
   behaviour when it traces small.
 - Prevent a failure rather than document its remedy: make the input
-  impossible to get wrong, or accept it, so no `Errors:` entry is needed.
+  impossible to get wrong, or accept it.
 - When a description promises more than the code keeps for malformed
   input, narrow the promise ("saved as given, encoded as UTF-8"); add a
   refusal and an `Errors:` entry only when the input would damage data or
@@ -776,46 +786,74 @@ The rest are the author's responsibility at write time.
 ### Comments
 
 - Comment decision at write time (`/** */`, only when earned): the
-  signature says it → no comment, which is most functions; something
-  non-obvious → one-line JSDoc of the constraint the signature can't
-  convey; restates the name (`/** Gets the PDF engine. */` on
-  `getPdfEngine`) → delete it; explains what instead of why → rewrite as
-  the constraint; over two lines → bullets or numbered steps, never
-  prose that breaks the blob into smaller blobs.
+  signature says it → no comment; something non-obvious → one-line JSDoc
+  of the constraint the signature can't convey; restates the name →
+  delete it; explains what instead of why → rewrite as the constraint;
+  over two lines → bullets or numbered steps.
 - Inline comments at the relevant line, not everything in the docstring.
   The docstring states the outward contract; a guard or branch comment
   states the scenario, the mechanism and what breaks without it. When
   code moves into a helper, inline why-comments stay beside the call.
-- Chosen numbers in declarative config (caps, timeouts, cadences,
-  retention) get a comment directly above stating the why; fixed facts
-  need none. Regex constants get a doc comment explaining what they
-  match. Borrowed standard terms get a one-line gloss and a link.
+- Chosen numbers in declarative config (caps, timeouts) get a comment
+  directly above stating the why; fixed facts need none. Regex constants
+  get a doc comment explaining what they match. Borrowed standard terms
+  get a one-line gloss and a link.
 - Comment prose uses short complete sentences, with no colon-hinged
-  labels and no verbless fragments.
-- Durable rationale only, never transition history, decision narrative or
-  the maintainer's own infrastructure details. A genuine risk of
-  retracing an abandoned error is rationale, not history. OSS boundary:
-  issue/PR numbers, incident dates, deployment names, task-board IDs,
-  remediation narration and investigation chronology never enter any
-  public artifact (committed files, PR descriptions or comments). A PR
-  description still links the issue it answers (`Closes #123`).
+  labels and no verbless fragments. It names its subject, and never uses
+  "it", "one" or "both" for a noun that is a sentence away. A docstring
+  directly above its function may open with the verb.
+- Durable rationale only, never transition history, decision narrative,
+  why a name was chosen or the maintainer's own infrastructure details. A
+  genuine risk of retracing an abandoned error is rationale. OSS boundary:
+  issue/PR numbers, incident dates, deployment names, task-board IDs and
+  the story of a fix or an investigation never enter any public artifact
+  (committed files, PR descriptions or comments). A PR description still
+  links the issue it answers (`Closes #123`).
+
+### Pages a person uses
+
+- Plan a page from its reader: who opens it, on what device, and what they
+  need at that moment. The first screen answers that need, and the job
+  they come for is a button.
+- Labels use the reader's words, never an ID, a file name or a code word.
+- Every state says what happened and what to do next: loading, pressed,
+  done, empty, one, many, long text, out of date, failed, already done,
+  unknown.
+- Each fact and control stands once per screen; rarely used jobs fold to
+  one line.
+- A press answers at once, a second press does no harm, and Enter submits
+  the main action, never Cancel or Deny.
+- Error pages and pages after a form look like the rest and name the next
+  step.
+- Times are in the reader's zone, on a 12-hour clock with the date.
+- A page that refreshes itself keeps typed text, focus, scroll position
+  and what is open, and never moves a control under a finger.
+- On a phone (375 × 812), nothing is wider than the screen, targets are
+  44 px and fields use 16 px text. A computer (about 1280 × 700) gets its
+  own layout.
+- Text contrast is at least 4.5:1, so set a placeholder's colour (with
+  `opacity:1`) and font. A colour with a meaning has a word beside it.
+- A page open without a sign-in states only what holds on every install
+  and never gains deployment information. After sign-in, a page gives the
+  steps of the install it runs on. A page that repeats the CLI has an off
+  switch (`SIGN_INS_PAGE_ENABLED`).
+- Before a page ships, someone new to it uses all of it on realistic data,
+  with no explanation from you.
 
 ### MCP tool definitions
 
-These rules cover the two parts of a tool's definition that carry prose:
-the description and each parameter's Zod `.describe()` text.
+These rules cover a tool's description and each parameter's Zod
+`.describe()` text.
 
 - **MCP tool descriptions include `Example:`, `When to use:`, and
-  `Returns:` sections.** Include `Errors:` whenever the tool has
-  failure modes; omit it only for tools that cannot meaningfully fail.
-  An empty-result contract ("returns an empty array, not an error")
-  goes under `Behavior:`, not `Errors:`. Include `Obsidian syntax:` on
-  write tools.
+  `Returns:` sections.** Include `Errors:` unless the tool cannot
+  meaningfully fail. Side effects, index lag and an empty-result contract
+  ("returns an empty array, not an error") go under `Behavior:`, not
+  `Errors:`. Include `Obsidian syntax:` on write tools.
 - **`Errors:` lists only failures a client can receive, each proven end
   to end.** A failure is listed only when a schema-valid call over the
   real transport returns it and a test in
-  `server-error-contracts.test.ts` makes that call; one the input
-  schema rejects first is not listed.
+  `server-error-contracts.test.ts` makes that call.
 - **An `Errors:` bullet opens with a short label, never a quoted message.**
   The label uses the message's own words, with parameters under their wire
   names (`block_id`, not `blockId`). It leaves out the parts that vary, such
@@ -826,50 +864,42 @@ the description and each parameter's Zod `.describe()` text.
   - Right: `- note not found — verify path with vault_list_notes`
 - **Errors sharing a remedy share one bullet.** Its label joins only the
   failures the tool can raise (`absolute, traversal or hidden path blocked`).
-  Every bullet still keeps a remedy.
+  Every bullet still keeps a remedy. For a stored-state failure many tools
+  return (a broken properties block), that remedy is "the error says how to
+  repair it", and the tool layer adds the steps when the tools they name
+  are enabled.
 - **Split parameter facts between `.describe()` and the tool
-  description.** The calling model receives `.describe()` inside the
-  input schema, so the description earns its space (and its grader
-  score, such as Glama's TDQS) only with what that text doesn't say.
-  `.describe()` gives the parameter's plain meaning, format and default;
-  the description gives interactions between parameters, consequences
-  and non-obvious semantics. A semantic fact in both stays in the
-  description. Never drop a fact only `.describe()` carries.
+  description.** `.describe()` gives the parameter's plain meaning, format
+  and default; the description gives interactions between parameters,
+  consequences and non-obvious semantics. A semantic fact in both stays in
+  the description. Never drop a fact only `.describe()` carries.
 - **Every sentence changes what a calling agent does.** A sentence earns
   its place when it changes which tool or values the agent sends, what it
   does with the result or an error, whether it picks the tool at all (a
   purpose or sibling-contrast sentence stays), or when it corrects a
   wrong assumption the rest of the definition leaves open. Judge each
-  claim on its own. How the server carries out the call (which
-  `.obsidian` file holds a setting, how a save stages its write) goes in
-  ARCHITECTURE.md, however accurate; the outcome the caller sees stays.
+  claim on its own, and add none so that siblings read alike. How the
+  server carries out the call (which `.obsidian` file holds a setting, how
+  a save stages its write) goes in ARCHITECTURE.md; the outcome the caller
+  sees stays.
 - **State a fact, never its absence, its implication or its mechanism.**
-  The reader is an agent picking tools from text it pays for by the
-  token. A definition never says that a limit, cap or restriction does
-  not exist ("no upper cap"): a limit is named only where one applies,
-  and an unnamed one is not assumed. It never spells out what a stated
-  fact already implies ("in the server's timezone" already says the day
-  may not be the caller's), and never explains a mechanism the agent
-  cannot change ("until the index catches up"). The test for any clause:
-  delete it, and if the agent would send the same call and read the
-  result the same way, it stays deleted.
+  A definition never says that a limit, cap or restriction does not exist
+  ("no upper cap"): a limit is named only where one applies. It never
+  spells out what a stated fact already implies ("in the server's timezone"
+  already says the day may not be the caller's), and never explains a
+  mechanism the agent cannot change ("until the index catches up").
 - **Tool input schemas stay at `.min(1)` — no `.refine`.** Rich
   validation (format, date validity, mutual exclusivity) lives in the
-  data layer or handler, where failures flow through `safeHandler` as
-  structured tool errors, with any remedy added by the tool layer, and are
-  logged as `tool_error`. The SDK answers a Zod failure itself, as a tool error
-  returned before `safeHandler` runs, so it carries no remedy and logs no
-  `tool_error`. `.refine` also does not serialize into the JSON schema clients
-  see; `.min(1)` does (`minLength`).
+  data layer or handler, where `safeHandler` returns failures as tool
+  errors, with any remedy added by the tool layer, and logs `tool_error`.
+  A Zod failure skips `safeHandler`, and clients never see a `.refine`.
 - **Edit only the tools a change is meant for.** A grader re-scores
   every definition whose text changes, so apply a shared wording change
-  tool by tool and leave every other tool's text as it is.
-- **`tool-surface-snapshot.test.ts` caps the tool list's size**, because
-  clients such as claude.ai load every definition into each
-  conversation. Each checked combo's total must stay within
-  `CHARS_PER_TOOL_ALLOWANCE` times its tool count.
-  `npm run report:tool-surface-size` prints per-tool sizes; run it
-  before and after editing a description.
+  tool by tool.
+- **`tool-surface-snapshot.test.ts` caps the tool list's size.** Each
+  checked combo's total must stay within `CHARS_PER_TOOL_ALLOWANCE` times
+  its tool count. `npm run report:tool-surface-size` prints per-tool
+  sizes; run it before and after editing a description.
 
 ### Adding a new tool
 
@@ -931,73 +961,59 @@ the description and each parameter's Zod `.describe()` text.
    `PROMPT_NAMES` and a `register*Prompt` function taking
    `PromptRegistrationContext`. Wrap the handler in `trackedPromptHandler`
    (`prompt-helpers.ts`) so background embedding waits while the prompt
-   runs. `tool-definitions.ts` wraps every tool handler centrally, but
-   nothing wraps prompts for you.
+   runs.
 2. **Registration** — add the register call in
    `prompt-definitions.ts`. If the prompt depends on a specific tool,
    gate it on `context.isToolEnabled(TOOL_NAMES.*)`.
 3. **Tests** — unit tests in `prompts/__tests__/`, and an assembly test in
-   `server-integration.test.ts` (see "Integration tests — when to add"). Use
-   the shared `prompt-test-harness.ts` in `prompts/__tests__/` for
-   registration capture.
-   Add a foreground tracking test, like the existing prompts' ones, that
-   spies on `trackForegroundWork` and fails when the handler skips the
-   wrapper.
+   `server-integration.test.ts`. Use the shared `prompt-test-harness.ts` in
+   `prompts/__tests__/` for registration capture. Add a foreground tracking
+   test that spies on `trackForegroundWork` and fails when the handler
+   skips the wrapper.
 4. **Availability keying** — use `whenToolEnabledText`,
    `isToolEnabled`, and `formatEnabledToolList` from the context for
    any tool references in the prompt text or fallback paths.
 5. **Snapshot baseline** — run `npm run snapshot:update` and commit the
-   regenerated `__snapshots__/tool-surface/` files (prompts are part of
-   the captured surface).
+   regenerated `__snapshots__/tool-surface/` files.
 6. **Feature-surface docs** — update the prompt tables in `README.md` and
    `ARCHITECTURE.md` and the "Prompt Reference" page in `.devin/wiki.json`, and
    regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
-Prompts (`mcp-core/prompts/`) are user-initiated workflows, distinct
-from tools:
-
-- **Kebab-case names** (`vault-orientation`, `memory-review`), exported
-  via `PROMPT_NAMES` — mirroring `TOOL_NAMES`.
-- **Short, picker-facing `title`/`description`** — they render in slash
-  command / **+**-menu pickers, so no `Example:`/`Returns:` scaffolding;
-  one or two sentences.
+- **Kebab-case names** (`vault-orientation`, `memory-review`).
+- **Short, picker-facing `title`/`description`** — one or two sentences, no
+  `Example:`/`Returns:` scaffolding.
 - **A prompt earns its place only through live content** — assembled at
   invocation time from the data layer — plus thin, durable instruction.
   Never re-encode a procedure that can drift. Zero-arg prompts **omit**
-  `argsSchema` so the SDK calls back as `(requestContext) =>`.
+  `argsSchema`.
 - **Handlers degrade, never throw** — wrap data gathering so a failure
-  returns a valid fallback message; a prompt must not hard-fail the client.
+  returns a valid fallback message.
 - **`memory-review` is append-only by design** — it reads the memory layer
   as a dated **evolution** (never "newest supersedes older"), proposes only
   append updates, and never prunes "stale" entries. The one exception is a
   memory file whose frontmatter declares `entry-policy: living` (surfaced
-  by `vault_list_memory_files`; absent means append-only): a current-state
-  snapshot whose expired entries the review may propose pruning.
+  by `vault_list_memory_files`), whose expired entries the review may
+  propose pruning.
 
 ### MCP naming conventions
 
-Two naming layers — MCP (JSON wire format) and TypeScript (internal):
-
-- **MCP inputs and outputs** use `snake_case`, the JSON shape clients see
-  (`old_text`, `heading_level`, `outgoing_links`).
+- **MCP inputs and outputs** use `snake_case` (`old_text`,
+  `outgoing_links`).
 - **Internal TypeScript** uses `camelCase` for function params, local
-  variables and types that never reach the wire (`oldText`,
-  `headingLevel`).
+  variables and types that never reach the wire (`oldText`).
 - The mapping happens in each tool group module's handlers
-  (`mcp-core/tools/*.ts`): `replaceAllOccurrences: replace_all_occurrences`.
+  (`mcp-core/tools/*.ts`).
 - Types that ARE the JSON response shape (`PropertyKeyInfo`,
   `SearchResult`, `NoteMetadata`) use `snake_case` for any
-  multi-word fields to match the wire format.
+  multi-word fields.
 
 ### MCP path conventions
 
 - **Note-path tool inputs must end in `.md`.** Every input naming a single
-  markdown note (`path` on read/write/patch/replace/delete/update_properties,
-  the anchor tools and the task tools; `new_path` on move) requires the
-  full filename; a bare `Projects/Plan` is rejected. The generic
-  `assertPathHasExtension(path, ".md")` util
+  markdown note (`new_path` on move included) requires the full filename.
+  The generic `assertPathHasExtension(path, ".md")` util
   (`src/utils/assert-path-has-extension.ts`) enforces it in the data-layer
   function each tool routes through. Folder, glob and memory-file (`file`)
   inputs are exempt.
@@ -1005,27 +1021,22 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   non-markdown file and **must not** end in `.md` (matched exactly, so a
   `.MD` file reads as text; `vault_write_file`, `vault_delete_file` and
   `vault_move_file` refuse `.md` in any letter case);
-  `vaultFs.readAsset` rejects notes so the `.md` boundary stays one rule with
-  two sides (notes → `vault_read_note`, everything else → `vault_read_file`,
-  and the same split for the write, delete and move tools). Error
-  messages never name tools; routing guidance lives in each tool's
-  description.
+  `vaultFs.readAsset` rejects notes. Routing guidance lives in each tool's
+  description, never in an error message.
 - **The two link tools take more than notes,** and each checks its path in its
   handler, not in the data layer:
   - `vault_get_backlinks` accepts any path with an extension. The check stays
     out of `getBacklinks`, because `vault_move_file` reads the backlinks of a
     file with no extension through it.
-  - `vault_get_outgoing_links` accepts `.md` or `.canvas`, the only files whose
-    links the index stores.
+  - `vault_get_outgoing_links` accepts `.md` or `.canvas`.
 - **A `\` in an input that opens a file is a folder separator,** as
-  Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
-  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
+  Obsidian reads it: `resolveSafePath` turns it into `/` before its checks.
   - A new tool that opens a caller's path resolves it with
     `resolveSafePath`. A tool that shares a reader with stored names, as
     `vault_read_file` shares `readAsset` with PDF indexing, applies
     `toForwardSlashes` (`obsidian-markdown/vault-paths.ts`) first.
-  - Names read from the vault (a listing, the search index, a link scan) go
-    through `resolveStoredPath`, which keeps `\` as a character of the name.
+  - Names read from the vault go through `resolveStoredPath`, which keeps
+    `\` as a character of the name.
   - Index lookups that open nothing (backlinks, outgoing links,
     `vault_list_tasks`'s `path`, search folder filters) match the path as
     sent.
@@ -1033,15 +1044,13 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
 ### Test conventions
 
 - A test that denies file access with `chmod` and expects the access to
-  fail can't pass as root, because root ignores file permissions. Mark it
-  `it.skipIf(runsAsRoot)`, importing `runsAsRoot` from
-  `src/__tests__/runs-as-root.ts`. CI runs it as a normal user. To run
-  these tests from a root shell, such as a cloud session, use
-  `npm run test:as-nobody`; it takes the same arguments as `vitest run`.
+  fail can't pass as root. Mark it `it.skipIf(runsAsRoot)`, importing
+  `runsAsRoot` from `src/__tests__/runs-as-root.ts`. To run these tests
+  from a root shell, such as a cloud session, use `npm run test:as-nobody`;
+  it takes the same arguments as `vitest run`.
 - Vitest prints a test's console output, `src/logger.ts`'s lines included,
-  only when that test fails (`silent: "passed-only"`, with the log lines
-  routed to the console by `src/__tests__/helpers/route-log-lines-to-console.ts`).
-  To see a passing test's output, run `npm test -- <file> --silent=false`.
+  only when that test fails. To see a passing test's output, run
+  `npm test -- <file> --silent=false`.
 - Tests read as a behavioral spec: one focused `it()` per behavior, named
   so a failure identifies the regressed behavior without reading the
   body, and matching what is asserted. For every guard or invariant,
@@ -1051,8 +1060,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   (2) passes only because the intended behavior occurred. Five traps
   against bar 2:
   - **Silent no-op.** "State X is retained" passes even if the operation
-    never ran; also assert the trigger happened (the note was actually
-    deleted or moved).
+    never ran; also assert the trigger happened.
   - **Wrong-error pass.** `rejects.toThrow()` with no argument matches
     any error; assert the specific message and build the fixture so the
     intended rejection is the only one possible.
@@ -1067,37 +1075,35 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
     still matches `""`.
 
   When in doubt, mutate the code and confirm the test fails for that
-  reason, not a compile error or an unrelated assertion.
+  reason. Commit the real work first, so the restore discards only the
+  mutation.
 
 - Assert the full result (`toEqual` on the whole object, `toBe` on
   complete content) when output is deterministic and inputs are
-  controlled; `toContain`/`toMatch`/`arrayContaining`/`toHaveLength` on
-  deterministic output tolerate drift, so reserve them for a genuine
-  fragment-only check. A looser neighboring test is never the standard:
-  fix loose siblings in a file the PR already edits as a separate
+  controlled; `toContain`/`toMatch`/`arrayContaining`/`objectContaining`/
+  `toHaveLength` on deterministic output tolerate drift, so reserve them
+  for a genuine fragment-only check. A looser neighboring test is never the
+  standard: fix loose siblings in a file the PR already edits as a separate
   test-only commit; in a file the PR does not touch, report them.
 - Never decompose: `toHaveLength(1)` plus index checks is weaker than
   `expect(results.map(result => result.path)).toEqual(["foo"])`.
   Ordered collections get positional assertions; deterministic error
   messages get exact assertions (pass `new Error(message)` to `toThrow`,
-  which Vitest compares whole); objects are matched whole, not with
-  `objectContaining`.
+  which Vitest compares whole).
 - Test-owned expected values for drift-catching tests: define the
   expected prompt text, config default or rendered output in the test
-  file; importing the production constant makes both sides drift
-  together.
+  file, never by importing the production constant.
 - Assert mock interactions through the matcher API
   (`toHaveBeenCalledTimes(1)` + `toHaveBeenCalledWith(exactArgs)`), never
   positional call-log readback. Derive an expected value test-side with
-  the mechanism production uses; production is never its own oracle.
+  the mechanism production uses.
 - `const` per test via factory helpers (`const index = createTestIndex()`)
   is the strong default; `beforeEach` plus shared `let` only when
   per-test creation is genuinely impractical.
 - Every test file maps to a real source module and lives in the
-  `__tests__/` folder next to the module it tests, not in a centralized
-  test directory higher up the tree. Don't spawn a standalone test file
-  just to mock differently; use `vi.mock(path, { spy: true })` to keep
-  the real implementation.
+  `__tests__/` folder next to the module it tests. Don't spawn a
+  standalone test file just to mock differently; use
+  `vi.mock(path, { spy: true })` to keep the real implementation.
 
   **Exception — shell scripts outside vitest's include paths** (`src/`,
   `cli/src/`, `scripts/`). Each script's tests live in a folder vitest
@@ -1107,24 +1113,22 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   - `.claude/hooks/` (`install-deps.test.ts` covers both hooks) and
     `.github/scripts/` → `src/__tests__/`
 
-  These tests run the real script under its own shell (`sh` for the init
-  scripts, `bash` for the others) with stub binaries on `PATH` or a temporary
-  git repository. Don't move them next to the scripts or widen vitest's
-  include for them.
+  These tests run the real script under its own shell with stub binaries on
+  `PATH` or a temporary git repository. Don't widen vitest's include for
+  them.
 
 - New test support files go in subfolders of their `__tests__/` folder:
-  a module that a test imports or runs (a harness, an input generator,
-  an oracle, a script the test spawns) in `helpers/`, and data that the
-  code under test reads (a sample vault, JSON vectors, a stub binary) in
-  `fixtures/`.
+  a module that a test imports or runs (a harness, an oracle) in
+  `helpers/`, and data that the code under test reads (a sample vault, a
+  stub binary) in `fixtures/`. A helper a script also needs lives in
+  `scripts/` (`search-eval-plan.ts`); only tests import from `__tests__/`.
 - Separate `it()` blocks over callback-pattern `it.each` when assertions
-  are structurally different. `it.each` is for identical assertion
-  shapes, with labeled case objects and `$label` in the title, never
-  printf `%s` over positional arrays.
+  differ in shape. `it.each` takes labeled case objects and `$label` in
+  the title, never printf `%s` over positional arrays; a bare `%s` is fine
+  when one primitive names the case.
 - Vitest helpers (`onTestFinished`, `vi.mocked`, `vi.restoreAllMocks`)
   before hand-rolled plumbing. No cleanup after assertions: register it
-  in `afterEach`/`onTestFinished` at creation time, because trailing
-  `rm`/`close()` is skipped when an assertion throws. Remove a folder only
+  in `afterEach`/`onTestFinished` at creation time. Remove a folder only
   after the processes writing to it have exited.
 - Every test abstraction justifies its existence by removing real
   duplication. A mock must not create a condition production cannot
@@ -1134,6 +1138,8 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
 - Error paths and boundaries are covered, not just the happy path:
   zero/one/empty inputs expose the special-case bugs, and filter tests
   seed data both inside and outside the filter.
+- Read a harness's options before calling an automated test infeasible, and
+  port a live-validation script into the suite.
 - Prefer a controllable seam over fake timers for retry/polling logic
   (an injected deadline, or a named wrapper mocked with controlled
   outcomes). Fake timers are legitimate when timing is the contract
@@ -1142,20 +1148,24 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   tick-by-tick schedule.
 - A speed check compares CPU growth between two input sizes
   (`assertLinearGrowth` in `obsidian-markdown/__tests__/helpers/linear-timing.ts`),
-  not a fixed time bound: a bound loose enough for a slow machine misses a
-  regression on a fast one. A fixed CPU ceiling fits only when the broken
+  not a fixed time bound. A fixed CPU ceiling fits only when the broken
   code takes many times longer than the ceiling on any machine.
-- Production type rules apply in tests: no `!`, but `?.` and
-  `?? fallback` are legitimate narrowing, and callback params are spelled
-  out (`entry` not `e`).
+- A time limit the test does not check is generous: about 30 s for a test
+  that runs git, child processes or a store backup, and 10 s or more for a
+  deadline that only lets work finish. Only a test about the deadline uses
+  a tight or expired one.
+- Production type and naming rules apply in tests; `?.` and `?? fallback`
+  are legitimate narrowing.
 - Production code never carries test-serving structure (cache keying,
   extra branches, widened semantics whose only job is isolating tests);
   tests own their isolation (`vi.resetModules`, factory-created
   instances), and review findings proposing production changes for
-  test-only scenarios get declined. One setting read in `config.ts` through
-  `env-var` with a default, whose only job is to unlock an otherwise
-  impossible test tier, is acceptable; anything more is not, and a raw
-  `process.env` read anywhere in `src/` stays banned.
+  test-only scenarios get declined. Test-only behaviour comes from the
+  dependency's own documented switch, set by the harness
+  (`CHOKIDAR_USEPOLLING`), never from a production setting's side effect
+  (`WINDOWS_MODE`). With no such switch, one setting read in `config.ts`
+  through `env-var` with a default, whose only job is to unlock an
+  otherwise impossible test tier, is acceptable; anything more is not.
 - Real integration with blast-radius controls beats a structural check
   when the risky path touches an external system: run the real thing
   with the write path disabled (pull-only mode, throwaway identifiers).
@@ -1164,11 +1174,9 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   CLI, extract the functions verbatim from its bundle, pin their outputs
   for fixed inputs as test-owned vectors (each commented with its source),
   and keep the live end-to-end run as the final oracle. Obsidian's app
-  code is never read; CONTRIBUTING.md's "Upgrading remark-parse" runs it
-  as a black box.
-- CI shell snippets are tested under `bash -e` before committing: Actions
-  runs `run:` steps with errexit, so use `if/then/fi` over
-  `[ test ] && cmd`.
+  code is never read (see "Upgrading pinned dependencies").
+- CI shell snippets are tested under `bash -e` before committing; use
+  `if/then/fi` over `[ test ] && cmd`.
 
 ### Integration tests — when to add
 
