@@ -7,6 +7,7 @@ import type { InitFlags } from "./commands/init.js"
 import type { MemberFlags, MemberGetSecretFlags } from "./commands/member.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
+import { CLI_INVOCATION, vaultCortexCommand } from "./rules/messages.js"
 
 /** The --dir description of each command that works on an install's existing .env and defaults to ./vault-cortex. */
 const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cortex)"
@@ -33,9 +34,9 @@ export const buildProgram = (options: ProgramOptions): Command => {
   const program = new Command()
 
   program
-    .name("vault-cortex")
+    .name(CLI_INVOCATION)
     .description(
-      "Set up a Vault Cortex MCP server for your Obsidian vault.\nRun `vault-cortex init` to get started.",
+      `Set up a Vault Cortex MCP server for your Obsidian vault.\nRun \`${vaultCortexCommand("init")}\` to get started.`,
     )
     .version(options.version)
 
@@ -185,10 +186,6 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .action(async (flags: GetAuthTokenFlags) => {
       process.exitCode = await options.runGetAuthToken(flags)
     })
-
-  program.action(() => {
-    program.help()
-  })
 
   return program
 }

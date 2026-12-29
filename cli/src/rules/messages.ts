@@ -199,6 +199,9 @@ export const quoteForShell = (params: {
   return onWindows ? `"${text}"` : `'${text}'`
 }
 
+/** How the guides start the CLI. A plain `vault-cortex` is "command not found" for someone who runs it with npx. */
+export const CLI_INVOCATION = "npx vault-cortex@latest"
+
 /**
  * The command line a message tells the user to run, pinned to the latest
  * release. These lines are meant to be copy-pasted into a shell, so targetDir
@@ -212,7 +215,7 @@ export const vaultCortexCommand = (
   const dirOption = targetDir
     ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
     : ""
-  return `npx vault-cortex@latest ${command}${dirOption}`
+  return `${CLI_INVOCATION} ${command}${dirOption}`
 }
 
 /** Each mode's setup guide, which covers both CLI and Compose installs. */

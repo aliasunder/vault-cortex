@@ -4,6 +4,7 @@ import { parseMemberSecrets as parseMemberSecretsOnServer } from "../../../../sr
 import { parseEnvValues } from "../env-values.js"
 import {
   describeInvalidMemberName,
+  findRepeatedName,
   formatMemberSecrets,
   imagePredatesMemberSecrets,
   parseMemberSecrets,
@@ -336,6 +337,36 @@ describe("describeInvalidMemberName", () => {
     },
   ])("refuses $label", ({ name, message }) => {
     expect(describeInvalidMemberName(name)).toBe(message)
+  })
+})
+
+describe("findRepeatedName", () => {
+  const composedName = "Jos\u{E9}"
+  const decomposedName = "Jose\u{301}"
+
+  it.each([
+    { label: "other capitals", listedName: "Sam", memberName: "sam" },
+    {
+      label: "a capital with a combining accent whose small letter is one character",
+      listedName: "J\u{30C}an",
+      memberName: "\u{1F0}an",
+    },
+    {
+      label: "a combining accent for a listed single character",
+      listedName: composedName,
+      memberName: decomposedName,
+    },
+    {
+      label: "a single character for a listed combining accent",
+      listedName: decomposedName,
+      memberName: composedName,
+    },
+  ])("finds the listed name, as it is listed, for $label", ({ listedName, memberName }) => {
+    expect(findRepeatedName(["alex", listedName], memberName)).toBe(listedName)
+  })
+
+  it("finds nothing for a name that differs by an accent", () => {
+    expect(findRepeatedName(["alex", "Jose"], composedName)).toBeUndefined()
   })
 })
 
