@@ -997,6 +997,7 @@ describe("runMemberAdd refusals", () => {
 
     const refused = await runRefusedAdd({ docker, calls })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       'A container named "vault-cortex" runs postgres:17, not Vault Cortex, so this command leaves it alone.\n' +
         "To keep this install's data, rename that container: docker rename vault-cortex <new-name>\n" +
@@ -1030,6 +1031,7 @@ describe("runMemberAdd refusals", () => {
 
     const refused = await runRefusedAdd({ docker, calls })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       "Docker did not say which tool runs this install, so the server was not changed. Check that Docker is working, then run the command again.",
     ])
@@ -1044,6 +1046,7 @@ describe("runMemberAdd refusals", () => {
 
     const refused = await runRefusedAdd({ docker, calls })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       "This install's server image was built on 2026-12-10, before member secrets (server 1.5.0), so its server would ignore a new member. Nothing was changed. Update it first, then add the member again:\n" +
         `  npx vault-cortex@latest upgrade --dir '${refused.targetDir}'`,
@@ -1063,6 +1066,7 @@ describe("runMemberAdd refusals", () => {
       calls,
     })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       `"alex" already has a member secret in ${refused.targetDir}/.env. To see it:\n` +
         `  npx vault-cortex@latest member get-secret 'alex' --dir '${refused.targetDir}'\n` +
@@ -1081,6 +1085,7 @@ describe("runMemberAdd refusals", () => {
 
     const refused = await runRefusedAdd({ name: "alex,sam", docker, calls })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       "A member's name can't contain a comma, which separates members in MEMBER_SECRETS.",
     ])
@@ -1096,6 +1101,7 @@ describe("runMemberAdd refusals", () => {
       calls,
     })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${refused.targetDir}/.env.`,
     ])
@@ -1114,6 +1120,7 @@ describe("runMemberAdd refusals", () => {
       calls,
     })
 
+    expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       `MEMBER_SECRETS needs an MCP_AUTH_TOKEN of at least 32 characters. Fix it in ${refused.targetDir}/.env.`,
     ])
@@ -2588,6 +2595,24 @@ describe("runMemberGetSecret", () => {
     expect(got.scripted.warnings).toEqual([])
   })
 
+  it("says with --copy where the address comes from when PUBLIC_URL is missing", async () => {
+    const got = await runGet({
+      copy: true,
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`).replace(
+        "PUBLIC_URL=http://localhost:8000\n",
+        "",
+      ),
+    })
+
+    expect(got.exitCode).toBe(0)
+    expect(got.copiedTexts).toEqual([SECRET_A])
+    expect(got.scripted.logs).toEqual([
+      `alex's secret copied. Send it to alex first, then this address: PUBLIC_URL in ${got.targetDir}/.env, with /mcp at its end`,
+      "The secret works once the server runs with this .env.",
+    ])
+    expect(got.scripted.warnings).toEqual([])
+  })
+
   it("links the remote guide's sharing section in a remote install's loopback note", async () => {
     const got = await runGet({
       envContent: remoteEnv("http://localhost:8000", `MEMBER_SECRETS=alex:${SECRET_A}`),
@@ -2599,13 +2624,22 @@ describe("runMemberGetSecret", () => {
     ])
   })
 
-  it("refuses a name that is not listed, with the names that are", async () => {
-    const got = await runGet({ name: "Alex" })
+  it("refuses a name that is not listed, with the names that are, and copies nothing", async () => {
+    const got = await runGet({ name: "Alex", copy: true })
 
     expect(got.exitCode).toBe(1)
     expect(got.copiedTexts).toEqual([])
     expect(got.scripted.errors).toEqual([
       `No member named "Alex" in ${got.targetDir}/.env. Members: sam, alex.`,
+    ])
+  })
+
+  it("shows an invisible character in a name that is not listed as its code point", async () => {
+    const got = await runGet({ name: `al${String.fromCodePoint(0x200b)}ex` })
+
+    expect(got.exitCode).toBe(1)
+    expect(got.scripted.errors).toEqual([
+      `No member named "al\\u{200B}ex" in ${got.targetDir}/.env. Members: sam, alex.`,
     ])
   })
 
@@ -2619,8 +2653,8 @@ describe("runMemberGetSecret", () => {
     ])
   })
 
-  it("exits 1 with the problem when the server would refuse the list", async () => {
-    const got = await runGet({ envContent: localEnv("MEMBER_SECRETS=alex:short") })
+  it("exits 1 with the problem and copies nothing when the server would refuse the list", async () => {
+    const got = await runGet({ envContent: localEnv("MEMBER_SECRETS=alex:short"), copy: true })
 
     expect(got.exitCode).toBe(1)
     expect(got.copiedTexts).toEqual([])
@@ -2637,7 +2671,7 @@ describe("runMemberGetSecret", () => {
   })
 
   it("exits 1 for a folder without a .env", async () => {
-    const targetDir = join(tmpdir(), "vault-cli-member-missing")
+    const targetDir = join(makeInstall(localEnv()).targetDir, "missing")
     const scripted = createScriptedPrompts()
 
     const exitCode = await runMemberGetSecret(

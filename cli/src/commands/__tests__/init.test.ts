@@ -17,7 +17,7 @@ import {
   type InstallContainer,
   type InstallFolder,
 } from "../../adapters/docker.js"
-import { parseEnvValues, readEnvAuthToken, readEnvInstanceName } from "../../rules/env-values.js"
+import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
   allOutput,
@@ -55,9 +55,10 @@ const makeTempDir = (prefix: string): string => {
 }
 
 const readSavedToken = (targetDir: string): string => {
-  const token = readEnvAuthToken(parseEnvValues(readFileSync(join(targetDir, ".env"), "utf8")))
+  const envContent = readFileSync(join(targetDir, ".env"), "utf8")
+  const token = /^MCP_AUTH_TOKEN=([0-9a-f]{64})$/m.exec(envContent)?.[1]
 
-  if (!token) throw new Error("no MCP_AUTH_TOKEN in .env")
+  if (!token) throw new Error("no generated MCP_AUTH_TOKEN in .env")
   return token
 }
 
@@ -110,6 +111,101 @@ const createObsidianAccountFetch = (
     })
   }
   return { fetchFn, fetchedUrls, listingTokens }
+}
+
+/** What the connect message says of the auth token: the text it shows, or why it shows none. */
+type ExpectedAuthToken = { kind: "shown"; text: string } | { kind: "hidden"; reasonText: string }
+
+/** The part of step 2 about the token, and the paragraph about it below the steps. */
+const authTokenText = (
+  targetDir: string,
+  authToken: ExpectedAuthToken,
+): { step: string; note: string } => {
+  const showCommand = `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`
+
+  if (authToken.kind === "shown") {
+    return {
+      step: `Paste your auth token there:\n       ${authToken.text}`,
+      note: `To see the address and token again:\n${showCommand}`,
+    }
+  }
+  return {
+    step: "It asks for the auth token.",
+    note:
+      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${authToken.reasonText}\n` +
+      "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
+      `${showCommand}\n` +
+      "To copy it without showing it, add --copy.",
+  }
+}
+
+/** The start lines for a server that init did not start. */
+const startServerLines = (targetDir: string): string => {
+  return `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'`
+}
+
+/** The ending of a local init, for a server at http://localhost:8000. */
+const localConnectMessage = (params: {
+  targetDir: string
+  startLines: string
+  authToken: ExpectedAuthToken
+}): string => {
+  const { targetDir, startLines, authToken } = params
+  const { step, note } = authTokenText(targetDir, authToken)
+  return (
+    `${startLines}\n\n` +
+    "For Claude Desktop, claude.ai or a phone, follow the guide:\n" +
+    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client\n\n" +
+    "For any other app:\n" +
+    "  1. Add this address in the app's MCP settings:\n" +
+    "       http://localhost:8000/mcp\n" +
+    `  2. A page opens in your browser. ${step}\n\n` +
+    "With Claude Code, do step 1 with:\n" +
+    "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
+    "Then open the page with:\n" +
+    "  claude mcp login vault-cortex\n\n" +
+    `${note}\n\n` +
+    `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`
+  )
+}
+
+/** The Obsidian Sync sign-in steps, for a PUBLIC_URL over https. */
+const syncSignInSteps = (params: { targetDir: string; publicUrl: string }): string => {
+  const { targetDir, publicUrl } = params
+  return (
+    "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+    "syncing. Open the page:\n" +
+    `  ${publicUrl}\n` +
+    "It asks for the auth token (see below) and your Obsidian password,\n" +
+    "and the server restarts itself when you finish.\n" +
+    "Or sign in from this terminal:\n" +
+    `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`
+  )
+}
+
+/** The ending of a remote init whose .env has no Sync token, for a PUBLIC_URL over https. */
+const remoteConnectMessage = (params: {
+  targetDir: string
+  publicUrl?: string
+  startLines: string
+  authToken: ExpectedAuthToken
+}): string => {
+  const { targetDir, publicUrl = "https://vault.example.com", startLines, authToken } = params
+  const { step, note } = authTokenText(targetDir, authToken)
+  return (
+    `${startLines}\n${syncSignInSteps({ targetDir, publicUrl })}\n\n` +
+    "Connect an app:\n" +
+    "  1. Add this address in the app's connector or MCP settings:\n" +
+    `       ${publicUrl}/mcp\n` +
+    `  2. A page opens in your browser. ${step}\n\n` +
+    "With Claude Code, on your own computer, do step 1 with:\n" +
+    `  claude mcp add --scope user --transport http vault-cortex ${publicUrl}/mcp\n` +
+    "Then open the page with:\n" +
+    "  claude mcp login vault-cortex\n\n" +
+    `To check the address, open this page on another device. It says "ok":true when the server answers:\n  ${publicUrl}/healthz\n\n` +
+    `${note}\n\n` +
+    `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`
+  )
 }
 
 describe("runInit flag validation", () => {
@@ -554,23 +650,11 @@ describe("what init shows of the auth token", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toEqual([
-      "Start the server:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'\n\n` +
-        "For Claude Desktop, claude.ai or a phone, follow the guide:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client\n\n" +
-        "For any other app:\n" +
-        "  1. Add this address in the app's MCP settings:\n" +
-        "       http://localhost:8000/mcp\n" +
-        "  2. A page opens in your browser. Paste your auth token there:\n" +
-        `       ${readSavedToken(targetDir)}\n\n` +
-        "With Claude Code, do step 1 with:\n" +
-        "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
-        "Then open the page with:\n" +
-        "  claude mcp login vault-cortex\n\n" +
-        "To see the address and token again:\n" +
-        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n\n` +
-        "To change settings:\n" +
-        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
     ])
   })
 
@@ -589,9 +673,13 @@ describe("what init shows of the auth token", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints.flatMap((message) => message.split("\n"))).toContain(
-      `       ${readSavedToken(targetDir)}`,
-    )
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   const agentReason = { kind: "agent", variable: "CLAUDECODE" } as const
@@ -651,15 +739,13 @@ describe("what init shows of the auth token", () => {
 
     expect(exitCode).toBe(0)
     expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
-    expect(scripted.prints[0]).toContain(
-      "  2. A page opens in your browser. It asks for the auth token.\n",
-    )
-    expect(scripted.prints[0]).toContain(
-      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${hiddenCase.reasonText}\n` +
-        "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
-        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n` +
-        "To copy it without showing it, add --copy.\n",
-    )
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "hidden", reasonText: hiddenCase.reasonText },
+      }),
+    ])
   })
 
   it("prints no token after a remote setup that an agent answers", async () => {
@@ -678,9 +764,13 @@ describe("what init shows of the auth token", () => {
 
     expect(exitCode).toBe(0)
     expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
-    expect(scripted.prints.join("\n")).toContain(
-      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${agentText}\n`,
-    )
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "hidden", reasonText: agentText },
+      }),
+    ])
   })
 })
 
@@ -714,6 +804,7 @@ describe("target directory tilde expansion", () => {
 
 describe("remote connect message https routing", () => {
   const runRemoteInit = async (publicUrl: string) => {
+    const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
       publicUrl,
       false, // don't generate the token now (declined auto-capture)
@@ -723,7 +814,7 @@ describe("remote connect message https routing", () => {
     ])
 
     const exitCode = await runInit(
-      { mode: "remote", dir: makeTargetDir() },
+      { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDown,
@@ -733,7 +824,7 @@ describe("remote connect message https routing", () => {
     )
 
     expect(exitCode).toBe(0)
-    return scripted.prints.join("\n")
+    return { targetDir, prints: scripted.prints }
   }
 
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
@@ -765,15 +856,29 @@ describe("remote connect message https routing", () => {
   })
 
   it("says that other computers can't sign in when PUBLIC_URL is http", async () => {
-    const connectMessage = await runRemoteInit("http://localhost:8000")
+    const { targetDir, prints } = await runRemoteInit("http://localhost:8000")
 
-    expect(connectMessage).toContain(
-      "Apps on other computers can't sign in over http. Set up HTTPS first:\n" +
+    expect(prints).toEqual([
+      `${startServerLines(targetDir)}\n` +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Over http your Obsidian password would reach that page\n" +
+        "unencrypted, so add a token instead:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n` +
+        "Apps on other computers can't sign in over http. Set up HTTPS first:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access\n\n" +
         "For an app on this computer:\n" +
         "  1. Add this address in the app's MCP settings:\n" +
-        "       http://localhost:8000/mcp\n",
-    )
+        "       http://localhost:8000/mcp\n" +
+        "  2. A page opens in your browser. Paste your auth token there:\n" +
+        `       ${readSavedToken(targetDir)}\n\n` +
+        "With Claude Code, do step 1 with:\n" +
+        "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
+        "Then open the page with:\n" +
+        "  claude mcp login vault-cortex\n\n" +
+        "To see the address and token again:\n" +
+        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n\n` +
+        `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 
   it.each([
@@ -781,14 +886,16 @@ describe("remote connect message https routing", () => {
     // PUBLIC_URL is stored as typed, and HTTPS:// is valid too.
     { label: "an uppercase HTTPS", publicUrl: "HTTPS://vault.example.com" },
   ])("gives every app the same steps when PUBLIC_URL is $label", async ({ publicUrl }) => {
-    const connectMessage = await runRemoteInit(publicUrl)
+    const { targetDir, prints } = await runRemoteInit(publicUrl)
 
-    expect(connectMessage).toContain(
-      "Connect an app:\n" +
-        "  1. Add this address in the app's connector or MCP settings:\n" +
-        `       ${publicUrl}/mcp\n`,
-    )
-    expect(connectMessage).not.toContain("over http.")
+    expect(prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        publicUrl,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   it("rejects a trailing /mcp on PUBLIC_URL and re-prompts for the base origin", async () => {
@@ -1167,16 +1274,13 @@ describe("runInit remote flow", () => {
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
-    expect(scripted.prints[0]).toContain(
-      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n" +
-        "It asks for the auth token (see below) and your Obsidian password,\n" +
-        "and the server restarts itself when you finish.\n" +
-        "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
-    )
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: "The server is running and waiting at its Obsidian Sync sign-in page.",
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   it("keeps a successful start at exit 0 when the public URL does not answer", async () => {
@@ -1736,13 +1840,19 @@ describe("runInit with a kept existing .env", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints).toHaveLength(1)
-    expect(scripted.prints[0]).toContain(
-      "  2. A page opens in your browser. Paste your auth token there:\n       existing\n",
-    )
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: "existing" },
+      }),
+    ])
     // The freshly generated (never saved) token must not appear anywhere.
     expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
-    expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
+    expect(scripted.logs).toEqual([
+      `Found an existing deployment in ${targetDir}.`,
+      `${targetDir}/.env — kept existing file (new content NOT written)`,
+    ])
   })
 
   it("names the file when the kept .env has no token to show", async () => {
@@ -1766,9 +1876,13 @@ describe("runInit with a kept existing .env", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints[0]).toContain(
-      `  2. A page opens in your browser. Paste your auth token there:\n       MCP_AUTH_TOKEN in ${targetDir}/.env\n`,
-    )
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: `MCP_AUTH_TOKEN in ${targetDir}/.env` },
+      }),
+    ])
     expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
   })
 
@@ -2278,19 +2392,15 @@ describe("runInit remote with a kept existing .env", () => {
     const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
 
     expect(exitCode).toBe(0)
-    expect(readFileSync(join(targetDir, ".env"), "utf8").split("\n")).toContain(
-      "OBSIDIAN_AUTH_TOKEN=",
-    )
-    expect(scripted.prints[0]).toContain(
-      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://persisted.example.com\n" +
-        "It asks for the auth token (see below) and your Obsidian password,\n" +
-        "and the server restarts itself when you finish.\n" +
-        "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
-    )
+    expect(readActiveLines(targetDir, "OBSIDIAN_AUTH_TOKEN")).toEqual(["OBSIDIAN_AUTH_TOKEN="])
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        publicUrl: "https://persisted.example.com",
+        startLines: "The server is running and waiting at its Obsidian Sync sign-in page.",
+        authToken: { kind: "shown", text: "existing" },
+      }),
+    ])
   })
 })
 
@@ -4870,9 +4980,13 @@ describe("runInit's start offer on an install the CLI does not run", () => {
         `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
         "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
     ])
-    expect(scripted.prints[0]).toContain(
-      "The server was not started — the lines above say how to go on.\n",
-    )
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: "The server was not started — the lines above say how to go on.",
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   it("warns beside a Compose file, and its question defaults to no", async () => {

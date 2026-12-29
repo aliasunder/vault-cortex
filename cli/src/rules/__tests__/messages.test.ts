@@ -545,6 +545,11 @@ To change settings:
       expectedStartLines: "The server is running.",
     },
     {
+      label: "the logs command and the Obsidian sign-in when the wait ran out with no Sync token",
+      status: { startStatus: "starting" as const, hasObsidianToken: false },
+      expectedStartLines: `The server is starting in the background — check progress:\n  docker logs vault-cortex\n${signInSteps}`,
+    },
+    {
       label: "the lines above and no sign-in when the container keeps exiting",
       status: { startStatus: "restarting" as const, hasObsidianToken: false },
       expectedStartLines: "The container keeps exiting — the lines above say why.",

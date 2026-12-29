@@ -109,6 +109,27 @@ describe("runGetSyncToken subcommand", () => {
     expect(scripted.errors).toEqual(["Could not capture the Sync token."])
   })
 
+  it("exits 1 and leaves the --dir .env as it was when token capture fails", async () => {
+    const targetDir = makeTempTargetDir()
+    const remoteEnv = "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=old-token\n"
+    writeFileSync(join(targetDir, ".env"), remoteEnv)
+    const scripted = createScriptedPrompts(["user@example.com", "wrong-password"])
+
+    const exitCode = await runGetSyncToken(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchApiError("Invalid email or password"),
+        hiddenSecretReason: undefined,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual(["Could not capture the Sync token."])
+    expect(scripted.logs).toEqual([])
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(remoteEnv)
+  })
+
   it("writes the token to the .env of a relative --dir and prints its absolute start command", async () => {
     const targetDir = makeTempTargetDir()
     writeFileSync(
