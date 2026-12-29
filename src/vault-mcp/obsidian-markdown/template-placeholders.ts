@@ -64,7 +64,7 @@ const resolvePlaceholder = (params: {
 /** Replaces every placeholder in one pass, so a title that itself reads
  *  `{{date}}` stays as it is. Placeholders in the properties block and in code are
  *  replaced too, as in Obsidian. Throws TooManyPlaceholdersError past the limit. */
-export const expandTemplatePlaceholders = (params: {
+export const expandCorePluginPlaceholders = (params: {
   templateText: string
   values: TemplateValues
 }): string => {
@@ -84,8 +84,8 @@ export const expandTemplatePlaceholders = (params: {
  *  template stand for in one new note. */
 export type PeriodTemplateValues = Readonly<{
   title: string
-  /** The period's first day, at the time of day the note is made. */
-  start: DateTime
+  /** The time of day is the one the note is made at, for `{{time}}`. */
+  firstDayAtCurrentTime: DateTime
   /** The format of a `{{date}}` that names none: the one that names the note. */
   dateFormat: string
   weekRule: WeekRule
@@ -94,27 +94,36 @@ export type PeriodTemplateValues = Readonly<{
 }>
 
 /** The weekday names in Luxon's order, which counts Monday as 1. */
-const WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+const WEEKDAYS_FROM_MONDAY = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+]
 
 // The parts of PERIOD_PLACEHOLDER_RE. Its comment gives the reason for the limits.
 const SPACES = String.raw`\s{0,10}`
-/** An amount of time added to the date, such as `+4d`. The comments below call it a
- *  sum. */
-const SUM = String.raw`(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs])`
-/** `date` or `time`, with a sum, a format, both or neither. */
-const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${SUM})?${SPACES}(?::(?<placeholderFormat>.{0,100}?))?`
+/** An amount of time to add to the date or subtract from it, such as `+4d` or
+ *  `-7d`. PERIOD_PLACEHOLDER_RE matches the unit in either letter case. */
+const DATE_OFFSET = String.raw`(?<amount>[+-]\d{1,9})(?<unit>[yqmwdhs])`
+/** `date` or `time`, with an offset, a format, both or neither. */
+const DATE_OR_TIME = String.raw`(?<dateOrTime>date|time)(?:${SPACES}${DATE_OFFSET})?${SPACES}(?::(?<placeholderFormat>.{0,100}?))?`
 /** A weekday with a format that is not empty, such as `monday:YYYY-MM-DD`. */
-const WEEKDAY = String.raw`(?<weekday>${WEEKDAY_NAMES.join("|")})${SPACES}:(?!\}\})(?<weekdayFormat>.{1,100}?)`
+const WEEKDAY = String.raw`(?<weekday>${WEEKDAYS_FROM_MONDAY.join("|")})${SPACES}:(?!\}\})(?<weekdayFormat>.{1,100}?)`
 
 /** Matches the placeholders of the Periodic Notes plugin, in any letter case:
  *  - `{{title}}`
- *  - `{{date}}` and `{{time}}`, with a sum (`{{date+4d}}`), a format
+ *  - `{{date}}` and `{{time}}`, with an offset (`{{date+4d}}`), a format
  *    (`{{date:YYYY}}`) or both
  *  - a weekday with a format (`{{monday:YYYY-MM-DD}}`)
  *
  *  The plugin allows any number of spaces between the parts. This allows 10,
  *  which with the 100 characters of a format keeps the search linear. The spaces
- *  after a format are part of it, so that each run of spaces matches in one way. */
+ *  after a format are matched as part of it. If they were matched separately, the
+ *  search would try every way to divide them between the two, which is slow. */
 const PERIOD_PLACEHOLDER_RE = new RegExp(
   String.raw`\{\{${SPACES}(?:title${SPACES}|${DATE_OR_TIME}|${WEEKDAY})\}\}`,
   "gi",
@@ -129,9 +138,9 @@ type PeriodPlaceholderParts = Partial<
   >
 >
 
-/** The units of a sum, in the letter cases Moment reads. `M` is a month and `m` a
+/** The units of an offset, in the letter cases Moment reads. `M` is a month and `m` a
  *  minute. `q` and `D` are left out on purpose (see addToDate). */
-const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
+const OFFSET_UNITS: Readonly<Record<string, DurationUnit>> = {
   y: "years",
   Y: "years",
   Q: "quarters",
@@ -146,11 +155,11 @@ const SUM_UNITS: Readonly<Record<string, DurationUnit>> = {
   S: "seconds",
 }
 
-/** The date a sum gives. As in the plugin, two units add nothing: `q`, which
+/** The date an offset gives. As in the plugin, two units add nothing: `q`, which
  *  Moment lacks, and `D`, which it reads as the day of the month. */
 const addToDate = (params: { date: DateTime; amount: string; unit: string }): DateTime => {
   const { date, amount, unit } = params
-  const durationUnit = SUM_UNITS[unit]
+  const durationUnit = OFFSET_UNITS[unit]
 
   if (!durationUnit) return date
   return date.plus({ [durationUnit]: Number(amount) })
@@ -168,12 +177,12 @@ const formatWeekday = (params: {
   values: PeriodTemplateValues
 }): string => {
   const { weekday, weekdayFormat, values } = params
-  // `start` is the week's first day, so every weekday is 0 to 6 days after it.
+  // Every weekday is 0 to 6 days after the week's first day.
   // Luxon counts Monday as 1.
-  const weekdayNumber = WEEKDAY_NAMES.indexOf(weekday.toLowerCase()) + 1
-  const daysFromStart = (weekdayNumber - values.start.weekday + 7) % 7
+  const weekdayNumber = WEEKDAYS_FROM_MONDAY.indexOf(weekday.toLowerCase()) + 1
+  const daysFromStart = (weekdayNumber - values.firstDayAtCurrentTime.weekday + 7) % 7
   // The plugin gives a weekday no time of day, so `{{monday:HH:mm}}` is 00:00
-  const day = values.start.startOf("day").plus({ days: daysFromStart })
+  const day = values.firstDayAtCurrentTime.startOf("day").plus({ days: daysFromStart })
   return formatObsidianDate({
     dateTime: day,
     momentFormat: weekdayFormat,
@@ -200,9 +209,12 @@ const resolvePeriodPlaceholder = (params: {
 
   if (!dateOrTime) return values.title
 
-  const date = amount && unit ? addToDate({ date: values.start, amount, unit }) : values.start
+  const date =
+    amount && unit
+      ? addToDate({ date: values.firstDayAtCurrentTime, amount, unit })
+      : values.firstDayAtCurrentTime
 
-  // A sum can leave the range of dates that exist
+  // An offset can leave the range of dates that exist
   if (!date.isValid) return placeholder
 
   const defaultFormat =

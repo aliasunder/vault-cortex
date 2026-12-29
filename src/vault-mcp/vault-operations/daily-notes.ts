@@ -289,22 +289,23 @@ export const describeNonCalendarDate = (date: string): string => {
   return `"${date}" is not a calendar date. Pass a real date in YYYY-MM-DD format.`
 }
 
-/** The midnight that starts a client's YYYY-MM-DD date, in the server's timezone,
- *  or now without a date. */
-export const parseNoteDate = (date: string | undefined): DateTime => {
-  if (date && !STRICT_ISO_DATE_RE.test(date)) {
+/** The midnight that starts a client's YYYY-MM-DD date, in the server's timezone. */
+export const parseNoteDate = (date: string): DateTime => {
+  if (!STRICT_ISO_DATE_RE.test(date)) {
     throw new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`)
   }
 
-  const dateTime = date ? DateTime.fromISO(date) : DateTime.now()
+  const dateTime = DateTime.fromISO(date)
 
   // The shape check above passed, so Luxon rejects only a day the calendar
   // lacks, such as February 30. The message says so, because a caller told
   // only the format would send the same date again
-  if (date && !dateTime.isValid) {
-    throw new Error(describeNonCalendarDate(date))
-  }
+  if (!dateTime.isValid) throw new Error(describeNonCalendarDate(date))
   return dateTime
+}
+
+export const parseNoteDateOrNow = (date: string | undefined): DateTime => {
+  return date ? parseNoteDate(date) : DateTime.now()
 }
 
 /** The vault-relative path of a date's daily note, or of today's without a
@@ -314,7 +315,7 @@ export const getDailyNotePath = (params: {
   date?: string | undefined
 }): string => {
   const { config, date } = params
-  const dateTime = parseNoteDate(date)
+  const dateTime = parseNoteDateOrNow(date)
 
   // Obsidian trims the formatted date before building the path, so a format
   // with a space at either end still names "2026-05-13.md".
@@ -346,13 +347,13 @@ export const findDailyNoteTitle = (params: {
   return canonicalNotePath.slice(folderPrefix.length, -".md".length)
 }
 
-/** Whether the path is a daily note's: inside the daily notes folder, with a name
- *  the date format writes.
+/** Whether the path can be a daily note's: inside the daily notes folder, with a
+ *  name the date format writes.
  *  - The name counts here, unlike in findDailyNoteTitle, because a weekly note can
  *    sit in the same folder and start from the same template.
  *  - When the format's names cannot be read back as a date, every note in the
  *    folder counts. */
-export const isDailyNotePath = (params: {
+export const mayBeDailyNotePath = (params: {
   dailyNotesConfig: DailyNotesConfig
   canonicalNotePath: string
 }): boolean => {

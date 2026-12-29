@@ -8,7 +8,7 @@ import {
   readProtectedDailyNotesFolder,
   getDailyNotePath,
   getDailyNote,
-  isDailyNotePath,
+  mayBeDailyNotePath,
 } from "../daily-notes.js"
 import { PathTooLongError } from "../../../utils/assert-path-within-max-length.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
@@ -714,9 +714,9 @@ describe("getDailyNotePath", () => {
   })
 })
 
-// ── isDailyNotePath ──────────────────────────────────────────────
+// ── mayBeDailyNotePath ──────────────────────────────────────────────
 
-describe("isDailyNotePath", () => {
+describe("mayBeDailyNotePath", () => {
   it.each([
     {
       label: "a date in the daily notes folder",
@@ -769,7 +769,7 @@ describe("isDailyNotePath", () => {
   ])("is $expected for $label", ({ settings, path, expected }) => {
     const config = { ...settings, dedicatedFolder: null, templatePath: null }
 
-    expect(isDailyNotePath({ dailyNotesConfig: config, canonicalNotePath: path })).toBe(expected)
+    expect(mayBeDailyNotePath({ dailyNotesConfig: config, canonicalNotePath: path })).toBe(expected)
   })
 })
 

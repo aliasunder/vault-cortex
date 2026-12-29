@@ -9,7 +9,7 @@ import {
   ISO_WEEK_RULE,
   matchesDailyNoteName,
   parseFormatSetting,
-  repeatsNamesAtYearEnd,
+  canNameDecemberLikeJanuary,
   usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
@@ -232,7 +232,7 @@ describe("formatObsidianDate with a week rule", () => {
     formatObsidianDate({
       dateTime: DateTime.local(2026, 12, 28),
       momentFormat: "ww",
-      weekRule: { firstWeekday: 5, doy: 9 },
+      weekRule: { firstWeekday: 5, firstWeekOffset: 9 },
     })
 
     expect(
@@ -244,19 +244,19 @@ describe("formatObsidianDate with a week rule", () => {
 
 describe("findLocaleWeekRule", () => {
   it.each([
-    { localeName: "en-gb", expected: { firstWeekday: 1, doy: 4 } },
-    { localeName: "en-GB", expected: { firstWeekday: 1, doy: 4 } },
-    { localeName: "de", expected: { firstWeekday: 1, doy: 4 } },
-    { localeName: "en-au", expected: { firstWeekday: 0, doy: 4 } },
-    { localeName: "en", expected: { firstWeekday: 0, doy: 6 } },
-    { localeName: "en-us", expected: { firstWeekday: 0, doy: 6 } },
+    { localeName: "en-gb", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "en-GB", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "de", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "en-au", expected: { firstWeekday: 0, firstWeekOffset: 4 } },
+    { localeName: "en", expected: { firstWeekday: 0, firstWeekOffset: 6 } },
+    { localeName: "en-us", expected: { firstWeekday: 0, firstWeekOffset: 6 } },
   ])("gives the rule of $localeName", ({ localeName, expected }) => {
     expect(findLocaleWeekRule(localeName)).toEqual(expected)
   })
 
   it("gives a region that Moment lacks the rule of its language", () => {
     expect(moment.localeData("de-lu")).toBe(moment.localeData("de"))
-    expect(findLocaleWeekRule("de-lu")).toEqual({ firstWeekday: 1, doy: 4 })
+    expect(findLocaleWeekRule("de-lu")).toEqual({ firstWeekday: 1, firstWeekOffset: 4 })
   })
 
   it.each([
@@ -272,7 +272,7 @@ describe("findLocaleWeekRule", () => {
   it("gives a name of 35 characters the rule of its language", () => {
     const longestName = "de".padEnd(35, "-x")
 
-    expect(findLocaleWeekRule(longestName)).toEqual({ firstWeekday: 1, doy: 4 })
+    expect(findLocaleWeekRule(longestName)).toEqual({ firstWeekday: 1, firstWeekOffset: 4 })
   })
 
   it("is null for a name longer than any locale's, instead of its first part's rule", () => {
@@ -282,9 +282,9 @@ describe("findLocaleWeekRule", () => {
   it("leaves a week rule working after its locale's own name is looked up", () => {
     // No other test uses this rule, so its locale is not defined yet. Weeks start on
     // Wednesday and January 4 is in week 1, so week 1 of 2027 ends on January 5.
-    const weekRule = { firstWeekday: 3, doy: 6 }
+    const weekRule = { firstWeekday: 3, firstWeekOffset: 6 }
 
-    expect(findLocaleWeekRule("en-week-3-6")).toEqual({ firstWeekday: 0, doy: 6 })
+    expect(findLocaleWeekRule("en-week-3-6")).toEqual({ firstWeekday: 0, firstWeekOffset: 6 })
     expect(
       formatObsidianDate({
         dateTime: DateTime.local(2027, 1, 5),
@@ -333,7 +333,7 @@ describe("usesOnlyIsoWeeks", () => {
   })
 })
 
-describe("repeatsNamesAtYearEnd", () => {
+describe("canNameDecemberLikeJanuary", () => {
   it.each([
     { format: "YYYY-[W]ww", expected: true },
     { format: "yyyy-[W]ww", expected: true },
@@ -349,7 +349,7 @@ describe("repeatsNamesAtYearEnd", () => {
     { format: "YYYY/[W]ww L", expected: false },
     { format: "[W]ww", expected: false },
   ])("is $expected for $format", ({ format, expected }) => {
-    expect(repeatsNamesAtYearEnd(format)).toBe(expected)
+    expect(canNameDecemberLikeJanuary(format)).toBe(expected)
   })
 })
 

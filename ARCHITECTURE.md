@@ -259,7 +259,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
 - **Daily notes:** a note made from the daily template in the daily notes folder is filled in as the Daily notes plugin does it instead: Obsidian's default formats whatever `templates.json` sets, and the note's path below that folder as `{{title}}` (`2026/05/2026-05-13`).
-- **Weekly to yearly notes:** a note made from a period's template is filled in as the Periodic Notes plugin does it instead, sums (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks.
+- **Weekly to yearly notes:** a note made from a period's template is filled in as the Periodic Notes plugin does it instead, offsets (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks.
 - **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
 - **Refused:**

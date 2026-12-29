@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { ISO_WEEK_RULE, US_WEEK_RULE } from "../moment-format.js"
 import {
   expandPeriodPlaceholders,
-  expandTemplatePlaceholders,
+  expandCorePluginPlaceholders,
   hasTemplaterCommands,
   TooManyPlaceholdersError,
 } from "../template-placeholders.js"
@@ -16,7 +16,7 @@ const VALUES = {
   timeFormat: "HH:mm",
 }
 
-describe("expandTemplatePlaceholders", () => {
+describe("expandCorePluginPlaceholders", () => {
   // Every expected text was recorded from Obsidian 1.16.2 on 2026-12-26 at 2:08 PM.
   it.each([
     { label: "the title", template: "# {{title}}", expected: "# New note" },
@@ -71,7 +71,7 @@ describe("expandTemplatePlaceholders", () => {
       expected: "New note\r\n2026-12-26\r\nend",
     },
   ])("fills in $label", ({ template, expected }) => {
-    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(expected)
+    expect(expandCorePluginPlaceholders({ templateText: template, values: VALUES })).toBe(expected)
   })
 
   it.each([
@@ -83,11 +83,11 @@ describe("expandTemplatePlaceholders", () => {
     { label: "a Templater command", template: "<% tp.file.title %>" },
     { label: "a placeholder that never closes", template: "{{title}\n{{date:YYYY}" },
   ])("leaves $label as written", ({ template }) => {
-    expect(expandTemplatePlaceholders({ templateText: template, values: VALUES })).toBe(template)
+    expect(expandCorePluginPlaceholders({ templateText: template, values: VALUES })).toBe(template)
   })
 
   it("uses the given default formats", () => {
-    const expanded = expandTemplatePlaceholders({
+    const expanded = expandCorePluginPlaceholders({
       templateText: "{{date}} {{time}} {{date:YYYY}}",
       values: { ...VALUES, dateFormat: "DD.MM.YYYY", timeFormat: "h:mm A" },
     })
@@ -95,7 +95,7 @@ describe("expandTemplatePlaceholders", () => {
   })
 
   it("does not fill in a placeholder that the title itself holds", () => {
-    const expanded = expandTemplatePlaceholders({
+    const expanded = expandCorePluginPlaceholders({
       templateText: "# {{title}}",
       values: { ...VALUES, title: "{{date}} $& $1" },
     })
@@ -107,19 +107,19 @@ describe("expandTemplatePlaceholders", () => {
     const placeholderWithTooLongFormat = `{{date:[${"x".repeat(95)}]YYYY}}`
 
     expect(
-      expandTemplatePlaceholders({ templateText: `{{date:${longestFormat}}}`, values: VALUES }),
+      expandCorePluginPlaceholders({ templateText: `{{date:${longestFormat}}}`, values: VALUES }),
     ).toBe(`${"x".repeat(94)}2026`)
     expect(
-      expandTemplatePlaceholders({ templateText: placeholderWithTooLongFormat, values: VALUES }),
+      expandCorePluginPlaceholders({ templateText: placeholderWithTooLongFormat, values: VALUES }),
     ).toBe(placeholderWithTooLongFormat)
   })
 
   it("fills in 1,000 placeholders and refuses one more", () => {
     expect(
-      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_000), values: VALUES }),
+      expandCorePluginPlaceholders({ templateText: "{{title}}".repeat(1_000), values: VALUES }),
     ).toBe("New note".repeat(1_000))
     expect(() =>
-      expandTemplatePlaceholders({ templateText: "{{title}}".repeat(1_001), values: VALUES }),
+      expandCorePluginPlaceholders({ templateText: "{{title}}".repeat(1_001), values: VALUES }),
     ).toThrow(new TooManyPlaceholdersError("more than 1000 placeholders"))
   })
 
@@ -132,7 +132,7 @@ describe("expandTemplatePlaceholders", () => {
         const expected = `New note${"{{date:".repeat(size)}`
         return () => {
           expect(
-            expandTemplatePlaceholders({ templateText: template, values: VALUES }) === expected,
+            expandCorePluginPlaceholders({ templateText: template, values: VALUES }) === expected,
           ).toBe(true)
         }
       },
@@ -146,7 +146,7 @@ describe("expandPeriodPlaceholders", () => {
   // The week of December 20 to 26, 2026, for a note made at 1:45:30 PM
   const WEEK = {
     title: "2026-W52",
-    start: DateTime.local(2026, 12, 20, 13, 45, 30),
+    firstDayAtCurrentTime: DateTime.local(2026, 12, 20, 13, 45, 30),
     dateFormat: "gggg-[W]ww",
     weekRule: US_WEEK_RULE,
     isWeek: true,
@@ -176,7 +176,7 @@ describe("expandPeriodPlaceholders", () => {
       expected: "2026-12-20",
     },
     {
-      label: "sums of days, weeks, quarters and years",
+      label: "offsets of days, weeks, quarters and years",
       template:
         "{{date+4d:YYYY-MM-DD}} {{date-7d:gggg-[W]ww}} {{date+1Q:YYYY-MM-DD}} {{date+1y:YYYY}}",
       expected: "2026-12-24 2026-W51 2027-03-20 2027",
@@ -186,9 +186,9 @@ describe("expandPeriodPlaceholders", () => {
       template: "{{date+1M:YYYY-MM}} {{date+1m:HH}}",
       expected: "2027-01 13",
     },
-    { label: "a sum without a format", template: "{{date+1d}}", expected: "2026-W52" },
+    { label: "an offset without a format", template: "{{date+1d}}", expected: "2026-W52" },
     {
-      label: "a sum with a unit Moment lacks as no sum",
+      label: "an offset with a unit Moment lacks as no offset",
       template: "{{date+1q:YYYY-MM-DD}}",
       expected: "2026-12-20",
     },
@@ -203,7 +203,7 @@ describe("expandPeriodPlaceholders", () => {
       template: "{{date:[}] YYYY}}",
       expected: "} 2026",
     },
-    { label: "a sum of ten thousand days", template: "{{date+10000d:YYYY}}", expected: "2054" },
+    { label: "an offset of ten thousand days", template: "{{date+10000d:YYYY}}", expected: "2054" },
   ])("fills in $label", ({ template, expected }) => {
     expect(expandPeriodPlaceholders({ templateText: template, values: WEEK })).toBe(expected)
   })
@@ -214,7 +214,7 @@ describe("expandPeriodPlaceholders", () => {
     )
   })
 
-  // Every expected text is what Moment itself gives for the sum
+  // Every expected text is what Moment itself gives for the offset
   it.each([
     { unit: "d", expected: "2026-12-22 13:45:30" },
     { unit: "w", expected: "2027-01-03 13:45:30" },
@@ -241,7 +241,7 @@ describe("expandPeriodPlaceholders", () => {
     const isoWeek = {
       ...WEEK,
       title: "2026-W53",
-      start: DateTime.local(2026, 12, 28, 13, 45, 30),
+      firstDayAtCurrentTime: DateTime.local(2026, 12, 28, 13, 45, 30),
       weekRule: ISO_WEEK_RULE,
     }
 
@@ -264,7 +264,7 @@ describe("expandPeriodPlaceholders", () => {
     const quarter = {
       ...WEEK,
       title: "2026-Q2",
-      start: DateTime.local(2026, 4, 1, 13, 45, 30),
+      firstDayAtCurrentTime: DateTime.local(2026, 4, 1, 13, 45, 30),
       dateFormat: "YYYY-[Q]Q",
       isWeek: false,
     }
@@ -292,7 +292,7 @@ describe("expandPeriodPlaceholders", () => {
       template: "{{yesterday}} {{month}} {{year}}",
     },
     { label: "a title with a format", template: "{{title:x}}" },
-    { label: "a sum that leaves the range of dates", template: "{{date+999999999y:YYYY}}" },
+    { label: "an offset that leaves the range of dates", template: "{{date+999999999y:YYYY}}" },
     { label: "a format that runs over two lines", template: "{{date:YYYY\nMM}}" },
     {
       label: "a format with a line break before the closing braces",

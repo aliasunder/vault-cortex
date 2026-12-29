@@ -12,7 +12,7 @@ import {
 import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-edits.js"
 import {
   expandPeriodPlaceholders,
-  expandTemplatePlaceholders,
+  expandCorePluginPlaceholders,
   hasTemplaterCommands,
   TooManyPlaceholdersError,
 } from "../obsidian-markdown/template-placeholders.js"
@@ -22,7 +22,7 @@ import type {
 } from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { findDailyNoteTitle, isDailyNotePath, readDailyNotesConfig } from "./daily-notes.js"
+import { findDailyNoteTitle, mayBeDailyNotePath, readDailyNotesConfig } from "./daily-notes.js"
 import type { DailyNotesConfig, DailyNotesEnvSettings } from "./daily-notes.js"
 import { findPeriodTemplateValues, findPeriodUsingTemplate } from "./periodic-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
@@ -70,7 +70,7 @@ const readTemplate = async (
  *    Obsidian's default formats, because the Daily notes plugin ignores the
  *    Templates plugin's.
  *  - `{{date}}` is always today, even in a daily note for another day. */
-const buildPlainNoteValues = (params: {
+const buildCorePluginValues = (params: {
   dailyNotesConfig: DailyNotesConfig
   canonicalNotePath: string
   canonicalTemplatePath: string
@@ -95,10 +95,10 @@ const buildPlainNoteValues = (params: {
 
 /** What the placeholders of the template stand for in the new note. A `period` note
  *  is a week's, month's, quarter's or year's, and is filled in as the Periodic
- *  Notes plugin does it. A `plain` note is any other, a daily note included, and is
- *  filled in as Obsidian does it. */
+ *  Notes plugin does it. A `corePlugin` note is any other, a daily note included,
+ *  and is filled in as Obsidian's core Templates and Daily notes plugins do it. */
 type PlaceholderValues =
-  { kind: "period"; values: PeriodTemplateValues } | { kind: "plain"; values: TemplateValues }
+  { kind: "period"; values: PeriodTemplateValues } | { kind: "corePlugin"; values: TemplateValues }
 
 /** Finds what the template's placeholders stand for. A call with `periodStart`
  *  makes a period's note. Throws when the template starts a period's notes and the
@@ -132,19 +132,19 @@ const resolvePlaceholderValues = async (
     logger,
   )
 
-  if (period && !isDailyNotePath({ dailyNotesConfig, canonicalNotePath })) {
+  if (period && !mayBeDailyNotePath({ dailyNotesConfig, canonicalNotePath })) {
     throw new Error(
       `"${canonicalTemplatePath}" is the template of the ${period} notes, so it needs the first day of the note's period`,
     )
   }
 
-  const values = buildPlainNoteValues({
+  const values = buildCorePluginValues({
     dailyNotesConfig,
     canonicalNotePath,
     canonicalTemplatePath,
     templateFormats: params.templateFormats,
   })
-  return { kind: "plain", values }
+  return { kind: "corePlugin", values }
 }
 
 const fillInPlaceholders = (params: {
@@ -156,7 +156,7 @@ const fillInPlaceholders = (params: {
   if (placeholderValues.kind === "period") {
     return expandPeriodPlaceholders({ templateText, values: placeholderValues.values })
   }
-  return expandTemplatePlaceholders({ templateText, values: placeholderValues.values })
+  return expandCorePluginPlaceholders({ templateText, values: placeholderValues.values })
 }
 
 /** Puts the body below the filled-in template's text, and the properties into the
