@@ -641,10 +641,9 @@ pattern. Not every var goes in every file:
 - Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
   hardcoded in compose and skip `.env.example` and the guides' Configuration
   tables.
-- A var that `.env` must not change in a deploy compose file gets a hardcoded
-  line in that file's `environment:`, because those files pass every line of
-  the user's `.env` to the container (`env_file`). The line can be empty, as
-  `STORAGE_ROOT: ""` is in the remote file.
+- The deploy compose files pass on every line of `.env`, so a var that `.env`
+  must not change gets a hardcoded line there, even an empty one
+  (`STORAGE_ROOT: ""`).
 - A value one deployment's platform fixes is hardcoded in that deployment's
   compose file and skips its `.env.example` and workflows: the root
   `docker-compose.yml` sets `PROXY_MAX_BODY_BYTES` to API Gateway's limit, while
