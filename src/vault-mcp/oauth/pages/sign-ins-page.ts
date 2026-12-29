@@ -14,7 +14,7 @@ import {
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
-import type { RefusedMemberName } from "../owner-page/new-member-secret.js"
+import type { MemberNameRefusal } from "../owner-page/new-member-secret.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
 
@@ -93,12 +93,11 @@ const renderShell = ({
 }
 
 /** What the server tells the owner above the page. */
-type PageMessage = { tone: "done" | "problem"; html: string }
+type PageMessage = { tone: "notice" | "error"; html: string }
 
 const renderMessage = (message: PageMessage | undefined): string => {
   if (!message) return ""
-  const className = message.tone === "done" ? "notice" : "error"
-  return `<div class="${className}" role="status">${message.html}</div>`
+  return `<div class="${message.tone}" role="status">${message.html}</div>`
 }
 
 /** Browser code that moves the visitor to the server's own address when they came to
@@ -124,7 +123,7 @@ export const renderSignInsTokenPage = ({
 }): string => {
   return renderShell({
     bodyHtml: `<h1>${TITLE}</h1>
-${renderMessage(error ? { tone: "problem", html: escapeHtml(error) } : undefined)}
+${renderMessage(error ? { tone: "error", html: escapeHtml(error) } : undefined)}
 <p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
   <label class="label" for="token">MCP token</label>
@@ -260,7 +259,7 @@ const renderCopyField = ({ value, label }: { value: string; label: string }): st
 /** How the owner changes a setting on their install. */
 type SettingSteps = {
   /** Where the owner has to be to change a setting, to end a sentence. */
-  where: string
+  whereToChange: string
   /** Where the setting is kept, to follow its name in a sentence. */
   placeHtml: string
   applyHtml: string
@@ -290,13 +289,13 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   switch (installMethod) {
     case "render":
       return {
-        where: "on Render",
+        whereToChange: "on Render",
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
         applyHtml: "Save and deploy the change.",
       }
     case "railway":
       return {
-        where: "on Railway",
+        whereToChange: "on Railway",
         placeHtml: "on your service's <strong>Variables</strong> tab on Railway",
         applyHtml:
           "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
@@ -304,7 +303,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       }
     case "aws":
       return {
-        where: "where you deploy the server from",
+        whereToChange: "where you deploy the server from",
         placeHtml:
           "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
         applyHtml: `Deploy the change:
@@ -318,19 +317,19 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       }
     case "cli":
       return {
-        where: ON_THE_SERVER,
+        whereToChange: ON_THE_SERVER,
         placeHtml: `in the <code>.env</code> file in the <code>vault-cortex</code> folder that <code>init</code> made, ${ON_THE_SERVER}`,
         applyHtml: `On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
       }
     case "compose":
       return {
-        where: ON_THE_SERVER,
+        whereToChange: ON_THE_SERVER,
         placeHtml: `in the <code>.env</code> file next to your <code>docker-compose.yml</code>, ${ON_THE_SERVER}`,
         applyHtml: "In that folder, run <code>docker compose up -d</code>.",
       }
     case undefined:
       return {
-        where: ON_THE_SERVER,
+        whereToChange: ON_THE_SERVER,
         placeHtml: "where you keep your server's settings, on the computer that runs it",
         applyHtml: `Apply the change:
     <ul class="plain">
@@ -356,7 +355,7 @@ const renderLostDeviceHelp = ({
   installMethod: InstallMethod | undefined
   isOpen: boolean
 }): string => {
-  const { where } = installMethodToSettingSteps(installMethod)
+  const { whereToChange } = installMethodToSettingSteps(installMethod)
   const memberStep = hasMembers
     ? `
   <li>If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.</li>`
@@ -366,7 +365,7 @@ const renderLostDeviceHelp = ({
     isOpen,
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it.</li>
-  <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, ${where}. “Change your MCP token” below says how.</li>${memberStep}
+  <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, ${whereToChange}. “Change your MCP token” below says how.</li>${memberStep}
 </ol>`,
   })
 }
@@ -467,7 +466,7 @@ ${steps}`,
 export type LastAction =
   | { kind: "signed_out"; signedOut: ReadonlyArray<ListedSignIn> }
   | { kind: "nothing_ticked" }
-  | { kind: "name_refused"; typedName: string; refusal: RefusedMemberName }
+  | { kind: "name_refused"; typedName: string; refusal: MemberNameRefusal }
   /** They came back from the page with a new secret, whose entry still has to be added. */
   | { kind: "secret_shown"; name: string }
 
@@ -481,10 +480,13 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   const labelsWithCounts = [...signInsByLabel].map(([label, signInsOfLabel]) => {
     return signInsOfLabel.length > 1 ? `${signInsOfLabel.length} sign-ins of ${label}` : label
   })
-  const approverNames = [...new Set(signedOut.flatMap(({ approvedBy }) => approvedBy ?? []))]
+  const approverNames = signedOut
+    .map(({ approvedBy }) => approvedBy)
+    .filter((approvedBy) => approvedBy !== undefined)
+  const uniqueApproverNames = [...new Set(approverNames)]
   const stillApprove =
-    approverNames.length > 0
-      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you <a href="#${REMOVE_MEMBER_ID}">remove them</a>.`
+    uniqueApproverNames.length > 0
+      ? `${escapeHtml(formatNames(uniqueApproverNames))} can still approve apps, until you <a href="#${REMOVE_MEMBER_ID}">remove them</a>.`
       : ""
   return [
     `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
@@ -499,12 +501,12 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
 const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | undefined => {
   switch (lastAction?.kind) {
     case "signed_out":
-      return { tone: "done", html: signedOutToHtml(lastAction.signedOut) }
+      return { tone: "notice", html: signedOutToHtml(lastAction.signedOut) }
     case "nothing_ticked":
-      return { tone: "problem", html: "Tick the apps to sign out first." }
+      return { tone: "error", html: "Tick the apps to sign out first." }
     case "secret_shown":
       return {
-        tone: "done",
+        tone: "notice",
         html: `${escapeHtml(lastAction.name)} can connect once you have added the entry and applied the change.`,
       }
     case "name_refused":
@@ -537,9 +539,10 @@ export const renderNewSecretPage = ({
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
   const safeName = escapeHtml(name)
+  const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(memberNames.map((memberName) => `${memberName}:…`).join(","))},${safeName}:…</code>. Leaving one out signs that person out.`
+      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
@@ -574,7 +577,7 @@ export const renderNewSecretPage = ({
 
 type RefusedName = Extract<LastAction, { kind: "name_refused" }>
 
-const refusalToText = (refusal: RefusedMemberName): string => {
+const refusalToText = (refusal: MemberNameRefusal): string => {
   switch (refusal.status) {
     case "name_missing":
       return "Type a name first."
@@ -635,7 +638,7 @@ const renderAddMember = ({
       bodyHtml: `<p>First set an <code>MCP_AUTH_TOKEN</code> of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. The server doesn't start with a shorter one once other people have secrets.</p>`,
     })
   }
-  const isOpen = Boolean(refusedName)
+  const needsOpenForm = Boolean(refusedName)
   const nameForm = renderNameForm({ pageId, refusedName })
   const { placeHtml } = installMethodToSettingSteps(installMethod)
   const formSteps = `<p>You then add the new entry to <code>MEMBER_SECRETS</code> yourself, ${placeHtml}, and apply the change.</p>
@@ -647,7 +650,7 @@ ${nameForm}`
     }),
     renderFold({
       summary: "Make the secret here instead (more steps)",
-      isOpen,
+      isOpen: needsOpenForm,
       bodyHtml: `<p>You then add the new entry to the <code>.env</code> file and restart the server yourself, ${ON_THE_SERVER}.</p>
 ${nameForm}`,
     }),
@@ -660,7 +663,11 @@ ${nameForm}`,
     memberNames.length > 0 ? `<p>Added already: ${escapeHtml(formatNames(memberNames))}.</p>` : "",
     installMethod === "cli" ? commandThenForm : formSteps,
   ]
-  return renderFold({ summary, bodyHtml: bodyParts.filter(Boolean).join("\n"), isOpen })
+  return renderFold({
+    summary,
+    bodyHtml: bodyParts.filter(Boolean).join("\n"),
+    isOpen: needsOpenForm,
+  })
 }
 
 const LOCAL_TIMES_SCRIPT = `
@@ -688,27 +695,29 @@ export const renderSignInsPage = ({
   lastAction,
   pageId,
   memberNames,
+  canAddMembers,
+  showLocalAddressNote,
   installMethod,
-  ...addMemberParams
 }: SignInsPageParams): string => {
   const hasMembers = memberNames.length > 0
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
+  const signedOutOwnApp = signedOut.some(({ approvedBy }) => !approvedBy)
+  const signedOutMemberApp = signedOut.some(({ approvedBy }) => Boolean(approvedBy))
   const removeMember = hasMembers
-    ? renderRemoveMember({
-        memberNames,
-        installMethod,
-        isOpen: signedOut.some(({ approvedBy }) => Boolean(approvedBy)),
-      })
+    ? renderRemoveMember({ memberNames, installMethod, isOpen: signedOutMemberApp })
     : ""
   const parts = [
     renderMessage(lastActionToMessage(lastAction)),
-    renderLostDeviceHelp({
-      hasMembers,
+    renderLostDeviceHelp({ hasMembers, installMethod, isOpen: signedOutOwnApp }),
+    renderAddMember({
+      pageId,
+      memberNames,
+      canAddMembers,
+      showLocalAddressNote,
       installMethod,
-      isOpen: signedOut.some(({ approvedBy }) => !approvedBy),
+      refusedName,
     }),
-    renderAddMember({ pageId, memberNames, installMethod, refusedName, ...addMemberParams }),
     renderSignIns(signIns, pageId),
     renderUnknownAppHelp(hasMembers),
     removeMember,

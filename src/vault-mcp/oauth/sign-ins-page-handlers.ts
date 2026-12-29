@@ -96,12 +96,12 @@ export const createSignInsPageHandlers = ({
     requestLogger: Logger,
   ): string => {
     const { memberNames } = oauthProvider
-    const created = createMemberSecret({ typedName, memberNames })
+    const outcome = createMemberSecret({ typedName, memberNames })
 
-    if (created.status !== "created") {
-      return renderList(pageId, { kind: "name_refused", typedName, refusal: created })
+    if (outcome.status !== "created") {
+      return renderList(pageId, { kind: "name_refused", typedName, refusal: outcome })
     }
-    const { name, secret } = created
+    const { name, secret } = outcome
     requestLogger.info("member_secret_created", { memberName: name })
     return renderNewSecretPage({
       pageId,
@@ -120,7 +120,7 @@ export const createSignInsPageHandlers = ({
     { pageId, formFields }: { pageId: string; formFields: Record<string, unknown> },
     requestLogger: Logger,
   ): string | undefined => {
-    const { action, sign_in_id: tickedIds, name: typedName } = formFields
+    const { action, sign_in_id: tickedIds, name: sentName } = formFields
 
     switch (action) {
       case "sign_out":
@@ -130,14 +130,14 @@ export const createSignInsPageHandlers = ({
         )
       case "create_secret":
         return createSecretAndRenderPage(
-          { pageId, typedName: typeof typedName === "string" ? typedName : "" },
+          { pageId, typedName: typeof sentName === "string" ? sentName : "" },
           requestLogger,
         )
       // The form on the page with a new secret sends the name the secret is for.
       case "show_list":
         return renderList(
           pageId,
-          typeof typedName === "string" ? { kind: "secret_shown", name: typedName } : undefined,
+          typeof sentName === "string" ? { kind: "secret_shown", name: sentName } : undefined,
         )
       default:
         return undefined

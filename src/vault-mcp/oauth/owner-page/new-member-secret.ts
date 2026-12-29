@@ -15,7 +15,7 @@ const ALLOWED_NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u
 // 256 random bits, as every documented way to make a secret gives.
 const SECRET_BYTES = 32
 
-export type NewMemberSecret =
+export type MemberSecretOutcome =
   | { status: "created"; name: string; secret: string }
   | { status: "name_missing" }
   | { status: "name_not_allowed" }
@@ -24,7 +24,7 @@ export type NewMemberSecret =
   | { status: "name_listed"; name: string }
 
 /** Why no secret was made. */
-export type RefusedMemberName = Exclude<NewMemberSecret, { status: "created" }>
+export type MemberNameRefusal = Exclude<MemberSecretOutcome, { status: "created" }>
 
 export const createMemberSecret = ({
   typedName,
@@ -32,7 +32,7 @@ export const createMemberSecret = ({
 }: {
   typedName: string
   memberNames: ReadonlyArray<string>
-}): NewMemberSecret => {
+}): MemberSecretOutcome => {
   // Trimmed as the server trims it, so "alex " counts as the listed "alex".
   const name = typedName.trim()
 
