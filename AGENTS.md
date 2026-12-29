@@ -51,18 +51,18 @@ obsidian-headless/ # Lockfile-pinned obsidian-headless Sync CLI for the :remote 
 rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and services in etc/s6-overlay/, and usr/local/bin/get-sync-token, an in-container terminal sign-in to Obsidian that prints the Sync token for .env
 templates/memory/ # About Me/ memory file templates for new vaults
 deploy/ # End-user quickstarts (no clone needed): local/ and remote/ (guide, compose file, .env.example), render/ and railway/ (one-click guides; the Railway template definition lives in CONTRIBUTING.md)
-assets/ # Static assets (not shipped in Docker)
-scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open with a header comment saying what they do
+assets/ # Not shipped in Docker
+scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
-  adapters/ # The outside world: Docker, files, prompts, the Obsidian API
+  adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
   rules/ # Decisions and text, no I/O
   steps/ # Workflow pieces that commands compose
   commands/ # A module per command, except that lifecycle holds start, restart, logs and down
-  __tests__/integration/ # Interactive flows in a real PTY, with a fake docker binary in fixtures/
+  __tests__/integration/ # Interactive flows in a real PTY, with fake docker and xclip binaries in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/

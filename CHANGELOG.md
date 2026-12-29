@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.12.0] — 2026-12-29
+
+### Features
+
+- **cli:** Secrets shown to a person, never to an AI agent or a script (#1032)
+- **oauth:** A clearer Signed-in apps page, with the apps grouped by who approved them (#1038)
+- **tools:** Notes and daily notes from the vault's templates (#1009)
+
+### Bug Fixes
+
+- **oauth:** Readable placeholder text in the token fields (#1037)
+- **oauth:** Approval page that opens at the app's name and waits again after an early press (#1033)
+
+### Documentation
+
+- "On your terms" ordered by what readers ask first, and guide sections on limiting the agent to part of a vault (#1035)
+- README intro and DeepWiki config that name targeted edits, topic search and the agent-led install (#1034)
+
 ## [1.11.1] — 2026-12-28
 
 ### Features

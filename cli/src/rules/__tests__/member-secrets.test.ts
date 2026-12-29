@@ -8,7 +8,7 @@ import {
   imagePredatesMemberSecrets,
   parseMemberSecrets,
   readMemberSecretInputs,
-  showMemberName,
+  toShownMemberName,
   splitMemberSecretEntries,
   type MemberSecretsRead,
 } from "../member-secrets.js"
@@ -371,14 +371,14 @@ describe("imagePredatesMemberSecrets", () => {
   })
 })
 
-describe("showMemberName", () => {
+describe("toShownMemberName", () => {
   it("shows each invisible character as its code point", () => {
-    expect(showMemberName(`al${String.fromCodePoint(0x200b)}ex${String.fromCodePoint(0x1b)}`)).toBe(
-      "al\\u{200B}ex\\u{1B}",
-    )
+    expect(
+      toShownMemberName(`al${String.fromCodePoint(0x200b)}ex${String.fromCodePoint(0x1b)}`),
+    ).toBe("al\\u{200B}ex\\u{1B}")
   })
 
   it("leaves a visible name as it is", () => {
-    expect(showMemberName("María García")).toBe("María García")
+    expect(toShownMemberName("María García")).toBe("María García")
   })
 })

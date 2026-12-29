@@ -10,7 +10,7 @@
  */
 
 import { applyEnvValues } from "./env-edits.js"
-import { parseEnvValues, readEnvValue, type EnvValues } from "./env-values.js"
+import { parseEnvValues, readEnvAuthToken, readEnvValue, type EnvValues } from "./env-values.js"
 
 /** A member's name, which their sign-ins are recorded under, and their secret. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -98,12 +98,12 @@ const describeListProblem = (
   if (memberSecrets.length > 0 && authToken.length < MIN_SECRET_LENGTH) {
     return `${MEMBER_SECRETS_SETTING} needs an MCP_AUTH_TOKEN of at least ${MIN_SECRET_LENGTH} characters`
   }
-  const typedAuthToken = authToken.replace(/\s+/g, "")
+  const authTokenWithoutWhitespace = authToken.replace(/\s+/g, "")
 
   for (const [index, { name, secret }] of memberSecrets.entries()) {
     const earlierMemberSecrets = memberSecrets.slice(0, index)
 
-    if (secret === typedAuthToken) {
+    if (secret === authTokenWithoutWhitespace) {
       return `${MEMBER_SECRETS_SETTING} entry "${name}" has the same secret as MCP_AUTH_TOKEN`
     }
     if (earlierMemberSecrets.some((earlier) => earlier.name === name)) {
@@ -149,7 +149,7 @@ export const readMemberSecretInputs = (
 ): { memberSecretsSetting: string | undefined; authToken: string } => {
   return {
     memberSecretsSetting: readEnvValue(envValues, MEMBER_SECRETS_SETTING),
-    authToken: readEnvValue(envValues, "MCP_AUTH_TOKEN")?.trim() ?? "",
+    authToken: readEnvAuthToken(envValues) ?? "",
   }
 }
 
@@ -211,7 +211,21 @@ export const formatMemberSecrets = (memberSecrets: ReadonlyArray<MemberSecret>):
 }
 
 export type MemberAddition =
-  { kind: "ok"; envContent: string } | { kind: "listed" } | { kind: "invalid"; message: string }
+  | { kind: "ok"; envContent: string }
+  | { kind: "listed"; listedName: string }
+  | { kind: "invalid"; message: string }
+
+/**
+ * The listed name that a new member's name repeats, ignoring capitals. If "Sam"
+ * could be added beside "sam", an owner might think the secret of "sam" was
+ * replaced, while that secret still works.
+ */
+export const findRepeatedName = (
+  listedNames: ReadonlyArray<string>,
+  memberName: string,
+): string | undefined => {
+  return listedNames.find((name) => name.toLowerCase() === memberName.toLowerCase())
+}
 
 /**
  * The .env text with a member added, or why not: the name is already listed,
@@ -228,11 +242,18 @@ export const addMemberToEnv = (params: {
   const currentRead = parseMemberSecrets(inputs)
 
   if (currentRead.kind === "invalid") return currentRead
-  if (currentRead.memberSecrets.some(({ name }) => name === memberName)) return { kind: "listed" }
+  const listedName = findRepeatedName(
+    currentRead.memberSecrets.map(({ name }) => name),
+    memberName,
+  )
+
+  if (listedName) return { kind: "listed", listedName }
   const newSetting = formatMemberSecrets([
     ...currentRead.memberSecrets,
     { name: memberName, secret },
   ])
+  // An empty list passes the check above with any MCP_AUTH_TOKEN, so the first
+  // member can be the one that makes a short token invalid.
   const newRead = parseMemberSecrets({
     memberSecretsSetting: newSetting,
     authToken: inputs.authToken,
@@ -263,8 +284,20 @@ const toCodePointEscape = (character: string): string => {
  * `\u{…}`. A hand-typed entry may hold one, which a terminal would act on or
  * hide.
  */
-export const showMemberName = (name: string): string => {
+export const toShownMemberName = (name: string): string => {
   return name.replace(INVISIBLE_CHARACTERS, toCodePointEscape)
+}
+
+/**
+ * An entry's name as `member remove` lists it. When the server refuses an entry
+ * and its name is as long as a secret, the owner may have typed the secret first,
+ * so the entry is listed by its number and the name isn't printed.
+ */
+const describeListedName = (entry: MemberSecret, index: number): string => {
+  const position = index + 1
+  const entryRefused = Boolean(describeEntryProblem(entry, position))
+  const nameMayBeSecret = entryRefused && entry.name.length >= MIN_SECRET_LENGTH
+  return nameMayBeSecret ? `entry ${position} (its name and secret may be swapped)` : entry.name
 }
 
 /**
@@ -272,7 +305,7 @@ export const showMemberName = (name: string): string => {
  * entry has the name, an entry has no colon, or the list left would still be
  * one the server refuses. The current list is only split, not judged, so this
  * can delete the bad entry that keeps a hand-edited server down. A name also
- * matches as showMemberName prints it, the only form a user can type for a
+ * matches as toShownMemberName prints it, the only form a user can type for a
  * name holding an invisible character.
  */
 export const removeMemberFromEnv = (params: {
@@ -285,14 +318,14 @@ export const removeMemberFromEnv = (params: {
 
   if (currentSplit.kind === "invalid") return currentSplit
   const isNamedMember = (name: string): boolean => {
-    return name === memberName || showMemberName(name) === memberName
+    return name === memberName || toShownMemberName(name) === memberName
   }
   const keptEntries = currentSplit.memberSecrets
     .map((entry, index) => ({ entry, position: index + 1 }))
     .filter(({ entry }) => !isNamedMember(entry.name))
 
   if (keptEntries.length === currentSplit.memberSecrets.length) {
-    return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(({ name }) => name) }
+    return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(describeListedName) }
   }
   // Each kept entry is checked under its position in .env, the file the refusal
   // says to fix. The shortened list would give an entry after a removed one a lower number.

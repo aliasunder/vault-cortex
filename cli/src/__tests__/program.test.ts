@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest"
 
 import { buildProgram } from "../program.js"
 import type { ConfigureFlags } from "../commands/configure.js"
+import type { GetAuthTokenFlags } from "../commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
-import type { MemberFlags } from "../commands/member.js"
+import type { MemberFlags, MemberGetSecretFlags } from "../commands/member.js"
 import type { UpgradeFlags } from "../commands/upgrade.js"
 
 const buildCapturingProgram = () => {
@@ -18,6 +19,7 @@ const buildCapturingProgram = () => {
   const logsCalls: LogsFlags[] = []
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
+  const getAuthTokenCalls: GetAuthTokenFlags[] = []
   const listCallCount = { value: 0 }
   const memberCalls: string[] = []
   const program = buildProgram({
@@ -58,8 +60,16 @@ const buildCapturingProgram = () => {
       getSyncTokenCalls.push(flags)
       return 0
     },
+    runGetAuthToken: async (flags) => {
+      getAuthTokenCalls.push(flags)
+      return 0
+    },
     runMemberAdd: async (name: string, flags: MemberFlags) => {
       memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
+      return 0
+    },
+    runMemberGetSecret: async (name: string, flags: MemberGetSecretFlags) => {
+      memberCalls.push(`get-secret ${JSON.stringify({ name, flags })}`)
       return 0
     },
     runMemberRemove: async (name: string, flags: MemberFlags) => {
@@ -91,6 +101,7 @@ const buildCapturingProgram = () => {
     logsCalls,
     downCalls,
     getSyncTokenCalls,
+    getAuthTokenCalls,
     listCallCount,
     memberCalls,
   }
@@ -104,6 +115,18 @@ describe("buildProgram member", () => {
 
     expect(memberCalls).toEqual([
       `add ${JSON.stringify({ name: "Sam Lee", flags: { dir: "/opt/work" } })}`,
+    ])
+  })
+
+  it("runs member get-secret with the name and its flags", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "get-secret", "alex", "--dir", "/opt/work", "--copy"], {
+      from: "user",
+    })
+
+    expect(memberCalls).toEqual([
+      `get-secret ${JSON.stringify({ name: "alex", flags: { dir: "/opt/work", copy: true } })}`,
     ])
   })
 
@@ -169,6 +192,16 @@ describe("buildProgram list", () => {
   })
 })
 
+describe("buildProgram get-auth-token", () => {
+  it("passes --dir and --copy through to runGetAuthToken", async () => {
+    const { program, getAuthTokenCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["get-auth-token", "--dir", "/opt/work", "--copy"], { from: "user" })
+
+    expect(getAuthTokenCalls).toEqual([{ dir: "/opt/work", copy: true }])
+  })
+})
+
 describe("buildProgram --dir help", () => {
   it("describes --dir on every command that takes it", () => {
     const { program } = buildCapturingProgram()
@@ -196,9 +229,11 @@ describe("buildProgram --dir help", () => {
       logs: installDirDescription,
       down: installDirDescription,
       "member add": installDirDescription,
+      "member get-secret": installDirDescription,
       "member remove": installDirDescription,
       "member list": installDirDescription,
       "get-sync-token": "directory containing .env to update with the token",
+      "get-auth-token": installDirDescription,
     })
   })
 })

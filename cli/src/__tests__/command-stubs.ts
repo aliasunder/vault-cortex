@@ -1,3 +1,4 @@
+import type { Clipboard } from "../adapters/clipboard.js"
 import {
   LOCAL_IMAGE,
   type DockerLogsParams,
@@ -29,6 +30,7 @@ type TextCall = {
 
 export type ScriptedPrompts = {
   prompts: Prompts
+  intros: string[]
   asked: string[]
   errors: string[]
   warnings: string[]
@@ -52,6 +54,7 @@ export type ScriptedPrompts = {
  */
 export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedPrompts => {
   const remaining = [...answers]
+  const intros: string[] = []
   const asked: string[] = []
   const errors: string[] = []
   const warnings: string[] = []
@@ -90,7 +93,9 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 
   const prompts: Prompts = {
-    intro: () => {},
+    intro: (message) => {
+      intros.push(message)
+    },
     outro: (message) => {
       outros.push(message)
     },
@@ -154,6 +159,7 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
 
   return {
     prompts,
+    intros,
     asked,
     errors,
     warnings,
@@ -167,6 +173,37 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     textCalls,
   }
 }
+
+/** Everything a scripted run put on the screen, on every channel, for checking where a secret went. */
+export const allOutput = (scripted: ScriptedPrompts): string => {
+  return [
+    scripted.intros,
+    scripted.asked,
+    scripted.errors,
+    scripted.warnings,
+    scripted.logs,
+    scripted.prints,
+    scripted.outros,
+    scripted.spinnerMessages,
+  ]
+    .flat()
+    .join("\n")
+}
+
+/** A clipboard that takes every text, recorded in order. */
+export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts: string[] } => {
+  const copiedTexts: string[] = []
+  const clipboard: Clipboard = {
+    write: (text) => {
+      copiedTexts.push(text)
+      return true
+    },
+  }
+  return { clipboard, copiedTexts }
+}
+
+/** A computer where no clipboard takes a text, such as a server over SSH. */
+export const noClipboard: Clipboard = { write: () => false }
 
 /**
  * The running container of a CLI install under this name. Its mounts are a
