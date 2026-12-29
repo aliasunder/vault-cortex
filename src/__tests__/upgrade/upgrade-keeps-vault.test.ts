@@ -52,7 +52,11 @@ type UpgradeRun = {
 }
 type ReleasedState = { paths: string[]; client: RegisteredClient; tokens: IssuedTokens }
 /** The HTTP status of each step an app takes to stay signed in. */
-type RenewedSignIn = { refresh: number; newAccessToken: number; nextRefresh: number }
+type RenewedSignIn = {
+  refreshStatus: number
+  newAccessTokenStatus: number
+  nextRefreshStatus: number
+}
 /** Requests to the new build are kept as settled results, so one that fails
  *  never hides the vault comparison. */
 type UpgradeOutcome = {
@@ -130,9 +134,13 @@ const renewSignIn = async ({
   if (!isIssuedTokens(answer)) {
     throw new Error(`refresh answered ${response.status}: ${JSON.stringify(answer)}`)
   }
-  const newAccessToken = await mcpStatusWithBearer(port, answer.access_token)
+  const newAccessTokenStatus = await mcpStatusWithBearer(port, answer.access_token)
   const nextResponse = await refresh({ port, client, refreshToken: answer.refresh_token })
-  return { refresh: response.status, newAccessToken, nextRefresh: nextResponse.status }
+  return {
+    refreshStatus: response.status,
+    newAccessTokenStatus,
+    nextRefreshStatus: nextResponse.status,
+  }
 }
 
 const stopAndRemove = async (name: string): Promise<void> => {
@@ -306,7 +314,7 @@ describe.each<ImageCase>([
   it("the app's refresh token still brings new tokens that work", () => {
     expect(outcome.renewedSignIn).toEqual({
       status: "fulfilled",
-      value: { refresh: 200, newAccessToken: 200, nextRefresh: 200 },
+      value: { refreshStatus: 200, newAccessTokenStatus: 200, nextRefreshStatus: 200 },
     })
   })
 })
