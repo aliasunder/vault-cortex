@@ -9,6 +9,7 @@ import { version } from "../../../../package.json"
 import { dockerOrThrow, runLabel } from "../../docker/docker-harness.js"
 import {
   assertSuppliedImagePresent,
+  printLine,
   removeRunObjects,
 } from "../../docker/helpers/remote-boot-global-setup.js"
 
@@ -29,11 +30,6 @@ declare module "vitest" {
     releasedRemoteImage: string
     releasedVersion: string
   }
-}
-
-const printLine = (line: string): void => {
-  // eslint-disable-next-line no-console -- setup reports image identities and fallback to the runner
-  console.log(line)
 }
 
 const suppliedImage = ({

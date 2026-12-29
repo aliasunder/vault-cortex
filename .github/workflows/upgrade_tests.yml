@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   upgrade-tests:
-    # This job uses amd64 because the pull-request check tests upgrades on both architectures.
+    # One architecture is enough here, because what a start writes to a vault does
+    # not depend on it. arch_smoke.yml runs these tests on both for each pull request.
     runs-on: ubuntu-latest
     # This limit bounds builds, registry retries and tests while holding the release queue.
     timeout-minutes: 20

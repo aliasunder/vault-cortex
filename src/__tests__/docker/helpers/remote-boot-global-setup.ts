@@ -29,7 +29,7 @@ declare module "vitest" {
 
 /** Prints a line to the test run's output, which is where a contributor or a
  *  CI log reads the run ID and the teardown's diagnostics. */
-const printLine = (line: string): void => {
+export const printLine = (line: string): void => {
   // eslint-disable-next-line no-console -- this output is the run's report to the person or CI log running it
   console.log(line)
 }

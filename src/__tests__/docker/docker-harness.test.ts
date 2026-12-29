@@ -1,11 +1,22 @@
-/** Remote-boot harness tests — the two error paths of `runContainer` that the
- *  boot scenarios never take: a start that fails after Docker created the
- *  container, and refusing a named volume this run did not create.
+/** Container harness tests, for what the boot and upgrade scenarios cannot
+ *  show when it breaks:
+ *  - a blocked host, because search answers by keyword either way;
+ *  - a start that fails after Docker created the container;
+ *  - refusing a named volume this run did not create.
+ *
  *  Needs Docker, like the rest of the remote-boot tier. */
 
 import { randomBytes } from "node:crypto"
 import { describe, expect, inject, it, onTestFinished } from "vitest"
-import { docker, dockerOrThrow, outputLines, runContainer, runLabel } from "./docker-harness.js"
+import {
+  docker,
+  dockerOrThrow,
+  execInContainer,
+  outputLines,
+  runContainer,
+  runImageContainer,
+  runLabel,
+} from "./docker-harness.js"
 
 const IMAGE = inject("remoteImage")
 
@@ -24,6 +35,25 @@ const containersNamed = async (name: string): Promise<string[]> => {
   const listing = await dockerOrThrow(["ps", "-aq", "--filter", `name=^${name}$`])
   return outputLines(listing)
 }
+
+describe("runImageContainer", () => {
+  it("resolves a blocked host to the container's own loopback", async () => {
+    const name = uniqueName("blocked-host")
+
+    const { cleanup } = await runImageContainer({
+      name,
+      image: IMAGE,
+      env: {},
+      volumes: [],
+      publishPort: false,
+      blockedHosts: ["blocked.example.test"],
+    })
+    onTestFinished(cleanup)
+
+    const lookup = await execInContainer(name, ["getent", "hosts", "blocked.example.test"])
+    expect(lookup.stdout.trim().split(/\s+/)).toEqual(["127.0.0.1", "blocked.example.test"])
+  })
+})
 
 describe("runContainer", () => {
   it("rethrows the docker run error when the start fails after Docker created the container, leaving the container with this run's label for the run teardown", async () => {
