@@ -17,8 +17,6 @@ type Spinner = {
  * that touches stdin.
  */
 export type Prompts = {
-  /** Whether standard input is a terminal, where someone can answer a question. */
-  inputIsTerminal: () => boolean
   intro: (message: string) => void
   outro: (message: string) => void
   /**
@@ -29,8 +27,6 @@ export type Prompts = {
    */
   print: (message: string) => void
   log: (message: string) => void
-  /** Like log, with a green mark that makes the line stand out. */
-  success: (message: string) => void
   warn: (message: string) => void
   error: (message: string) => void
   /** Resolves to one of the options' values, typed as their union. */
@@ -73,14 +69,12 @@ const exitOnCancel = <T>(value: T | typeof clack.CANCEL_SYMBOL): T => {
  * the flatter Prompts signatures that the commands and the test stub share.
  */
 export const createPrompts = (): Prompts => ({
-  inputIsTerminal: () => process.stdin.isTTY === true,
   intro: (message) => clack.intro(message),
   outro: (message) => clack.outro(message),
   // Leading + trailing newline sets the block off from the surrounding clack
   // output without a box around it.
   print: (message) => process.stdout.write(`\n${message}\n`),
   log: (message) => clack.log.info(message),
-  success: (message) => clack.log.success(message),
   warn: (message) => clack.log.warn(message),
   error: (message) => clack.log.error(message),
   // clack types an option by a conditional type a generic value cannot pass,

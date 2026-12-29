@@ -20,17 +20,19 @@ import {
 // Down arrow in terminal escape sequences
 const DOWN = "\x1b[B"
 
+/** Reads a value that the CLI generated from the install's .env. */
+const readSavedSecret = (configDir: string, secretLine: RegExp): string => {
+  const secret = secretLine.exec(readFileSync(join(configDir, ".env"), "utf8"))?.[1]
+
+  if (!secret) throw new Error(`no line in .env matches ${secretLine}`)
+  return secret
+}
+
+const AUTH_TOKEN_LINE = /^MCP_AUTH_TOKEN=([0-9a-f]{64})$/m
+const ALEX_SECRET_LINE = /^MEMBER_SECRETS=alex:([0-9a-f]{64})$/m
+
 /** Matches an active .env line that sets a local install's name, port or URL. */
 const LOCAL_IDENTITY_LINE = /^(PUBLIC_URL|INSTANCE_NAME|PORT)=/
-
-/** The token in the install's .env. */
-const readAuthToken = (configDir: string): string => {
-  const envContent = readFileSync(join(configDir, ".env"), "utf8")
-  const token = /^MCP_AUTH_TOKEN=(\S+)$/m.exec(envContent)?.[1]
-
-  if (!token) throw new Error("the .env holds no token")
-  return token
-}
 
 describe("init local", () => {
   it("completes the happy path (decline start)", async () => {
@@ -72,68 +74,9 @@ describe("init local", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
-    const token = readAuthToken(configDir)
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(result.transcript).toContain("Nothing copied: the server wasn't started. To start it:")
-    expect(result.transcript).not.toContain(token)
+    const token = readSavedSecret(configDir, AUTH_TOKEN_LINE)
+    expect(result.transcript).toMatch(new RegExp(`Paste your auth token there:\\s+${token}\\s`))
   })
-
-  it("shows the token below the connect message with --show", async () => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-
-    const result = await drivePty({
-      args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir, "--show"],
-      workDir: vaultDir,
-      prompts: [
-        { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
-        { match: "Start the server now", send: "n\r", label: "start → no" },
-      ],
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.promptsAnswered).toBe(result.totalPrompts)
-    const [, belowConnectMessage] = result.transcript.split("Full docs:")
-    expect(belowConnectMessage).toContain("Nothing copied. Your auth token:")
-    expect(belowConnectMessage).toContain(readAuthToken(configDir))
-  })
-
-  // The stand-in xclip is found through DISPLAY, which only Linux reads.
-  it.runIf(process.platform === "linux")(
-    "puts the token on the clipboard once the server is up, and says so below the connect message",
-    async () => {
-      const { vaultDir, configDir } = createPtyWorkDir()
-      const pidFile = join(configDir, "health-server.pid")
-      onTestFinished(() => killHealthServer(pidFile))
-      const port = await findFreePort()
-      const clipboardFile = join(vaultDir, "clipboard.txt")
-
-      const result = await drivePty({
-        args: [
-          ...["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
-          ...["--port", String(port)],
-        ],
-        workDir: vaultDir,
-        prompts: [
-          { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
-          { match: "Start the server now", send: "\r", label: "start → yes" },
-        ],
-        env: {
-          DISPLAY: ":0",
-          XCLIP_SHIM_FILE: clipboardFile,
-          DOCKER_SHIM_PID_FILE: pidFile,
-          DOCKER_SHIM_HEALTH_PORT: String(port),
-        },
-      })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.promptsAnswered).toBe(result.totalPrompts)
-      const token = readAuthToken(configDir)
-      expect(readFileSync(clipboardFile, "utf8")).toBe(token)
-      expect(result.transcript).not.toContain(token)
-      const [, belowConnectMessage] = result.transcript.split("Full docs:")
-      expect(belowConnectMessage).toContain("Your auth token is on your clipboard.")
-    },
-  )
 
   it("starts nothing beside a Compose file when enter answers the start offer", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
@@ -237,9 +180,7 @@ describe("init local", () => {
         send: "\r",
         label: "optional settings → skip",
       },
-      // The enter after "y" must not answer the question below.
       { match: "Start the server now", send: "y\r", label: "start → yes" },
-      { match: "Show your auth token on this screen", send: "y", label: "show → yes" },
     ]
 
     const result = await drivePty({
@@ -253,7 +194,6 @@ describe("init local", () => {
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
     expect(result.transcript).toContain("health check passed")
-    expect(result.transcript).toMatch(/Nothing copied\. Your auth token:\s+[0-9a-f]{64}\s/)
   })
 
   it("navigates optional settings with selections", async () => {
@@ -529,124 +469,191 @@ const startObsidianApiServer = (token: string): Promise<{ url: string; server: S
 }
 
 describe("get-auth-token", () => {
+  it("shows a person the address and the token", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    const result = await drivePty({
+      args: ["get-auth-token", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.transcript).toMatch(
+      /Address:\s+http:\/\/localhost:8000\/mcp\s+Auth token:\s+test-token\s/,
+    )
+  })
+
+  // The stand-in xclip is found through DISPLAY, which only Linux reads.
   it.runIf(process.platform === "linux")(
-    "puts exactly the token on the clipboard and shows it nowhere",
+    "puts exactly the token on the clipboard with --copy, and shows it nowhere",
     async () => {
       const { vaultDir, configDir } = createPtyWorkDir()
       seedEnv({ configDir, vaultDir })
       const clipboardFile = join(vaultDir, "clipboard.txt")
 
       const result = await drivePty({
-        args: ["get-auth-token", "--dir", configDir],
+        args: ["get-auth-token", "--dir", configDir, "--copy"],
         workDir: vaultDir,
         prompts: [],
         env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
       })
 
       expect(result.exitCode).toBe(0)
-      expect(result.transcript).toContain("Your auth token is on your clipboard.")
-      // seedEnv's token. The stand-in xclip prints it too, so this also shows that its output stays hidden.
-      expect(result.transcript).not.toContain("test-token")
       expect(readFileSync(clipboardFile, "utf8")).toBe("test-token")
+      expect(result.transcript).toContain("Auth token copied.")
+      // The stand-in xclip prints the token too, so this also shows that its output stays hidden.
+      expect(result.transcript).not.toContain("test-token")
     },
   )
+})
 
-  it("asks before it shows the token when no clipboard program is found, and --show skips the question", async () => {
+describe("member add", () => {
+  it("restarts the server, then shows the address and the secret to send", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv({ configDir, vaultDir })
-    const question = "No clipboard here. Show your auth token on this screen?"
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
 
-    const accepted = await drivePty({
-      args: ["get-auth-token", "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [{ match: question, send: "y", label: "show → yes" }],
-    })
-    const declined = await drivePty({
-      args: ["get-auth-token", "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [{ match: question, send: "\r", label: "show → enter keeps no" }],
-    })
-
-    expect(accepted.exitCode).toBe(0)
-    expect(accepted.promptsAnswered).toBe(accepted.totalPrompts)
-    expect(accepted.transcript).toContain("test-token")
-    expect(declined.exitCode).toBe(1)
-    expect(declined.promptsAnswered).toBe(declined.totalPrompts)
-    expect(declined.transcript).toContain("Nothing copied or shown.")
-    expect(declined.transcript).toContain(`get-auth-token --dir '${configDir}' --show`)
-    expect(declined.transcript).not.toContain("test-token")
-
-    const shownResult = await drivePty({
-      args: ["get-auth-token", "--dir", configDir, "--show"],
+    const result = await drivePty({
+      args: ["member", "add", "alex", "--dir", configDir],
       workDir: vaultDir,
       prompts: [],
+      env: {
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_PRESENT: "vault-cortex",
+      },
     })
 
-    expect(shownResult.exitCode).toBe(0)
-    expect(shownResult.transcript).toContain("Nothing copied. Your auth token:")
-    expect(shownResult.transcript).toContain("test-token")
+    expect(result.exitCode).toBe(0)
+    const secret = readSavedSecret(configDir, ALEX_SECRET_LINE)
+    expect(result.transcript).toMatch(
+      new RegExp(
+        `alex can sign in now\\.[\\s\\S]+Address:\\s+http://localhost:${port}/mcp\\s+Secret:\\s+${secret}\\s`,
+      ),
+    )
+  })
+})
+
+// An agent can run a command in a terminal of its own, so the terminal alone would show it the secret.
+describe("an AI agent in a terminal", () => {
+  const AGENT_ENV = { GEMINI_CLI: "1" }
+  const AGENT_REASON =
+    "It isn't shown here, because an AI agent ran this command (GEMINI_CLI is set)."
+
+  it("sets up a server with init and sees no token", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+
+    const result = await drivePty({
+      args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [
+        { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+        { match: "Start the server now", send: "n\r", label: "start → no" },
+      ],
+      env: AGENT_ENV,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain(
+      `The auth token is saved in ${configDir}/.env. ${AGENT_REASON}`,
+    )
+    expect(result.transcript).not.toContain(readSavedSecret(configDir, AUTH_TOKEN_LINE))
+  })
+
+  it("is refused by get-auth-token", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    const result = await drivePty({
+      args: ["get-auth-token", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+      env: AGENT_ENV,
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.transcript).toContain(
+      `The auth token is saved in ${configDir}/.env. ${AGENT_REASON}`,
+    )
+    expect(result.transcript).not.toContain("test-token")
+  })
+
+  it("adds a member with member add and sees no secret", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
+
+    const result = await drivePty({
+      args: ["member", "add", "alex", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+      env: {
+        ...AGENT_ENV,
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_PRESENT: "vault-cortex",
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.transcript).toContain("alex can sign in now.")
+    expect(result.transcript).toContain(AGENT_REASON)
+    expect(result.transcript).not.toContain(readSavedSecret(configDir, ALEX_SECRET_LINE))
+  })
+
+  it("is refused by get-sync-token before the sign-in", async () => {
+    const { vaultDir } = createPtyWorkDir()
+
+    const result = await drivePty({
+      args: ["get-sync-token"],
+      workDir: vaultDir,
+      prompts: [],
+      env: AGENT_ENV,
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.transcript).toContain(
+      "The Sync token isn't shown here, because an AI agent ran this command (GEMINI_CLI is set).",
+    )
+    expect(result.transcript).not.toContain("Obsidian account email")
   })
 })
 
 describe("get-sync-token", () => {
-  const signInPrompts: PtyPrompt[] = [
-    { match: "Obsidian account email", send: "user@example.com\r", label: "email" },
-    { match: "Password", send: "secret123\r", label: "password" },
-  ]
-
-  it.runIf(process.platform === "linux")(
-    "signs in and puts the token on the clipboard without showing it",
-    async () => {
-      const { vaultDir } = createPtyWorkDir()
-      const { url, server } = await startObsidianApiServer("pty-test-token")
-      onTestFinished(() => {
-        server.close()
-      })
-      const clipboardFile = join(vaultDir, "clipboard.txt")
-
-      const result = await drivePty({
-        args: ["get-sync-token"],
-        workDir: vaultDir,
-        prompts: signInPrompts,
-        env: { OBSIDIAN_API_URL: url, DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
-      })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.promptsAnswered).toBe(result.totalPrompts)
-      expect(readFileSync(clipboardFile, "utf8")).toBe("pty-test-token")
-      expect(result.transcript).toContain("Your Sync token is on your clipboard.")
-      expect(result.transcript).not.toContain("pty-test-token")
-    },
-  )
-
-  it("asks before it shows the token when no clipboard program is found", async () => {
+  it("signs in and prints the token", async () => {
     const { vaultDir } = createPtyWorkDir()
     const { url, server } = await startObsidianApiServer("pty-test-token")
     onTestFinished(() => {
       server.close()
     })
-    const question = "No clipboard here. Show your Sync token on this screen?"
 
-    const accepted = await drivePty({
+    const prompts: PtyPrompt[] = [
+      {
+        match: "Obsidian account email",
+        send: "user@example.com\r",
+        label: "email",
+      },
+      { match: "Password", send: "secret123\r", label: "password" },
+    ]
+
+    const result = await drivePty({
       args: ["get-sync-token"],
       workDir: vaultDir,
-      prompts: [{ match: question, send: "y", label: "show → yes" }, ...signInPrompts],
-      env: { OBSIDIAN_API_URL: url },
-    })
-    const declined = await drivePty({
-      args: ["get-sync-token"],
-      workDir: vaultDir,
-      prompts: [{ match: question, send: "\r", label: "show → enter keeps no" }],
+      prompts,
       env: { OBSIDIAN_API_URL: url },
     })
 
-    expect(accepted.exitCode).toBe(0)
-    expect(accepted.promptsAnswered).toBe(accepted.totalPrompts)
-    expect(accepted.transcript).toContain("pty-test-token")
-    expect(declined.exitCode).toBe(1)
-    expect(declined.promptsAnswered).toBe(declined.totalPrompts)
-    expect(declined.transcript).toContain("Nothing copied or shown.")
-    expect(declined.transcript).not.toContain("Obsidian account email")
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain("pty-test-token")
+    expect(result.transcript).toContain("Done.")
   })
 
   it("writes the token to .env with --dir", async () => {
@@ -662,10 +669,19 @@ describe("get-sync-token", () => {
       "MCP_AUTH_TOKEN=test-token\nOBSIDIAN_AUTH_TOKEN=\nVAULT_NAME=TestVault\nPUBLIC_URL=http://localhost:8000\n",
     )
 
+    const prompts: PtyPrompt[] = [
+      {
+        match: "Obsidian account email",
+        send: "user@example.com\r",
+        label: "email",
+      },
+      { match: "Password", send: "secret123\r", label: "password" },
+    ]
+
     const result = await drivePty({
       args: ["get-sync-token", "--dir", configDir],
       workDir: vaultDir,
-      prompts: signInPrompts,
+      prompts,
       env: { OBSIDIAN_API_URL: url },
     })
 
@@ -677,125 +693,6 @@ describe("get-sync-token", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=pty-dir-token$/m)
-  })
-})
-
-describe("member secrets", () => {
-  /** The secret after `alex:` in the install's .env. */
-  const readMemberSecret = (configDir: string): string => {
-    const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    const secret = /^MEMBER_SECRETS=alex:([0-9a-f]{64})$/m.exec(envContent)?.[1]
-
-    if (!secret) throw new Error("the .env lists no member named alex")
-    return secret
-  }
-
-  it.runIf(process.platform === "linux")(
-    "member add restarts the server and copies the secret, and member get-secret copies it again",
-    async () => {
-      const { vaultDir, configDir } = createPtyWorkDir()
-      const pidFile = join(configDir, "health-server.pid")
-      onTestFinished(() => killHealthServer(pidFile))
-      const port = await findFreePort()
-      seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
-      const clipboardFile = join(vaultDir, "clipboard.txt")
-      const env = {
-        DISPLAY: ":0",
-        XCLIP_SHIM_FILE: clipboardFile,
-        DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_HEALTH_PORT: String(port),
-        DOCKER_SHIM_PRESENT: "vault-cortex",
-      }
-
-      const added = await drivePty({
-        args: ["member", "add", "alex", "--dir", configDir],
-        workDir: vaultDir,
-        prompts: [],
-        env,
-      })
-
-      expect(added.exitCode).toBe(0)
-      const secret = readMemberSecret(configDir)
-      expect(readFileSync(clipboardFile, "utf8")).toBe(secret)
-      expect(added.transcript).toContain("alex's secret is on your clipboard.")
-      expect(added.transcript).not.toContain(secret)
-
-      writeFileSync(clipboardFile, "something else")
-      const got = await drivePty({
-        args: ["member", "get-secret", "alex", "--dir", configDir],
-        workDir: vaultDir,
-        prompts: [],
-        env,
-      })
-
-      expect(got.exitCode).toBe(0)
-      expect(readFileSync(clipboardFile, "utf8")).toBe(secret)
-      expect(got.transcript).not.toContain(secret)
-    },
-  )
-})
-
-describe("a command that re-creates the server where no clipboard program is found", () => {
-  it.each([
-    {
-      label: "the first start",
-      args: ["start"],
-      question: "No clipboard here. Show your auth token on this screen?",
-      presentContainer: "",
-      shows: /Nothing copied\. Your auth token:\s+f{64}\s/,
-      outro: "Start complete.",
-    },
-    {
-      label: "member add",
-      args: ["member", "add", "alex"],
-      question: "alex is saved. No clipboard here. Show alex's secret on this screen?",
-      presentContainer: "vault-cortex",
-      shows: /Nothing copied\. alex's secret:\s+[0-9a-f]{64}\s/,
-      outro: "Member added.",
-    },
-  ])("asks at the end of $label, and shows the secret after a yes", async (askCase) => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-    const pidFile = join(configDir, "health-server.pid")
-    onTestFinished(() => killHealthServer(pidFile))
-    const port = await findFreePort()
-    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
-
-    const result = await drivePty({
-      args: [...askCase.args, "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [{ match: askCase.question, send: "y", label: "show → yes" }],
-      env: {
-        DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_HEALTH_PORT: String(port),
-        DOCKER_SHIM_PRESENT: askCase.presentContainer,
-      },
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.promptsAnswered).toBe(result.totalPrompts)
-    expect(result.transcript).toMatch(askCase.shows)
-    expect(result.transcript).toContain(askCase.outro)
-  })
-})
-
-describe("member add on a Docker Compose install", () => {
-  it("asks before it shows the entry when no clipboard program is found, and saves nothing", async () => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv({ configDir, vaultDir, authToken: "f".repeat(64) })
-    writeFileSync(join(configDir, "compose.yaml"), "services: {}\n")
-    const envContent = readFileSync(join(configDir, ".env"), "utf8")
-    const question = "No clipboard here. Show alex's entry on this screen?"
-
-    const result = await drivePty({
-      args: ["member", "add", "alex", "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [{ match: question, send: "y", label: "show → yes" }],
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.promptsAnswered).toBe(result.totalPrompts)
-    expect(result.transcript).toMatch(/Nothing copied\. alex's entry:\s+alex:[0-9a-f]{64}\s/)
-    expect(readFileSync(join(configDir, ".env"), "utf8")).toBe(envContent)
   })
 })
 
@@ -872,63 +769,8 @@ describe("non-interactive commands", () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.transcript).toContain(`MCP address: http://localhost:${port}/mcp`)
+    expect(result.transcript).toContain(`Address: http://localhost:${port}/mcp`)
     expect(result.transcript).toContain("Restart complete")
-  })
-
-  it.runIf(process.platform === "linux").each([
-    {
-      label: "puts the token on the clipboard on the first start and says so",
-      flags: [],
-      presentVolume: "other_mcp_data",
-      copiedToken: "test-token",
-    },
-    {
-      label: "leaves the clipboard alone on a later start",
-      flags: [],
-      presentVolume: "vault-cortex_mcp_data",
-      copiedToken: undefined,
-    },
-    {
-      label: "leaves the clipboard alone with --no-clipboard",
-      flags: ["--no-clipboard"],
-      presentVolume: "other_mcp_data",
-      copiedToken: undefined,
-    },
-  ])("start $label", async ({ flags, presentVolume, copiedToken }) => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-    const pidFile = join(configDir, "health-server.pid")
-    onTestFinished(() => killHealthServer(pidFile))
-    const port = await findFreePort()
-    seedEnv({ configDir, vaultDir, port })
-    const clipboardFile = join(vaultDir, "clipboard.txt")
-
-    const result = await drivePty({
-      args: ["start", "--dir", configDir, ...flags],
-      workDir: vaultDir,
-      prompts: [],
-      env: {
-        DISPLAY: ":0",
-        XCLIP_SHIM_FILE: clipboardFile,
-        DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_PRESENT: presentVolume,
-        DOCKER_SHIM_HEALTH_PORT: String(port),
-      },
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.transcript).toContain("Start complete.")
-    const clipboardText = existsSync(clipboardFile)
-      ? readFileSync(clipboardFile, "utf8")
-      : undefined
-    expect(clipboardText).toBe(copiedToken)
-    expect(result.transcript.includes("Your auth token is on your clipboard.")).toBe(
-      Boolean(copiedToken),
-    )
-    expect(result.transcript.includes("Nothing copied. To copy your auth token:")).toBe(
-      !copiedToken,
-    )
-    expect(result.transcript).not.toContain("test-token")
   })
 
   it("start reports a server waiting at its Obsidian Sync sign-in page", async () => {

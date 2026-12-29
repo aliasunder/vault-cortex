@@ -32,11 +32,10 @@ npx vault-cortex@latest init
 ```
 
 The CLI asks for your vault path, writes the config files and the MCP token
-(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the
-token to your clipboard, and prints the connection details for your MCP client
-([CLI reference →](../../cli/)). To keep the token off your clipboard, add
-`--no-clipboard`. At the vault path prompt, type the path with or without quotes,
-or drag the folder into the terminal.
+(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
+prints the token with the steps to connect an app
+([CLI reference →](../../cli/)). At the vault path prompt, type the path with
+or without quotes, or drag the folder into the terminal.
 
 What happens on first start:
 
@@ -126,9 +125,8 @@ The server listens at `http://localhost:8000/mcp`.
   [Other computers on your network](#other-computers-on-your-network).
 
 Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
-with the CLI, `init` or the first `start` copies it to your clipboard. Copying
-anything else, such as a command from this page, replaces it. To copy it again,
-run this from the folder you ran `init` in:
+with the CLI, this command shows it, with the server's address. Run it from the
+folder you ran `init` in:
 
 ```bash
 npx vault-cortex@latest get-auth-token
@@ -148,14 +146,6 @@ npx vault-cortex@latest get-auth-token
 2. Sign in, and approve the consent page with your `MCP_AUTH_TOKEN`:
 
    ```bash
-   claude mcp login vault-cortex
-   ```
-
-   Set up with the CLI? Paste both of these lines at once instead, so that the
-   token is on your clipboard:
-
-   ```bash
-   npx -y vault-cortex@latest get-auth-token
    claude mcp login vault-cortex
    ```
 
@@ -800,9 +790,9 @@ connect only while this computer is on.
 
 **Set up with the CLI?** Run these from the folder you ran `init` in:
 
-- `npx vault-cortex@latest member add alex` makes alex's secret and copies it to
-  your clipboard.
-- `npx vault-cortex@latest member get-secret alex` copies it again.
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
 - `npx vault-cortex@latest member remove alex` signs alex out.
 
 Adding or removing a person restarts a running server; see
@@ -820,7 +810,7 @@ To remove a person without the CLI, delete their entry and apply the edit the
 same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
-Send each person their secret, then `<PUBLIC_URL>/mcp`, by copy and paste. They
+Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
 [Connect your MCP client](../remote/#connect-your-mcp-client) says and paste
 the secret on the consent page.

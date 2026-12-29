@@ -4,30 +4,24 @@ import type { ConfigureFlags } from "./commands/configure.js"
 import type { GetAuthTokenFlags } from "./commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
-import type { MemberAddFlags, MemberFlags, MemberGetSecretFlags } from "./commands/member.js"
-import type { DownFlags, LogsFlags, RecreateFlags, StartFlags } from "./commands/lifecycle.js"
+import type { MemberFlags, MemberGetSecretFlags } from "./commands/member.js"
+import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
 
 /** The --dir description of each command that works on an install's existing .env and defaults to ./vault-cortex. */
 const INSTALL_DIR_DESCRIPTION = "directory containing .env (default: ./vault-cortex)"
-
-/** The --no-clipboard description of the commands that copy the auth token by themselves. */
-const NO_CLIPBOARD_DESCRIPTION =
-  "don't copy the auth token to the clipboard when the server has started"
-
-const SHOW_AUTH_TOKEN_DESCRIPTION = "print the auth token in this terminal instead of copying it"
 
 export type ProgramOptions = {
   version: string
   runInit: (flags: InitFlags) => Promise<number>
   runConfigure: (flags: ConfigureFlags) => Promise<number>
   runUpgrade: (flags: UpgradeFlags) => Promise<number>
-  runStart: (flags: StartFlags) => Promise<number>
+  runStart: (flags: RecreateFlags) => Promise<number>
   runRestart: (flags: RecreateFlags) => Promise<number>
   runLogs: (flags: LogsFlags) => Promise<number>
   runDown: (flags: DownFlags) => Promise<number>
   runList: () => Promise<number>
-  runMemberAdd: (name: string, flags: MemberAddFlags) => Promise<number>
+  runMemberAdd: (name: string, flags: MemberFlags) => Promise<number>
   runMemberGetSecret: (name: string, flags: MemberGetSecretFlags) => Promise<number>
   runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
   runMemberList: (flags: MemberFlags) => Promise<number>
@@ -57,8 +51,6 @@ export const buildProgram = (options: ProgramOptions): Command => {
     )
     .option("--port <port>", "host port for this install (default: 8000)")
     .option("--yes", "non-interactive local setup with defaults; requires --vault-path")
-    .option("--show", SHOW_AUTH_TOKEN_DESCRIPTION)
-    .option("--no-clipboard", NO_CLIPBOARD_DESCRIPTION)
     .action(async (flags: InitFlags) => {
       process.exitCode = await options.runInit(flags)
     })
@@ -85,8 +77,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
       "Start the server with the saved settings and verify health (same cycle as restart)",
     )
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .option("--no-clipboard", NO_CLIPBOARD_DESCRIPTION)
-    .action(async (flags: StartFlags) => {
+    .action(async (flags: RecreateFlags) => {
       process.exitCode = await options.runStart(flags)
     })
 
@@ -136,25 +127,23 @@ export const buildProgram = (options: ProgramOptions): Command => {
   memberCommand
     .command("add")
     .description(
-      "Give a person their own secret for the consent page, save it to .env, restart a running server, and copy the secret so you can send it; on a Docker Compose install, only copy the entry to paste",
+      "Give a person their own secret to sign in with, save it to .env, restart a running server, and show the secret to send them; on a Docker Compose install, only show the entry to paste",
     )
     .argument(
       "<name>",
       "the person's name, quoted if it has a space; their sign-ins are recorded under it",
     )
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .option("--show", "print the secret in this terminal instead of copying it")
-    .option("--no-clipboard", "don't copy the secret to the clipboard")
-    .action(async (name: string, flags: MemberAddFlags) => {
+    .action(async (name: string, flags: MemberFlags) => {
       process.exitCode = await options.runMemberAdd(name, flags)
     })
 
   memberCommand
     .command("get-secret")
-    .description("Copy a person's saved secret to the clipboard, so you can send it")
+    .description("Show a person's saved secret and the address to send with it")
     .argument("<name>", "the name the person was added under")
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .option("--show", "print the secret in this terminal instead of copying it")
+    .option("--copy", "copy the secret to the clipboard without showing it")
     .action(async (name: string, flags: MemberGetSecretFlags) => {
       process.exitCode = await options.runMemberGetSecret(name, flags)
     })
@@ -180,20 +169,19 @@ export const buildProgram = (options: ProgramOptions): Command => {
 
   program
     .command("get-sync-token")
-    .description(
-      "Sign in to your Obsidian account and copy the Sync token to the clipboard, or save it to .env",
-    )
+    .description("Sign in to your Obsidian account and show the Sync token, or save it to .env")
     .option("--dir <path>", "directory containing .env to update with the token")
-    .option("--show", "print the Sync token in this terminal instead of copying it")
     .action(async (flags: GetSyncTokenFlags) => {
       process.exitCode = await options.runGetSyncToken(flags)
     })
 
   program
     .command("get-auth-token")
-    .description("Copy the token your apps ask for (MCP_AUTH_TOKEN in .env) to the clipboard")
+    .description(
+      "Show the server's address and the token your apps ask for (MCP_AUTH_TOKEN in .env)",
+    )
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
-    .option("--show", SHOW_AUTH_TOKEN_DESCRIPTION)
+    .option("--copy", "copy the token to the clipboard without showing it")
     .action(async (flags: GetAuthTokenFlags) => {
       process.exitCode = await options.runGetAuthToken(flags)
     })

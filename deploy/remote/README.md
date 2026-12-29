@@ -53,9 +53,9 @@ you can pick the vault from your account's list. For an encrypted vault it
 also asks for the password. It then offers the optional settings, including
 the sync direction. The CLI writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server and
-prints the connection details for your MCP client
-([CLI reference →](../../cli/)). To see the token over SSH, run
-`npx vault-cortex@latest get-auth-token --show`.
+prints the token with the steps to connect an app
+([CLI reference →](../../cli/)). To see the token again later, run
+`npx vault-cortex@latest get-auth-token` on the server.
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
@@ -391,7 +391,7 @@ your password would cross the network unencrypted. Get a token as step 4 of
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
 2. **Paste your `MCP_AUTH_TOKEN`** from `.env` in the token field. If you set up
-   with the CLI, `npx vault-cortex@latest get-auth-token --show` shows it too.
+   with the CLI, `npx vault-cortex@latest get-auth-token` shows it too.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -1135,13 +1135,13 @@ everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 **Set up with the CLI?** Run these from the folder you ran `init` in:
 
-- `npx vault-cortex@latest member add alex` makes alex's secret and copies it to
-  your clipboard.
-- `npx vault-cortex@latest member get-secret alex` copies it again.
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
 - `npx vault-cortex@latest member remove alex` signs alex out.
 
-Over SSH, add `--show` to the first two to see the secret instead. Adding or
-removing a person restarts a running server; see [`member`](../../cli/#member).
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -1155,7 +1155,7 @@ To remove a person without the CLI, delete their entry and apply the edit the
 same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
-Send each person their secret, then `<PUBLIC_URL>/mcp`, by copy and paste. The
+Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
 address must be an [`https` address](#https-access) for them to sign in. They
 connect as [Connect your MCP client](#connect-your-mcp-client) says and paste
 the secret on the consent page.
@@ -1317,11 +1317,10 @@ checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
-  `npx vault-cortex@latest get-auth-token --show` if you set up with the CLI;
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
-  colon in that entry, or run
-  `npx vault-cortex@latest member get-secret <name> --show` if you set up with
-  the CLI.
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

@@ -60,7 +60,6 @@ describe("clipboard on each system", () => {
     vi.mocked(spawnSync).mockReturnValue(programExit(0))
     const clipboard = createClipboard({ platform, env })
 
-    expect(clipboard.hasProgram()).toBe(true)
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
     expect(spawnSync).toHaveBeenCalledWith(command, args, expectedOptions("token-text"))
@@ -101,7 +100,6 @@ describe("clipboard on each system", () => {
     const pathFolder = makePathFolder(ALL_LINUX_PROGRAMS)
     const clipboard = createClipboard({ platform: "linux", env: { PATH: pathFolder, ...env } })
 
-    expect(clipboard.hasProgram()).toBe(true)
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
     expect(spawnSync).toHaveBeenCalledWith(
@@ -132,7 +130,6 @@ describe("clipboard on each system", () => {
       env: { PATH: makePathFolder(ALL_LINUX_PROGRAMS), ...env },
     })
 
-    expect(clipboard.hasProgram()).toBe(false)
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).not.toHaveBeenCalled()
   })
@@ -148,7 +145,6 @@ describe("clipboard programs on a Linux PATH", () => {
       env: { PATH: searchPath, DISPLAY: ":0" },
     })
 
-    expect(clipboard.hasProgram()).toBe(true)
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
     expect(spawnSync).toHaveBeenCalledWith(
@@ -164,7 +160,6 @@ describe("clipboard programs on a Linux PATH", () => {
   ])("finds no program with $label", ({ env }) => {
     const clipboard = createClipboard({ platform: "linux", env })
 
-    expect(clipboard.hasProgram()).toBe(false)
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).not.toHaveBeenCalled()
   })
@@ -175,7 +170,8 @@ describe("clipboard programs on a Linux PATH", () => {
       env: { PATH: makePathFolder(["xclip"], PLAIN_FILE_MODE), DISPLAY: ":0" },
     })
 
-    expect(clipboard.hasProgram()).toBe(false)
+    expect(clipboard.write("token-text")).toBe(false)
+    expect(spawnSync).not.toHaveBeenCalled()
   })
 
   it("runs no program from a PATH folder that depends on the current folder", () => {
@@ -185,7 +181,6 @@ describe("clipboard programs on a Linux PATH", () => {
       env: { PATH: relativeFolder, DISPLAY: ":0" },
     })
 
-    expect(clipboard.hasProgram()).toBe(false)
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).not.toHaveBeenCalled()
   })

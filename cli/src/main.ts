@@ -15,31 +15,32 @@ import {
 } from "./commands/member.js"
 import { runUpgrade } from "./commands/upgrade.js"
 import { buildProgram } from "./program.js"
+import { findHiddenSecretReason } from "./rules/secret-visibility.js"
 
 export const run = async (version: string): Promise<void> => {
   const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const clipboard = createClipboard()
-  // With redirected output, no command shows a secret, and init, start and
-  // member add on a CLI install leave the clipboard alone.
-  const outputIsTerminal = process.stdout.isTTY === true
+  const hiddenSecretReason = findHiddenSecretReason({
+    outputIsTerminal: process.stdout.isTTY === true,
+    env: process.env,
+  })
   const program = buildProgram({
     version,
-    runInit: (flags) => runInit(flags, { ...deps, clipboard, outputIsTerminal }),
-    runConfigure: (flags) => runConfigure(flags, { ...deps, clipboard }),
-    runUpgrade: (flags) => runUpgrade(flags, { ...deps, clipboard }),
-    runStart: (flags) => runStart(flags, { ...deps, clipboard, outputIsTerminal }),
-    runRestart: (flags) => runRestart(flags, { ...deps, clipboard }),
+    runInit: (flags) => runInit(flags, { ...deps, hiddenSecretReason }),
+    runConfigure: (flags) => runConfigure(flags, deps),
+    runUpgrade: (flags) => runUpgrade(flags, deps),
+    runStart: (flags) => runStart(flags, deps),
+    runRestart: (flags) => runRestart(flags, deps),
     runLogs: (flags) => runLogs(flags, deps),
     runDown: (flags) => runDown(flags, deps),
     runList: () => runList(deps),
-    runMemberAdd: (name, flags) =>
-      runMemberAdd(name, flags, { ...deps, clipboard, outputIsTerminal }),
+    runMemberAdd: (name, flags) => runMemberAdd(name, flags, { ...deps, hiddenSecretReason }),
     runMemberGetSecret: (name, flags) =>
-      runMemberGetSecret(name, flags, { ...deps, clipboard, outputIsTerminal }),
+      runMemberGetSecret(name, flags, { ...deps, clipboard, hiddenSecretReason }),
     runMemberRemove: (name, flags) => runMemberRemove(name, flags, deps),
     runMemberList: (flags) => runMemberList(flags, deps),
-    runGetSyncToken: (flags) => runGetSyncToken(flags, { ...deps, clipboard, outputIsTerminal }),
-    runGetAuthToken: (flags) => runGetAuthToken(flags, { ...deps, clipboard, outputIsTerminal }),
+    runGetSyncToken: (flags) => runGetSyncToken(flags, { ...deps, hiddenSecretReason }),
+    runGetAuthToken: (flags) => runGetAuthToken(flags, { ...deps, clipboard, hiddenSecretReason }),
   })
   await program.parseAsync()
 }

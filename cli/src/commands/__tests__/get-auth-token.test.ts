@@ -3,19 +3,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
+import type { Clipboard } from "../../adapters/clipboard.js"
+import type { HiddenSecretReason } from "../../rules/secret-visibility.js"
 import {
-  allOutput,
-  authTokenTexts,
   createRecordingClipboard,
   createScriptedPrompts,
-  failingClipboard,
   noClipboard,
-  showAuthTokenQuestion,
-  withoutInputTerminal,
   noEnvFoundMessage,
-  showNeedsTerminal,
 } from "../../__tests__/command-stubs.js"
-import { runGetAuthToken, type GetAuthTokenFlags } from "../get-auth-token.js"
+import { runGetAuthToken } from "../get-auth-token.js"
 
 /** An install folder whose .env holds this text, or no .env at all. */
 const makeInstallFolder = (envContent?: string): string => {
@@ -28,177 +24,171 @@ const makeInstallFolder = (envContent?: string): string => {
   return targetDir
 }
 
-/** Runs the command with a clipboard that takes the token, and returns everything it printed. */
+const LOCAL_ENV = "MCP_AUTH_TOKEN=abc123deadbeef\nPUBLIC_URL=http://localhost:8000\n"
+
+const agentReason: HiddenSecretReason = { kind: "agent", variable: "CLAUDECODE" }
+
+/** Runs the command and returns its exit code, everything it printed and what it copied. */
 const getFrom = async (
   targetDir: string,
-  params: { flags?: GetAuthTokenFlags; outputIsTerminal?: boolean } = {},
+  params: {
+    copy?: boolean
+    hiddenSecretReason?: HiddenSecretReason
+    clipboard?: Clipboard
+  } = {},
 ) => {
-  const { flags, outputIsTerminal = true } = params
+  const { copy, hiddenSecretReason } = params
   const scripted = createScriptedPrompts()
-  const { clipboard, copiedTexts } = createRecordingClipboard()
+  const recording = createRecordingClipboard()
   const exitCode = await runGetAuthToken(
-    { dir: targetDir, ...flags },
-    { prompts: scripted.prompts, clipboard, outputIsTerminal },
+    { dir: targetDir, copy },
+    {
+      prompts: scripted.prompts,
+      clipboard: params.clipboard ?? recording.clipboard,
+      hiddenSecretReason,
+    },
   )
-  const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
-  const output = { logs, successes, warnings, errors, prints, outros, spinnerMessages }
-  return { exitCode, copiedTexts, output }
+  const { intros, logs, warnings, errors, prints, outros } = scripted
+  return {
+    exitCode,
+    copiedTexts: recording.copiedTexts,
+    output: { intros, logs, warnings, errors, prints, outros },
+  }
 }
 
-/** The output of a run that printed nothing. */
-const silentOutput = {
-  logs: [],
-  successes: [],
-  warnings: [],
-  errors: [],
-  prints: [],
-  outros: [],
-  spinnerMessages: [],
+const intros = ["vault-cortex get-auth-token"]
+
+const seeCommand = (targetDir: string): string => {
+  return (
+    "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
+    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`
+  )
 }
 
 describe("runGetAuthToken", () => {
+  it("shows a person the address and the token, each alone on its line, and copies nothing", async () => {
+    const targetDir = makeInstallFolder(LOCAL_ENV)
+
+    expect(await getFrom(targetDir)).toEqual({
+      exitCode: 0,
+      copiedTexts: [],
+      output: {
+        intros,
+        logs: [],
+        warnings: [],
+        errors: [],
+        prints: ["Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef"],
+        outros: ["Done."],
+      },
+    })
+  })
+
+  it("tells an agent where the token is saved and exits 1, without the token", async () => {
+    const targetDir = makeInstallFolder(LOCAL_ENV)
+
+    expect(await getFrom(targetDir, { hiddenSecretReason: agentReason })).toEqual({
+      exitCode: 1,
+      copiedTexts: [],
+      output: {
+        intros,
+        logs: [],
+        warnings: [],
+        errors: [
+          `The auth token is saved in ${targetDir}/.env. It isn't shown here, because an AI agent ran this command (CLAUDECODE is set). Opening that file would put it in the agent's chat.\n` +
+            `${seeCommand(targetDir)}\n` +
+            "To copy it without showing it, add --copy.",
+        ],
+        prints: [],
+        outros: [],
+      },
+    })
+  })
+
   it.each([
-    { label: "at a terminal", outputIsTerminal: true },
-    { label: "with redirected output, as an agent runs it", outputIsTerminal: false },
-  ])("copies the token and says so without showing it $label", async ({ outputIsTerminal }) => {
+    { label: "an agent", hiddenSecretReason: agentReason },
+    { label: "a person", hiddenSecretReason: undefined },
+  ])("copies the token for $label with --copy, without showing it", async (testCase) => {
+    const { hiddenSecretReason } = testCase
+    const targetDir = makeInstallFolder(LOCAL_ENV)
+
+    expect(await getFrom(targetDir, { copy: true, hiddenSecretReason })).toEqual({
+      exitCode: 0,
+      copiedTexts: ["abc123deadbeef"],
+      output: {
+        intros,
+        logs: ["Auth token copied. Paste it on the page that asks for it."],
+        warnings: [],
+        errors: [],
+        prints: [],
+        outros: ["Done."],
+      },
+    })
+  })
+
+  it("exits 1 when no clipboard takes the token, and says how a person sees it", async () => {
+    const targetDir = makeInstallFolder(LOCAL_ENV)
+
+    expect(await getFrom(targetDir, { copy: true, clipboard: noClipboard })).toEqual({
+      exitCode: 1,
+      copiedTexts: [],
+      output: {
+        intros,
+        logs: [],
+        warnings: [],
+        errors: [
+          `Nothing was copied: the clipboard can't be reached from here.\n${seeCommand(targetDir)}`,
+        ],
+        prints: [],
+        outros: [],
+      },
+    })
+  })
+
+  it("shows the token without the quotes and blanks around it in .env, which the server drops too", async () => {
     const targetDir = makeInstallFolder(
-      "MCP_AUTH_TOKEN=abc123deadbeef\nOBSIDIAN_AUTH_TOKEN=sync-token\nPUBLIC_URL=http://localhost:8000\n",
+      'MCP_AUTH_TOKEN=" abc123deadbeef "\nPUBLIC_URL=http://localhost:8000\n',
     )
 
-    const { exitCode, copiedTexts, output } = await getFrom(targetDir, { outputIsTerminal })
+    const { output } = await getFrom(targetDir)
 
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual(["abc123deadbeef"])
-    expect(output).toEqual({
-      ...silentOutput,
-      successes: ["Your auth token is on your clipboard."],
-      outros: ["Done."],
-    })
-  })
-
-  it("shows the token alone on its line with --show, and copies nothing", async () => {
-    const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-
-    const { exitCode, copiedTexts, output } = await getFrom(targetDir, { flags: { show: true } })
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual([])
-    expect(output).toEqual({
-      ...silentOutput,
-      prints: ["Nothing copied. Your auth token:\n  abc123deadbeef"],
-      outros: ["Done."],
-    })
-  })
-
-  it("refuses --show when the output is redirected", async () => {
-    const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-
-    const { exitCode, copiedTexts, output } = await getFrom(targetDir, {
-      flags: { show: true },
-      outputIsTerminal: false,
-    })
-
-    expect(exitCode).toBe(1)
-    expect(copiedTexts).toEqual([])
-    expect(output).toEqual({ ...silentOutput, errors: [showNeedsTerminal] })
-  })
-
-  it("copies a quoted token without its quotes and the spaces around it, as the server reads it", async () => {
-    const targetDir = makeInstallFolder('MCP_AUTH_TOKEN=" abc123deadbeef "\n')
-
-    const { exitCode, copiedTexts } = await getFrom(targetDir)
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual(["abc123deadbeef"])
+    expect(output.prints).toEqual([
+      "Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef",
+    ])
   })
 
   it.each([
-    { label: "no clipboard program is found", clipboard: noClipboard },
-    { label: "the clipboard program takes nothing", clipboard: failingClipboard },
-  ])("asks when $label, and shows the token after a yes", async ({ clipboard }) => {
-    const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-    const scripted = createScriptedPrompts([true])
+    { label: "no PUBLIC_URL", publicUrlLine: "" },
+    { label: "a PUBLIC_URL the server refuses", publicUrlLine: "PUBLIC_URL=localhost\n" },
+  ])("shows the token alone with $label", async ({ publicUrlLine }) => {
+    const targetDir = makeInstallFolder(`MCP_AUTH_TOKEN=abc123deadbeef\n${publicUrlLine}`)
 
-    const exitCode = await runGetAuthToken(
-      { dir: targetDir },
-      { prompts: scripted.prompts, clipboard, outputIsTerminal: true },
-    )
+    const { exitCode, output } = await getFrom(targetDir)
 
     expect(exitCode).toBe(0)
-    expect(scripted.confirmCalls).toEqual([{ message: showAuthTokenQuestion, initialValue: false }])
-    const { logs, successes, warnings, errors, prints, outros, spinnerMessages } = scripted
-    expect({ logs, successes, warnings, errors, prints, outros, spinnerMessages }).toEqual({
-      ...silentOutput,
-      prints: ["Nothing copied. Your auth token:\n  abc123deadbeef"],
-      outros: ["Done."],
-    })
+    expect(output.prints).toEqual(["Auth token:\n  abc123deadbeef"])
   })
-
-  it("shows no token after a no, exits 1 and names --show", async () => {
-    const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-    const scripted = createScriptedPrompts([false])
-
-    const exitCode = await runGetAuthToken(
-      { dir: targetDir },
-      { prompts: scripted.prompts, clipboard: noClipboard, outputIsTerminal: true },
-    )
-
-    expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([authTokenTexts(targetDir).declined])
-    expect(scripted.outros).toEqual([])
-    expect(allOutput(scripted)).not.toContain("abc123deadbeef")
-  })
-
-  it.each([
-    { label: "output", outputIsTerminal: false, inputIsTerminal: true },
-    { label: "input", outputIsTerminal: true, inputIsTerminal: false },
-  ])(
-    "asks nothing without a clipboard when its $label is not a terminal, exits 1 and names --show",
-    async ({ outputIsTerminal, inputIsTerminal }) => {
-      const targetDir = makeInstallFolder("MCP_AUTH_TOKEN=abc123deadbeef\n")
-      const scripted = createScriptedPrompts()
-      const prompts = inputIsTerminal ? scripted.prompts : withoutInputTerminal(scripted)
-
-      const exitCode = await runGetAuthToken(
-        { dir: targetDir },
-        { prompts, clipboard: noClipboard, outputIsTerminal },
-      )
-
-      expect(exitCode).toBe(1)
-      expect(scripted.asked).toEqual([])
-      expect(scripted.errors).toEqual([authTokenTexts(targetDir).noClipboard])
-      expect(allOutput(scripted)).not.toContain("abc123deadbeef")
-    },
-  )
 
   it.each([
     { label: "no MCP_AUTH_TOKEN line", envContent: "PUBLIC_URL=http://localhost:8000\n" },
     { label: "an empty MCP_AUTH_TOKEN", envContent: "MCP_AUTH_TOKEN=\n" },
-  ])("copies nothing from a .env with $label", async ({ envContent }) => {
+  ])("names the missing setting for $label and copies nothing", async ({ envContent }) => {
     const targetDir = makeInstallFolder(envContent)
 
-    const { exitCode, copiedTexts, output } = await getFrom(targetDir)
+    const { exitCode, copiedTexts, output } = await getFrom(targetDir, { copy: true })
 
     expect(exitCode).toBe(1)
     expect(copiedTexts).toEqual([])
-    expect(output).toEqual({
-      ...silentOutput,
-      errors: [
-        `MCP_AUTH_TOKEN is empty or missing — the server requires it. Fix it in ${targetDir}/.env.`,
-      ],
-    })
+    expect(output.errors).toEqual([
+      `MCP_AUTH_TOKEN is empty or missing — the server requires it. Fix it in ${targetDir}/.env.`,
+    ])
   })
 
-  it("copies nothing from a folder without a .env", async () => {
+  it("says where it looked when the folder holds no .env", async () => {
     const targetDir = makeInstallFolder()
 
-    const { exitCode, copiedTexts, output } = await getFrom(targetDir)
+    const { exitCode, output } = await getFrom(targetDir)
 
     expect(exitCode).toBe(1)
-    expect(copiedTexts).toEqual([])
-    expect(output).toEqual({
-      ...silentOutput,
-      errors: [noEnvFoundMessage(targetDir)],
-    })
+    expect(output.errors).toEqual([noEnvFoundMessage(targetDir)])
   })
 })

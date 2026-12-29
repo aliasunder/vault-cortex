@@ -59,8 +59,8 @@ scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header 
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: docker, health, host-port, prompts, clipboard, env-file, compose-file, vault, token, obsidian-api, vault-key
-  rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
-  steps/ # Workflow pieces commands compose: deployment, install-manager, container-start, auth-token-hand-over, secret-copy, unsaved-secret, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
+  rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, secret-visibility, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
+  steps/ # Workflow pieces commands compose: deployment, install-manager, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
   commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token, get-auth-token; lifecycle holds start, restart, logs, down
   __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and fake docker and xclip binaries in fixtures/
 src/

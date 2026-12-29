@@ -38,21 +38,22 @@ manages the container so you don't have to.
 - [`logs`](#logs) — show the server's logs, live or after the fact
 - [`down`](#down) — stop and remove the container; your data stays
 - [`list`](#list) — show every install on this machine, with its folder
-- [`get-auth-token`](#get-auth-token) — put the token your apps ask for on
-  your clipboard
+- [`get-auth-token`](#get-auth-token) — show the server's address and the token
+  your apps ask for
 - [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync token
   for remote setups
 
 Run `npx vault-cortex@latest <command> --help` for all flags.
 
-**Tokens and secrets:** the CLI copies a secret to your clipboard and never shows
-it, unless you add `--show` or say yes when it asks. Each command says whether it
-copied something.
+**Tokens and secrets:** a command shows a secret to a person at a terminal. When
+it can tell that an AI agent or a script runs it, or when `init` runs with `--yes`,
+it says where the secret is saved and which command shows it. `get-auth-token` and
+`member get-secret` take `--copy`, which puts the secret on your clipboard without
+showing it.
 
-An AI agent can run these commands for you without a secret ending up in your
-chat, as long as it leaves `--show` out and says no when a command asks to show
-one. Run `get-sync-token` and `init --mode remote` yourself, because they ask for
-your Obsidian password.
+So an agent can run these commands for you without a secret ending up in your
+chat, as long as it doesn't open the `.env` that holds them. Run `get-sync-token`
+and `init --mode remote` yourself, because they ask for your Obsidian password.
 
 ## init
 
@@ -72,9 +73,7 @@ What it does:
    keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
-5. Prints your connection details — the MCP URL and how to connect your client
-6. Copies your auth token to the clipboard once the server is running. Where
-   there is no clipboard, such as over SSH, it asks before it shows the token
+5. Prints how to connect an app, with the server's address and your auth token
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -133,10 +132,6 @@ Flags:
   another container already publishes is refused
 - `--yes` — non-interactive local setup with defaults; requires `--vault-path`,
   and `--instance-name` when the name is already in use
-- `--show` — show the auth token in the terminal instead of copying it
-- `--no-clipboard` — leave your clipboard as it is. The token gives full access
-  to the server, and a clipboard history or a clipboard shared between your
-  devices can keep a copy of it
 
 Non-interactive example:
 
@@ -179,12 +174,8 @@ npx vault-cortex@latest member list
 ```
 
 `member add` and `member remove` restart a running server. `member add` then
-copies the new secret to your clipboard, and `member get-secret` copies it again.
-
-Flags:
-
-- `--show` — show the secret in the terminal instead (`add` and `get-secret`)
-- `--no-clipboard` — leave your clipboard as it is (`add`)
+shows the address and the new secret for you to send, and `member get-secret`
+shows them again, or copies the secret with `--copy`.
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
@@ -198,7 +189,7 @@ apps page
 [remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#signed-in-apps)).
 
 On a [Compose install](#compose-installs), `member add <name> --dir .` saves
-nothing: it copies the `MEMBER_SECRETS` entry for you to add to your `.env`. To
+nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
 remove a person there, delete their entry by hand, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
@@ -243,14 +234,8 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start.
-
-The first `start` of an install also copies your auth token to the clipboard, so
-you can connect an app next. It copies nothing if you have added a
-[member](#member), if its output isn't a terminal, or with `--no-clipboard`.
-Each successful `start` says whether it copied the token.
-
-`start` stops with an error, and leaves a running server alone, when:
+server image automatically on a first start. `start` stops with an error, and
+leaves a running server alone, when:
 
 - Docker Compose runs the install (see [Compose installs](#compose-installs))
 - the container keeps its data outside the CLI's volumes, as the remote guide's
@@ -331,16 +316,15 @@ it with `docker volume inspect` before you remove it.
 
 ## get-auth-token
 
-Put the token your apps ask for (`MCP_AUTH_TOKEN`) on your clipboard, ready to
-paste on the consent page:
+Show the server's address and the token your apps ask for (`MCP_AUTH_TOKEN`):
 
 ```bash
 npx vault-cortex@latest get-auth-token
 ```
 
-Where there is no clipboard, such as over SSH, it asks before it shows the token,
-and `--show` skips that question. A Linux desktop has one when `xclip` or `xsel` is
-installed, or on Wayland `wl-copy` (from the `wl-clipboard` package).
+`--copy` puts the token on your clipboard without showing it. Over SSH there is no
+clipboard to copy to. A Linux desktop has one when `xclip` or `xsel` is installed,
+or on Wayland `wl-copy` (from the `wl-clipboard` package).
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -354,10 +338,9 @@ npx vault-cortex@latest get-sync-token
 ```
 
 The command prompts for your Obsidian account email, password, and two-factor code
-(if enabled), signs in via the Obsidian API, and copies the token to your
-clipboard. Where there is no clipboard, it asks before it shows the token, and
-`--show` skips that question. Use `--dir <path>` to write the token straight into
-an existing `.env` instead, without showing it:
+(if enabled), signs in via the Obsidian API, and prints the token. Use
+`--dir <path>` to write the token straight into an existing `.env` instead,
+without showing it:
 
 ```bash
 npx vault-cortex@latest get-sync-token --dir ./vault-cortex

@@ -35,7 +35,6 @@ export type ScriptedPrompts = {
   errors: string[]
   warnings: string[]
   logs: string[]
-  successes: string[]
   prints: string[]
   outros: string[]
   spinnerMessages: string[]
@@ -60,7 +59,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   const errors: string[] = []
   const warnings: string[] = []
   const logs: string[] = []
-  const successes: string[] = []
   const prints: string[] = []
   const outros: string[] = []
   const spinnerMessages: string[] = []
@@ -95,7 +93,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   }
 
   const prompts: Prompts = {
-    inputIsTerminal: () => true,
     intro: (message) => {
       intros.push(message)
     },
@@ -107,9 +104,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     },
     log: (message) => {
       logs.push(message)
-    },
-    success: (message) => {
-      successes.push(message)
     },
     warn: (message) => {
       warnings.push(message)
@@ -170,7 +164,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     errors,
     warnings,
     logs,
-    successes,
     prints,
     outros,
     spinnerMessages,
@@ -189,7 +182,6 @@ export const allOutput = (scripted: ScriptedPrompts): string => {
     scripted.errors,
     scripted.warnings,
     scripted.logs,
-    scripted.successes,
     scripted.prints,
     scripted.outros,
     scripted.spinnerMessages,
@@ -198,11 +190,10 @@ export const allOutput = (scripted: ScriptedPrompts): string => {
     .join("\n")
 }
 
-/** A clipboard whose program is found and takes every text, recorded in order. */
+/** A clipboard that takes every text, recorded in order. */
 export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts: string[] } => {
   const copiedTexts: string[] = []
   const clipboard: Clipboard = {
-    hasProgram: () => true,
     write: (text) => {
       copiedTexts.push(text)
       return true
@@ -211,26 +202,8 @@ export const createRecordingClipboard = (): { clipboard: Clipboard; copiedTexts:
   return { clipboard, copiedTexts }
 }
 
-/** A computer whose clipboard takes everything, for tests that don't check what it got. */
-export const workingClipboard: Clipboard = { hasProgram: () => true, write: () => true }
-
-/** A computer whose clipboard program is found but takes nothing, as inside an agent's sandbox. */
-export const failingClipboard: Clipboard = { hasProgram: () => true, write: () => false }
-
-/** A computer where no clipboard program is found, such as a server over SSH. */
-export const noClipboard: Clipboard = { hasProgram: () => false, write: () => false }
-
-/** The init and start dependencies of a person at a terminal whose clipboard works, for tests about something else. */
-export const terminalWithClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
-  clipboard: workingClipboard,
-  outputIsTerminal: true,
-}
-
-/** The same with no clipboard program, where a command that would copy a secret asks whether to show it. */
-export const terminalWithoutClipboard: { clipboard: Clipboard; outputIsTerminal: boolean } = {
-  clipboard: noClipboard,
-  outputIsTerminal: true,
-}
+/** A computer where no clipboard takes a text, such as a server over SSH. */
+export const noClipboard: Clipboard = { write: () => false }
 
 /**
  * The running container of a CLI install under this name. Its mounts are a
@@ -529,43 +502,3 @@ export const fetchSigninSuccess = (token = "test-sync-token"): typeof fetch => {
 export const fetchApiError = (errorMessage: string): typeof fetch => {
   return async () => jsonResponse({ error: errorMessage })
 }
-
-/** What each command says about the auth token, by what happened to it. Owned by the tests. */
-export const authTokenTexts = (targetDir: string) => ({
-  copied:
-    "Your auth token is on your clipboard.\n" +
-    "Paste it on the consent page when you connect an app. To copy it again:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
-  notCopied:
-    "Nothing copied. To copy your auth token:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
-  membersListed:
-    "Nothing copied. To copy your auth token:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n` +
-    "To copy a member's secret:\n" +
-    `  npx vault-cortex@latest member get-secret <name> --dir '${targetDir}'`,
-  notStarted:
-    "Nothing copied: the server wasn't started. To start it:\n" +
-    `  npx vault-cortex@latest start --dir '${targetDir}'`,
-  noClipboard:
-    "Nothing copied: no clipboard here. To see your auth token, run this in your own terminal:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}' --show`,
-  declined:
-    "Nothing copied or shown. To see your auth token, run this in your own terminal:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}' --show`,
-  notATerminal:
-    "Nothing copied: not a terminal. To copy your auth token:\n" +
-    `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
-})
-
-/** The question a command asks where it has no clipboard to copy the auth token to. */
-export const showAuthTokenQuestion = "No clipboard here. Show your auth token on this screen?"
-
-/** Prompts of a command whose input is not a terminal, such as one run with </dev/null: a question would wait for nobody. */
-export const withoutInputTerminal = (scripted: ScriptedPrompts): Prompts => {
-  return { ...scripted.prompts, inputIsTerminal: () => false }
-}
-
-/** The refusal of --show when the output is not a terminal. */
-export const showNeedsTerminal =
-  "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."

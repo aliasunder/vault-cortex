@@ -63,7 +63,7 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, copies the token to your clipboard, and prints the connection details for your MCP client ([CLI reference →](./cli/)). To copy the token again later, run `npx vault-cortex@latest get-auth-token`.
+That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and prints the token with the steps to connect an app ([CLI reference →](./cli/)). To see the token again later, run `npx vault-cortex@latest get-auth-token`.
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 

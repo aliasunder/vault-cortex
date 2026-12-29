@@ -1,20 +1,23 @@
 /** Text only the member commands print (their refusals, the Docker Compose
- *  steps, what happened to a member's secret and each command's outcome), and the outcome type whose kind decides the exit code. */
+ *  steps, what the owner sends a member and each command's outcome), and the
+ *  outcome type whose kind decides the exit code. */
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
 import {
   SETUP_GUIDE_URLS,
   buildContainerRemovalFailedMessage,
-  describeSecretCommand,
-  describeSecretCopied,
-  describeSecretNotCopied,
-  describeShownSecret,
+  describeValue,
   quoteForShell,
   vaultCortexCommand,
   WITH_COMPOSE_OPTIONS,
-  type SecretCopyOutcome,
 } from "./messages.js"
+import {
+  describeCopyFailed,
+  describeHiddenSecret,
+  describeHiddenSecretReason,
+  type HiddenSecretReason,
+} from "./secret-visibility.js"
 
 /** Printed in place of a member's name that no single quoting keeps literal in every shell. */
 const MEMBER_NAME_PLACEHOLDER = "<name>"
@@ -26,7 +29,7 @@ const quoteMemberName = (
   return quoteForShell({ text: shownName, placeholder: MEMBER_NAME_PLACEHOLDER, platform })
 }
 
-/** The command that copies a member's saved secret. */
+/** The command that shows a member's saved secret. */
 const memberSecretCommand = (params: {
   shownName: string
   targetDir: string
@@ -40,21 +43,27 @@ const memberSecretCommand = (params: {
   )
 }
 
-/** What the messages and the question call a member's secret. */
-export const memberSecretLabel = (shownName: string): string => `${shownName}'s secret`
-
-/** The last step where a member's secret doesn't work yet. Without a clipboard program the copy would fail, so the command shows it. */
-const describeGetSecretStep = (params: {
+/** What a command prints in place of a member's saved secret. */
+export const describeHiddenMemberSecret = (params: {
   shownName: string
   targetDir: string
-  clipboardFound: boolean
+  reason: HiddenSecretReason
 }): string => {
-  const { shownName, targetDir, clipboardFound } = params
-  const secretLabel = memberSecretLabel(shownName)
-  const copyCommand = memberSecretCommand({ shownName, targetDir })
+  const { shownName, targetDir, reason } = params
+  return describeHiddenSecret({
+    secretName: `${shownName}'s secret`,
+    targetDir,
+    reason,
+    showCommand: memberSecretCommand({ shownName, targetDir }),
+  })
+}
 
-  if (clipboardFound) return `Then copy ${secretLabel}:\n  ${copyCommand}`
-  return `Then, to see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
+/** The error of `member get-secret --copy` when no clipboard took the secret. */
+export const describeMemberCopyFailed = (params: {
+  shownName: string
+  targetDir: string
+}): string => {
+  return describeCopyFailed(memberSecretCommand(params))
 }
 
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */
@@ -154,61 +163,51 @@ export const describeComposeMemberAlreadyListed = (params: {
   evidence: ComposeEvidence
   targetDir: string
   mode: Mode
-  clipboardFound: boolean
 }): string => {
-  const { shownName, evidence, targetDir, mode, clipboardFound } = params
-  const secretCommand = describeSecretCommand({
-    secretLabel: "their secret",
-    copyCommand: memberSecretCommand({ shownName, targetDir }),
-    clipboardFound,
-  })
+  const { shownName, evidence, targetDir, mode } = params
   return (
-    `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. ${secretCommand}\n` +
+    `"${shownName}" already has an entry in MEMBER_SECRETS in ${targetDir}/.env. To see their secret:\n` +
+    `  ${memberSecretCommand({ shownName, targetDir })}\n` +
     `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
     describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
 
-/** What the Compose texts call the MEMBER_SECRETS entry, which holds the name and the secret. */
-export const describeEntryLabel = (shownName: string): string => `${shownName}'s entry`
-
-/** The command that makes a new entry on a Compose install. */
-export const composeEntryCommand = (params: { shownName: string; targetDir: string }): string => {
-  const { shownName, targetDir } = params
-  return vaultCortexCommand(`member add ${quoteMemberName(shownName)}`, targetDir)
-}
-
-/** The refusal of --no-clipboard on a Compose install, before any secret is copied or shown. */
-export const describeComposeNeedsShow = (params: {
+/**
+ * The refusal of `member add` on a Compose install where the new entry may not
+ * be shown, before any secret is made: nothing is saved, so it would be lost.
+ */
+export const describeComposeEntryHidden = (params: {
   shownName: string
   evidence: ComposeEvidence
   targetDir: string
+  reason: HiddenSecretReason
 }): string => {
+  const { shownName, evidence, targetDir, reason } = params
   return (
-    "This install is managed by Docker Compose, so member add saves nothing. To see the new entry instead of copying it, run:\n" +
-    `  ${composeEntryCommand(params)} --show` +
-    describeCliStartBeforeMemberChange(params)
+    "This install is managed by Docker Compose, so member add saves nothing and shows the new entry for the owner to paste. " +
+    `It isn't shown here, ${describeHiddenSecretReason(reason)}. A person can run this in a terminal window:\n` +
+    `  ${vaultCortexCommand(`member add ${quoteMemberName(shownName)}`, targetDir)}` +
+    describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
 
 /**
- * What `member add` prints on a Compose install once the user has the entry.
+ * The entry `member add` makes on a Compose install, and how to apply it.
  * Nothing is saved, because Compose may read another .env, and reads some text
  * differently from the CLI.
  */
-export const describeComposeEntrySteps = (params: {
-  shownName: string
+export const describeComposeEntry = (params: {
+  entry: string
   evidence: ComposeEvidence
   targetDir: string
-  clipboardFound: boolean
 }): string => {
-  const { evidence, targetDir } = params
+  const { entry, evidence, targetDir } = params
   return (
-    "Add it to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed. Then apply it, " +
-    `${WITH_COMPOSE_OPTIONS}:\n` +
-    "  docker compose up -d\n" +
-    describeGetSecretStep(params) +
+    "Nothing was saved, because Docker Compose runs this install.\n" +
+    `${describeValue("Add this to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed", entry)}\n` +
+    `Then apply it, ${WITH_COMPOSE_OPTIONS}:\n  docker compose up -d` +
     describeCliStartBeforeMemberChange({ evidence, targetDir })
   )
 }
@@ -347,18 +346,13 @@ export const describeImageBeforeMemberSecrets = (params: {
 export const describeMemberAlreadyListed = (params: {
   shownName: string
   targetDir: string
-  clipboardFound: boolean
   platform?: NodeJS.Platform
 }): string => {
-  const { shownName, targetDir, clipboardFound, platform = process.platform } = params
+  const { shownName, targetDir, platform = process.platform } = params
   const nameArgument = quoteMemberName(shownName, platform)
-  const secretCommand = describeSecretCommand({
-    secretLabel: "it",
-    copyCommand: memberSecretCommand({ shownName, targetDir, platform }),
-    clipboardFound,
-  })
   return (
-    `"${shownName}" already has a member secret in ${targetDir}/.env. ${secretCommand}\n` +
+    `"${shownName}" already has a member secret in ${targetDir}/.env. To see it:\n` +
+    `  ${memberSecretCommand({ shownName, targetDir, platform })}\n` +
     "To give them a new one:\n" +
     `  ${vaultCortexCommand(`member remove ${nameArgument}`, targetDir, platform)}\n` +
     `  ${vaultCortexCommand(`member add ${nameArgument}`, targetDir, platform)}`
@@ -418,48 +412,11 @@ const describeServerAddress = (params: {
   return mcpUrl ?? `PUBLIC_URL in ${targetDir}/.env, with /mcp at its end`
 }
 
-/**
- * A member's secret on the clipboard, and what to send. The secret goes first,
- * because copying the address replaces it.
- */
-export const describeMemberSecretCopied = (params: {
-  shownName: string
-  mcpUrl: string | undefined
-  targetDir: string
-}): string => {
-  return (
-    `${describeSecretCopied(memberSecretLabel(params.shownName))}\n` +
-    `Send it to ${params.shownName} first, then this address: ${describeServerAddress(params)}`
-  )
-}
-
 /** Said by `member get-secret`, which reads only .env and can't tell whether the server runs with it. */
 export const MEMBER_SECRET_NEEDS_SERVER = "The secret works once the server runs with this .env."
 
-/** What `member add` did with the secret once the server ran with it. */
-export const describeMemberSecretHandOver = (params: {
-  outcome: SecretCopyOutcome
-  shownName: string
-  mcpUrl: string | undefined
-  targetDir: string
-}): string => {
-  const { outcome, shownName, targetDir } = params
-  const secretLabel = memberSecretLabel(shownName)
-  const copyCommand = memberSecretCommand({ shownName, targetDir })
-
-  switch (outcome) {
-    case "copied":
-      return `${describeMemberSecretCopied(params)}\nTo copy the secret again:\n  ${copyCommand}`
-    case "not-copied":
-    case "not-a-terminal":
-    case "no-clipboard":
-    case "declined":
-      return describeSecretNotCopied({ outcome, secretLabel, copyCommand })
-  }
-}
-
-/** A member's secret for --show or after a yes, with the address to send. */
-export const describeShownMemberSecret = (params: {
+/** What the owner sends a member, each value alone on its line, and what the member does with it. */
+export const describeMemberHandOff = (params: {
   shownName: string
   secret: string
   mcpUrl: string | undefined
@@ -467,9 +424,29 @@ export const describeShownMemberSecret = (params: {
 }): string => {
   const { shownName, secret } = params
   return (
-    `${describeShownSecret({ secretLabel: memberSecretLabel(shownName), secret })}\n` +
-    `Send it to ${shownName} with this address: ${describeServerAddress(params)}`
+    `Send ${shownName} both of these, privately:\n\n` +
+    `${describeValue("Address", describeServerAddress(params))}\n` +
+    `${describeValue("Secret", secret)}\n\n` +
+    `${shownName} adds the address in an app, then pastes the secret on the page that opens.`
   )
+}
+
+/** What `member add` says after the hand-off, for an owner who needs the values again. */
+export const describeMemberSecretAgain = (params: {
+  shownName: string
+  targetDir: string
+}): string => {
+  return `To see this again:\n  ${memberSecretCommand(params)}`
+}
+
+/** What `member get-secret --copy` prints. The secret goes first, because copying the address replaces it. */
+export const describeMemberSecretCopied = (params: {
+  shownName: string
+  mcpUrl: string | undefined
+  targetDir: string
+}): string => {
+  const { shownName } = params
+  return `${shownName}'s secret copied. Send it to ${shownName} first, then this address: ${describeServerAddress(params)}`
 }
 
 /** The note when the hand-off's address names this computer. */
@@ -530,27 +507,17 @@ const chooseNotReadyText = (
 /**
  * What `member add` prints when it saved the member but the server doesn't run
  * with them yet. After a start, it prints below start's own output, which "the
- * problem above" means. Each command has its own lead, because start and restart
- * can read a second command pasted with them as their input.
+ * problem above" means.
  */
 export const describeAdditionNotReady = (params: {
   cause: NotReadyCause
   shownName: string
   targetDir: string
-  secretShown: boolean
-  clipboardFound: boolean
 }): string => {
-  const { cause, shownName, targetDir, secretShown } = params
+  const { cause, shownName, targetDir } = params
   const { reason, fix, fixCommand } = chooseNotReadyText(cause, targetDir)
   const fixLines = fixCommand ? `${fix}:\n  ${fixCommand}` : `${fix}.`
-
-  if (secretShown) {
-    return `${shownName} is saved, but ${reason}.\n${fixLines}\nThe secret works after that.`
-  }
-  return (
-    `${shownName} is saved. Nothing copied: ${reason}.\n${fixLines}\n` +
-    describeGetSecretStep(params)
-  )
+  return `${shownName} is saved, but ${reason}.\n${fixLines}\n${shownName} can sign in after that.`
 }
 
 /**

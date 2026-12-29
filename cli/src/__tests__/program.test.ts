@@ -7,7 +7,7 @@ import type { GetAuthTokenFlags } from "../commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
-import type { MemberFlags } from "../commands/member.js"
+import type { MemberFlags, MemberGetSecretFlags } from "../commands/member.js"
 import type { UpgradeFlags } from "../commands/upgrade.js"
 
 const buildCapturingProgram = () => {
@@ -68,7 +68,7 @@ const buildCapturingProgram = () => {
       memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
       return 0
     },
-    runMemberGetSecret: async (name: string, flags: MemberFlags) => {
+    runMemberGetSecret: async (name: string, flags: MemberGetSecretFlags) => {
       memberCalls.push(`get-secret ${JSON.stringify({ name, flags })}`)
       return 0
     },
@@ -108,37 +108,25 @@ const buildCapturingProgram = () => {
 }
 
 describe("buildProgram member", () => {
-  it("runs member add with the name and its flags", async () => {
+  it("runs member add with the name and --dir", async () => {
     const { program, memberCalls } = buildCapturingProgram()
 
     await program.parseAsync(["member", "add", "Sam Lee", "--dir", "/opt/work"], { from: "user" })
-    await program.parseAsync(["member", "add", "alex", "--show"], { from: "user" })
 
     expect(memberCalls).toEqual([
-      `add ${JSON.stringify({ name: "Sam Lee", flags: { clipboard: true, dir: "/opt/work" } })}`,
-      `add ${JSON.stringify({ name: "alex", flags: { clipboard: true, show: true } })}`,
-    ])
-  })
-
-  it("passes --no-clipboard through to runMemberAdd", async () => {
-    const { program, memberCalls } = buildCapturingProgram()
-
-    await program.parseAsync(["member", "add", "alex", "--no-clipboard"], { from: "user" })
-
-    expect(memberCalls).toEqual([
-      `add ${JSON.stringify({ name: "alex", flags: { clipboard: false } })}`,
+      `add ${JSON.stringify({ name: "Sam Lee", flags: { dir: "/opt/work" } })}`,
     ])
   })
 
   it("runs member get-secret with the name and its flags", async () => {
     const { program, memberCalls } = buildCapturingProgram()
 
-    await program.parseAsync(["member", "get-secret", "alex", "--dir", "/opt/work", "--show"], {
+    await program.parseAsync(["member", "get-secret", "alex", "--dir", "/opt/work", "--copy"], {
       from: "user",
     })
 
     expect(memberCalls).toEqual([
-      `get-secret ${JSON.stringify({ name: "alex", flags: { dir: "/opt/work", show: true } })}`,
+      `get-secret ${JSON.stringify({ name: "alex", flags: { dir: "/opt/work", copy: true } })}`,
     ])
   })
 
@@ -205,12 +193,12 @@ describe("buildProgram list", () => {
 })
 
 describe("buildProgram get-auth-token", () => {
-  it("passes --dir and --show through to runGetAuthToken", async () => {
+  it("passes --dir and --copy through to runGetAuthToken", async () => {
     const { program, getAuthTokenCalls } = buildCapturingProgram()
 
-    await program.parseAsync(["get-auth-token", "--dir", "/opt/work", "--show"], { from: "user" })
+    await program.parseAsync(["get-auth-token", "--dir", "/opt/work", "--copy"], { from: "user" })
 
-    expect(getAuthTokenCalls).toEqual([{ dir: "/opt/work", show: true }])
+    expect(getAuthTokenCalls).toEqual([{ dir: "/opt/work", copy: true }])
   })
 })
 
@@ -250,30 +238,6 @@ describe("buildProgram --dir help", () => {
   })
 })
 
-describe("buildProgram --show and --no-clipboard", () => {
-  it.each([
-    {
-      flag: "--show",
-      takenBy: ["init", "member add", "member get-secret", "get-sync-token", "get-auth-token"],
-    },
-    { flag: "--no-clipboard", takenBy: ["init", "start", "member add"] },
-  ])("only the commands that act on $flag take it", ({ flag, takenBy }) => {
-    const { program } = buildCapturingProgram()
-    const commandsByPath = program.commands.flatMap((command) => [
-      { path: command.name(), command },
-      ...command.commands.map((subcommand) => ({
-        path: `${command.name()} ${subcommand.name()}`,
-        command: subcommand,
-      })),
-    ])
-    const pathsWithFlag = commandsByPath
-      .filter(({ command }) => command.options.some((option) => option.long === flag))
-      .map(({ path }) => path)
-
-    expect(pathsWithFlag).toEqual(takenBy)
-  })
-})
-
 describe("buildProgram init", () => {
   it("passes all init flags through to runInit", async () => {
     const { program, initCalls } = buildCapturingProgram()
@@ -292,8 +256,6 @@ describe("buildProgram init", () => {
         "--port",
         "8001",
         "--yes",
-        "--show",
-        "--no-clipboard",
       ],
       {
         from: "user",
@@ -308,18 +270,16 @@ describe("buildProgram init", () => {
         instanceName: "work",
         port: "8001",
         yes: true,
-        show: true,
-        clipboard: false,
       },
     ])
   })
 
-  it("invokes init with only the clipboard default when no flags are given", async () => {
+  it("invokes init with no flags when none are given", async () => {
     const { program, initCalls } = buildCapturingProgram()
 
     await program.parseAsync(["init"], { from: "user" })
 
-    expect(initCalls).toEqual([{ clipboard: true }])
+    expect(initCalls).toEqual([{}])
   })
 
   it("rejects unknown options instead of passing them through", async () => {
@@ -386,16 +346,8 @@ describe("buildProgram start", () => {
       from: "user",
     })
 
-    expect(startCalls).toEqual([{ dir: "/opt/vault-cortex", clipboard: true }])
+    expect(startCalls).toEqual([{ dir: "/opt/vault-cortex" }])
     expect(restartCalls).toEqual([])
-  })
-
-  it("passes --no-clipboard through to runStart", async () => {
-    const { program, startCalls } = buildCapturingProgram()
-
-    await program.parseAsync(["start", "--no-clipboard"], { from: "user" })
-
-    expect(startCalls).toEqual([{ clipboard: false }])
   })
 })
 
@@ -468,14 +420,6 @@ describe("buildProgram get-sync-token", () => {
     })
 
     expect(getSyncTokenCalls).toEqual([{ dir: "/opt/vault-cortex" }])
-  })
-
-  it("passes --show through to runGetSyncToken", async () => {
-    const { program, getSyncTokenCalls } = buildCapturingProgram()
-
-    await program.parseAsync(["get-sync-token", "--show"], { from: "user" })
-
-    expect(getSyncTokenCalls).toEqual([{ show: true }])
   })
 
   it("invokes get-sync-token with no flags when none are given", async () => {

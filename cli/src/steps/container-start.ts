@@ -1,4 +1,3 @@
-import type { Clipboard } from "../adapters/clipboard.js"
 import {
   type ContainerState,
   type DockerRunner,
@@ -28,19 +27,17 @@ import {
   buildEnvUnquoteFailedMessage,
   buildPortListUnreadMessage,
   buildPortTakenMessage,
+  buildServerAddressMessage,
   buildSetupModeMessage,
   describeComposeFileStart,
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
-  mcpUrlFor,
   vaultCortexCommand,
   type StartStatus,
 } from "../rules/messages.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
-import { authTokenHandOver } from "./auth-token-hand-over.js"
 import type { Deployment } from "./deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
-import { secretCopy } from "./secret-copy.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
 
@@ -496,13 +493,12 @@ const start = async (
 const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
 
 /**
- * Re-creates the install's container: checks that the CLI may
+ * Re-creates the install's container without asking: checks that the CLI may
  * re-create it, then runs the start sequence, then what the user does next. Returns a
  * process exit code:
- * - running: the server's address, completionWhenRunning's log, what happened to
- *   the auth token, then the outro; 0;
- * - setup: the sign-in steps, how to get the auth token, and a setup outro; 0,
- *   since the next step is the user's sign-in, not a fix;
+ * - running: the server's address, then completionWhenRunning's lines; 0;
+ * - setup: the sign-in steps and a setup outro; 0, since the next step is the
+ *   user's sign-in, not a fix;
  * - any other outcome: only what the start sequence printed; 1.
  * Callers own any image-pull step.
  */
@@ -510,18 +506,12 @@ const recreate = async (
   params: {
     deployment: Deployment
     completionWhenRunning: { log: string; outro: string }
-    /** Copies the auth token once the server is up, and says so. Without it, the token is not copied. */
-    handOverAuthToken?: () => Promise<void>
   },
-  deps: ContainerStartDeps & { clipboard: Clipboard },
+  deps: ContainerStartDeps,
 ): Promise<number> => {
-  const { deployment, completionWhenRunning, handOverAuthToken } = params
-  const { prompts, clipboard } = deps
+  const { deployment, completionWhenRunning } = params
+  const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
-  const sayNotCopied = (): void => {
-    const handOver = secretCopy.chooseUncopiedOutcome(clipboard)
-    authTokenHandOver.print({ handOver, targetDir }, prompts)
-  }
   const manager = resolveStartableManager(deployment, deps)
 
   if (!manager) return 1
@@ -530,17 +520,12 @@ const recreate = async (
 
   switch (startStatus) {
     case "running":
-      prompts.log(`MCP address: ${mcpUrlFor({ mode, publicUrl })}`)
+      prompts.log(buildServerAddressMessage({ mode, publicUrl, targetDir }))
       prompts.log(completionWhenRunning.log)
-
-      if (handOverAuthToken) await handOverAuthToken()
-      else sayNotCopied()
       prompts.outro(completionWhenRunning.outro)
       return 0
     case "setup":
       prompts.warn(buildSetupModeMessage({ publicUrl, targetDir }))
-      // The sign-in page asks for the token too.
-      sayNotCopied()
       prompts.outro(SETUP_MODE_OUTRO)
       return 0
     case "restarting":

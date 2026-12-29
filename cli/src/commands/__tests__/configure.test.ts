@@ -7,7 +7,6 @@ import { runConfigure } from "../configure.js"
 import { type DockerRunner } from "../../adapters/docker.js"
 
 import {
-  authTokenTexts,
   cliContainer,
   createRecordingDocker,
   createRecordingDockerHolding,
@@ -18,7 +17,6 @@ import {
   fetchNever,
   fetchOk,
   runOnFakeTimers,
-  workingClipboard,
   noEnvFoundMessage,
 } from "../../__tests__/command-stubs.js"
 
@@ -54,12 +52,7 @@ describe("runConfigure preconditions", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -75,12 +68,7 @@ describe("runConfigure with nothing picked", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -105,7 +93,6 @@ describe("runConfigure with picked settings", () => {
       {
         prompts: scripted.prompts,
         docker: { ...dockerDown, publishedHostPorts },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -149,7 +136,6 @@ describe("runConfigure with picked settings", () => {
       {
         prompts: scripted.prompts,
         docker: { ...dockerDown, daemonStatus: editThenReportDown },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -174,12 +160,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: { ...dockerReady, daemonStatus },
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: { ...dockerReady, daemonStatus }, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -207,7 +188,6 @@ describe("runConfigure with picked settings", () => {
       {
         prompts: scripted.prompts,
         docker: dockerNotInstalled,
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -234,7 +214,6 @@ describe("runConfigure with picked settings", () => {
       {
         prompts: scripted.prompts,
         docker: { ...dockerDown, daemonStatus: () => "permission-denied" },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -260,7 +239,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -288,7 +267,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchOk },
+      { prompts: scripted.prompts, docker, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(0)
@@ -323,7 +302,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchRecorder },
+      { prompts: scripted.prompts, docker, fetchFn: fetchRecorder },
     )
 
     expect(exitCode).toBe(0)
@@ -352,9 +331,8 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.logs).toEqual([
       `Updated PORT, PUBLIC_URL in ${targetDir}/.env.`,
       "Starting container...",
-      "MCP address: http://localhost:9100/mcp",
+      `Address: http://localhost:9100/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Applied the current .env settings.",
-      authTokenTexts(targetDir).notCopied,
     ])
     expect(scripted.outros).toEqual(["Configure complete."])
   })
@@ -369,7 +347,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -412,7 +390,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -437,12 +415,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -460,12 +433,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -489,12 +457,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -510,12 +473,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -537,12 +495,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -569,7 +522,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -603,7 +556,6 @@ describe("runConfigure with picked settings", () => {
       {
         prompts: scripted.prompts,
         docker: { ...docker, publishedHostPorts: () => undefined },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -638,7 +590,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -670,12 +622,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -702,7 +649,7 @@ describe("runConfigure with picked settings", () => {
     const exitCode = await runOnFakeTimers(() => {
       return runConfigure(
         { dir: targetDir },
-        { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
       )
     })
 
@@ -731,12 +678,7 @@ describe("runConfigure with picked settings", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerRunFails,
-        clipboard: workingClipboard,
-        fetchFn: fetchOk,
-      },
+      { prompts: scripted.prompts, docker: dockerRunFails, fetchFn: fetchOk },
     )
 
     expect(exitCode).toBe(1)
@@ -785,7 +727,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -807,7 +749,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -829,7 +771,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -846,12 +788,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        clipboard: workingClipboard,
-        fetchFn: fetchNever,
-      },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -867,7 +804,7 @@ describe("runConfigure on an install the CLI does not run", () => {
 
     const exitCode = await runConfigure(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker, clipboard: workingClipboard, fetchFn: fetchNever },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(1)
@@ -891,7 +828,6 @@ describe("runConfigure on an install the CLI does not run", () => {
       {
         prompts: scripted.prompts,
         docker: { ...recording.docker, lookUpInstallContainer: () => ({ kind: "unknown" }) },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )
@@ -926,7 +862,6 @@ describe("runConfigure on an install the CLI does not run", () => {
       {
         prompts: scripted.prompts,
         docker: { ...docker, lookUpInstallContainer },
-        clipboard: workingClipboard,
         fetchFn: fetchNever,
       },
     )

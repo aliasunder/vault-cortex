@@ -1,20 +1,14 @@
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runGetAuthToken } from "../commands/get-auth-token.js"
 import { runGetSyncToken } from "../commands/get-sync-token.js"
 import { runInit } from "../commands/init.js"
-import { runStart } from "../commands/lifecycle.js"
 import { runMemberAdd, runMemberGetSecret } from "../commands/member.js"
 import { run } from "../main.js"
+import { clearAgentVariables } from "./helpers/agent-variables.js"
 
 // Each command's own test file covers what it does with its deps; these mocks only record what the entry point passes.
 vi.mock("../commands/init.js", () => ({ runInit: vi.fn(async () => 0) }))
-vi.mock("../commands/lifecycle.js", () => ({
-  runStart: vi.fn(async () => 0),
-  runRestart: vi.fn(async () => 0),
-  runLogs: vi.fn(async () => 0),
-  runDown: vi.fn(async () => 0),
-}))
 vi.mock("../commands/get-auth-token.js", () => ({ runGetAuthToken: vi.fn(async () => 0) }))
 vi.mock("../commands/get-sync-token.js", () => ({ runGetSyncToken: vi.fn(async () => 0) }))
 vi.mock("../commands/member.js", () => ({
@@ -24,8 +18,14 @@ vi.mock("../commands/member.js", () => ({
   runMemberList: vi.fn(async () => 0),
 }))
 
+beforeEach(() => {
+  // An agent that runs these tests has its own variables set.
+  clearAgentVariables()
+})
+
 afterEach(() => {
   vi.clearAllMocks()
+  vi.unstubAllEnvs()
 })
 
 /** Runs the CLI's entry point with these arguments and stdout's isTTY set to `isTTY`. */
@@ -51,101 +51,51 @@ const runCliWithStdout = async (
   await run("0.0.0-test")
 }
 
-const MEMBER_ADD_ARGUMENTS = ["member", "add", "alex", "--dir", "/srv/vc"]
-
-const clipboardShape = { hasProgram: expect.any(Function), write: expect.any(Function) }
+const baseDeps = { prompts: expect.any(Object), docker: expect.any(Object), fetchFn: fetch }
+const clipboard = { write: expect.any(Function) }
 
 describe("run", () => {
-  it("tells member add that stdout is a terminal, and gives it the clipboard", async () => {
-    await runCliWithStdout(MEMBER_ADD_ARGUMENTS, true)
-
-    expect(runMemberAdd).toHaveBeenCalledTimes(1)
-    expect(runMemberAdd).toHaveBeenCalledWith(
-      "alex",
-      { dir: "/srv/vc", clipboard: true },
-      {
-        prompts: expect.any(Object),
-        docker: expect.any(Object),
-        fetchFn: fetch,
-        clipboard: clipboardShape,
-        outputIsTerminal: true,
-      },
-    )
-  })
-
-  // Node leaves isTTY undefined on a pipe or a file, so a check for "not false" would let --show print the secret there.
-  it("tells member add that stdout is not a terminal when isTTY is undefined, as on redirected output", async () => {
-    await runCliWithStdout(MEMBER_ADD_ARGUMENTS, undefined)
-
-    expect(runMemberAdd).toHaveBeenCalledTimes(1)
-    expect(runMemberAdd).toHaveBeenCalledWith(
-      "alex",
-      { dir: "/srv/vc", clipboard: true },
-      {
-        prompts: expect.any(Object),
-        docker: expect.any(Object),
-        fetchFn: fetch,
-        clipboard: clipboardShape,
-        outputIsTerminal: false,
-      },
-    )
-  })
-
   it.each([
-    { label: "a terminal", isTTY: true, outputIsTerminal: true },
     {
-      label: "a pipe or a file (isTTY undefined)",
-      isTTY: undefined,
-      outputIsTerminal: false,
+      label: "undefined for a person at a terminal",
+      isTTY: true,
+      agentVariable: undefined,
+      hiddenSecretReason: undefined,
     },
-  ])(
-    "tells init and start that stdout is $label, and gives them the clipboard",
-    async (stdoutCase) => {
-      await runCliWithStdout(["init", "--dir", "/srv/vc"], stdoutCase.isTTY)
-      await runCliWithStdout(["start", "--dir", "/srv/vc"], stdoutCase.isTTY)
-
-      const flags = { dir: "/srv/vc", clipboard: true }
-      const deps = {
-        prompts: expect.any(Object),
-        docker: expect.any(Object),
-        fetchFn: fetch,
-        clipboard: clipboardShape,
-        outputIsTerminal: stdoutCase.outputIsTerminal,
-      }
-      expect(runInit).toHaveBeenCalledTimes(1)
-      expect(runInit).toHaveBeenCalledWith(flags, deps)
-      expect(runStart).toHaveBeenCalledTimes(1)
-      expect(runStart).toHaveBeenCalledWith(flags, deps)
-    },
-  )
-
-  it.each([
-    { label: "a terminal", isTTY: true, outputIsTerminal: true },
     {
-      label: "a pipe or a file (isTTY undefined), where --show must be refused",
+      // Node leaves isTTY undefined on a pipe or a file, so a check for "not false" would show the secret there.
+      label: "the missing terminal when isTTY is undefined, as on redirected output",
       isTTY: undefined,
-      outputIsTerminal: false,
+      agentVariable: undefined,
+      hiddenSecretReason: { kind: "not-a-terminal" },
     },
-  ])(
-    "gives each get command the clipboard and tells it that stdout is $label",
-    async (stdoutCase) => {
-      await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], stdoutCase.isTTY)
-      await runCliWithStdout(["get-sync-token"], stdoutCase.isTTY)
-      await runCliWithStdout(["member", "get-secret", "alex", "--dir", "/srv/vc"], stdoutCase.isTTY)
+    {
+      label: "the agent when one runs the command in a terminal of its own",
+      isTTY: true,
+      agentVariable: "GEMINI_CLI",
+      hiddenSecretReason: { kind: "agent", variable: "GEMINI_CLI" },
+    },
+  ])("gives every command that can show a secret $label", async (runCase) => {
+    const { isTTY, agentVariable, hiddenSecretReason } = runCase
 
-      const deps = {
-        prompts: expect.any(Object),
-        docker: expect.any(Object),
-        fetchFn: fetch,
-        clipboard: clipboardShape,
-        outputIsTerminal: stdoutCase.outputIsTerminal,
-      }
-      expect(runGetAuthToken).toHaveBeenCalledTimes(1)
-      expect(runGetAuthToken).toHaveBeenCalledWith({ dir: "/srv/vc" }, deps)
-      expect(runGetSyncToken).toHaveBeenCalledTimes(1)
-      expect(runGetSyncToken).toHaveBeenCalledWith({}, deps)
-      expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
-      expect(runMemberGetSecret).toHaveBeenCalledWith("alex", { dir: "/srv/vc" }, deps)
-    },
-  )
+    if (agentVariable) vi.stubEnv(agentVariable, "1")
+    await runCliWithStdout(["init", "--dir", "/srv/vc"], isTTY)
+    await runCliWithStdout(["get-auth-token", "--dir", "/srv/vc"], isTTY)
+    await runCliWithStdout(["get-sync-token"], isTTY)
+    await runCliWithStdout(["member", "add", "alex", "--dir", "/srv/vc"], isTTY)
+    await runCliWithStdout(["member", "get-secret", "alex", "--dir", "/srv/vc"], isTTY)
+
+    const flags = { dir: "/srv/vc" }
+    const deps = { ...baseDeps, hiddenSecretReason }
+    expect(runInit).toHaveBeenCalledTimes(1)
+    expect(runInit).toHaveBeenCalledWith(flags, deps)
+    expect(runGetAuthToken).toHaveBeenCalledTimes(1)
+    expect(runGetAuthToken).toHaveBeenCalledWith(flags, { ...deps, clipboard })
+    expect(runGetSyncToken).toHaveBeenCalledTimes(1)
+    expect(runGetSyncToken).toHaveBeenCalledWith({}, deps)
+    expect(runMemberAdd).toHaveBeenCalledTimes(1)
+    expect(runMemberAdd).toHaveBeenCalledWith("alex", flags, deps)
+    expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
+    expect(runMemberGetSecret).toHaveBeenCalledWith("alex", flags, { ...deps, clipboard })
+  })
 })

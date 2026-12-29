@@ -10,23 +10,21 @@ import { buildLocalEnv, buildRemoteEnv } from "../rules/env-templates.js"
 import {
   detectMode,
   parseEnvValues,
+  readEnvAuthToken,
   readEnvObsidianToken,
   validatePublicUrl,
   type EnvValues,
 } from "../rules/env-values.js"
 import {
-  AUTH_TOKEN_LABEL,
+  buildConnectMessage,
   buildDaemonUnavailableMessage,
-  buildLocalConnectMessage,
-  buildRemoteConnectMessage,
   describeComposeFileStart,
-  describeShownSecret,
   describeUncheckedNameStart,
-  SHOW_NEEDS_TERMINAL,
   vaultCortexCommand,
+  type AuthTokenDisplay,
   type StartOfferStatus,
 } from "../rules/messages.js"
-import { authTokenHandOver } from "../steps/auth-token-hand-over.js"
+import type { HiddenSecretReason } from "../rules/secret-visibility.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   DEFAULT_TARGET_DIR,
@@ -38,10 +36,9 @@ import {
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
 import { askOptionalSettings } from "../steps/optional-settings.js"
-import { secretCopy, type AutoCopyFlags, type SecretCopyDeps } from "../steps/secret-copy.js"
 import { chooseVault } from "../steps/vault-choice.js"
 
-export type InitFlags = AutoCopyFlags & {
+export type InitFlags = {
   mode?: string
   vaultPath?: string
   dir?: string
@@ -50,14 +47,14 @@ export type InitFlags = AutoCopyFlags & {
   /** Host PORT for this install. */
   port?: string
   yes?: boolean
-  /** Prints the auth token in place of copying it. */
-  show?: boolean
 }
 
-export type InitDeps = SecretCopyDeps & {
+export type InitDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  /** Why this run may not show a secret, or undefined when it may. */
+  hiddenSecretReason: HiddenSecretReason | undefined
   /** The platform init runs on. Defaults to this process's platform. */
   platform?: NodeJS.Platform
 }
@@ -379,39 +376,18 @@ const offerDockerRun = async (
 }
 
 /**
- * Ends either flow with what happened to the auth token, below the long
- * connect message, where the user sees it: the token itself with --show, or
- * whether it was copied, which init tries only when it started the server.
+ * The auth token for the connect message. It comes from the .env on disk,
+ * because a kept file holds another token than the one this run generated, and
+ * the server reads only the file.
  */
-const finishWithAuthToken = async (
-  params: { targetDir: string; startStatus: StartOfferStatus; flags: InitFlags },
-  deps: InitDeps,
-): Promise<void> => {
-  const { targetDir, startStatus, flags } = params
-  const { prompts, clipboard } = deps
-  const shownToken = flags.show ? authTokenHandOver.readSavedAuthToken(targetDir) : undefined
-
-  if (shownToken) {
-    prompts.print(describeShownSecret({ secretLabel: AUTH_TOKEN_LABEL, secret: shownToken }))
-    return
-  }
-
-  switch (startStatus) {
-    case "running":
-      await authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
-      return
-    case "not-started":
-      authTokenHandOver.print({ handOver: "not-started", targetDir }, prompts)
-      return
-    case "setup":
-    case "starting":
-    case "restarting":
-    case "refused": {
-      const handOver = secretCopy.chooseUncopiedOutcome(clipboard)
-      authTokenHandOver.print({ handOver, targetDir }, prompts)
-      return
-    }
-  }
+const resolveAuthTokenDisplay = (
+  targetDir: string,
+  hiddenSecretReason: HiddenSecretReason | undefined,
+): AuthTokenDisplay => {
+  if (hiddenSecretReason) return { kind: "hidden", reason: hiddenSecretReason }
+  const envValues = parseEnvValues(envFile.read(join(targetDir, ".env")) ?? "")
+  const authToken = readEnvAuthToken(envValues) ?? `MCP_AUTH_TOKEN in ${targetDir}/.env`
+  return { kind: "shown", authToken }
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -499,11 +475,22 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  const clipboardFound = deps.clipboard.hasProgram()
+  // The agent comes before --yes, so that an agent doesn't run init again without the flag.
+  const hidesForYes = flags.yes && deps.hiddenSecretReason?.kind !== "agent"
+  const hiddenSecretReason: HiddenSecretReason | undefined = hidesForYes
+    ? { kind: "yes-flag" }
+    : deps.hiddenSecretReason
   prompts.print(
-    buildLocalConnectMessage({ targetDir, instanceName, clipboardFound, startStatus, publicUrl }),
+    buildConnectMessage({
+      mode: "local",
+      targetDir,
+      instanceName,
+      publicUrl,
+      startStatus,
+      hasObsidianToken: false,
+      authToken: resolveAuthTokenDisplay(targetDir, hiddenSecretReason),
+    }),
   )
-  await finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 
@@ -602,16 +589,16 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
   const hasObsidianToken = Boolean(readTargetObsidianToken(targetDir))
   prompts.print(
-    buildRemoteConnectMessage({
+    buildConnectMessage({
+      mode: "remote",
       targetDir,
       instanceName,
-      clipboardFound: deps.clipboard.hasProgram(),
       publicUrl: effectivePublicUrl,
       startStatus,
       hasObsidianToken,
+      authToken: resolveAuthTokenDisplay(targetDir, deps.hiddenSecretReason),
     }),
   )
-  await finishWithAuthToken({ targetDir, startStatus, flags }, deps)
   return 0
 }
 
@@ -628,10 +615,6 @@ export const runInit = async (flags: InitFlags, deps: InitDeps): Promise<number>
   }
   if (flags.yes && flags.vaultPath === undefined) {
     prompts.error("--yes requires --vault-path.")
-    return 1
-  }
-  if (flags.show && !deps.outputIsTerminal) {
-    prompts.error(SHOW_NEEDS_TERMINAL)
     return 1
   }
 

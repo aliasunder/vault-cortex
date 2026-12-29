@@ -2,26 +2,29 @@ import { dirname, join } from "node:path"
 
 import { folderHoldsComposeFile } from "../adapters/compose-file.js"
 import { envFile } from "../adapters/env-file.js"
+import type { Prompts } from "../adapters/prompts.js"
 import { applyEnvValues } from "../rules/env-edits.js"
 import { detectMode, parseEnvValues } from "../rules/env-values.js"
 import {
   buildNoEnvFoundMessage,
-  SHOW_NEEDS_TERMINAL,
+  describeValue,
   startServerLine,
   vaultCortexCommand,
 } from "../rules/messages.js"
+import { describeHiddenSecretReason, type HiddenSecretReason } from "../rules/secret-visibility.js"
 import { describeInstallFolderProblem, resolveTargetDir } from "../steps/deployment.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
-import type { SecretCopyDeps } from "../steps/secret-copy.js"
-import { unsavedSecret } from "../steps/unsaved-secret.js"
 
 export type GetSyncTokenFlags = {
   dir?: string
-  /** Prints the token in place of copying it. */
-  show?: boolean
 }
 
-export type GetSyncTokenDeps = SecretCopyDeps & { fetchFn: typeof fetch }
+export type GetSyncTokenDeps = {
+  prompts: Prompts
+  fetchFn: typeof fetch
+  /** Why this run may not show a secret, or undefined when it may. */
+  hiddenSecretReason: HiddenSecretReason | undefined
+}
 
 const TOKEN_CAPTURE_FAILED = "Could not capture the Sync token."
 
@@ -59,23 +62,28 @@ const describeMissingTokenLine = (params: {
   )
 }
 
-const SYNC_TOKEN_LABELS = {
-  secretLabel: "your Sync token",
-  copyCommand: vaultCortexCommand("get-sync-token"),
-}
+/**
+ * Signs in and shows the token. It is saved nowhere, so where it may not be
+ * shown the command stops before the sign-in.
+ */
+const showSyncToken = async (deps: GetSyncTokenDeps): Promise<number> => {
+  const { prompts, hiddenSecretReason } = deps
 
-/** Signs in and copies the token, or shows it. */
-const handOverSyncToken = async (show: boolean, deps: GetSyncTokenDeps): Promise<number> => {
-  const { prompts } = deps
-  const makeSecret = async (): Promise<string | undefined> => {
-    const token = await captureObsidianToken(deps)
-
-    if (!token) prompts.error(TOKEN_CAPTURE_FAILED)
-    return token
+  if (hiddenSecretReason) {
+    prompts.error(
+      `The Sync token isn't shown here, ${describeHiddenSecretReason(hiddenSecretReason)}.\n` +
+        `A person can run this in a terminal window:\n  ${vaultCortexCommand("get-sync-token")}\n` +
+        "To save the token in a .env without showing it, add --dir with that file's folder.",
+    )
+    return 1
   }
-  const handedOver = await unsavedSecret.handOver({ ...SYNC_TOKEN_LABELS, show, makeSecret }, deps)
+  const token = await captureObsidianToken(deps)
 
-  if (!handedOver) return 1
+  if (!token) {
+    prompts.error(TOKEN_CAPTURE_FAILED)
+    return 1
+  }
+  prompts.print(describeValue("Your Sync token (OBSIDIAN_AUTH_TOKEN)", token))
   prompts.outro("Done.")
   return 0
 }
@@ -122,25 +130,15 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
 }
 
 /**
- * Generates an Obsidian Sync token through the Obsidian API. With --dir it
- * writes the token to `<dir>/.env`. Without it nothing is saved: the token is
- * copied, or printed with --show.
+ * Generates an Obsidian Sync token through the Obsidian API. Without --dir it
+ * shows the token; with --dir it writes the token to `<dir>/.env`.
  */
 export const runGetSyncToken = async (
   flags: GetSyncTokenFlags,
   deps: GetSyncTokenDeps,
 ): Promise<number> => {
-  const { prompts, outputIsTerminal } = deps
+  deps.prompts.intro("vault-cortex get-sync-token")
 
-  prompts.intro("vault-cortex get-sync-token")
-  if (flags.show && flags.dir) {
-    prompts.error("--dir saves the token without showing it, so it can't be used with --show.")
-    return 1
-  }
-  if (flags.show && !outputIsTerminal) {
-    prompts.error(SHOW_NEEDS_TERMINAL)
-    return 1
-  }
-  if (!flags.dir) return handOverSyncToken(Boolean(flags.show), deps)
+  if (!flags.dir) return showSyncToken(deps)
   return writeSyncToken(resolveTargetDir(flags.dir), deps)
 }

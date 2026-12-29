@@ -6,6 +6,7 @@ import { styleText } from "node:util"
 
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
+import { describeHiddenSecret, type HiddenSecretReason } from "./secret-visibility.js"
 
 /**
  * How a start ended:
@@ -31,25 +32,6 @@ type TextStyle = Parameters<typeof styleText>[0]
 // commands or logs.
 const paint = (style: TextStyle, text: string): string => {
   return process.stdout.isTTY && !("NO_COLOR" in process.env) ? styleText(style, text) : text
-}
-
-// The connect message is framed by a top and a bottom rule only. With no side
-// border, every line between them still copies clean. 56 columns keeps a rule
-// inside an 80-column terminal.
-const RULE_WIDTH = 56
-
-const topRule = (label: string): string => {
-  const labelPart = `╭── ${label} `
-  const fillWidth = Math.max(0, RULE_WIDTH - labelPart.length - "╮".length)
-  return paint("dim", `${labelPart}${"─".repeat(fillWidth)}╮`)
-}
-
-const bottomRule = (): string => paint("dim", `╰${"─".repeat(RULE_WIDTH - "╰╯".length)}╯`)
-
-const sectionRule = (label: string): string => {
-  const labelPart = `── ${label} `
-  const fillWidth = Math.max(0, RULE_WIDTH - labelPart.length)
-  return paint("dim", `${labelPart}${"─".repeat(fillWidth)}`)
 }
 
 /**
@@ -217,36 +199,19 @@ export const quoteForShell = (params: {
 }
 
 /**
- * What npx runs for a printed command, pinned to the latest release. These
- * lines are meant to be copy-pasted into a shell, so targetDir is quoted for it.
+ * The command line a message tells the user to run, pinned to the latest
+ * release. These lines are meant to be copy-pasted into a shell, so targetDir
+ * is quoted for it.
  */
-const latestCliCall = (params: {
-  command: CliCommand
-  targetDir: string | undefined
-  platform: NodeJS.Platform
-}): string => {
-  const { command, targetDir, platform } = params
-  const dirOption = targetDir
-    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
-    : ""
-  return `vault-cortex@latest ${command}${dirOption}`
-}
-
-/** The command line a message tells the user to run. */
 export const vaultCortexCommand = (
   command: CliCommand,
   targetDir?: string,
   platform: NodeJS.Platform = process.platform,
 ): string => {
-  return `npx ${latestCliCall({ command, targetDir, platform })}`
-}
-
-/**
- * A command line that is pasted together with the line after it. Without -y,
- * npx can ask whether to install the package and take that line as the answer.
- */
-const vaultCortexCommandInBlock = (command: CliCommand, targetDir: string): string => {
-  return `npx -y ${latestCliCall({ command, targetDir, platform: process.platform })}`
+  const dirOption = targetDir
+    ? ` --dir ${quoteForShell({ text: targetDir, placeholder: INSTALL_FOLDER_PLACEHOLDER, platform })}`
+    : ""
+  return `npx vault-cortex@latest ${command}${dirOption}`
 }
 
 /** Each mode's setup guide, which covers both CLI and Compose installs. */
@@ -703,7 +668,7 @@ const syncSignInLines = (params: { publicUrl: string; targetDir: string }): stri
   if (isHttpsUrl(publicUrl)) {
     return (
       `${waitingLine} Open the page:\n  ${publicUrl}\n` +
-      "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+      "It asks for the auth token (see below) and your Obsidian password,\n" +
       "and the server restarts itself when you finish.\n" +
       `Or sign in from this terminal:\n${tokenCommand}`
     )
@@ -748,17 +713,19 @@ const remoteStartLine = (params: {
   return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
 }
 
+const describeAuthTokenCommand = (targetDir: string): string => {
+  return `To see the auth token:\n  ${vaultCortexCommand("get-auth-token", targetDir)}`
+}
+
 /**
  * What start, restart, upgrade, configure, member add and member remove print
- * when the server came up in setup mode: the sign-in steps, which say that the
- * auth token is in .env.
+ * when the server came up in setup mode: the sign-in steps, then the command
+ * that shows the auth token the page asks for.
  */
 export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
-  const { publicUrl, targetDir } = params
-  const signInLines = syncSignInLines({ publicUrl, targetDir })
   return (
     "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
-    `work yet.\n${signInLines}`
+    `work yet.\n${syncSignInLines(params)}\n${describeAuthTokenCommand(params.targetDir)}`
   )
 }
 
@@ -778,375 +745,126 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${publicUrlToOrigin(publicUrl)}/mcp`
 }
 
-/** A secret's label at the start of a sentence. A label that opens with a member's name keeps the name as typed, even "your mom". */
-const startSentenceWith = (secretLabel: string): string => {
-  return secretLabel.replace(/^your (auth|Sync) token$/, "Your $1 token")
-}
-
-/** The first line of every text that says a secret was copied. */
-export const describeSecretCopied = (secretLabel: string): string => {
-  return paint("green", `${startSentenceWith(secretLabel)} is on your clipboard.`)
-}
-
-/** The refusal of --show where the secret would land in a file or in an AI agent's chat. */
-export const SHOW_NEEDS_TERMINAL =
-  "--show puts a secret on the screen, so it needs a terminal. Nothing copied or shown."
-
-/**
- * How a command's copy of a secret ended, when the secret is not on the screen:
- * - "copied": it is on the clipboard;
- * - "not-copied": the command chose not to, and a clipboard program is there;
- * - "no-clipboard": no clipboard program was found, or none took the secret;
- * - "declined": the same, and the user said no to seeing the secret;
- * - "not-a-terminal": nobody would see that the clipboard changed.
- */
-export type SecretCopyOutcome =
-  "copied" | "not-copied" | "no-clipboard" | "declined" | "not-a-terminal"
-
-/** The question every command asks where it has no clipboard to copy a secret to. */
-export const askToShowSecret = (secretLabel: string): string => {
-  return `No clipboard here. Show ${secretLabel} on this screen?`
-}
-
-/** The command that gets a saved secret. Without a clipboard program the copy would fail, so the command shows the secret. */
-export const describeSecretCommand = (params: {
-  secretLabel: string
-  copyCommand: string
-  clipboardFound: boolean
-}): string => {
-  const { secretLabel, copyCommand, clipboardFound } = params
-
-  if (clipboardFound) return `To copy ${secretLabel}:\n  ${copyCommand}`
-  return `To see ${secretLabel}, run this in your own terminal:\n  ${copyCommand} --show`
-}
-
-/** Says that a secret was not copied, then gives the command that gets it. */
-export const describeSecretNotCopied = (params: {
-  outcome: Exclude<SecretCopyOutcome, "copied">
-  secretLabel: string
-  /** The command that copies the secret, or shows it with --show added. */
-  copyCommand: string
-}): string => {
-  const { outcome, secretLabel, copyCommand } = params
-  const secretCommand = describeSecretCommand({
-    secretLabel,
-    copyCommand,
-    clipboardFound: outcome !== "no-clipboard" && outcome !== "declined",
-  })
-
-  switch (outcome) {
-    case "not-copied":
-      return `Nothing copied. ${secretCommand}`
-    case "not-a-terminal":
-      return `Nothing copied: not a terminal. ${secretCommand}`
-    case "no-clipboard":
-      return `Nothing copied: no clipboard here. ${secretCommand}`
-    case "declined":
-      return `Nothing copied or shown. ${secretCommand}`
-  }
-}
-
-/** A secret for --show or after a yes, alone on its line, so selecting the line copies just the secret. */
-export const describeShownSecret = (params: { secretLabel: string; secret: string }): string => {
-  return `Nothing copied. ${startSentenceWith(params.secretLabel)}:\n  ${paint("cyan", params.secret)}`
-}
-
-export const AUTH_TOKEN_LABEL = "your auth token"
-
-/**
- * What a command that starts the server did with the auth token: how its copy
- * ended, or why it didn't try:
- * - "not-started": init did not start the server, though an older one may run;
- * - "members-listed": the owner may be about to send a member's secret.
- */
-export type AuthTokenHandOver = SecretCopyOutcome | "not-started" | "members-listed"
-
-/**
- * What happened to the auth token, then the command for the user's next step.
- * init prints it unless --show prints the token itself, and start, restart,
- * upgrade and configure print it once the server is up, so the user never has
- * to guess what their clipboard holds.
- */
-export const describeAuthTokenHandOver = (params: {
-  handOver: AuthTokenHandOver
-  targetDir: string
-}): string => {
-  const { handOver, targetDir } = params
-  const secretLabel = AUTH_TOKEN_LABEL
-  const copyCommand = vaultCortexCommand("get-auth-token", targetDir)
-
-  switch (handOver) {
-    case "copied":
-      return `${describeSecretCopied(secretLabel)}\nPaste it on the consent page when you connect an app. To copy it again:\n  ${copyCommand}`
-    case "not-copied":
-    case "not-a-terminal":
-    case "no-clipboard":
-    case "declined":
-      return describeSecretNotCopied({ outcome: handOver, secretLabel, copyCommand })
-    case "members-listed":
-      return (
-        `${describeSecretNotCopied({ outcome: "not-copied", secretLabel, copyCommand })}\n` +
-        `To copy a member's secret:\n  ${vaultCortexCommand("member get-secret <name>", targetDir)}`
-      )
-    case "not-started":
-      return `Nothing copied: the server wasn't started. To start it:\n  ${vaultCortexCommand("start", targetDir)}`
-  }
-}
-
-// ── Shared connect-message blocks ───────────────────────────────────────────
-// Both modes print the same skeleton; only the URL and the bits the topology
-// forces apart (start line, the Claude-apps caveat, optional-settings list,
-// docs link) differ. Sharing these blocks keeps the two messages in lockstep.
-// `mcpUrl` is the full endpoint (`<base>/mcp`); `healthUrl` is `<base>/healthz`.
-
-const connectUrlBlock = (mcpUrl: string, targetDir: string): string => {
-  return `Connect your MCP client:
-  ${paint("dim", "URL:")}        ${paint("cyan", mcpUrl)}
-  ${paint("dim", "Auth token:")} MCP_AUTH_TOKEN in ${targetDir}/.env`
-}
-
-// OAuth connect instruction + the Claude Code walkthrough — shared by every
-// variant. You register the server by its URL however your MCP client allows:
-// a CLI (`claude mcp add`, `opencode mcp add`), a connector dialog, or a
-// config file — then approve the consent page. Claude Code is the worked
-// example. The per-mode caveats (which clients need https, the localhost
-// bridge) are appended by the builders. The connector is named after the
-// instance, so a second instance gets its own entry instead of replacing the first.
-const connectGuidance = (params: {
-  mcpUrl: string
-  instanceName: string
-  targetDir: string
-  clipboardFound: boolean
-}): string => {
-  const { mcpUrl, instanceName, targetDir, clipboardFound } = params
-  const signInCommand = `claude mcp login ${instanceName}`
-  // Copying step 1's command replaces the token on the clipboard, so step 2
-  // puts it back before the page opens. Step 1 stays a paste of its own:
-  // claude mcp add can read the lines pasted after it as its input.
-  const signInStep = clipboardFound
-    ? `copy the auth token and open the consent page (paste both lines at once):
-     ${vaultCortexCommandInBlock("get-auth-token", targetDir)}
-     ${signInCommand}`
-    : signInCommand
-
-  return `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
-then approve the consent page with the token. For example, Claude Code:
-  1. claude mcp add --scope user --transport http ${instanceName} ${mcpUrl}
-  2. ${signInStep}
-  3. paste the auth token on the page and approve — the client holds
-     auto-refreshing access tokens; the token never sits in client config`
-}
-
-const curlGuidance = (mcpUrl: string): string => {
-  return `Clients without OAuth, scripts, and curl send the token directly:
-  curl -H "Authorization: Bearer <token>" ${mcpUrl}`
-}
-
-const smokeTest = (healthUrl: string): string => {
-  return `Smoke test:
-  curl ${healthUrl}`
-}
-
-/**
- * Remote health-check block. Running, in setup mode or still starting: the
- * CLI verified localhost on the VPS (or the container is still coming up),
- * but the public URL is a different check (ingress — DNS, TLS, proxy), so the
- * command stays, reworded as the works-from-any-device check. Not started or
- * exiting: the plain smoke test to run once the server is up.
- */
-const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartOfferStatus): string => {
-  switch (startStatus) {
-    case "running":
-    case "setup":
-    case "starting":
-      return `Health check — works from any device that can reach the URL:
-  curl ${healthUrl}`
-    case "restarting":
-    case "not-started":
-    case "refused":
-      return smokeTest(healthUrl)
-  }
-}
-
-// The restart command goes on its own line: it quotes targetDir, so wrapping
-// it in quotes inside a sentence would break the copy-paste.
-const editEnvGuidance = (targetDir: string): string => {
-  return `Or edit ${targetDir}/.env directly — change a value (uncommenting it
-first if needed), then apply it (plain docker restart does not re-read .env):
-  ${vaultCortexCommand("restart", targetDir)}`
-}
-
-const updateGuidance = (targetDir: string): string => {
-  return `Update to the latest release:
-  ${vaultCortexCommand("upgrade", targetDir)}`
-}
-
-/**
- * The connect messages' Settings section. The list names what the configure
- * chooser offers in each mode.
- */
-const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {
-  const { targetDir, mode } = params
-  const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
-
-  return `Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, upload links, read-only mode, semantic
-search, port, ${lastSettings}):
-  ${vaultCortexCommand("configure", targetDir)}
-
-${editEnvGuidance(targetDir)}
-
-${updateGuidance(targetDir)}`
-}
-
-// Over https every client converges, including the Claude apps' connector
-// dialog, so there is nothing to set up. Shared by both modes: a local install
-// behind a reverse proxy is reached the same way as a remote one.
-const HTTPS_CLIENTS_CAVEAT = `Reachable over https from any MCP client — Claude Desktop, claude.ai (web
-and mobile), opencode, Cursor — from any device.`
-
-/**
- * Local-mode "Connect" message. publicUrl comes from the .env on disk: sign-in
- * works only at PUBLIC_URL, which a kept file may set to another port or a
- * reverse proxy, so the printed URLs use its origin.
- */
-export const buildLocalConnectMessage = (params: {
-  targetDir: string
-  instanceName: string
-  /** Whether get-auth-token has a clipboard program to try where init runs. */
-  clipboardFound: boolean
-  startStatus: StartOfferStatus
+/** What start, restart, upgrade and configure print once the server answers. */
+export const buildServerAddressMessage = (params: {
+  mode: Mode
   publicUrl: string
+  targetDir: string
 }): string => {
-  const { targetDir, instanceName, clipboardFound, startStatus, publicUrl } = params
-
-  const baseUrl = publicUrlToOrigin(publicUrl)
-  const mcpUrl = mcpUrlFor({ mode: "local", publicUrl })
-
-  // validatePublicUrl accepts plain http only at localhost, so over http the
-  // address is on this machine, which claude.ai and Claude Mobile can't reach.
-  // Claude Desktop's connector dialog rejects http, so it needs the mcp-remote
-  // bridge.
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const clientCaveat = isHttpsUrl(publicUrl)
-    ? HTTPS_CLIENTS_CAVEAT
-    : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost address.
-Claude Desktop only accepts https URLs in its connector dialog, so bridge
-it with mcp-remote:
-  "${instanceName}": {
-    "command": "npx",
-    "args": ["-y", "mcp-remote", "${mcpUrl}",
-      "--header", "Authorization: Bearer <auth token>"]
-  }`
-
-  const startLine = startStatusLine({ startStatus, instanceName, targetDir })
-
-  // Once the server is confirmed up, the smoke test is dropped — the CLI just
-  // verified this exact URL, so re-printing it reads as leftover homework.
-  // Assembled as a filtered list so the omission leaves no stray blank line.
-  const nonOauthBlocks = [
-    curlGuidance(mcpUrl),
-    startStatus === "running" ? undefined : smokeTest(`${baseUrl}/healthz`),
-  ]
-    .filter(Boolean)
-    .join("\n\n")
-
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const connectMessage = `${topRule("Connect")}
-
-${startLine}
-
-${sectionRule("MCP client")}
-
-${connectUrlBlock(mcpUrl, targetDir)}
-
-${connectGuidance({ mcpUrl, instanceName, targetDir, clipboardFound })}
-
-${clientCaveat}
-
-${sectionRule("Non-OAuth")}
-
-${nonOauthBlocks}
-
-${sectionRule("Settings")}
-
-${settingsGuidance({ targetDir, mode: "local" })}
-
-Full docs: https://github.com/aliasunder/vault-cortex
-
-${bottomRule()}`
-
-  return connectMessage
+  return `Address: ${mcpUrlFor(params)}\n${describeAuthTokenCommand(params.targetDir)}`
 }
 
-/** Remote-mode "Connect" message. */
-export const buildRemoteConnectMessage = (params: {
+/** A value to copy, alone on its line, so selecting the line copies just the value. */
+export const describeValue = (label: string, value: string): string => {
+  return `${label}:\n  ${paint("cyan", value)}`
+}
+
+/** The auth token as init may print it. */
+export type AuthTokenDisplay =
+  { kind: "shown"; authToken: string } | { kind: "hidden"; reason: HiddenSecretReason }
+
+/**
+ * The connect message's first part, for the apps that its steps don't fit, and
+ * the lead of the steps, which says whom they do fit:
+ * - over https every app can use the address;
+ * - a local install over http is at localhost (validatePublicUrl accepts no
+ *   other http address there). claude.ai and a phone can't reach it, and
+ *   Claude Desktop's dialog refuses http;
+ * - on a remote install over http, an app on another computer refuses to sign in.
+ */
+const chooseConnectLead = (params: {
+  mode: Mode
+  publicUrl: string
+}): { otherApps: string | undefined; stepsLead: string } => {
+  const { mode, publicUrl } = params
+
+  if (isHttpsUrl(publicUrl)) return { otherApps: undefined, stepsLead: "Connect an app:" }
+  if (mode === "remote") {
+    return {
+      otherApps: `Apps on other computers can't sign in over http. Set up HTTPS first:\n  ${SETUP_GUIDE_URLS.remote}#https-access`,
+      stepsLead: "For an app on this computer:",
+    }
+  }
+  return {
+    otherApps: `For Claude Desktop, claude.ai or a phone, follow the guide:\n  ${SETUP_GUIDE_URLS.local}#connect-your-mcp-client`,
+    stepsLead: "For any other app:",
+  }
+}
+
+/**
+ * Claude Code's commands for step 1 and for opening the page. Each has its own
+ * lead, because claude mcp add can read a second command pasted with it as its
+ * input. The connector is named after the instance, so a second instance gets
+ * its own entry instead of replacing the first.
+ */
+const claudeCodeSteps = (params: {
+  mode: Mode
+  publicUrl: string
+  instanceName: string
+}): string => {
+  const { mode, publicUrl, instanceName } = params
+  // init --mode remote runs on the server, where Claude Code usually is not.
+  const runsElsewhere = mode === "remote" && isHttpsUrl(publicUrl)
+  const lead = runsElsewhere ? "With Claude Code, on your own computer," : "With Claude Code,"
+  return (
+    `${lead} do step 1 with:\n` +
+    `  claude mcp add --scope user --transport http ${instanceName} ${mcpUrlFor(params)}\n` +
+    `Then open the page with:\n  claude mcp login ${instanceName}`
+  )
+}
+
+/**
+ * The end of init: how to connect an app, with the auth token where the page
+ * asks for it. Everything else is in the guides, so the token stays in view.
+ * publicUrl comes from the .env on disk: sign-in works only at PUBLIC_URL,
+ * which a kept file may set to another port or a reverse proxy.
+ */
+export const buildConnectMessage = (params: {
+  mode: Mode
   targetDir: string
   instanceName: string
-  /** Whether get-auth-token has a clipboard program to try where init runs. */
-  clipboardFound: boolean
   publicUrl: string
   startStatus: StartOfferStatus
   hasObsidianToken: boolean
+  authToken: AuthTokenDisplay
 }): string => {
-  const { targetDir, instanceName, clipboardFound, publicUrl, startStatus, hasObsidianToken } =
-    params
+  const { mode, targetDir, publicUrl, authToken } = params
+  const { otherApps, stepsLead } = chooseConnectLead({ mode, publicUrl })
+  const appSettings = isHttpsUrl(publicUrl) ? "connector or MCP settings" : "MCP settings"
+  const showCommand = vaultCortexCommand("get-auth-token", targetDir)
+  const tokenStep =
+    authToken.kind === "shown"
+      ? `Paste your auth token there:\n       ${paint("cyan", authToken.authToken)}`
+      : "It asks for the auth token."
+  const showAgain =
+    authToken.kind === "shown"
+      ? `To see the address and token again:\n  ${showCommand}`
+      : describeHiddenSecret({
+          secretName: "The auth token",
+          targetDir,
+          reason: authToken.reason,
+          showCommand,
+        })
+  // The CLI checked the server from this computer, but a remote install's
+  // address also depends on DNS, TLS and a proxy. The sign-in page of a server
+  // in setup mode answers "ok":true too.
+  const addressCheck =
+    mode === "remote" && isHttpsUrl(publicUrl)
+      ? `To check the address, open this page on another device. It says "ok":true when the server answers:\n  ${publicUrl}/healthz`
+      : undefined
 
-  const startLine = remoteStartLine({
-    targetDir,
-    instanceName,
-    publicUrl,
-    startStatus,
-    hasObsidianToken,
-  })
-
-  const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
-
-  // Over https every client converges — nothing to set up. Over http the Claude
-  // apps' connector dialog needs TLS, and other clients can sign in only on
-  // the machine the server runs on. We already know which case it is, so the
-  // http branch states it rather than asking.
-  const clientCaveat = isHttpsUrl(publicUrl)
-    ? HTTPS_CLIENTS_CAVEAT
-    : `Over http, these steps work only on the machine the server runs on,
-because MCP clients refuse to sign in over http from another computer.
-To connect from one, use that machine's address and send the token as
-a header:
-${SETUP_GUIDE_URLS.remote}#direct-access-testing-only
-claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
-those clients (see the HTTPS section in the remote guide).`
-
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const connectMessage = `${topRule("Connect")}
-
-${startLine}
-
-${sectionRule("MCP client")}
-
-${connectUrlBlock(mcpUrl, targetDir)}
-
-${connectGuidance({ mcpUrl, instanceName, targetDir, clipboardFound })}
-
-${clientCaveat}
-
-${sectionRule("Non-OAuth")}
-
-${curlGuidance(mcpUrl)}
-
-${remoteHealthCheckBlock(`${publicUrl}/healthz`, startStatus)}
-
-${sectionRule("Settings")}
-
-${settingsGuidance({ targetDir, mode: "remote" })}
-
-For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
-${SETUP_GUIDE_URLS.remote}#https-access
-
-${bottomRule()}`
-
-  return connectMessage
+  return [
+    mode === "remote" ? remoteStartLine(params) : startStatusLine(params),
+    otherApps,
+    `${stepsLead}
+  1. Add this address in the app's ${appSettings}:
+       ${paint("cyan", mcpUrlFor({ mode, publicUrl }))}
+  2. A page opens in your browser. ${tokenStep}`,
+    claudeCodeSteps(params),
+    addressCheck,
+    showAgain,
+    `To change settings:\n  ${vaultCortexCommand("configure", targetDir)}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }

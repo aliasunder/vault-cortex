@@ -13,11 +13,10 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "María García",
         targetDir: "/home/me/vault-cortex",
-        clipboardFound: true,
         platform: "linux",
       }),
     ).toBe(
-      '"María García" already has a member secret in /home/me/vault-cortex/.env. To copy it:\n' +
+      '"María García" already has a member secret in /home/me/vault-cortex/.env. To see it:\n' +
         "  npx vault-cortex@latest member get-secret 'María García' --dir '/home/me/vault-cortex'\n" +
         "To give them a new one:\n" +
         "  npx vault-cortex@latest member remove 'María García' --dir '/home/me/vault-cortex'\n" +
@@ -30,11 +29,10 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "O'Brien",
         targetDir: "/home/me/vault-cortex",
-        clipboardFound: true,
         platform: "linux",
       }),
     ).toBe(
-      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To copy it:\n` +
+      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To see it:\n` +
         "  npx vault-cortex@latest member get-secret <name> --dir '/home/me/vault-cortex'\n" +
         "To give them a new one:\n" +
         "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
@@ -47,11 +45,10 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "María García",
         targetDir: "C:\\Users\\me\\vault-cortex",
-        clipboardFound: true,
         platform: "win32",
       }),
     ).toBe(
-      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To copy it:\n' +
+      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To see it:\n' +
         '  npx vault-cortex@latest member get-secret "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
         "To give them a new one:\n" +
         '  npx vault-cortex@latest member remove "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
@@ -61,11 +58,10 @@ describe("describeMemberAlreadyListed", () => {
       describeMemberAlreadyListed({
         shownName: "O'Brien",
         targetDir: "C:\\Users\\me\\vault-cortex",
-        clipboardFound: true,
         platform: "win32",
       }),
     ).toBe(
-      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To copy it:\n` +
+      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To see it:\n` +
         `  npx vault-cortex@latest member get-secret "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
         "To give them a new one:\n" +
         `  npx vault-cortex@latest member remove "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
@@ -138,15 +134,12 @@ describe("describeAdditionNotReady", () => {
         cause: { kind: "docker-unavailable", daemonStatus },
         shownName: "alex",
         targetDir: "/srv/vault-cortex",
-        secretShown: false,
-        clipboardFound: true,
       }),
     ).toBe(
-      `alex is saved. Nothing copied: ${status}.\n` +
+      `alex is saved, but ${status}.\n` +
         "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d):\n" +
         "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-        "Then copy alex's secret:\n" +
-        "  npx vault-cortex@latest member get-secret 'alex' --dir '/srv/vault-cortex'",
+        "alex can sign in after that.",
     )
   })
 })

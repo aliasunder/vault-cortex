@@ -1,4 +1,3 @@
-import type { Clipboard } from "../adapters/clipboard.js"
 import type { DockerRunner } from "../adapters/docker.js"
 import type { Prompts } from "../adapters/prompts.js"
 import {
@@ -8,7 +7,6 @@ import {
   describeComposeInstallRefusal,
   vaultCortexCommand,
 } from "../rules/messages.js"
-import { authTokenHandOver } from "../steps/auth-token-hand-over.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   requireInitializedDir,
@@ -16,7 +14,6 @@ import {
   type InitializedDir,
 } from "../steps/deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "../steps/install-manager.js"
-import type { AutoCopyFlags, SecretCopyDeps } from "../steps/secret-copy.js"
 
 export type DownFlags = {
   dir?: string
@@ -32,8 +29,6 @@ export type RecreateFlags = {
   dir?: string
 }
 
-export type StartFlags = RecreateFlags & AutoCopyFlags
-
 export type DownDeps = {
   prompts: Prompts
   docker: DockerRunner
@@ -48,10 +43,7 @@ export type RecreateDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
-  clipboard: Clipboard
 }
-
-export type StartDeps = RecreateDeps & SecretCopyDeps
 
 /** The answers down and logs act on; the others end the command. */
 type StoppableManager = Exclude<
@@ -176,37 +168,45 @@ export const runLogs = async (flags: LogsFlags, deps: LogsDeps): Promise<number>
 }
 
 /**
- * Starts the server from the saved .env — the command name users reach for
- * when nothing is running yet (after `down`, or an init that skipped the
- * start offer). Same cycle as restart: if a container is already running it
- * is safely replaced, and `docker run` pulls the image when it's missing.
- * An install's first start copies the auth token, because an app is connected next.
+ * Shared start/restart cycle: re-create the container from the .env on disk
+ * and verify health. One implementation, two command names: they differ only
+ * in their labels, phrased for the intent each name serves.
  */
-export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<number> => {
+const runRecreateFromEnv = async (
+  flags: RecreateFlags,
+  deps: RecreateDeps,
+  variant: { command: "start" | "restart"; successLog: string; outroMessage: string },
+): Promise<number> => {
   const { prompts } = deps
+  const { command, successLog, outroMessage } = variant
 
-  prompts.intro("vault-cortex start")
+  prompts.intro(`vault-cortex ${command}`)
 
   const deployment = resolveDeployment(flags.dir, prompts)
 
   if (!deployment) return 1
-  const { targetDir } = deployment
-  const obstacle = authTokenHandOver.findStartObstacle(deployment, deps)
 
   return containerStart.recreate(
     {
       deployment,
-      completionWhenRunning: {
-        log: "Started with the settings from .env.",
-        outro: "Start complete.",
-      },
-      handOverAuthToken: async () => {
-        if (obstacle) authTokenHandOver.print({ handOver: obstacle, targetDir }, prompts)
-        else await authTokenHandOver.copyAfterStart({ targetDir, flags }, deps)
-      },
+      completionWhenRunning: { log: successLog, outro: outroMessage },
     },
     deps,
   )
+}
+
+/**
+ * Starts the server from the saved .env — the command name users reach for
+ * when nothing is running yet (after `down`, or an init that skipped the
+ * start offer). Same cycle as restart: if a container is already running it
+ * is safely replaced, and `docker run` pulls the image when it's missing.
+ */
+export const runStart = async (flags: RecreateFlags, deps: RecreateDeps): Promise<number> => {
+  return runRecreateFromEnv(flags, deps, {
+    command: "start",
+    successLog: "Started with the settings from .env.",
+    outroMessage: "Start complete.",
+  })
 }
 
 /**
@@ -216,22 +216,9 @@ export const runStart = async (flags: StartFlags, deps: StartDeps): Promise<numb
  * you already have (`docker run` still pulls when none exists locally).
  */
 export const runRestart = async (flags: RecreateFlags, deps: RecreateDeps): Promise<number> => {
-  const { prompts } = deps
-
-  prompts.intro("vault-cortex restart")
-
-  const deployment = resolveDeployment(flags.dir, prompts)
-
-  if (!deployment) return 1
-
-  return containerStart.recreate(
-    {
-      deployment,
-      completionWhenRunning: {
-        log: "Applied the current .env settings.",
-        outro: "Restart complete.",
-      },
-    },
-    deps,
-  )
+  return runRecreateFromEnv(flags, deps, {
+    command: "restart",
+    successLog: "Applied the current .env settings.",
+    outroMessage: "Restart complete.",
+  })
 }

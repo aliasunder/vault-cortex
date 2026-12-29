@@ -12,21 +12,13 @@ import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 
-import { runGetSyncToken, type GetSyncTokenFlags } from "../get-sync-token.js"
-import type { Clipboard } from "../../adapters/clipboard.js"
+import { runGetSyncToken } from "../get-sync-token.js"
 import {
   allOutput,
-  createRecordingClipboard,
   createScriptedPrompts,
-  failingClipboard,
-  fetchApiError,
-  fetchNever,
-  fetchSigninSuccess,
-  noClipboard,
   noEnvFoundMessage,
-  showNeedsTerminal,
-  terminalWithoutClipboard,
-  type ScriptedAnswer,
+  fetchApiError,
+  fetchSigninSuccess,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp target dir and registers its removal at creation time, so
@@ -39,198 +31,82 @@ const makeTempTargetDir = (): string => {
   return targetDir
 }
 
-describe("runGetSyncToken without --dir", () => {
-  const SIGN_IN_ANSWERS: ScriptedAnswer[] = ["user@example.com", "password"]
-  const QUESTION = "No clipboard here. Show your Sync token on this screen?"
-  const DECLINED =
-    "Nothing copied or shown. To see your Sync token, run this in your own terminal:\n" +
-    "  npx vault-cortex@latest get-sync-token --show"
-
-  /** Runs the command on a terminal with a working clipboard and a sign-in that gives "my-sync-token". */
-  const runWithoutDir = async (
-    params: {
-      answers?: ScriptedAnswer[]
-      flags?: GetSyncTokenFlags
-      clipboard?: Clipboard
-      outputIsTerminal?: boolean
-      fetchFn?: typeof fetch
-    } = {},
-  ) => {
-    const { answers = SIGN_IN_ANSWERS, flags = {}, outputIsTerminal = true } = params
-    const scripted = createScriptedPrompts(answers)
-    const recording = createRecordingClipboard()
-    const exitCode = await runGetSyncToken(flags, {
-      prompts: scripted.prompts,
-      fetchFn: params.fetchFn ?? fetchSigninSuccess("my-sync-token"),
-      clipboard: params.clipboard ?? recording.clipboard,
-      outputIsTerminal,
-    })
-    return {
-      exitCode,
-      scripted,
-      output: allOutput(scripted),
-      copiedTexts: recording.copiedTexts,
-    }
-  }
-
-  it.each([
-    { label: "at a terminal", outputIsTerminal: true },
-    { label: "with redirected output", outputIsTerminal: false },
-  ])(
-    "copies the token, saying that nothing saves it, without showing it $label",
-    async (runCase) => {
-      const result = await runWithoutDir({ outputIsTerminal: runCase.outputIsTerminal })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.copiedTexts).toEqual(["my-sync-token"])
-      expect(result.scripted.successes).toEqual([
-        "Your Sync token is on your clipboard. It isn't saved anywhere.\nPaste it before you copy anything else.",
-      ])
-      expect(result.scripted.outros).toEqual(["Done."])
-      expect(result.output).not.toContain("my-sync-token")
-    },
-  )
-
-  it("shows the token with --show, and copies nothing", async () => {
-    const result = await runWithoutDir({ flags: { show: true } })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.copiedTexts).toEqual([])
-    expect(result.scripted.prints).toEqual(["Nothing copied. Your Sync token:\n  my-sync-token"])
-  })
-
-  it("asks before the sign-in when no clipboard program is found, and shows the token after a yes", async () => {
-    const result = await runWithoutDir({
-      clipboard: noClipboard,
-      answers: [true, ...SIGN_IN_ANSWERS],
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.scripted.confirmCalls).toEqual([{ message: QUESTION, initialValue: false }])
-    expect(result.scripted.prints).toEqual(["Nothing copied. Your Sync token:\n  my-sync-token"])
-  })
-
-  it("asks for no password after a no", async () => {
-    const result = await runWithoutDir({
-      clipboard: noClipboard,
-      answers: [false],
-      fetchFn: fetchNever,
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.asked).toEqual([QUESTION])
-    expect(result.scripted.errors).toEqual([DECLINED])
-  })
-
-  it("asks after the sign-in when the clipboard takes nothing, so the token isn't lost", async () => {
-    const result = await runWithoutDir({
-      clipboard: failingClipboard,
-      answers: [...SIGN_IN_ANSWERS, true],
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.scripted.asked.at(-1)).toBe(QUESTION)
-    expect(result.scripted.prints).toEqual(["Nothing copied. Your Sync token:\n  my-sync-token"])
-  })
-
-  it("shows no token when the clipboard takes nothing and the answer is no", async () => {
-    const result = await runWithoutDir({
-      clipboard: failingClipboard,
-      answers: [...SIGN_IN_ANSWERS, false],
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.errors).toEqual([DECLINED])
-    expect(result.output).not.toContain("my-sync-token")
-  })
-
-  it("shows no token when the copy fails with redirected output, where nobody can answer", async () => {
-    const result = await runWithoutDir({ clipboard: failingClipboard, outputIsTerminal: false })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.confirmCalls).toEqual([])
-    expect(result.scripted.errors).toEqual([
-      "Nothing copied: no clipboard here. To see your Sync token, run this in your own terminal:\n" +
-        "  npx vault-cortex@latest get-sync-token --show",
-    ])
-    expect(result.output).not.toContain("my-sync-token")
-  })
-
-  it("asks nothing with redirected output and no clipboard, and names --show", async () => {
-    const result = await runWithoutDir({
-      clipboard: noClipboard,
-      outputIsTerminal: false,
-      answers: [],
-      fetchFn: fetchNever,
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.asked).toEqual([])
-    expect(result.scripted.errors).toEqual([
-      "Nothing copied: no clipboard here. To see your Sync token, run this in your own terminal:\n" +
-        "  npx vault-cortex@latest get-sync-token --show",
-    ])
-  })
-
-  it("refuses --show with redirected output before the sign-in", async () => {
-    const result = await runWithoutDir({
-      flags: { show: true },
-      outputIsTerminal: false,
-      answers: [],
-      fetchFn: fetchNever,
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.errors).toEqual([showNeedsTerminal])
-    expect(result.scripted.asked).toEqual([])
-  })
-
-  it("exits 1 when token capture fails", async () => {
-    const result = await runWithoutDir({ fetchFn: fetchApiError("Invalid email or password") })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.scripted.errors).toEqual(["Could not capture the Sync token."])
-    expect(result.copiedTexts).toEqual([])
-  })
-})
-
-describe("runGetSyncToken with --dir", () => {
-  it("refuses --show, because the token is saved without being shown", async () => {
-    const targetDir = makeTempTargetDir()
-    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=\n")
-    const scripted = createScriptedPrompts()
+describe("runGetSyncToken subcommand", () => {
+  it("shows a person the token when --dir is not set", async () => {
+    const scripted = createScriptedPrompts(["user@example.com", "password"])
 
     const exitCode = await runGetSyncToken(
-      { dir: targetDir, show: true },
-      { prompts: scripted.prompts, fetchFn: fetchNever, ...terminalWithoutClipboard },
+      {},
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchSigninSuccess("my-sync-token"),
+        hiddenSecretReason: undefined,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([])
+    expect(scripted.prints).toEqual(["Your Sync token (OBSIDIAN_AUTH_TOKEN):\n  my-sync-token"])
+  })
+
+  it("refuses an agent before the sign-in, because the token is saved nowhere, and gives both ways to get it", async () => {
+    const scripted = createScriptedPrompts(["user@example.com", "password"])
+
+    const exitCode = await runGetSyncToken(
+      {},
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchSigninSuccess("my-sync-token"),
+        hiddenSecretReason: { kind: "agent", variable: "GEMINI_CLI" },
+      },
     )
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      "--dir saves the token without showing it, so it can't be used with --show.",
+      "The Sync token isn't shown here, because an AI agent ran this command (GEMINI_CLI is set).\n" +
+        "A person can run this in a terminal window:\n" +
+        "  npx vault-cortex@latest get-sync-token\n" +
+        "To save the token in a .env without showing it, add --dir with that file's folder.",
     ])
     expect(scripted.asked).toEqual([])
+    expect(scripted.prints).toEqual([])
   })
 
-  it("copies nothing and shows no token, because .env holds it", async () => {
+  it("saves the token with --dir for an agent too, without showing it", async () => {
     const targetDir = makeTempTargetDir()
     writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=\n")
     const scripted = createScriptedPrompts(["user@example.com", "password"])
-    const { clipboard, copiedTexts } = createRecordingClipboard()
 
     const exitCode = await runGetSyncToken(
       { dir: targetDir },
       {
         prompts: scripted.prompts,
-        fetchFn: fetchSigninSuccess("new-sync-token"),
-        clipboard,
-        outputIsTerminal: true,
+        fetchFn: fetchSigninSuccess("my-sync-token"),
+        hiddenSecretReason: { kind: "agent", variable: "GEMINI_CLI" },
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual([])
-    expect(allOutput(scripted)).not.toContain("new-sync-token")
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(
+      "MCP_AUTH_TOKEN=abc\nOBSIDIAN_AUTH_TOKEN=my-sync-token\n",
+    )
+    expect(allOutput(scripted)).not.toContain("my-sync-token")
+  })
+
+  it("exits 1 when token capture fails", async () => {
+    const scripted = createScriptedPrompts(["user@example.com", "wrong-password"])
+
+    const exitCode = await runGetSyncToken(
+      {},
+      {
+        prompts: scripted.prompts,
+        fetchFn: fetchApiError("Invalid email or password"),
+        hiddenSecretReason: undefined,
+      },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual(["Could not capture the Sync token."])
   })
 
   it("writes the token to the .env of a relative --dir and prints its absolute start command", async () => {
@@ -246,7 +122,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -271,7 +147,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -297,7 +173,7 @@ describe("runGetSyncToken with --dir", () => {
 
     const exitCode = await runGetSyncToken(
       { dir: targetDir },
-      { prompts: scripted.prompts, fetchFn: deleteEnvThenSignIn, ...terminalWithoutClipboard },
+      { prompts: scripted.prompts, fetchFn: deleteEnvThenSignIn, hiddenSecretReason: undefined },
     )
 
     expect(exitCode).toBe(1)
@@ -315,7 +191,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -340,7 +216,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -364,7 +240,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -386,7 +262,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -406,7 +282,7 @@ describe("runGetSyncToken with --dir", () => {
       {
         prompts: scripted.prompts,
         fetchFn: fetchSigninSuccess("new-sync-token"),
-        ...terminalWithoutClipboard,
+        hiddenSecretReason: undefined,
       },
     )
 

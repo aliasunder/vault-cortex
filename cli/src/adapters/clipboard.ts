@@ -5,11 +5,6 @@ import { accessSync, constants, statSync } from "node:fs"
 import { delimiter, isAbsolute, join, win32 } from "node:path"
 
 export type Clipboard = {
-  /**
-   * Whether this computer has a clipboard program the CLI can try. A program
-   * that is found can still fail, for example inside an agent's sandbox.
-   */
-  hasProgram: () => boolean
   /** Puts the text on the clipboard. False when no program took it. */
   write: (text: string) => boolean
 }
@@ -108,7 +103,6 @@ export const createClipboard = (
 ): Clipboard => {
   const { platform = process.platform, env = process.env } = params
   return {
-    hasProgram: () => listPrograms(platform, env).length > 0,
     write: (text) => listPrograms(platform, env).some((program) => copyWith(program, text)),
   }
 }

@@ -1,41 +1,43 @@
-import { readEnvAuthToken } from "../rules/env-values.js"
+import type { Clipboard } from "../adapters/clipboard.js"
+import type { Prompts } from "../adapters/prompts.js"
+import { readEnvAuthToken, readEnvPublicUrl, validatePublicUrl } from "../rules/env-values.js"
+import { describeEnvFix, describeValue, mcpUrlFor, vaultCortexCommand } from "../rules/messages.js"
 import {
-  AUTH_TOKEN_LABEL,
-  describeAuthTokenHandOver,
-  describeEnvFix,
-  describeSecretCopied,
-  describeShownSecret,
-  SHOW_NEEDS_TERMINAL,
-} from "../rules/messages.js"
+  describeCopyFailed,
+  describeHiddenSecret,
+  type HiddenSecretReason,
+} from "../rules/secret-visibility.js"
 import { requireInitializedDir } from "../steps/deployment.js"
-import { secretCopy, type SecretCopyDeps } from "../steps/secret-copy.js"
 
 export type GetAuthTokenFlags = {
   dir?: string
-  /** Prints the token in place of copying it. */
-  show?: boolean
+  /** Puts the token on the clipboard in place of showing it. */
+  copy?: boolean
+}
+
+export type GetAuthTokenDeps = {
+  prompts: Prompts
+  clipboard: Clipboard
+  /** Why this run may not show a secret, or undefined when it may. */
+  hiddenSecretReason: HiddenSecretReason | undefined
 }
 
 /**
- * Copies MCP_AUTH_TOKEN from an install's .env to the clipboard, or prints it
- * with --show. Without the flag it prints the token only after a yes, so an AI
- * agent can run it for the user. It needs no Docker and changes no file.
+ * Shows the server's address and its MCP_AUTH_TOKEN, or copies the token with
+ * --copy, which an AI agent can run for the user. It needs no Docker and
+ * changes no file.
  */
 export const runGetAuthToken = async (
   flags: GetAuthTokenFlags,
-  deps: SecretCopyDeps,
+  deps: GetAuthTokenDeps,
 ): Promise<number> => {
-  const { prompts, outputIsTerminal } = deps
+  const { prompts, clipboard, hiddenSecretReason } = deps
 
   prompts.intro("vault-cortex get-auth-token")
-  if (flags.show && !outputIsTerminal) {
-    prompts.error(SHOW_NEEDS_TERMINAL)
-    return 1
-  }
   const initialized = requireInitializedDir(flags.dir, prompts)
 
   if (!initialized) return 1
-  const { targetDir, envValues } = initialized
+  const { targetDir, envValues, mode } = initialized
   const authToken = readEnvAuthToken(envValues)
 
   if (!authToken) {
@@ -43,21 +45,35 @@ export const runGetAuthToken = async (
     prompts.error(describeEnvFix({ problem, targetDir }))
     return 1
   }
-  const secretLabel = AUTH_TOKEN_LABEL
-  const outcome = flags.show
-    ? "to-show"
-    : await secretCopy.copyOrOffer({ secret: authToken, secretLabel }, deps)
+  const showCommand = vaultCortexCommand("get-auth-token", targetDir)
 
-  if (outcome === "to-show") {
-    prompts.print(describeShownSecret({ secretLabel, secret: authToken }))
+  if (flags.copy) {
+    if (!clipboard.write(authToken)) {
+      prompts.error(describeCopyFailed(showCommand))
+      return 1
+    }
+    prompts.log("Auth token copied. Paste it on the page that asks for it.")
     prompts.outro("Done.")
     return 0
   }
-  if (outcome !== "copied") {
-    prompts.error(describeAuthTokenHandOver({ handOver: outcome, targetDir }))
+  if (hiddenSecretReason) {
+    prompts.error(
+      describeHiddenSecret({
+        secretName: "The auth token",
+        targetDir,
+        reason: hiddenSecretReason,
+        showCommand,
+      }),
+    )
     return 1
   }
-  prompts.success(describeSecretCopied(secretLabel))
+  const publicUrl = readEnvPublicUrl(envValues)
+  const hasAddress = publicUrl && validatePublicUrl(publicUrl).kind !== "error"
+  const addressLines = hasAddress
+    ? `${describeValue("Address", mcpUrlFor({ mode, publicUrl }))}\n`
+    : ""
+  // print, not log: log puts clack's "│" border before each line, which a copied token would carry.
+  prompts.print(`${addressLines}${describeValue("Auth token", authToken)}`)
   prompts.outro("Done.")
   return 0
 }

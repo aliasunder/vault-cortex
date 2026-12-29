@@ -11,21 +11,18 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
-import { runInit, type InitFlags } from "../init.js"
-import type { Clipboard } from "../../adapters/clipboard.js"
+import { runInit } from "../init.js"
 import {
   type DockerRunner,
   type InstallContainer,
   type InstallFolder,
 } from "../../adapters/docker.js"
-import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
+import { parseEnvValues, readEnvAuthToken, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
   allOutput,
-  authTokenTexts,
   COMPOSE_MANAGEMENT_LEAD,
   cliContainer,
-  createRecordingClipboard,
   createRecordingDocker,
   mountedVaultPath,
   createScriptedPrompts,
@@ -33,20 +30,14 @@ import {
   dockerDown,
   dockerNotInstalled,
   dockerReadyEmptyHost,
-  failingClipboard,
   fetchNever,
   fetchOk,
   jsonResponse,
   LOCAL_GUIDE_LINE,
   NO_RUNTIME_GUIDANCE,
-  noClipboard,
   notRunningGuidance,
   OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
-  showNeedsTerminal,
-  showAuthTokenQuestion,
-  terminalWithClipboard,
-  terminalWithoutClipboard,
   type ScriptedAnswer,
 } from "../../__tests__/command-stubs.js"
 
@@ -61,6 +52,13 @@ const makeTempDir = (prefix: string): string => {
     rmSync(tempDir, { recursive: true, force: true })
   })
   return tempDir
+}
+
+const readSavedToken = (targetDir: string): string => {
+  const token = readEnvAuthToken(parseEnvValues(readFileSync(join(targetDir, ".env"), "utf8")))
+
+  if (!token) throw new Error("no MCP_AUTH_TOKEN in .env")
+  return token
 }
 
 const makeVault = (): string => {
@@ -139,9 +137,9 @@ describe("runInit flag validation", () => {
 
     const exitCode = await runInit(flags, {
       prompts: scripted.prompts,
-      ...terminalWithoutClipboard,
       docker: dockerDown,
       fetchFn: fetchNever,
+      hiddenSecretReason: undefined,
     })
 
     expect(exitCode).toBe(1)
@@ -159,9 +157,9 @@ describe("runInit --yes (non-interactive local)", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -171,9 +169,6 @@ describe("runInit --yes (non-interactive local)", () => {
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=[0-9a-f]{64}$/m)
     expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
-    expect(scripted.prints[0]).toContain(
-      "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, upload links, read-only mode, semantic\nsearch, port, timezone):",
-    )
   })
 
   it("exits 1 when --vault-path does not exist", async () => {
@@ -187,9 +182,9 @@ describe("runInit --yes (non-interactive local)", () => {
       },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -210,9 +205,9 @@ describe("runInit --yes (non-interactive local)", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -234,9 +229,9 @@ describe("runInit .env write report", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -244,7 +239,6 @@ describe("runInit .env write report", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -259,9 +253,9 @@ describe("runInit .env write report", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -289,9 +283,9 @@ describe("runInit .env write report", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -300,7 +294,6 @@ describe("runInit .env write report", () => {
       `Found an existing deployment in ${targetDir}.`,
       `${targetDir}/.env — overwritten`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 })
@@ -327,10 +320,10 @@ describe("runInit pasted vault paths", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "linux",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -362,10 +355,10 @@ describe("runInit pasted vault paths", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -386,10 +379,10 @@ describe("runInit pasted vault paths", () => {
       { yes: true, vaultPath: `"${vaultDir}"`, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "win32",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -414,10 +407,10 @@ describe("runInit pasted vault paths", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "win32",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -436,10 +429,10 @@ describe("runInit pasted vault paths", () => {
       { yes: true, vaultPath: draggedPath, dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "win32",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -460,10 +453,10 @@ describe("runInit WINDOWS_MODE", () => {
       { yes: true, vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "win32",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -473,7 +466,6 @@ describe("runInit WINDOWS_MODE", () => {
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
       WINDOWS_MODE_LOG,
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -485,10 +477,10 @@ describe("runInit WINDOWS_MODE", () => {
       { yes: true, vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "linux",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -497,7 +489,6 @@ describe("runInit WINDOWS_MODE", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -520,10 +511,10 @@ describe("runInit WINDOWS_MODE", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
         platform: "win32",
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -533,48 +524,13 @@ describe("runInit WINDOWS_MODE", () => {
     expect(scripted.logs).toEqual([
       `Found an existing deployment in ${targetDir}.`,
       `${targetDir}/.env — kept existing file (new content NOT written)`,
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 })
 
-describe("local connect message client routing", () => {
-  it("routes Claude Code to claude mcp add and Claude Desktop to the mcp-remote bridge", async () => {
-    const vaultDir = makeVault()
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([])
-
-    const exitCode = await runInit(
-      { yes: true, vaultPath: vaultDir, dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
-        docker: dockerDown,
-        fetchFn: fetchNever,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    const connectMessage = scripted.prints[0]
-    expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
-    )
-    expect(connectMessage).toContain('"mcp-remote", "http://localhost:8000/mcp"')
-    expect(connectMessage).toContain("only accepts https URLs")
-    // Claude Desktop must not be grouped with the add-as-remote-server flow —
-    // its connector dialog rejects http URLs.
-    expect(connectMessage).not.toContain("OAuth clients (Claude Desktop")
-  })
-})
-
-describe("what init does with the auth token when it starts no server", () => {
-  const localAnswers = (vaultDir: string, targetDir: string) => [
-    "local",
-    vaultDir,
-    targetDir,
-    [], // no optional settings
-  ]
-  const remoteAnswers = [
+describe("what init shows of the auth token", () => {
+  const LOCAL_ANSWERS: ReadonlyArray<ScriptedAnswer> = [[]] // no optional settings
+  const REMOTE_ANSWERS: ReadonlyArray<ScriptedAnswer> = [
     "https://vault.example.com",
     false, // don't generate the Sync token now
     "MyVault",
@@ -582,507 +538,149 @@ describe("what init does with the auth token when it starts no server", () => {
     [], // no optional settings
   ]
 
-  /** Runs init into a fresh folder and returns the token it saved, with everything it printed. */
-  const initAndReadToken = async (params: {
-    answers: ScriptedAnswer[]
-    flags: InitFlags
-    targetDir: string
-    clipboard: Clipboard
-    outputIsTerminal: boolean
-  }) => {
-    const { answers, flags, targetDir, clipboard, outputIsTerminal } = params
-    const scripted = createScriptedPrompts(answers)
-    const exitCode = await runInit(flags, {
-      prompts: scripted.prompts,
-      docker: dockerDown,
-      fetchFn: fetchNever,
-      clipboard,
-      outputIsTerminal,
-    })
-    const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
-
-    if (!token) throw new Error("init saved no token")
-    const { prints, logs } = scripted
-    return { exitCode, token, output: allOutput(scripted), prints, lastLog: logs.at(-1) }
-  }
-
-  it.each([
-    { label: "a local install at a terminal", mode: "local", outputIsTerminal: true },
-    { label: "a remote install at a terminal", mode: "remote", outputIsTerminal: true },
-    { label: "a local install with redirected output", mode: "local", outputIsTerminal: false },
-    { label: "a remote install with redirected output", mode: "remote", outputIsTerminal: false },
-  ])("copies and shows nothing, and says how to start the server: $label", async (initCase) => {
-    const { mode, outputIsTerminal } = initCase
+  it("shows a person the token of a local install where the page asks for it, alone on its line", async () => {
     const targetDir = makeTargetDir()
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-
-    const { exitCode, token, output, prints, lastLog } = await initAndReadToken({
-      answers: mode === "local" ? localAnswers(makeVault(), targetDir) : remoteAnswers,
-      flags: mode === "local" ? {} : { mode, dir: targetDir },
-      targetDir,
-      clipboard,
-      outputIsTerminal,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(copiedTexts).toEqual([])
-    expect(lastLog).toBe(authTokenTexts(targetDir).notStarted)
-    expect(prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-      ),
-    ])
-    expect(output).not.toContain(token)
-  })
-
-  it.each([
-    { label: "a local install", mode: "local" },
-    { label: "a remote install", mode: "remote" },
-  ])(
-    "puts get-auth-token in Claude Code's steps only when a clipboard program is found: $label",
-    async ({ mode }) => {
-      /** Runs init with this clipboard, and returns the connect message with the folder it names. */
-      const initWith = async (clipboard: Clipboard) => {
-        const targetDir = makeTargetDir()
-        const { prints } = await initAndReadToken({
-          answers: mode === "local" ? localAnswers(makeVault(), targetDir) : remoteAnswers,
-          flags: mode === "local" ? {} : { mode, dir: targetDir },
-          targetDir,
-          clipboard,
-          outputIsTerminal: true,
-        })
-        return { targetDir, prints }
-      }
-
-      const found = await initWith(createRecordingClipboard().clipboard)
-      const notFound = await initWith(noClipboard)
-
-      expect(found.prints).toEqual([
-        expect.stringContaining(
-          `     npx -y vault-cortex@latest get-auth-token --dir '${found.targetDir}'\n     claude mcp login vault-cortex\n`,
-        ),
-      ])
-      expect(notFound.prints).toEqual([
-        expect.stringContaining("  2. claude mcp login vault-cortex\n"),
-      ])
-    },
-  )
-
-  it("shows no token at a terminal without a clipboard, where get-auth-token --show does", async () => {
-    const targetDir = makeTargetDir()
-
-    const { exitCode, token, output, lastLog } = await initAndReadToken({
-      answers: localAnswers(makeVault(), targetDir),
-      flags: {},
-      targetDir,
-      ...terminalWithoutClipboard,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(lastLog).toBe(authTokenTexts(targetDir).notStarted)
-    expect(output).not.toContain(token)
-  })
-
-  it("shows no token with --yes at a terminal, which an agent can run", async () => {
-    const targetDir = makeTargetDir()
-
-    const { exitCode, token, output, lastLog } = await initAndReadToken({
-      answers: [],
-      flags: { yes: true, vaultPath: makeVault(), dir: targetDir },
-      targetDir,
-      ...terminalWithoutClipboard,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(lastLog).toBe(authTokenTexts(targetDir).notStarted)
-    expect(output).not.toContain(token)
-  })
-
-  it.each([
-    { label: "a local install", mode: "local", yes: false },
-    { label: "a remote install", mode: "remote", yes: false },
-    { label: "a local install with --yes", mode: "local", yes: true },
-  ])("shows the saved token below the connect message with --show: $label", async (showCase) => {
-    const { mode, yes } = showCase
-    const targetDir = makeTargetDir()
-    const vaultPath = makeVault()
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-    const localQuestions: ScriptedAnswer[] = yes ? [] : [[]]
-
-    const { exitCode, token, prints } = await initAndReadToken({
-      answers: mode === "local" ? localQuestions : remoteAnswers,
-      flags:
-        mode === "local"
-          ? { mode, vaultPath, dir: targetDir, yes, show: true }
-          : { mode, dir: targetDir, show: true },
-      targetDir,
-      clipboard,
-      outputIsTerminal: true,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(prints).toEqual([
-      expect.stringContaining("Connect your MCP client:"),
-      `Nothing copied. Your auth token:\n  ${token}`,
-    ])
-    expect(prints[0]).not.toContain(token)
-    expect(copiedTexts).toEqual([])
-  })
-
-  it("refuses --show before it asks or writes anything when the output is redirected", async () => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts()
+    const scripted = createScriptedPrompts([...LOCAL_ANSWERS])
 
     const exitCode = await runInit(
-      { mode: "local", vaultPath: makeVault(), dir: targetDir, show: true },
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
-        clipboard: noClipboard,
-        outputIsTerminal: false,
+        hiddenSecretReason: undefined,
       },
     )
-
-    expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([showNeedsTerminal])
-    expect(scripted.asked).toEqual([])
-    expect(existsSync(join(targetDir, ".env"))).toBe(false)
-  })
-})
-
-describe("the copy of the auth token when init has started the server", () => {
-  /** Answers local init's questions with the defaults, up to the start offer. */
-  const startOfferAnswers = (startNow: boolean): ScriptedAnswer[] => [[], startNow]
-
-  /** Runs local init into a fresh folder with a running Docker, and returns what was copied and printed. */
-  const initWithDocker = async (params: {
-    startNow: boolean
-    flags?: InitFlags
-    outputIsTerminal?: boolean
-    fetchFn?: typeof fetch
-  }) => {
-    const { startNow, flags = {}, outputIsTerminal = true, fetchFn = fetchOk } = params
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(startOfferAnswers(startNow))
-    const printSpy = vi.spyOn(scripted.prompts, "print")
-    const successSpy = vi.spyOn(scripted.prompts, "success")
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-    const exitCode = await runInit(
-      { mode: "local", vaultPath: makeVault(), dir: targetDir, ...flags },
-      {
-        prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal,
-        docker: dockerReadyEmptyHost,
-        fetchFn,
-      },
-    )
-    return { exitCode, targetDir, copiedTexts, scripted, printSpy, successSpy }
-  }
-
-  /** Answers remote init's questions with no Sync token, then starts the server. */
-  const remoteStartAnswers: ScriptedAnswer[] = [
-    "https://vault.example.com", // public URL
-    false, // don't generate the token now
-    "MyVault", // vault name
-    false, // no end-to-end encryption
-    [], // no optional settings
-    true, // start the server now
-  ]
-
-  it("copies the saved token and says so below the connect message", async () => {
-    const { exitCode, targetDir, copiedTexts, scripted, printSpy, successSpy } =
-      await initWithDocker({ startNow: true })
 
     expect(exitCode).toBe(0)
-    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
-    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
-    expect(copiedTexts).toEqual([savedToken])
-    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
     expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-      ),
+      "Start the server:\n" +
+        `  npx vault-cortex@latest start --dir '${targetDir}'\n\n` +
+        "For Claude Desktop, claude.ai or a phone, follow the guide:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client\n\n" +
+        "For any other app:\n" +
+        "  1. Add this address in the app's MCP settings:\n" +
+        "       http://localhost:8000/mcp\n" +
+        "  2. A page opens in your browser. Paste your auth token there:\n" +
+        `       ${readSavedToken(targetDir)}\n\n` +
+        "With Claude Code, do step 1 with:\n" +
+        "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
+        "Then open the page with:\n" +
+        "  claude mcp login vault-cortex\n\n" +
+        "To see the address and token again:\n" +
+        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n\n` +
+        "To change settings:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
     ])
-    expect(scripted.prints[0]).not.toContain(savedToken)
-    expect(successSpy).toHaveBeenCalledAfter(printSpy)
   })
 
-  it("copies a remote install's saved token once its server answers", async () => {
+  it("shows a person the token of a remote install, alone on its line", async () => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(remoteStartAnswers)
-    const { clipboard, copiedTexts } = createRecordingClipboard()
+    const scripted = createScriptedPrompts([...REMOTE_ANSWERS])
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchOk,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
-    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
-    expect(copiedTexts).toEqual([savedToken])
-    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
+    expect(scripted.prints.flatMap((message) => message.split("\n"))).toContain(
+      `       ${readSavedToken(targetDir)}`,
+    )
   })
 
-  it("shows the token of a running server with --show and leaves the clipboard alone", async () => {
-    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker({
-      startNow: true,
-      flags: { show: true },
-    })
-
-    expect(exitCode).toBe(0)
-    const savedToken = readActiveLines(targetDir, "MCP_AUTH_TOKEN")[0]?.split("=")[1]
-    expect(savedToken).toMatch(/^[0-9a-f]{64}$/)
-    expect(scripted.prints[1]).toBe(`Nothing copied. Your auth token:\n  ${savedToken}`)
-    expect(copiedTexts).toEqual([])
-    expect(scripted.successes).toEqual([])
-  })
-
-  it("copies the token of a kept .env, not the one this run generated", async () => {
-    const vaultDir = makeVault()
-    const targetDir = makeTargetDir()
-    mkdirSync(targetDir, { recursive: true })
-    writeFileSync(
-      join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
-    )
-    const scripted = createScriptedPrompts([
-      true, // re-run setup anyway
-      [], // no optional settings
-      false, // keep the existing file
-      true, // start the server now
-    ])
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-
-    const exitCode = await runInit(
-      { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchOk,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual(["existing"])
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-      ),
-    ])
-  })
-
-  it("copies the token of a kept .env that lists a member and has data already, unlike start", async () => {
-    const vaultDir = makeVault()
-    const targetDir = makeTargetDir()
-    const authToken = "f".repeat(64)
-    mkdirSync(targetDir, { recursive: true })
-    writeFileSync(
-      join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=${authToken}\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n` +
-        `MEMBER_SECRETS=alex:${"a".repeat(64)}\n`,
-    )
-    const scripted = createScriptedPrompts([
-      true, // re-run setup anyway
-      [], // no optional settings
-      false, // keep the existing file
-      true, // start the server now
-    ])
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-
-    const exitCode = await runInit(
-      { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
-        docker: { ...dockerReadyEmptyHost, listVolumeNames: () => ["vault-cortex_mcp_data"] },
-        fetchFn: fetchOk,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual([authToken])
-    expect(scripted.successes).toEqual([authTokenTexts(targetDir).copied])
-  })
+  const agentReason = { kind: "agent", variable: "CLAUDECODE" } as const
+  const agentText =
+    "because an AI agent ran this command (CLAUDECODE is set). Opening that file would put it in the agent's chat."
 
   it.each([
-    { label: "when the start is declined", startNow: false, says: "notStarted" as const },
     {
-      label: "with --no-clipboard",
-      startNow: true,
-      flags: { clipboard: false },
-      says: "notCopied" as const,
+      label: "--yes at a person's terminal",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: undefined,
+      reasonText: "because init ran with --yes.",
     },
     {
-      label: "when the output is not a terminal",
-      startNow: true,
-      outputIsTerminal: false,
-      says: "notATerminal" as const,
+      // Naming --yes would tell the agent to run init again without it.
+      label: "--yes from an agent, which the text names before --yes",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: agentReason,
+      reasonText: agentText,
     },
-  ])("leaves the clipboard alone $label, and says so last", async (initCase) => {
-    const { exitCode, targetDir, copiedTexts, scripted } = await initWithDocker(initCase)
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual([])
-    expect(scripted.successes).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir)[initCase.says])
-  })
-
-  it.each([
-    { label: "no clipboard program is found", clipboard: noClipboard },
-    { label: "the clipboard takes nothing", clipboard: failingClipboard },
-  ])("asks when $label, and shows the saved token after a yes", async ({ clipboard }) => {
+    {
+      label: "--yes in a script",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: { kind: "not-a-terminal" } as const,
+      reasonText: "because init ran with --yes.",
+    },
+    {
+      label: "a local setup that an agent answers",
+      flags: { mode: "local" },
+      answers: LOCAL_ANSWERS,
+      hiddenSecretReason: agentReason,
+      reasonText: agentText,
+    },
+    {
+      label: "output that goes to a file",
+      flags: { mode: "local" },
+      answers: LOCAL_ANSWERS,
+      hiddenSecretReason: { kind: "not-a-terminal" } as const,
+      reasonText: "because the output doesn't go to a terminal window.",
+    },
+  ])("prints no token after $label", async (hiddenCase) => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([...startOfferAnswers(true), true])
+    const scripted = createScriptedPrompts([...hiddenCase.answers])
 
     const exitCode = await runInit(
-      { mode: "local", vaultPath: makeVault(), dir: targetDir },
+      { ...hiddenCase.flags, vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchOk,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: hiddenCase.hiddenSecretReason,
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.confirmCalls.at(-1)).toEqual({
-      message: showAuthTokenQuestion,
-      initialValue: false,
-    })
-    const token = /^MCP_AUTH_TOKEN=(.+)$/m.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    expect(scripted.prints).toEqual([
-      expect.stringContaining("Connect your MCP client:"),
-      `Nothing copied. Your auth token:\n  ${token}`,
-    ])
-    expect(scripted.outros).toEqual(["Done."])
-  })
-
-  it("shows no token after a no, and names get-auth-token --show", async () => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([...startOfferAnswers(true), false])
-
-    const exitCode = await runInit(
-      { mode: "local", vaultPath: makeVault(), dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        clipboard: noClipboard,
-        outputIsTerminal: true,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchOk,
-      },
+    expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
+    expect(scripted.prints[0]).toContain(
+      "  2. A page opens in your browser. It asks for the auth token.\n",
     )
-
-    expect(exitCode).toBe(0)
-    expect(scripted.successes).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).declined)
-    expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
-  })
-
-  it("copies nothing when the server does not answer", async () => {
-    const { exitCode, targetDir, copiedTexts, scripted } = await runOnFakeTimers(() => {
-      return initWithDocker({
-        startNow: true,
-        fetchFn: async () => {
-          throw new Error("connection refused")
-        },
-      })
-    })
-
-    expect(exitCode).toBe(0)
-    expect(scripted.spinnerMessages).toContain(
-      "stop: Server did not respond within 2 minutes — check: docker logs vault-cortex",
+    expect(scripted.prints[0]).toContain(
+      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${hiddenCase.reasonText}\n` +
+        "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
+        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n` +
+        "To copy it without showing it, add --copy.\n",
     )
-    expect(copiedTexts).toEqual([])
-    expect(scripted.successes).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
   })
 
-  it("names get-auth-token --show while a remote server without a clipboard waits at its sign-in page", async () => {
+  it("prints no token after a remote setup that an agent answers", async () => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(remoteStartAnswers)
+    const scripted = createScriptedPrompts([...REMOTE_ANSWERS])
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
-        docker: dockerReadyEmptyHost,
-        fetchFn: async () => Response.json({ ok: true, mode: "setup" }),
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: agentReason,
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
-  })
-
-  it("copies nothing when the new container keeps restarting, and still names get-auth-token", async () => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(startOfferAnswers(true))
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-
-    const exitCode = await runOnFakeTimers(() => {
-      return runInit(
-        { mode: "local", vaultPath: makeVault(), dir: targetDir },
-        {
-          prompts: scripted.prompts,
-          clipboard,
-          outputIsTerminal: true,
-          docker: {
-            ...dockerReadyEmptyHost,
-            containerState: async () => ({
-              running: false,
-              restartCount: 2,
-              startedAt: "2026-12-21T20:00:00Z",
-              finishedAt: "2026-12-21T20:00:05Z",
-            }),
-            earlierRunLogLines: async () => ["boot failed"],
-          },
-          fetchFn: fetchNever,
-        },
-      )
-    })
-
-    expect(exitCode).toBe(0)
-    expect(copiedTexts).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
-  })
-
-  it("copies nothing while a remote server waits at its Obsidian Sync sign-in page", async () => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts(remoteStartAnswers)
-    const { clipboard, copiedTexts } = createRecordingClipboard()
-
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        clipboard,
-        outputIsTerminal: true,
-        docker: dockerReadyEmptyHost,
-        fetchFn: async () => Response.json({ ok: true, mode: "setup" }),
-      },
+    expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
+    expect(scripted.prints.join("\n")).toContain(
+      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${agentText}\n`,
     )
-
-    expect(exitCode).toBe(0)
-    expect(scripted.prints[0]).toContain("waiting at its Obsidian Sync sign-in page")
-    expect(copiedTexts).toEqual([])
-    expect(scripted.successes).toEqual([])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notCopied)
   })
 })
 
@@ -1101,9 +699,9 @@ describe("target directory tilde expansion", () => {
       { yes: true, vaultPath: vaultDir, dir: "~/vault-cortex" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1128,19 +726,14 @@ describe("remote connect message https routing", () => {
       { mode: "remote", dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    const connectMessage = scripted.prints.find((message) =>
-      message.includes("Connect your MCP client"),
-    )
-
-    if (!connectMessage) throw new Error("connect message was not printed")
-    return connectMessage
+    return scripted.prints.join("\n")
   }
 
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
@@ -1156,9 +749,9 @@ describe("remote connect message https routing", () => {
       { mode: "remote", dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1171,34 +764,31 @@ describe("remote connect message https routing", () => {
     })
   })
 
-  it("warns and offers claude mcp add when PUBLIC_URL is http", async () => {
+  it("says that other computers can't sign in when PUBLIC_URL is http", async () => {
     const connectMessage = await runRemoteInit("http://localhost:8000")
 
-    expect(connectMessage).toContain("only accept https URLs")
     expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
+      "Apps on other computers can't sign in over http. Set up HTTPS first:\n" +
+        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access\n\n" +
+        "For an app on this computer:\n" +
+        "  1. Add this address in the app's MCP settings:\n" +
+        "       http://localhost:8000/mcp\n",
     )
   })
 
-  it("omits the http warning when PUBLIC_URL is https", async () => {
-    const connectMessage = await runRemoteInit("https://vault.example.com")
+  it.each([
+    { label: "https", publicUrl: "https://vault.example.com" },
+    // PUBLIC_URL is stored as typed, and HTTPS:// is valid too.
+    { label: "an uppercase HTTPS", publicUrl: "HTTPS://vault.example.com" },
+  ])("gives every app the same steps when PUBLIC_URL is $label", async ({ publicUrl }) => {
+    const connectMessage = await runRemoteInit(publicUrl)
 
-    // The Claude Code walkthrough is shared by every variant, so the command
-    // is present; what https omits is the http-only "set up HTTPS" caveat.
-    expect(connectMessage).toContain("claude mcp add")
-    expect(connectMessage).not.toContain("only accept https URLs")
-    expect(connectMessage).not.toContain("set up HTTPS")
-    expect(connectMessage).toContain("Reachable over https")
-  })
-
-  it("routes an uppercase HTTPS:// scheme to the https guidance", async () => {
-    // PUBLIC_URL is stored as typed, so the https detection must be
-    // case-insensitive — HTTPS:// is valid and must not fall to http guidance.
-    const connectMessage = await runRemoteInit("HTTPS://vault.example.com")
-
-    expect(connectMessage).toContain("Reachable over https")
-    expect(connectMessage).not.toContain("only accept https URLs")
-    expect(connectMessage).not.toContain("set up HTTPS")
+    expect(connectMessage).toContain(
+      "Connect an app:\n" +
+        "  1. Add this address in the app's connector or MCP settings:\n" +
+        `       ${publicUrl}/mcp\n`,
+    )
+    expect(connectMessage).not.toContain("over http.")
   })
 
   it("rejects a trailing /mcp on PUBLIC_URL and re-prompts for the base origin", async () => {
@@ -1216,9 +806,9 @@ describe("remote connect message https routing", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1250,9 +840,9 @@ describe("remote connect message https routing", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1280,9 +870,9 @@ describe("runInit interactive local flow", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1322,9 +912,9 @@ describe("runInit interactive local flow", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1346,9 +936,9 @@ describe("runInit interactive local flow", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1374,9 +964,9 @@ describe("runInit interactive local flow", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerNotInstalled,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1404,9 +994,9 @@ describe("runInit interactive local flow", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1437,9 +1027,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1466,7 +1056,6 @@ describe("runInit remote flow", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -1483,9 +1072,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerNotInstalled,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1517,9 +1106,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1566,9 +1155,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1578,16 +1167,12 @@ describe("runInit remote flow", () => {
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
-    const connectMessage = scripted.prints.find((message) => {
-      return message.includes("Connect your MCP client")
-    })
-
-    expect(connectMessage).toContain(
+    expect(scripted.prints[0]).toContain(
       "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "It asks for the auth token (see below) and your Obsidian password,\n" +
         "and the server restarts itself when you finish.\n" +
         "Or sign in from this terminal:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
@@ -1618,9 +1203,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1672,9 +1257,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1699,9 +1284,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1735,9 +1320,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1760,7 +1345,6 @@ describe("runInit remote flow", () => {
         "You can sign in to your Obsidian account now to generate one.",
       `${targetDir}/.env — overwritten`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=existing-token$/m)
@@ -1789,9 +1373,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: createObsidianAccountFetch("captured-token").fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1826,9 +1410,9 @@ describe("runInit remote flow", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1851,9 +1435,9 @@ describe("runInit remote flow", () => {
       { mode: "remote" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1884,9 +1468,9 @@ describe("runInit re-init guard", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1924,9 +1508,9 @@ describe("runInit re-init guard", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1959,9 +1543,9 @@ describe("runInit re-init guard", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1989,9 +1573,9 @@ describe("runInit re-init guard", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2013,9 +1597,9 @@ describe("runInit re-init guard", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2046,9 +1630,9 @@ describe("runInit re-init guard", () => {
       { ...flags(makeVault()), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2076,9 +1660,9 @@ describe("runInit re-init guard", () => {
         { ...flags(makeVault()), dir: targetDir },
         {
           prompts: scripted.prompts,
-          ...terminalWithoutClipboard,
           docker: dockerReadyEmptyHost,
           fetchFn: fetchNever,
+          hiddenSecretReason: undefined,
         },
       )
 
@@ -2118,9 +1702,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: recording.docker,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2131,7 +1715,7 @@ describe("runInit with a kept existing .env", () => {
     expect(recording.runParams).toEqual([])
   })
 
-  it("prints no token and claims to have generated none", async () => {
+  it("shows the kept .env's token, not the one this run generated", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
@@ -2145,69 +1729,47 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
     expect(scripted.prints).toHaveLength(1)
+    expect(scripted.prints[0]).toContain(
+      "  2. A page opens in your browser. Paste your auth token there:\n       existing\n",
+    )
     // The freshly generated (never saved) token must not appear anywhere.
-    expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
+    expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
     expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
   })
 
-  it("shows no token with --show when the kept .env has none", async () => {
+  it("names the file when the kept .env has no token to show", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `VAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+      `MCP_AUTH_TOKEN=\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
     )
     const scripted = createScriptedPrompts(keepEnvAnswers(vaultDir, targetDir))
 
     const exitCode = await runInit(
-      { show: true },
+      {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).notStarted)
-  })
-
-  it("shows the kept .env's token with --show, not the one this run generated", async () => {
-    const vaultDir = makeVault()
-    const targetDir = makeTargetDir()
-    mkdirSync(targetDir, { recursive: true })
-    writeFileSync(
-      join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    expect(scripted.prints[0]).toContain(
+      `  2. A page opens in your browser. Paste your auth token there:\n       MCP_AUTH_TOKEN in ${targetDir}/.env\n`,
     )
-    const scripted = createScriptedPrompts(keepEnvAnswers(vaultDir, targetDir))
-
-    const exitCode = await runInit(
-      { show: true },
-      {
-        prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
-        docker: dockerDown,
-        fetchFn: fetchNever,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    expect(scripted.prints).toEqual([
-      expect.not.stringMatching(/[0-9a-f]{64}/),
-      "Nothing copied. Your auth token:\n  existing",
-    ])
+    expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
   })
 
   it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
@@ -2228,9 +1790,9 @@ describe("runInit with a kept existing .env", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2262,9 +1824,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2285,9 +1847,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: recording.docker,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2322,9 +1884,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2355,9 +1917,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: recording.docker,
         fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2393,9 +1955,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2424,9 +1986,9 @@ describe("runInit with a kept existing .env", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2454,9 +2016,9 @@ describe("runInit --vault-path flag in interactive mode", () => {
       { vaultPath: missingPath },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2483,9 +2045,9 @@ describe("runInit --vault-path flag in interactive mode", () => {
       { vaultPath: plainDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2516,9 +2078,9 @@ describe("runInit remote encryption password", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2566,9 +2128,9 @@ describe("runInit remote with a kept existing .env", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2608,7 +2170,12 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, ...terminalWithoutClipboard, docker: recording.docker, fetchFn },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -2642,9 +2209,9 @@ describe("runInit remote with a kept existing .env", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2654,12 +2221,10 @@ describe("runInit remote with a kept existing .env", () => {
     expect(scripted.warnings).toEqual([])
   })
 
-  /** Captures a Sync token this run, then keeps an existing .env that has none, and starts or not. */
-  const runInitCapturingTokenThenKeepingEnv = async (params: {
-    targetDir: string
-    startsServer: boolean
-  }): Promise<{ exitCode: number; scripted: ReturnType<typeof createScriptedPrompts> }> => {
-    const { targetDir, startsServer } = params
+  /** Captures a Sync token this run, then keeps an existing .env that has none, and starts. */
+  const runInitCapturingTokenThenKeepingEnv = async (
+    targetDir: string,
+  ): Promise<{ exitCode: number; scripted: ReturnType<typeof createScriptedPrompts> }> => {
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
@@ -2681,15 +2246,15 @@ describe("runInit remote with a kept existing .env", () => {
       "0", // pick MyVault, the only listed vault
       [], // no optional settings
       false, // .env differs — keep the existing file
-      startsServer, // start the server now
+      true, // start the server now
     ])
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
     return { exitCode, scripted }
@@ -2698,10 +2263,7 @@ describe("runInit remote with a kept existing .env", () => {
   it("warns that this run's Sync token wasn't saved when the existing .env is kept", async () => {
     const targetDir = makeTargetDir()
 
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
-      targetDir,
-      startsServer: true,
-    })
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
 
     expect(exitCode).toBe(0)
     expect(scripted.warnings).toEqual([
@@ -2713,10 +2275,7 @@ describe("runInit remote with a kept existing .env", () => {
   it("points at the sign-in page when the kept file has no Sync token, despite this run's capture", async () => {
     const targetDir = makeTargetDir()
 
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
-      targetDir,
-      startsServer: true,
-    })
+    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
 
     expect(exitCode).toBe(0)
     expect(readFileSync(join(targetDir, ".env"), "utf8").split("\n")).toContain(
@@ -2727,81 +2286,11 @@ describe("runInit remote with a kept existing .env", () => {
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://persisted.example.com\n" +
-        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "It asks for the auth token (see below) and your Obsidian password,\n" +
         "and the server restarts itself when you finish.\n" +
         "Or sign in from this terminal:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
-  })
-
-  it("follows the start command with the sign-in steps when the kept file has no Sync token, despite this run's capture", async () => {
-    const targetDir = makeTargetDir()
-
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
-      targetDir,
-      startsServer: false,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'\n` +
-          "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n",
-      ),
-    ])
-  })
-
-  it("gives the start command without sign-in steps when the kept file has a Sync token", async () => {
-    const targetDir = makeTargetDir()
-    mkdirSync(targetDir, { recursive: true })
-    writeFileSync(
-      join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=sync-token\nVAULT_NAME=MyVault\nPUBLIC_URL=https://vault.example.com\n",
-    )
-    const scripted = createScriptedPrompts([
-      true, // re-run setup anyway
-      "https://vault.example.com", // public URL
-      false, // don't generate a new token
-      "0", // pick MyVault, the only listed vault
-      [], // no optional settings
-      false, // keep the existing file
-      false, // don't start now
-    ])
-
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
-        docker: dockerReadyEmptyHost,
-        fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'\n\n`,
-      ),
-    ])
-  })
-
-  it("keeps the unwritten token of this run out of the connect message", async () => {
-    const targetDir = makeTargetDir()
-
-    const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv({
-      targetDir,
-      startsServer: false,
-    })
-
-    expect(exitCode).toBe(0)
-    expect(scripted.prints).toEqual([
-      expect.stringContaining(
-        `  Auth token: MCP_AUTH_TOKEN in ${targetDir}/.env\n\nAdd the URL above`,
-      ),
-    ])
-    // The token this run made was never saved, so it must not appear.
-    expect(scripted.prints).toEqual([expect.not.stringMatching(/[0-9a-f]{64}/)])
   })
 })
 
@@ -2827,9 +2316,9 @@ describe("runInit sync-token auto-capture fallback", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchSigninError,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2842,7 +2331,6 @@ describe("runInit sync-token auto-capture fallback", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 })
@@ -2864,9 +2352,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2900,9 +2388,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2927,9 +2415,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2956,9 +2444,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2989,9 +2477,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3030,9 +2518,9 @@ describe("runInit guided optional settings", () => {
       {},
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3061,9 +2549,9 @@ describe("runInit guided optional settings", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3094,9 +2582,9 @@ describe("runInit guided optional settings", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3136,9 +2624,9 @@ describe("runInit health-timeout returns starting status", () => {
         {},
         {
           prompts: scripted.prompts,
-          ...terminalWithoutClipboard,
           docker: dockerReadyEmptyHost,
           fetchFn: fetchNever,
+          hiddenSecretReason: undefined,
         },
       )
     })
@@ -3172,9 +2660,9 @@ describe("runInit health-timeout returns starting status", () => {
         { mode: "remote", dir: targetDir },
         {
           prompts: scripted.prompts,
-          ...terminalWithoutClipboard,
           docker: dockerReadyEmptyHost,
           fetchFn,
+          hiddenSecretReason: undefined,
         },
       )
     })
@@ -3272,12 +2760,12 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["vault-cortex"],
           publishedPorts: [[8000, "vault-cortex"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3328,9 +2816,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3364,9 +2852,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "remote", dir: targetDir, instanceName: "work", port: "8001" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3403,7 +2891,6 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["vault-cortex"],
           publishedPorts: [
@@ -3412,6 +2899,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3447,7 +2935,6 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, port: "9000" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["vault-cortex"],
           publishedPorts: [
@@ -3456,6 +2943,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3478,12 +2966,12 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["vault-cortex"],
           publishedPorts: [[8000, "other-app"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3514,7 +3002,6 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, port: "9000" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["work"],
           publishedPorts: [
@@ -3523,6 +3010,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3552,12 +3040,12 @@ describe("runInit when the instance name is already in use", () => {
       { vaultPath: vaultDir, dir: targetDir, port: "9000", yes: true },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["work"],
           publishedPorts: [[9000, "other-app"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3582,9 +3070,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[9000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3612,12 +3100,12 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({
           existingNames: ["vault-cortex"],
           publishedPorts: [[8001, "vault-cortex"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3642,9 +3130,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3671,9 +3159,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3681,7 +3169,6 @@ describe("runInit when the instance name is already in use", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -3694,9 +3181,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3723,9 +3210,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithClipboard,
         docker: recording.docker,
         fetchFn: fetchOk,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3748,7 +3235,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, ...terminalWithoutClipboard, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -3778,7 +3270,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, ...terminalWithoutClipboard, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -3813,7 +3310,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir, yes: true, instanceName: "work" },
-      { prompts: scripted.prompts, ...terminalWithoutClipboard, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -3848,7 +3350,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, ...terminalWithoutClipboard, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -3877,9 +3384,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex_vault_data"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3913,9 +3420,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "out-taken"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3945,9 +3452,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3968,9 +3475,9 @@ describe("runInit when the instance name is already in use", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerWithExisting(["vault-cortex"]), daemonStatus: () => "not-running" },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3989,9 +3496,9 @@ describe("runInit when another container publishes the new install's port", () =
       { mode: "local", vaultPath: vaultDir, dir: targetDir, yes: true, port: "9000" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[9000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4011,9 +3518,9 @@ describe("runInit when another container publishes the new install's port", () =
       { mode: "local", vaultPath: vaultDir, dir: targetDir, yes: true },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[8000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4033,9 +3540,9 @@ describe("runInit when another container publishes the new install's port", () =
       { mode: "local", vaultPath: vaultDir, dir: targetDir, yes: true },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: everyPortFromDefaultTaken() }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4055,9 +3562,9 @@ describe("runInit when another container publishes the new install's port", () =
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: everyPortFromDefaultTaken() }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4081,9 +3588,9 @@ describe("runInit when another container publishes the new install's port", () =
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[8000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4112,9 +3619,9 @@ describe("runInit --yes when the instance name is already in use", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4137,9 +3644,9 @@ describe("runInit --yes when the instance name is already in use", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir, instanceName: "work", port: "8001" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4147,7 +3654,6 @@ describe("runInit --yes when the instance name is already in use", () => {
     expect(scripted.logs).toEqual([
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
     expect(readIdentityLines(targetDir)).toEqual([
       "PUBLIC_URL=http://localhost:8001",
@@ -4168,9 +3674,9 @@ describe("runInit --yes when the instance name is already in use", () => {
       { yes: true, vaultPath: vaultDir, dir: targetDir, instanceName },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting([instanceName]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4179,7 +3685,6 @@ describe("runInit --yes when the instance name is already in use", () => {
       `Reusing the data of the existing "${instanceName}" install.`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
     const envValues = parseEnvValues(readFileSync(join(targetDir, ".env"), "utf8"))
 
@@ -4201,9 +3706,9 @@ describe("runInit --yes when the instance name is already in use", () => {
       { mode: "remote", dir: targetDir, instanceName: "work", port: "8001" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4216,7 +3721,6 @@ describe("runInit --yes when the instance name is already in use", () => {
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
     expect(readIdentityLines(targetDir)).toEqual([
       "PUBLIC_URL=https://work.example.com",
@@ -4256,9 +3760,9 @@ describe("runInit --yes when the instance name is already in use", () => {
       { yes: true, vaultPath: makeVault(), dir: makeTargetDir(), ...flags },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4291,9 +3795,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4326,9 +3830,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4354,9 +3858,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4388,9 +3892,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4426,9 +3930,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4462,9 +3966,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4493,9 +3997,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4521,9 +4025,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4545,9 +4049,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, instanceName: "other" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4574,9 +4078,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4598,9 +4102,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4625,9 +4129,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4653,9 +4157,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4683,9 +4187,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, port: "9000" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4715,9 +4219,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, port: "9000" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4740,9 +4244,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4772,9 +4276,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir, port: "8002" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4807,9 +4311,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4845,9 +4349,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4870,9 +4374,9 @@ describe("runInit re-run keeps the instance identity", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4924,9 +4428,9 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4945,9 +4449,9 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerHoldingDefaultName(undefined),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4962,9 +4466,9 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerHoldingDefaultName({ managedBy: "compose", path: "/srv/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4993,7 +4497,6 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: {
           ...dockerReadyEmptyHost,
           lookUpInstallContainer: (instanceName) => {
@@ -5003,6 +4506,7 @@ describe("runInit names the installs already on the machine", () => {
           },
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5031,9 +4535,9 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5054,12 +4558,12 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: {
           ...dockerReadyEmptyHost,
           listContainers: listingOneInstall({ managedBy: "compose", path: "/srv/vault-cortex" }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5071,7 +4575,6 @@ describe("runInit names the installs already on the machine", () => {
         LOCAL_GUIDE_LINE,
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -5083,16 +4586,15 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -5108,7 +4610,6 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work", yes: true },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: {
           ...dockerReadyEmptyHost,
           lookUpInstallContainer,
@@ -5116,6 +4617,7 @@ describe("runInit names the installs already on the machine", () => {
           listContainers,
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5125,7 +4627,6 @@ describe("runInit names the installs already on the machine", () => {
     expect(scripted.logs).toEqual([
       `${join(targetDir, ".env")} — created`,
       "Generated MCP auth token (saved to .env).",
-      authTokenTexts(targetDir).notStarted,
     ])
   })
 
@@ -5139,9 +4640,9 @@ describe("runInit names the installs already on the machine", () => {
       { mode: "local", vaultPath: makeVault(), dir: makeTargetDir(), instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerDown, listContainers },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5177,9 +4678,9 @@ describe("runInit when Docker can't say whether the name is taken", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, dockerRun, stopAndRemoveContainer, ...unread },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5209,9 +4710,9 @@ describe("runInit when Docker can't say whether the name is taken", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...recording.docker, lookUpInstallContainer },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5236,9 +4737,9 @@ describe("runInit when Docker can't say whether the name is taken", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...dockerReadyEmptyHost, lookUpInstallContainer },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5283,9 +4784,9 @@ describe("runInit's start offer on an install the CLI does not run", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: { ...recording.docker, publishedHostPorts: () => undefined },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5309,7 +4810,6 @@ describe("runInit's start offer on an install the CLI does not run", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: {
           ...recording.docker,
           lookUpInstallContainer: (instanceName) => ({
@@ -5320,6 +4820,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
           }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5337,8 +4838,6 @@ describe("runInit's start offer on an install the CLI does not run", () => {
     expect(scripted.prints[0]).toContain(
       "The server was not started — the lines above say how to go on.\n",
     )
-    // Not the "start" text: the CLI's start would refuse this install too.
-    expect(scripted.logs.at(-1)).toBe(authTokenTexts(targetDir).noClipboard)
   })
 
   it("points the connect message at the refusal for a container on other storage", async () => {
@@ -5350,7 +4849,6 @@ describe("runInit's start offer on an install the CLI does not run", () => {
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: {
           ...recording.docker,
           lookUpInstallContainer: (instanceName) => ({
@@ -5359,6 +4857,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
           }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -5372,7 +4871,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
         "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
     ])
     expect(scripted.prints[0]).toContain(
-      "\nThe server was not started — the lines above say how to go on.\n",
+      "The server was not started — the lines above say how to go on.\n",
     )
   })
 
@@ -5386,9 +4885,9 @@ describe("runInit's start offer on an install the CLI does not run", () => {
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
-        ...terminalWithoutClipboard,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
