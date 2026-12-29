@@ -347,6 +347,11 @@ describe("findRepeatedName", () => {
   it.each([
     { label: "other capitals", listedName: "Sam", memberName: "sam" },
     {
+      label: "a capital with a combining accent whose small letter is one character",
+      listedName: "J\u{30C}an",
+      memberName: "\u{1F0}an",
+    },
+    {
       label: "a combining accent for a listed single character",
       listedName: composedName,
       memberName: decomposedName,

@@ -225,7 +225,7 @@ export const findRepeatedName = (
   listedNames: ReadonlyArray<string>,
   memberName: string,
 ): string | undefined => {
-  const toComparableName = (name: string): string => name.normalize("NFC").toLowerCase()
+  const toComparableName = (name: string): string => name.toLowerCase().normalize("NFC")
   const comparableMemberName = toComparableName(memberName)
   return listedNames.find((name) => toComparableName(name) === comparableMemberName)
 }

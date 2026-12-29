@@ -128,7 +128,7 @@ const captureHelp = async (cliArguments: ReadonlyArray<string>): Promise<string>
       getOutHelpWidth: () => 80,
     })
   }
-  await expect(program.parseAsync([...cliArguments], { from: "user" })).rejects.toMatchObject({
+  await expect(program.parseAsync(cliArguments, { from: "user" })).rejects.toMatchObject({
     exitCode: 0,
   })
   return printedTexts.join("")
