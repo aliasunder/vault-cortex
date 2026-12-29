@@ -14772,6 +14772,63 @@ describe("text formats in a rebuild", () => {
     })
   })
 
+  it("does not read a file that a link to the data folder replaced while the pass read an earlier file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(root, { recursive: true }))
+    const vaultDir = join(root, "vault")
+    const dataDir = join(root, "data")
+    await mkdir(vaultDir)
+    await mkdir(dataDir)
+    vi.stubEnv("VAULT_PATH", vaultDir)
+    vi.stubEnv("INDEX_DB_PATH", join(dataDir, "index.db"))
+    // Each file is larger than its 100 KiB search row, so the pass schedules both
+    const filler = "x ".repeat(60_000)
+    const fileNames = ["first.log", "second.log"]
+    for (const fileName of fileNames) {
+      await writeFile(join(vaultDir, fileName), filler)
+    }
+    await writeFile(join(dataDir, "state.log"), `${filler}servertopaz`)
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+      leadsToServerFolder,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    // The pass reads each file's first 4 MiB; the first read waits until the test releases it
+    const firstDeepRead = Promise.withResolvers<string>()
+    const releaseFirstDeepRead = Promise.withResolvers<undefined>()
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
+      if (params.maxBytes === 4_194_304) {
+        firstDeepRead.resolve(params.path)
+        await releaseFirstDeepRead.promise
+      }
+      return actualFs.readFileTextPrefix(params)
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      releaseFirstDeepRead.resolve(undefined)
+      prefixReadSpy.mockRestore()
+      warnSpy.mockRestore()
+      vi.unstubAllEnvs()
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const firstReadPath = await firstDeepRead.promise
+    const [laterFileName = ""] = fileNames.filter(
+      (fileName) => join(vaultDir, fileName) !== firstReadPath,
+    )
+    await rm(join(vaultDir, laterFileName))
+    await symlink(join(dataDir, "state.log"), join(vaultDir, laterFileName))
+    releaseFirstDeepRead.resolve(undefined)
+    await rebuilt.deepPartPass
+
+    expect(await hybridSearchPaths(fileIndex, "servertopaz")).toEqual([])
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("deep part pass could not read a file", {
+      path: laterFileName,
+      error: "[Error]: a link to the server's own files",
+    })
+  })
+
   it("keeps a file's search row and logs a warning when the deep-part pass cannot read it", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))

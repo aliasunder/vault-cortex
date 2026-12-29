@@ -797,16 +797,22 @@ const readRebuildNote = async (
 /** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
  *  read is logged and returns null. */
 const readDeepPartFileText = async (
-  params: { vaultPath: string; file: RebuildFileStat },
+  params: {
+    vaultPath: string
+    file: RebuildFileStat
+    refusesLink: (path: string) => boolean
+  },
   logger: Logger,
 ): Promise<string | null> => {
+  const path = join(params.vaultPath, params.file.relativePath)
+
   try {
+    // The pass can reach a file a minute after the listing judged it, so a link that took the
+    // file's place meanwhile is judged here
+    if (params.refusesLink(path)) throw new Error("a link to the server's own files")
     // readFileSearchText reads a text file the same way, so a watcher write and this pass give a
     // file the same parts
-    return await readFileTextPrefix({
-      path: join(params.vaultPath, params.file.relativePath),
-      maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
-    })
+    return await readFileTextPrefix({ path, maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES })
   } catch (error) {
     logger.warn("deep part pass could not read a file", {
       path: params.file.relativePath,
@@ -849,7 +855,7 @@ export const createSearchIndex = (
   reranker?: Reranker,
   options?: {
     /** Whether a link leads to the server's own files, so the startup listing
-     *  skips it. Left out, every link to a file is listed. */
+     *  and the deep-part pass skip it. Left out, every link to a file is read. */
     leadsToServerFolder?: (path: string) => boolean
     /** A nonempty vault-relative folder enables direct-child memory entry indexing.
      *  Undefined skips the tables; an empty string creates tables with no entry operations. */
@@ -881,6 +887,7 @@ export const createSearchIndex = (
   const memoryDir = options?.memoryDir
   const fileToolsEnabled = options?.fileToolsEnabled ?? false
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
+  const refusesLink = options?.leadsToServerFolder ?? (() => false)
   const db = new Database(dbPath)
 
   registerSearchExtensions(db)
@@ -3014,7 +3021,10 @@ export const createSearchIndex = (
 
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
 
-      const fileText = await readDeepPartFileText({ vaultPath: params.vaultPath, file }, logger)
+      const fileText = await readDeepPartFileText(
+        { vaultPath: params.vaultPath, file, refusesLink },
+        logger,
+      )
 
       if (fileText === null) continue
 
@@ -3282,7 +3292,7 @@ export const createSearchIndex = (
     const entries = await filterValidSymlinks({
       entries: allEntries,
       normalizedRoot: normalizedVault,
-      refusesLink: options?.leadsToServerFolder ?? (() => false),
+      refusesLink,
       logger,
     })
 

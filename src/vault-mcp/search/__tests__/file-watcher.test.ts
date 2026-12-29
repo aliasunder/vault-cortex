@@ -527,10 +527,12 @@ describe("watching links to server folders", () => {
     return { vaultPath, data, outside, search }
   }
 
-  it.each([
+  const watcherModes = [
     { label: "native events", usePolling: false },
     { label: "polling", usePolling: true },
-  ])(
+  ].filter(({ usePolling }) => usePolling || !REAL_WATCHERS_USE_POLLING)
+
+  it.each(watcherModes)(
     "refuses folder links before walking them and watches ordinary folders with $label",
     { timeout: 20000 },
     async ({ usePolling }) => {
@@ -574,10 +576,7 @@ describe("watching links to server folders", () => {
     },
   )
 
-  it.each([
-    { label: "native events", usePolling: false },
-    { label: "polling", usePolling: true },
-  ])(
+  it.each(watcherModes)(
     "refuses a queued change after a followed link leads to the data folder with $label",
     { timeout: 20000 },
     async ({ usePolling }) => {
