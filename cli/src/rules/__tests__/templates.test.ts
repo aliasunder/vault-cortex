@@ -1,6 +1,9 @@
-import { readFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished } from "vitest"
 import { parse as parseYaml } from "yaml"
 
 import { loadConfig } from "../../../../src/vault-mcp/config.js"
@@ -102,7 +105,7 @@ const readRenderBlueprint = (): RenderBlueprint => parseYaml(readRepoFile("rende
 
 type ComposeFile = {
   services: {
-    "vault-cortex": { image: string; environment: Record<string, string> }
+    "vault-cortex": { image: string; env_file?: unknown; environment: Record<string, string> }
   }
 }
 
@@ -281,9 +284,9 @@ describe("proxy body limit in the compose files", () => {
 })
 
 describe("reranker settings in the compose files", () => {
-  // A container gets only the settings its Compose file names, and nothing reports a
-  // setting the file leaves out. An empty default, as in `${RERANKER_MODEL:-}`, leaves
-  // the value to the server.
+  // The root Compose files pass on only the settings they name, and nothing reports one
+  // they leave out. An empty default, as in `${RERANKER_MODEL:-}`, leaves the value to
+  // the server.
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },
     { composePath: "deploy/remote/docker-compose.yml" },
@@ -296,6 +299,89 @@ describe("reranker settings in the compose files", () => {
       RERANKER_MODEL: "${RERANKER_MODEL:-}",
       RERANKER_DTYPE: "${RERANKER_DTYPE:-}",
     })
+  })
+})
+
+/** CI always runs the render tests, so a runner without Docker Compose fails instead of skipping. */
+const canRenderCompose =
+  Boolean(process.env.CI) || spawnSync("docker", ["compose", "version"]).status === 0
+
+/** The environment Docker Compose gives the container when .env holds `settings`. */
+const renderContainerEnvironment = (
+  mode: "local" | "remote",
+  settings: Record<string, string>,
+): Record<string, string> => {
+  const projectDir = mkdtempSync(join(tmpdir(), "compose-env-"))
+  onTestFinished(() => rmSync(projectDir, { recursive: true, force: true }))
+  const envLines = Object.entries(settings).map(([name, value]) => `${name}=${value}`)
+  writeFileSync(join(projectDir, ".env"), envLines.join("\n"))
+  writeFileSync(
+    join(projectDir, "docker-compose.yml"),
+    readRepoFile(`deploy/${mode}/docker-compose.yml`),
+  )
+
+  // Compose prefers a shell variable over a line of .env, so it gets only the two that
+  // Docker needs.
+  const renderedJson = execFileSync("docker", ["compose", "config", "--format", "json"], {
+    cwd: projectDir,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    encoding: "utf8",
+    stdio: "pipe",
+  })
+  const composeFile: ComposeFile = JSON.parse(renderedJson)
+
+  return composeFile.services["vault-cortex"].environment
+}
+
+describe("settings in .env that the deploy compose files don't name", () => {
+  const requiredSettings = {
+    MCP_AUTH_TOKEN: "t",
+    VAULT_NAME: "V",
+    VAULT_PATH: "/home/me/notes",
+    PUBLIC_URL: "https://v.example.com",
+  }
+
+  // The container needs its own value for each of these, whatever .env says. PORT and
+  // VAULT_PATH are also the user's settings for the host's side.
+  const containerSettings = {
+    PORT: "9100",
+    HOST: "127.0.0.1",
+    VAULT_PATH: "/home/me/other-notes",
+    INDEX_DB_PATH: "/elsewhere/index.db",
+    INSTALL_METHOD: "other",
+  }
+
+  it.skipIf(!canRenderCompose).each([
+    { mode: "local" as const, fixedSettings: containerSettings },
+    // The remote file mounts three volumes, so the one-volume layout has to stay off.
+    {
+      mode: "remote" as const,
+      fixedSettings: { ...containerSettings, STORAGE_ROOT: "/persist" },
+    },
+  ])(
+    "$mode: a later release's setting reaches the container, and .env can't change the values the file fixes",
+    ({ mode, fixedSettings }) => {
+      const laterSetting = { SETTING_OF_A_LATER_RELEASE: "Inbox,Drafts" }
+      const environment = renderContainerEnvironment(mode, {
+        ...requiredSettings,
+        ...fixedSettings,
+        ...laterSetting,
+      })
+
+      expect(environment).toEqual({
+        ...renderContainerEnvironment(mode, requiredSettings),
+        ...laterSetting,
+      })
+    },
+  )
+
+  // Compose before 2.24 refuses a file that has the long form (`path:` with `required:`).
+  // With `required: false`, a missing .env would also leave settings out without a message.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+  ])("$composePath names .env in the short form", ({ composePath }) => {
+    expect(readComposeService(composePath).env_file).toBe(".env")
   })
 })
 

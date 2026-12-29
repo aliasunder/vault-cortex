@@ -24,6 +24,11 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-${INSTANCE_NAME:-vault-cortex}}
     hostname: ${DEVICE_NAME:-vault-cortex}
     restart: unless-stopped
+    # Passes every line of .env to the container, so a setting that a later
+    # release adds works without an edit to this file. The values under
+    # environment win over .env. If your settings are in a file with another
+    # name, put it here.
+    env_file: .env
     environment:
       # --- Obsidian Sync (s6 init chain + sync service) ---
       OBSIDIAN_AUTH_TOKEN: ${OBSIDIAN_AUTH_TOKEN:-}
@@ -46,6 +51,10 @@ services:
       HOST: "0.0.0.0"
       VAULT_PATH: /vault
       INDEX_DB_PATH: /data/index.db
+      # Empty, whatever .env says: STORAGE_ROOT is for hosts with one volume. Here
+      # it would move Obsidian Sync's sign-in and state off the obsidian_config
+      # volume, and they would be lost when the container is re-created.
+      STORAGE_ROOT: ""
       # Tells the server's pages which steps to show for changing a setting.
       INSTALL_METHOD: compose
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
