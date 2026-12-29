@@ -73,7 +73,7 @@ src/
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
-  __tests__/upgrade/ # Upgrade preservation tests; see "Upgrade tests — when to add"
+  __tests__/upgrade/ # Upgrade tests; see "Upgrade tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, template-placeholders, vault-paths, name-characters, text-file-syntax
@@ -1325,10 +1325,11 @@ keywords whatever the vectors do.
 
 ### Upgrade tests — when to add
 
-`npm run test:upgrade` moves a sample vault and its data volumes from the
-last release to the new build, on both images, and fails on any vault
-difference. [CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the
-commands.
+Upgrade tests (`src/__tests__/upgrade/`) start the last release on a sample
+vault, then the new build on the same volumes, for both images. They fail when
+a vault file or folder differs afterwards, or when a search or an earlier
+sign-in stops working. Run via `npm run test:upgrade`;
+[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the image builds it needs.
 
 **Always add:**
 
@@ -1339,8 +1340,8 @@ commands.
 
 **Never add:**
 
-- Tool behaviour, which the integration tests cover.
-- Real Obsidian Sync.
+- Tool behaviour — the integration test suite covers it.
+- Anything needing real Obsidian Sync — that stays a manual test deploy.
 
 ## SST conventions
 

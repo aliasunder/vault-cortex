@@ -248,8 +248,9 @@ curl https://<host>/healthz
 
 ## Updating
 
-Every release is tested by updating a sample vault from the release before it
-and checking that no note or file changed. That test runs without Obsidian Sync.
+Before a release ships, a test updates a server from the previous release and
+fails if any note or file in its sample vault changed. It runs the `:remote`
+image without connecting to Obsidian Sync.
 
 Image services on Render don't redeploy on their own when a new image is
 published. To update: open the service, click **Manual Deploy → Deploy latest

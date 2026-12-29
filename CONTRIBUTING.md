@@ -95,11 +95,11 @@ for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_I
 docker image rm "vault-cortex:remote-boot-$RUN_ID"
 ```
 
-`npm run test:upgrade` checks that moving a sample vault from the last
-release to your build leaves every vault entry unchanged, and that a search by
-keyword, a search by meaning and an earlier sign-in still work. A run downloads
-about 59 MB of search models for each image. Build both images, then name them
-with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
+`npm run test:upgrade` starts the last release on a sample vault, then your
+build on the same volumes, and needs Docker. It fails when a vault file or
+folder changed, or when a search by keyword, a search by meaning or an earlier
+sign-in stopped working. A run downloads about 59 MB of search models for each
+image. Build both images, then name them with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
 
 ```bash
 docker build --target local -t vault-cortex:local-ci .
@@ -107,13 +107,13 @@ npm run build:remote-image
 LOCAL_IMAGE=vault-cortex:local-ci REMOTE_IMAGE=vault-cortex:remote-ci npm run test:upgrade
 ```
 
-`RELEASED_VERSION` optionally chooses the starting release; otherwise the
-run uses `package.json`'s version, falling back to the moving image tags
-when that release cannot be pulled. It labels containers and volumes with
-`vault-cortex.test-run=<run ID>` and removes them at teardown. For a killed
-run, use the label-filtered cleanup commands above; keep the caller-built
-images. [AGENTS.md](./AGENTS.md#upgrade-tests--when-to-add) says when to add
-coverage.
+The run starts from the release `package.json` names; set `RELEASED_VERSION`
+to start from another. When that release cannot be pulled, it starts from
+`:latest` and `:remote`. The run labels its containers and volumes with
+`vault-cortex.test-run=<run ID>` (the ID is printed when the run starts) and
+removes them when it ends. If a run is killed, remove what it left with the
+commands above, leaving out the last one: the images are the ones you built.
+[AGENTS.md](./AGENTS.md#upgrade-tests--when-to-add) says when to add a test.
 
 `npm run test:embedding` boots the server with the real embedding model
 and reranker over a synthetic vault and checks that searches rank their
@@ -376,7 +376,7 @@ the allowance states why.
 
 Releases are cut by the maintainer: Actions tab → "Manual Release" → choose
 `patch`/`minor`/`major`. The workflow runs the embedding and upgrade tests, then bumps the
-version, deploys, and creates the GitHub Release. If either gate fails,
+version, deploys, and creates the GitHub Release. If either fails,
 the release stops before the version bump;
 [DEPLOY.md](./DEPLOY.md#cutting-a-release) lists the causes and what to do
 for each.
