@@ -3504,6 +3504,8 @@ describe("vault_move_folder error contracts", () => {
         // The folder is gone, so the move wrongly went ahead, and the assertion
         // on its result fails.
         if (write.status === "rejected") return
+        // Without a pause, thousands of files pile up and slow the move down.
+        await delay(20)
       }
     }
     const arrivals = addFilesUntilAnswered()
