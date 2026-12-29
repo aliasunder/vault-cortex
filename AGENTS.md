@@ -337,7 +337,11 @@ exempt.
 
 The root logger in `src/logger.ts` writes structured JSON to stdout and stderr.
 [DEPLOY.md → Filtering with jq](./DEPLOY.md#filtering-with-jq) names the main
-fields of a line.
+fields. Part of a line:
+
+```text
+{"level":"info","message":"read note","source":"vault-filesystem.ts:67","tool":"vault_read_note","path":"Plan.md"}
+```
 
 **Logger chain — context flows via `.child()`:**
 
@@ -773,18 +777,14 @@ The rest are the author's responsibility at write time.
 
 ### Pages a person uses
 
-- Check a page you change (`src/vault-mcp/oauth/pages/`) at the size of a
-  phone, 375 × 812 px. Nothing is wider than the screen, buttons are at
-  least 44 px high, and form fields use 16 px text, because Safari on an
-  iPhone zooms into smaller ones.
-- Every state says what happened and what to do next, error pages
-  included: "The password was wrong. Try again.", not "Authentication
-  failed".
-- Enter submits the main action, never Cancel or Deny, and a second press
-  of a button does no harm.
+- Check a changed page at the size of a phone, 375 × 812 px. Nothing is
+  wider than the screen, buttons are at least 44 px high, and form fields
+  use 16 px text, because Safari on an iPhone zooms into smaller ones.
+- Every state says what happened and what to do next: "The password was
+  wrong. Try again.", not "Authentication failed".
+- Enter submits the main action, never Cancel or Deny.
 - A page that opens without a sign-in shows no details of the
-  installation, such as its folders, because anyone who has the address
-  can read it.
+  installation, because anyone who has the address can read it.
 
 ### MCP tool definitions
 
