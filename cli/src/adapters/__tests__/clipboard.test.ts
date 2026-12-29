@@ -85,7 +85,7 @@ describe("clipboard on each system", () => {
       args: ["-selection", "clipboard"],
     },
     {
-      label: "xclip, not wl-copy, over SSH",
+      label: "xclip, not clip.exe or wl-copy, over SSH",
       env: {
         SSH_CONNECTION: "203.0.113.7 50000 203.0.113.8 22",
         WSL_DISTRO_NAME: "Ubuntu",
@@ -158,6 +158,7 @@ describe("clipboard programs on a Linux PATH", () => {
     { label: "no PATH", env: { DISPLAY: ":0" } },
     { label: "no clipboard program on PATH", env: { DISPLAY: ":0", PATH: "/nonexistent" } },
   ])("finds no program with $label", ({ env }) => {
+    vi.mocked(spawnSync).mockReturnValue(programExit(0))
     const clipboard = createClipboard({ platform: "linux", env })
 
     expect(clipboard.write("token-text")).toBe(false)
@@ -165,6 +166,7 @@ describe("clipboard programs on a Linux PATH", () => {
   })
 
   it("passes over a file that can't be run", () => {
+    vi.mocked(spawnSync).mockReturnValue(programExit(0))
     const clipboard = createClipboard({
       platform: "linux",
       env: { PATH: makePathFolder(["xclip"], PLAIN_FILE_MODE), DISPLAY: ":0" },
@@ -175,6 +177,7 @@ describe("clipboard programs on a Linux PATH", () => {
   })
 
   it("runs no program from a PATH folder that depends on the current folder", () => {
+    vi.mocked(spawnSync).mockReturnValue(programExit(0))
     const relativeFolder = relative(process.cwd(), makePathFolder(["xclip"]))
     const clipboard = createClipboard({
       platform: "linux",
