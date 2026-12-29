@@ -76,10 +76,58 @@ describe("a secret for a new member", () => {
     expect(createSecretFor(typedName)).toEqual({ status: "name_not_allowed" })
   })
 
-  it.each(["alex", "alex ", " alex"])(
-    "refuses %j, which MEMBER_SECRETS already lists",
-    (typedName) => {
-      expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
-    },
-  )
+  // The sign-ins page puts a name into a command to paste in a terminal.
+  it.each(
+    [..."`\\!;&|<>()*?[{~%^"].map((character) => {
+      return { character }
+    }),
+  )("refuses a name with $character, which a terminal can read its own way", ({ character }) => {
+    expect(createSecretFor(`maya${character}sam`)).toEqual({ status: "name_not_allowed" })
+  })
+
+  it.each([
+    { typedName: "alex" },
+    { typedName: "alex " },
+    { typedName: " alex" },
+    { typedName: "Alex" },
+    { typedName: "ALEX" },
+  ])("refuses $typedName, which MEMBER_SECRETS already lists", ({ typedName }) => {
+    expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
+  })
+
+  // Both look the same on the page. Some keyboards type the accent as its own character.
+  it("refuses a listed name whose accent is typed as its own character", () => {
+    const listedName = `Jos${String.fromCodePoint(0xe9)}`
+    const typedName = `Jose${String.fromCodePoint(0x301)}`
+
+    const outcome = createMemberSecret({ typedName, memberNames: [listedName] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: listedName })
+  })
+
+  // Unicode has "ẖ" as one character, but its capital only as a letter and a mark.
+  it("refuses a listed name in small letters whose capital has no character of its own", () => {
+    const listedName = `H${String.fromCodePoint(0x331)}ana`
+    const typedName = `${String.fromCodePoint(0x1e96)}ana`
+
+    const outcome = createMemberSecret({ typedName, memberNames: [listedName] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: listedName })
+  })
+
+  it("makes a secret for a name that differs from a listed one by its accent", () => {
+    const outcome = createMemberSecret({ typedName: "José", memberNames: ["Jose"] })
+
+    expect(outcome).toEqual({
+      status: "created",
+      name: "José",
+      secret: expect.stringMatching(SECRET_PATTERN),
+    })
+  })
+
+  it("refuses a name that is listed with a capital, and gives it as listed", () => {
+    const outcome = createMemberSecret({ typedName: "sam", memberNames: ["alex", "Sam"] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: "Sam" })
+  })
 })
