@@ -2,7 +2,7 @@
 
 import express, { type Request, type Response } from "express"
 import type { Server } from "node:http"
-import { dirname, resolve } from "node:path"
+import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createSearchIndex } from "./search/search-index.js"
 import {
@@ -13,6 +13,8 @@ import {
 import { createSearchModels } from "./search/search-models.js"
 import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
+import { resolveDataFolder } from "./vault-operations/data-paths.js"
+import { leadsToServerFolder, isInsideServerFolder } from "./vault-operations/server-folders.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
 import { trashSweeper } from "./vault-operations/trash-sweeper.js"
@@ -116,7 +118,7 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
   // An empty INDEX_DB_PATH counts as unset, as it does in the :remote init scripts.
   const indexDbPath = indexDbPathSetting || undefined
   // /data is the Docker volume where the container persists its databases, models and logs
-  const dataDir = indexDbPath ? dirname(indexDbPath) : "/data"
+  const dataDir = resolveDataFolder(indexDbPath)
 
   return {
     searchDbPath: indexDbPath ?? `${dataDir}/search.db`,
@@ -231,6 +233,7 @@ export const startServer = async (): Promise<void> => {
   // with one map; format and date toggles are read live per task write.
   const { statusRegistry } = await readTaskFormatConfig(vaultPath, logger)
   const search = createSearchIndex(searchDbPath, embedder, reranker, {
+    leadsToServerFolder,
     memoryDir: config.memoryEnabled ? config.memoryDir : undefined,
     fileToolsEnabled: config.fileToolsEnabled,
     statusRegistry,
@@ -302,6 +305,8 @@ export const startServer = async (): Promise<void> => {
         pdfExtractor,
         maxFileBytes: config.maxFileBytes,
         watcherOptions: { usePolling: config.windowsBindMount },
+        leadsToServerFolder,
+        isInsideServerFolder,
       },
       logger,
     )

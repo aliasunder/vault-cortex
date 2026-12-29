@@ -1,5 +1,5 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { chmod, link, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, link, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -69,6 +69,32 @@ describe("listNewNames", () => {
 })
 
 describe("readStoredPath", () => {
+  it("refuses a link inside an allowed outside folder before entering the data folder", async () => {
+    const vault = await createVault({
+      "Data/state.md": "server state",
+      "Outside/note.md": "ordinary",
+    })
+    vi.stubEnv("VAULT_PATH", join(vault, "Notes"))
+    vi.stubEnv("INDEX_DB_PATH", join(vault, "Data/index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await mkdir(join(vault, "Notes"))
+    await symlink(join(vault, "Outside"), join(vault, "Notes", "outside"))
+    await symlink(join(vault, "Data"), join(vault, "Outside", "state"))
+
+    await expect(
+      readStoredPath({
+        rootPath: join(vault, "Notes"),
+        fullPath: join(vault, "Notes/outside/state/state.md"),
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'path traversal blocked: "outside/state/state.md" follows a link to the server\'s own files',
+      ),
+    )
+  })
+
   it("returns an exactly listed path's names and every segment's identity", async () => {
     const vault = await createVault({ "Projects/Plan.md": "plan" })
 

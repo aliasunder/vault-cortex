@@ -7,14 +7,14 @@ import { mapWithConcurrency } from "./map-with-concurrency.js"
 
 const SYMLINK_VALIDATION_CONCURRENCY = 16
 
-/** Filters directory entries, excluding symlinks whose resolved targets are
- *  broken (dangling) or are not regular files. */
+/** Keeps resolvable file links whose paths the caller accepts. */
 export const filterValidSymlinks = async (params: {
   entries: ReadonlyArray<Dirent>
   normalizedRoot: string
   logger: Logger
+  refusesLink: (path: string) => boolean
 }): Promise<Dirent[]> => {
-  const { entries, normalizedRoot, logger } = params
+  const { entries, normalizedRoot, logger, refusesLink } = params
   return (
     await mapWithConcurrency({
       items: [...entries],
@@ -23,6 +23,12 @@ export const filterValidSymlinks = async (params: {
         if (!entry.isSymbolicLink()) return entry
         const entryPath = join(entry.parentPath, entry.name)
         try {
+          if (refusesLink(entryPath)) {
+            logger.warn("symlink target refused, skipping", {
+              path: relative(normalizedRoot, entryPath),
+            })
+            return null
+          }
           const targetPath = await realpath(entryPath)
           const targetStat = await stat(targetPath)
 

@@ -32,6 +32,7 @@ import {
   createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
+import { leadsToServerFolder, isInsideServerFolder } from "../../vault-operations/server-folders.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
@@ -489,6 +490,191 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "polled" }, logger).length > 0)
     const results = index.fullTextSearch({ query: "polled" }, logger)
     expect(results.map((result) => result.path)).toEqual(["polled.md"])
+  })
+})
+
+describe("watching links to server folders", () => {
+  const createGuardedVault = async () => {
+    const root = await mkdtemp(join(tmpdir(), "watch-server-folders-"))
+    const vaultPath = join(root, "vault")
+    const data = join(vaultPath, "data")
+    const outside = join(root, "outside")
+    await mkdir(data, { recursive: true })
+    await mkdir(outside)
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const search = createSearchIndex(":memory:")
+    const rebuild = vi.spyOn(search, "rebuildFromVault").mockResolvedValue({
+      count: 0,
+      embedding: Promise.resolve(),
+      bodyTags: Promise.resolve(),
+      pdfPass: Promise.resolve(),
+      deepPartPass: Promise.resolve(),
+    })
+    onTestFinished(() => rebuild.mockRestore())
+    onTestFinished(async () => {
+      const watchers = vi
+        .mocked(watch)
+        .mock.results.map((result) => result.value)
+        .filter((value) => value instanceof FSWatcher)
+      await Promise.all(watchers.map((watcher) => watcher.close()))
+      await rm(root, { recursive: true, force: true })
+    })
+    return { vaultPath, data, outside, search }
+  }
+
+  it.each([
+    { label: "native events", usePolling: false },
+    { label: "polling", usePolling: true },
+  ])(
+    "refuses folder links before walking them and watches ordinary folders with $label",
+    { timeout: 20000 },
+    async ({ usePolling }) => {
+      const { vaultPath, data, outside, search } = await createGuardedVault()
+      await writeFile(join(data, "state.md"), "serverquartz")
+      await symlink(data, join(vaultPath, "blocked"))
+      await symlink(join(vaultPath, ".."), join(vaultPath, "blocked-parent"))
+      await symlink(outside, join(vaultPath, "allowed"))
+      const rebuilt = await watchVaultAndBuildIndex(
+        {
+          vaultPath,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          leadsToServerFolder,
+          isInsideServerFolder,
+          watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
+        },
+        logger,
+      )
+      await rebuilt.bodyTags
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+
+      await writeFile(join(outside, "ordinary.md"), "ordinaryopal")
+      await writeFile(join(vaultPath, "local.md"), "localamber")
+      await waitFor(
+        () => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0,
+        15000,
+      )
+      await waitFor(() => search.fullTextSearch({ query: "localamber" }, logger).length > 0, 15000)
+      expect(
+        search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+      ).toEqual(["allowed/ordinary.md"])
+      expect(
+        search.fullTextSearch({ query: "localamber" }, logger).map((entry) => entry.path),
+      ).toEqual(["local.md"])
+      expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+      const watchedFolders = watcher.getWatched()
+      expect(watchedFolders[join(vaultPath, "blocked")]).toBeUndefined()
+      expect(watchedFolders[join(vaultPath, "blocked-parent")]).toBeUndefined()
+      expect(watchedFolders[data] ?? []).toEqual([])
+    },
+  )
+
+  it.each([
+    { label: "native events", usePolling: false },
+    { label: "polling", usePolling: true },
+  ])(
+    "refuses a queued change after a followed link leads to the data folder with $label",
+    { timeout: 20000 },
+    async ({ usePolling }) => {
+      const { vaultPath, data, outside, search } = await createGuardedVault()
+      await writeFile(join(outside, "note.md"), "ordinaryopal")
+      await writeFile(join(data, "note.md"), "serverquartz")
+      const linkPath = join(vaultPath, "linked")
+      await symlink(outside, linkPath)
+      await watchVaultAndBuildIndex(
+        {
+          vaultPath,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          leadsToServerFolder,
+          isInsideServerFolder,
+          watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
+        },
+        logger,
+      )
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+
+      await unlink(linkPath)
+      await symlink(data, linkPath)
+      const warn = vi.spyOn(logger, "warn")
+      onTestFinished(() => warn.mockRestore())
+      // A queued event keeps its logical path after the link changes.
+      watcher.emit("change", join(linkPath, "note.md"))
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
+          path: "linked/note.md",
+        }),
+      )
+      expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    },
+  )
+
+  it("skips a refused link during a new folder's rescan", async () => {
+    const { vaultPath, data, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        isInsideServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const newFolder = join(vaultPath, "new")
+    await mkdir(newFolder)
+    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
+    await writeFile(join(data, "state.md"), "serverquartz")
+    await symlink(data, join(newFolder, "blocked"))
+    await symlink(join(vaultPath, ".."), join(newFolder, "blocked-parent"))
+    watcher.emit("addDir", newFolder)
+    await waitFor(() => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0)
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(join(newFolder, "blocked"))
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(join(newFolder, "blocked-parent"))
+    expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    expect(
+      search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+    ).toEqual(["new/ordinary.md"])
+  })
+
+  it("refuses a queued folder rescan after its link leads to the data folder", async () => {
+    const { vaultPath, data, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        isInsideServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    const newFolder = join(vaultPath, "new")
+    await symlink(outside, linkPath)
+    watcher.emit("addDir", linkPath)
+    await unlink(linkPath)
+    await symlink(data, linkPath)
+    await mkdir(newFolder)
+    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
+    watcher.emit("addDir", newFolder)
+    await waitFor(() => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0)
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
+    expect(
+      search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+    ).toEqual(["new/ordinary.md"])
   })
 })
 

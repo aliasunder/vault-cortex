@@ -84,6 +84,12 @@ type FileWatcherOptions = Readonly<{
 
 type WatchVaultParams = Readonly<{
   vaultPath: string
+  /** Whether a link leads to the server's own files, so it is never followed.
+   *  Left out, every link is followed. */
+  leadsToServerFolder?: (path: string) => boolean
+  /** Whether a folder or file, wherever a link brought the watcher, is one of
+   *  the server's own. Left out, none is. */
+  isInsideServerFolder?: (path: string) => boolean
   search: SearchIndex
   /** Finds each note's body tags off the main thread, for the rebuild and for
    *  every changed note. */
@@ -122,7 +128,8 @@ type ChangeIndexResult =
   // before the read finished, so its content was dropped.
   | { status: "superseded" }
   // A note's read, stat or index write failed, or a non-md file's stat or
-  // asset-table write did; already logged. A non-md file whose content alone
+  // asset-table write did, or the file is the server's own; already logged. A
+  // non-md file whose content alone
   // could not be read, extracted or indexed is still "file-indexed".
   | { status: "failed" }
 
@@ -163,6 +170,23 @@ type HoldingWatcher = Readonly<{
  */
 const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingWatcher => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
+  const { leadsToServerFolder, isInsideServerFolder } = params
+
+  /** A path that cannot be checked is refused too. */
+  const refusesServerPath = (
+    path: string,
+    refusesPath: ((path: string) => boolean) | undefined,
+  ): boolean => {
+    try {
+      return refusesPath?.(path) ?? false
+    } catch (error) {
+      logger.warn("cannot check server folder, skipping", {
+        path: relative(vaultPath, path),
+        error: describeError(error),
+      })
+      return true
+    }
+  }
 
   // Each path's latest embedding job.
   // - A new job for the path starts after this one settles, so the watcher
@@ -575,6 +599,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     relativePath: string
     eventToken: symbol
   }): Promise<ChangeIndexResult> => {
+    if (refusesServerPath(params.filePath, isInsideServerFolder)) {
+      logger.warn("file in server folder, skipping", { path: params.relativePath })
+      return Promise.resolve({ status: "failed" })
+    }
     if (params.filePath.endsWith(".md")) return indexChangedNote(params)
     return indexChangedNonMdFile(params)
   }
@@ -713,11 +741,16 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
   const watcher = watch(vaultPath, {
     // Skip dotfiles/directories (.obsidian/, .trash/) but allow the vault root itself
-    ignored: (path: string) => {
+    ignored: (path: string, stats?: Stats) => {
       const relativePath = relative(vaultPath, path)
 
       if (!relativePath) return false
-      return hasHiddenPathSegment(relativePath)
+      if (hasHiddenPathSegment(relativePath)) return true
+      // chokidar asks again with the link's own stats before it follows one
+      if (!stats) return false
+      if (stats.isSymbolicLink()) return refusesServerPath(path, leadsToServerFolder)
+      // A link that changed after chokidar followed it arrives as a directory
+      return stats.isDirectory() && refusesServerPath(path, isInsideServerFolder)
     },
     persistent: true,
     ignoreInitial: true,
@@ -809,6 +842,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       logger.debug("rescan skipped, watcher closed", { path: relative(vaultPath, dirPath) })
       return
     }
+    if (refusesServerPath(dirPath, isInsideServerFolder)) return
 
     // The listing does not enter symlinked directories; the loop below rescans
     // those.
@@ -846,6 +880,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const relativePath = relative(vaultPath, fullPath)
 
       if (hasHiddenPathSegment(relativePath)) continue
+      if (entry.isSymbolicLink() && refusesServerPath(fullPath, leadsToServerFolder)) continue
 
       // getWatched() keys are resolved paths (chokidar resolves internally).
       const trackedSiblings = watchedChildren[resolvePath(entry.parentPath)]

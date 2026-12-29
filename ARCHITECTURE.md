@@ -1639,8 +1639,8 @@ Docker hardening, and durability seatbelts above.
   performance one.
 - **Symlink safety** (`filterValidSymlinks` in
   `utils/filter-valid-symlinks.ts`): broken symlinks and symlinks to
-  non-file targets are filtered from directory listings before indexing
-  or tool output.
+  non-file targets or the server's own folders are filtered from directory
+  listings before indexing or tool output.
 
 #### Path traversal + boundary enforcement
 
@@ -1683,10 +1683,11 @@ Docker hardening, and durability seatbelts above.
   filesystems open one entry under several spellings, so every data-layer
   function that opens a caller's path also judges the entry the path opens,
   before its first read or write (inside the write lock for writes).
-  - The walk reads each existing segment's device and inode with `lstat`,
-    so a symlink is judged as the link. A name the parent folder lists
-    exactly is the stored name; otherwise the listed names are compared by
-    identity, case-fold-equal ones first, until a visible name matches.
+  - The walk refuses links to the server's own folders and reads each existing
+    segment's device and inode with `lstat`, so a symlink is judged as the link.
+    A name the parent folder lists exactly is the stored name; otherwise the
+    listed names are compared by identity, case-fold-equal ones first, until a
+    visible name matches.
   - A hidden match counts only when no visible name carries the identity,
     because a save links a dot-prefixed temp file to its target
     (`atomicWriteFileExclusive`).

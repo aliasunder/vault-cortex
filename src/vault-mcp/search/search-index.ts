@@ -848,6 +848,9 @@ export const createSearchIndex = (
   embedder?: Embedder,
   reranker?: Reranker,
   options?: {
+    /** Whether a link leads to the server's own files, so the startup listing
+     *  skips it. Left out, every link to a file is listed. */
+    leadsToServerFolder?: (path: string) => boolean
     /** A nonempty vault-relative folder enables direct-child memory entry indexing.
      *  Undefined skips the tables; an empty string creates tables with no entry operations. */
     memoryDir?: string | undefined
@@ -3275,10 +3278,11 @@ export const createSearchIndex = (
 
     // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
     // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we
-    // follow suit. Only broken symlinks and non-file targets are excluded.
+    // follow suit while refusing links to the server's own files.
     const entries = await filterValidSymlinks({
       entries: allEntries,
       normalizedRoot: normalizedVault,
+      refusesLink: options?.leadsToServerFolder ?? (() => false),
       logger,
     })
 

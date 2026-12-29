@@ -700,12 +700,16 @@ accepts a sign-in already made whether the setting is `true` or `false`.
 
 ### Symlink safety
 
-- The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes, moves and deletes
+- Tools, listings, search and the watcher refuse links into the server's
+  runtime folders (`/proc`, `/sys`, `/dev`, `/run`), data folder and, with
+  Obsidian Sync, its configuration folder, or to a folder containing them.
+  A server folder that contains the vault is excluded from this check.
+- Hidden-name and protected-folder checks judge a symlink as the link itself.
+  Reads follow other visible symlinks, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
-  access — no tool can create one or change what it points to, and anyone
-  with that access can already read and write those files.
+  folder or outside the vault, matching Obsidian.
+- No tool creates a link or changes where one leads. Whoever can place one in
+  the vault folder can already read and write the vault's files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
   non-file targets from directory listings before indexing or tool output
 - Bounded concurrency (16) prevents resource exhaustion on large

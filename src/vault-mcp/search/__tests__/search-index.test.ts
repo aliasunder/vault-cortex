@@ -15,6 +15,7 @@ import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
 import { createSearchIndex } from "../search-index.js"
+import { leadsToServerFolder } from "../../vault-operations/server-folders.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
@@ -5941,6 +5942,57 @@ describe("rebuildFromVault bounded I/O", () => {
 })
 
 describe("rebuildFromVault filesystem failures", () => {
+  it("removes a refused link from a kept database and keeps allowed links indexed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "rebuild-server-folders-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await writeFile(join(data, "state.md"), "serverquartz")
+    await writeFile(join(root, "external.md"), "ordinaryopal")
+    await writeFile(join(vaultPath, "inside.md"), "ordinaryopal")
+    await symlink(join(data, "state.md"), join(vaultPath, "state.md"))
+    await symlink(join(root, "external.md"), join(vaultPath, "external.md"))
+    await symlink("inside.md", join(vaultPath, "linked-inside.md"))
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const databasePath = join(root, "kept.db")
+    const firstIndex = createSearchIndex(databasePath)
+    const rebuildParams = {
+      vaultPath,
+      bodyTagParser: inProcessBodyTagParser,
+      pdfExtractor: unusedPdfExtractor,
+      maxFileBytes: 10_000_000,
+    }
+    const firstPass = await firstIndex.rebuildFromVault(rebuildParams, logger)
+    await Promise.all([
+      firstPass.embedding,
+      firstPass.bodyTags,
+      firstPass.pdfPass,
+      firstPass.deepPartPass,
+    ])
+    expect(
+      firstIndex.fullTextSearch({ query: "serverquartz" }, logger).map((entry) => entry.path),
+    ).toEqual(["state.md"])
+    const search = createSearchIndex(databasePath, undefined, undefined, { leadsToServerFolder })
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    const rebuilt = await search.rebuildFromVault(rebuildParams, logger)
+    await Promise.all([rebuilt.embedding, rebuilt.bodyTags, rebuilt.pdfPass, rebuilt.deepPartPass])
+    expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    expect(
+      search
+        .fullTextSearch({ query: "ordinaryopal" }, logger)
+        .map((entry) => entry.path)
+        .toSorted(),
+    ).toEqual(["external.md", "inside.md", "linked-inside.md"])
+    expect(warn).toHaveBeenCalledWith("symlink target refused, skipping", { path: "state.md" })
+  })
+
   const createRebuildVault = async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "rebuild-error-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))

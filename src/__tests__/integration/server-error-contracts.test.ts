@@ -68,6 +68,7 @@ let cleanup: (() => Promise<void>) | undefined
 // The server's on-disk vault root, so a test can address a note by its
 // absolute container path — the input form the absolute-path tests pin.
 let serverVaultPath: string
+let serverDataDir: string
 // The shared server is booted once for all contracts, including log assertions.
 let serverStdout: () => string
 // The shared server's port, for a test that calls its HTTP endpoints directly
@@ -87,6 +88,7 @@ beforeAll(async () => {
   const server = await startServer(port)
   cleanup = server.cleanup
   serverVaultPath = server.vaultPath
+  serverDataDir = server.dataDir
   serverStdout = server.stdout
   serverPort = server.port
   client = await createTestClient(server.port)
@@ -98,6 +100,24 @@ afterAll(async () => {
   } finally {
     if (cleanup) await cleanup()
   }
+})
+
+it("refuses a note that links to the data folder over HTTP", async () => {
+  const target = join(serverDataDir, "state.md")
+  const linkPath = join(serverVaultPath, "linked-state.md")
+  await writeFile(target, "serverquartz")
+  await symlink(target, linkPath)
+  onTestFinished(async () => {
+    await rm(linkPath, { force: true })
+    await rm(target, { force: true })
+  })
+  expect(
+    await callTool({ client, name: "vault_read_note", args: { path: "linked-state.md" } }),
+  ).toEqual(
+    toolErrorResult(
+      '[Error]: path traversal blocked: "linked-state.md" follows a link to the server\'s own files',
+    ),
+  )
 })
 
 // ── Orphan exclusion query capacity ──────────────────────────

@@ -171,6 +171,35 @@ afterEach(async () => {
 })
 
 describe("getMemory", () => {
+  it("refuses a memory file that links to the data folder with the memory read error", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "state.md"), "server state")
+    await symlink(join(data, "state.md"), join(vault, "About Me", "State.md"))
+    await expect(getMemory({ vaultPath: vault, file: "State" }, logger)).rejects.toThrow(
+      new Error('cannot read memory file "About Me/State.md"'),
+    )
+  })
+
+  it("refuses a memory folder that links to the data folder with the memory listing error", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-folder-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "State.md"), "server state")
+    await rm(join(vault, "About Me"), { recursive: true })
+    await symlink(data, join(vault, "About Me"))
+    await expect(getMemory({ vaultPath: vault }, logger)).rejects.toThrow(
+      new Error('cannot list memory folder "About Me"'),
+    )
+  })
+
   it("bounds simultaneous all-file reads and retains every file in order", async () => {
     const fixture = await createBlockedMemoryReads(vault)
     const reading = fixture.store.getMemory({ vaultPath: vault }, logger)
