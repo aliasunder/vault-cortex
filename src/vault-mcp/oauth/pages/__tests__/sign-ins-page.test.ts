@@ -973,7 +973,7 @@ describe("the parts of the list page that depend on the install", () => {
     const html = renderSignInsPage({
       ...LIST,
       signIns: [],
-      memberNames: ["sam", "$(reboot)"],
+      memberNames: ["sam"],
       installMethod: "cli",
     })
 
@@ -983,38 +983,32 @@ describe("the parts of the list page that depend on the install", () => {
     expect(commands).toEqual([
       { command: "npx vault-cortex@latest member add ", typedNext: "&quot;name&quot;" },
       { command: "npx vault-cortex@latest member remove sam", typedNext: undefined },
-      { command: "npx vault-cortex@latest member remove ", typedNext: "&quot;name&quot;" },
     ])
   })
 
-  it("keeps the CLI from reading a name that starts with a hyphen as an option", () => {
-    const html = renderSignInsPage({
-      ...LIST,
-      signIns: [],
-      memberNames: ["-x"],
-      installMethod: "cli",
-    })
+  // Double quotes don't stop a terminal from running what is in $(…), and the CLI reads a
+  // leading hyphen as an option.
+  it.each([
+    { memberName: "$(reboot)", shownName: "$(reboot)" },
+    { memberName: "Mum&Dad", shownName: "Mum&amp;Dad" },
+    { memberName: "O'Neil", shownName: "O'Neil" },
+    { memberName: "-x", shownName: "-x" },
+  ])(
+    "gives the steps for the .env file, not a command, to remove $memberName",
+    ({ memberName, shownName }) => {
+      const html = renderSignInsPage({
+        ...LIST,
+        signIns: [],
+        memberNames: [memberName],
+        installMethod: "cli",
+      })
 
-    expect(readCommands(html)[1]).toBe("npx vault-cortex@latest member remove -- -x")
-  })
-
-  // A terminal would run what is in $(…).
-  it("leaves a name with other characters for the owner to type", () => {
-    const html = renderSignInsPage({
-      ...LIST,
-      signIns: [],
-      memberNames: ["$(reboot)"],
-      installMethod: "cli",
-    })
-
-    expect(readCommands(html)).toEqual([
-      "npx vault-cortex@latest member add ",
-      "npx vault-cortex@latest member remove ",
-    ])
-    expect(readFoldWords(html, "How to remove $(reboot)")).toBe(
-      `${REMOVE_INTRO} ${COMMAND_PLACE} with the name at the end: npx vault-cortex@latest member remove Copy It deletes the entry, restarts the server and signs out their apps. Put the name in double quotes. ${DIR_NOTE}`,
-    )
-  })
+      expect(readCommands(html)).toEqual(["npx vault-cortex@latest member add "])
+      expect(readFoldWords(html, `How to remove ${shownName}`)).toBe(
+        `${REMOVE_INTRO} Delete ${shownName} and the secret after it from MEMBER_SECRETS in the .env file in your vault-cortex folder, or in the folder you gave init, on the computer that runs the server. If it is the only entry, delete the whole setting. On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE} That signs out their apps.`,
+      )
+    },
+  )
 
   it("names the button beside each of the CLI's commands, for a screen reader", () => {
     const html = renderSignInsPage({

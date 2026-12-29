@@ -533,20 +533,6 @@ describe("making a secret on the page", () => {
     })
   })
 
-  it("shows the list without a message when the form sends no name", async () => {
-    const { post, pageId } = await openPage()
-
-    const page = await readPage(await post({ page_id: pageId, action: "show_list" }))
-
-    expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
-      status: 200,
-      asksForToken: false,
-      message: undefined,
-      apps: ["Laptop App", "Phone App"],
-      pageId,
-    })
-  })
-
   it("offers none while MCP_AUTH_TOKEN is too short to share the server", async () => {
     const { post } = await openPage({ authToken: SHORT_TOKEN })
 

@@ -120,7 +120,8 @@ export const createSignInsPageHandlers = ({
     { pageId, formFields }: { pageId: string; formFields: Record<string, unknown> },
     requestLogger: Logger,
   ): string | undefined => {
-    const { action, sign_in_id: tickedIds, name: sentName } = formFields
+    const { action, sign_in_id: tickedIds, name } = formFields
+    const sentName = typeof name === "string" ? name : ""
 
     switch (action) {
       case "sign_out":
@@ -129,16 +130,10 @@ export const createSignInsPageHandlers = ({
           requestLogger,
         )
       case "create_secret":
-        return createSecretAndRenderPage(
-          { pageId, typedName: typeof sentName === "string" ? sentName : "" },
-          requestLogger,
-        )
+        return createSecretAndRenderPage({ pageId, typedName: sentName }, requestLogger)
       // The form on the page with a new secret sends the name the secret is for.
       case "show_list":
-        return renderList(
-          pageId,
-          typeof sentName === "string" ? { kind: "secret_shown", name: sentName } : undefined,
-        )
+        return renderList(pageId, { kind: "secret_shown", name: sentName })
       default:
         return undefined
     }

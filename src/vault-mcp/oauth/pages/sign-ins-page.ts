@@ -439,13 +439,11 @@ const renderMemberCommand = ({
   outcome: string
 }): string => {
   const commandStart = `npx vault-cortex@latest member ${command} `
-  // After `--`, the CLI reads a name that starts with a hyphen as a name, not as an option.
-  const optionsEnd = memberName?.startsWith("-") ? "-- " : ""
   const quotedName = memberName?.includes(" ") ? `"${memberName}"` : memberName
   const runThis = memberName ? "run this" : "run this with the name at the end"
   const quotesNote = memberName ? "" : "Put the name in double quotes."
   const commandField = renderCopyField({
-    value: `${commandStart}${optionsEnd}${quotedName ?? ""}`,
+    value: `${commandStart}${quotedName ?? ""}`,
     label: "the command",
     typedNext: memberName ? undefined : '"name"',
   })
@@ -479,16 +477,17 @@ const renderRemoveMember = ({
 <p>That signs out their apps.</p>`
   const commandSteps = renderMemberCommand({
     command: "remove",
-    // A name typed into .env or given to `member add` can hold characters that a terminal
-    // reads its own way.
-    memberName: isAllowedMemberName(memberName) ? memberName : undefined,
+    memberName,
     outcome: "It deletes the entry, restarts the server and signs out their apps.",
   })
+  // A name typed into .env or given to `member add` can hold characters that a terminal reads
+  // its own way, quotes or not. The CLI reads a name that starts with a hyphen as an option.
+  const isSafeInCommand = isAllowedMemberName(memberName) && !memberName.startsWith("-")
   return renderFold({
     summary: escapeHtml(memberNameToRemovalSummary(memberName)),
     isOpen,
     bodyHtml: `<p>Signing out their apps isn't enough, because their secret still works.</p>
-${installMethod === "cli" ? commandSteps : editSteps}`,
+${installMethod === "cli" && isSafeInCommand ? commandSteps : editSteps}`,
   })
 }
 
@@ -504,29 +503,6 @@ const renderAppRows = (signIns: ReadonlyArray<ListedSignIn>): string => {
   return `<ul class="apps">
     ${signIns.map(renderSignInRow).join("\n    ")}
   </ul>`
-}
-
-/** One person's apps, then the steps for removing that person. */
-const renderMemberGroup = ({
-  memberName,
-  memberSignIns,
-  memberNames,
-  installMethod,
-  isRemovalOpen,
-}: {
-  memberName: string
-  memberSignIns: ReadonlyArray<ListedSignIn>
-  memberNames: ReadonlyArray<string>
-  installMethod: InstallMethod | undefined
-  isRemovalOpen: boolean
-}): string => {
-  const appsHtml =
-    memberSignIns.length > 0
-      ? renderAppRows(memberSignIns)
-      : `<p class="muted">No app signed in.</p>`
-  return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
-${appsHtml}
-${renderRemoveMember({ memberName, memberNames, installMethod, isOpen: isRemovalOpen })}`
 }
 
 /** Whether one person's group lists two apps with the same name. */
@@ -565,16 +541,19 @@ const renderSignIns = ({
   const ownSignIns = signInsByApprover.get(undefined) ?? []
   const ownHeading = groupNames.length > 0 ? "<h2>Approved with your MCP token</h2>\n" : ""
   const ownGroup = ownSignIns.length > 0 ? `${ownHeading}${renderAppRows(ownSignIns)}` : ""
-  const memberGroups = groupNames.map((memberName) => {
-    return renderMemberGroup({
-      memberName,
-      memberSignIns: signInsByApprover.get(memberName) ?? [],
-      memberNames,
-      installMethod,
-      isRemovalOpen: memberNamesWithOpenSteps.includes(memberName),
-    })
-  })
-  const groupsHtml = [ownGroup, ...memberGroups].filter(Boolean).join("\n")
+  /** One person's apps, then the steps for removing that person. */
+  const renderMemberGroup = (memberName: string): string => {
+    const memberSignIns = signInsByApprover.get(memberName) ?? []
+    const appsHtml =
+      memberSignIns.length > 0
+        ? renderAppRows(memberSignIns)
+        : `<p class="muted">No app signed in.</p>`
+    const isOpen = memberNamesWithOpenSteps.includes(memberName)
+    return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
+${appsHtml}
+${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
+  }
+  const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
 
   if (signIns.length === 0) {
     return `${groupsHtml || "<p>No app is signed in.</p>"}
