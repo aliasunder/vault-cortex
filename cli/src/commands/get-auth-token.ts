@@ -1,7 +1,12 @@
 import type { Clipboard } from "../adapters/clipboard.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { readEnvAuthToken, readEnvPublicUrl, validatePublicUrl } from "../rules/env-values.js"
-import { describeEnvFix, describeValue, mcpUrlFor, vaultCortexCommand } from "../rules/messages.js"
+import { readEnvAuthToken } from "../rules/env-values.js"
+import {
+  describeEnvFix,
+  describeValue,
+  readEnvMcpUrl,
+  vaultCortexCommand,
+} from "../rules/messages.js"
 import {
   describeCopyFailed,
   describeHiddenSecret,
@@ -67,11 +72,7 @@ export const runGetAuthToken = async (
     )
     return 1
   }
-  const publicUrl = readEnvPublicUrl(envValues)
-  const mcpUrl =
-    publicUrl && validatePublicUrl(publicUrl).kind !== "error"
-      ? mcpUrlFor({ mode, publicUrl })
-      : undefined
+  const mcpUrl = readEnvMcpUrl({ envValues, mode })
   const addressLines = mcpUrl ? `${describeValue("Address", mcpUrl)}\n` : ""
   // print, not log: log puts clack's "│" border before each line, which a copied token would carry.
   prompts.print(`${addressLines}${describeValue("Auth token", authToken)}`)

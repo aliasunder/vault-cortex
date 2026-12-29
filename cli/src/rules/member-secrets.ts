@@ -233,6 +233,8 @@ export const addMemberToEnv = (params: {
     ...currentRead.memberSecrets,
     { name: memberName, secret },
   ])
+  // An empty list passes the check above with any MCP_AUTH_TOKEN, so the first
+  // member can be the one that makes a short token invalid.
   const newRead = parseMemberSecrets({
     memberSecretsSetting: newSetting,
     authToken: inputs.authToken,

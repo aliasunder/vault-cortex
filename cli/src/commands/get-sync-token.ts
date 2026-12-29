@@ -28,7 +28,7 @@ export type GetSyncTokenDeps = {
 
 const TOKEN_CAPTURE_FAILED = "Could not capture the Sync token."
 
-/** How to start the server with the new token. Only a Compose file in the folder tells a Compose install apart here. */
+/** How to start the server with the new token. This command doesn't ask Docker, so only a Compose file in the folder tells a Compose install apart. */
 const describeStartWithToken = (targetDir: string): string => {
   if (!folderHoldsComposeFile(targetDir)) return startServerLine(targetDir)
   return (

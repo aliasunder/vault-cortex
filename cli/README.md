@@ -323,9 +323,10 @@ Show the server's address and the token your apps ask for (`MCP_AUTH_TOKEN`):
 npx vault-cortex@latest get-auth-token
 ```
 
-`--copy` puts the token on your clipboard without showing it. Over SSH there is no
-clipboard to copy to, so leave `--copy` out there. A Linux desktop has one when `xclip` or `xsel` is installed,
-or on Wayland `wl-copy` (from the `wl-clipboard` package).
+`--copy` puts the token on your clipboard without showing it. Over SSH there is
+no clipboard to copy to, so leave `--copy` out there. A Linux desktop has one
+when `xclip` or `xsel` is installed, or on Wayland `wl-copy` (from the
+`wl-clipboard` package).
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

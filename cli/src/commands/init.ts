@@ -343,8 +343,9 @@ const offerDockerRun = async (
     )
     return "not-started"
   }
-  // Docker can answer by now, but the question below would then offer to
-  // replace a container init never showed, and enter accepts it.
+  // Docker didn't answer when init checked the name. It can answer by now, but
+  // the question below would then offer to replace a container init never
+  // showed, and enter accepts it.
   if (!nameChecked) {
     prompts.warn(describeUncheckedNameStart({ instanceName, targetDir }))
     return "not-started"

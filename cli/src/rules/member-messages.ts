@@ -252,7 +252,7 @@ const describeComposeFormProblem = (params: {
 /** The warning of `member list` and `member get-secret` when .env could name members on a line the CLI doesn't read. */
 export const describeUnreadMemberLine = (targetDir: string): string => {
   const formProblem = describeComposeFormProblem({ problem: { kind: "other-form" }, targetDir })
-  return `${formProblem} A member on that line may be missing from this list.`
+  return `${formProblem} The CLI doesn't see a member on that line.`
 }
 
 /**

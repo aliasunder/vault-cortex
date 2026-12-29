@@ -12,7 +12,6 @@ import {
   findComposeFormProblem,
   pastedEntryHoldsComposeSpecialText,
 } from "../rules/compose-env-form.js"
-import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "../rules/env-values.js"
 import {
   addMemberToEnv,
   describeInvalidMemberName,
@@ -52,7 +51,7 @@ import {
   buildDaemonUnavailableMessage,
   describeEnvFix,
   describeOtherStorageRefusal,
-  mcpUrlFor,
+  readEnvMcpUrl,
 } from "../rules/messages.js"
 import type { HiddenSecretReason } from "../rules/secret-visibility.js"
 import { requireInitializedDir, type InitializedDir } from "../steps/deployment.js"
@@ -182,14 +181,6 @@ const holdsUnreadMemberLine = (envContent: string): boolean => {
   return findComposeFormProblem(envContent)?.kind === "other-form"
 }
 
-/** The address to send with a new member's secret, when PUBLIC_URL is one the server accepts. */
-const readMemberMcpUrl = (envValues: EnvValues, mode: Mode): string | undefined => {
-  const publicUrl = readEnvPublicUrl(envValues)
-
-  if (!publicUrl || validatePublicUrl(publicUrl).kind === "error") return undefined
-  return mcpUrlFor({ mode, publicUrl })
-}
-
 /** Warns that the address to send works only on this computer, when it does. */
 const warnAboutLoopbackAddress = (
   params: { mcpUrl: string | undefined; mode: Mode },
@@ -249,7 +240,7 @@ const showMemberHandOff = (
 ): void => {
   const { memberName, secret, install } = params
   const { mode, targetDir } = install
-  const mcpUrl = readMemberMcpUrl(install.envValues, mode)
+  const mcpUrl = readEnvMcpUrl({ envValues: install.envValues, mode })
 
   warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
   // print, not log: log puts clack's "│" border before each line, which a copied value would carry.
@@ -277,6 +268,7 @@ const showComposeEntry = (
     currentRead.kind === "ok" ? currentRead.memberSecrets.map(({ name }) => name) : []
 
   const composeReadsNameDifferently = pastedEntryHoldsComposeSpecialText({
+    // Only the name is checked, because a generated secret holds only hex digits.
     entryText: memberName,
     listValue: install.envValues.get("MEMBER_SECRETS"),
     listedCount: listedNames.length,
@@ -326,8 +318,8 @@ const showComposeEntry = (
 }
 
 /**
- * Ends `member add` once the member is saved: shows what to send them, or says
- * how a person gets the secret where it may not be shown.
+ * Ends `member add` once the member is saved: shows what to send them, or,
+ * where the secret may not be shown, names the command that shows all of it.
  */
 const handOverSavedSecret = (
   params: { memberName: string; secret: string; install: InitializedDir },
@@ -423,7 +415,7 @@ const addMemberToCliInstall = async (
 
   if (!changeWritten) return 1
   // The restart comes first, so what the owner sends is the last thing on the
-  // screen, and works by then.
+  // screen, and works by then if the server runs.
   const outcome = await memberChange.apply(containerPlan, deps)
   const succeeded = memberOutcomeSucceeded(outcome)
 
@@ -461,6 +453,8 @@ export const runMemberAdd = async (
 
   prompts.intro("vault-cortex member add")
   const memberName = name.trim()
+  // This also refuses an invisible character, so the messages below print the
+  // name as it is.
   const nameProblem = describeInvalidMemberName(memberName)
 
   if (nameProblem) {
@@ -612,9 +606,11 @@ export const runMemberRemove = async (
 
 /**
  * Prints the names MEMBER_SECRETS holds in the install's .env, or the server's
- * refusal when the list is one the server would refuse. It warns when another
- * line could name members the CLI doesn't read. It reads only the file, so it needs no Docker and works on any install folder; a server
- * started before a hand edit may not have read the names it prints.
+ * refusal when the list is one the server would refuse.
+ * - It warns when another line could name members the CLI doesn't read.
+ * - It reads only the file, so it needs no Docker and works on any install
+ *   folder. A server started before a hand edit may not have read the names it
+ *   prints.
  */
 export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): Promise<number> => {
   const { prompts } = deps
@@ -701,7 +697,7 @@ export const runMemberGetSecret = async (
       prompts.error(describeMemberCopyFailed({ shownName, targetDir }))
       return 1
     }
-    const mcpUrl = readMemberMcpUrl(envValues, mode)
+    const mcpUrl = readEnvMcpUrl({ envValues, mode })
     prompts.log(describeMemberSecretCopied({ shownName, mcpUrl, targetDir }))
     warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
   } else {

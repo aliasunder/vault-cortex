@@ -2391,7 +2391,7 @@ describe("runMemberRemove when the start stops before removing a stopped old con
 
 /** The warning of `member list` for a .env with a MEMBER_SECRETS line in a form the CLI doesn't read. */
 const unreadMemberLineWarning = (targetDir: string): string => {
-  return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. A member on that line may be missing from this list.`
+  return `A line in ${targetDir}/.env could set MEMBER_SECRETS in a form the CLI doesn't read, and Docker Compose may read that line. The CLI reads only MEMBER_SECRETS= at the start of a line (spaces or tabs before it are fine), with no export before the name, no space or colon after it, no quote before it in a comment, and no carriage return or Unicode line break inside the value. The CLI doesn't see a member on that line.`
 }
 
 describe("runMemberList", () => {

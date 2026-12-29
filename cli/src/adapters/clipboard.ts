@@ -63,7 +63,8 @@ const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
 
 /**
  * The clipboard programs to try on this computer, in order. pbcopy and
- * clip.exe come with macOS and Windows, so only a Linux program is looked up.
+ * clip.exe come with macOS and Windows, so programs are looked up on PATH only
+ * on Linux, WSL included.
  * - Over SSH, pbcopy and clip.exe would write the clipboard of a computer the
  *   user isn't sitting at, so neither is tried.
  * - Every program gets its full path, because a bare name can be looked up in
@@ -84,8 +85,9 @@ const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardPro
 /**
  * Runs one program with the text on its standard input, because other users
  * can read a program's arguments. Its output is ignored for two reasons:
- * - some computers replace xclip or wl-copy with a script that prints the text,
- *   base64-encoded, for the terminal to copy, which would show the token;
+ * - some computers replace xclip or wl-copy with a script that prints the text
+ *   in an OSC 52 sequence, base64-encoded, for the terminal to copy, which would
+ *   put the secret in this command's output;
  * - xclip and wl-copy leave a process running that would hold an output pipe
  *   open, and spawnSync would wait for it until the time limit.
  */

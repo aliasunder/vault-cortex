@@ -4,7 +4,7 @@
 export type HiddenSecretReason =
   | { kind: "agent"; variable: string }
   | { kind: "not-a-terminal" }
-  /** init answers its own questions with --yes, so nobody is expected to read the output. */
+  /** Set by init, which answers its own questions with --yes, so nobody is expected to read the output. */
   | { kind: "yes-flag" }
 
 /**
@@ -35,7 +35,7 @@ const AGENT_VARIABLES = [
 const findAgentVariable = (
   env: Readonly<Record<string, string | undefined>>,
 ): string | undefined => {
-  // Cursor doesn't always set CURSOR_AGENT. This variable has other values in a person's terminal.
+  // Cursor doesn't always set CURSOR_AGENT. CURSOR_EXTENSION_HOST_ROLE has other values in a person's terminal.
   if (env.CURSOR_EXTENSION_HOST_ROLE === "agent-exec") return "CURSOR_EXTENSION_HOST_ROLE"
   return AGENT_VARIABLES.find((name) => env[name])
 }
@@ -74,8 +74,8 @@ const describeShowCommand = (showCommand: string): string => {
 }
 
 /**
- * What a command prints in place of a saved secret. An agent also reads what
- * opening the file would do, because the text gives it the file's path.
+ * What a command prints in place of a saved secret. An agent also gets a
+ * warning about opening the file, because the text gives it the file's path.
  */
 export const describeHiddenSecret = (params: {
   /** What the sentence calls the secret, such as "The auth token". */
@@ -95,7 +95,7 @@ export const describeHiddenSecret = (params: {
   )
 }
 
-/** The error of --copy when no clipboard program took the secret, as over SSH. */
+/** The error of --copy when no clipboard program took the secret, as over SSH or on a Linux desktop with none installed. */
 export const describeCopyFailed = (params: { secretName: string; showCommand: string }): string => {
   const { secretName, showCommand } = params
   return `${secretName} wasn't copied: the clipboard can't be reached from here.\n${describeShowCommand(showCommand)}`

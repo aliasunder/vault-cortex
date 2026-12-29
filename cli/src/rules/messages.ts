@@ -5,6 +5,7 @@
 import { styleText } from "node:util"
 
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
+import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "./env-values.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
 import { describeHiddenSecret, type HiddenSecretReason } from "./secret-visibility.js"
 
@@ -741,6 +742,14 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
 }
 
+/** The install's MCP endpoint, when its PUBLIC_URL is one the server accepts. */
+export const readEnvMcpUrl = (params: { envValues: EnvValues; mode: Mode }): string | undefined => {
+  const publicUrl = readEnvPublicUrl(params.envValues)
+
+  if (!publicUrl || validatePublicUrl(publicUrl).kind === "error") return undefined
+  return mcpUrlFor({ mode: params.mode, publicUrl })
+}
+
 /** What start, restart, upgrade and configure print once the server answers. */
 export const buildServerAddressMessage = (params: {
   mode: Mode
@@ -755,7 +764,7 @@ export const describeValue = (label: string, value: string): string => {
   return `${label}:\n  ${paint("cyan", value)}`
 }
 
-/** The auth token as init may print it. */
+/** The auth token as init may print it. With none in .env, `authToken` holds where it belongs instead. */
 export type AuthTokenDisplay =
   { kind: "shown"; authToken: string } | { kind: "hidden"; reason: HiddenSecretReason }
 
@@ -842,8 +851,8 @@ export const buildConnectMessage = (
           showCommand,
         })
   // The CLI checked the server from this computer, but a remote install's
-  // address also depends on DNS, TLS and a proxy. The sign-in page of a server
-  // in setup mode answers "ok":true too.
+  // address also depends on DNS, TLS and a proxy. A server in setup mode answers
+  // "ok":true too, so the check also works before the Obsidian Sync sign-in.
   const addressCheck =
     mode === "remote" && isHttpsUrl(publicUrl)
       ? `To check the address, open this page on another device. It says "ok":true when the server answers:\n  ${publicUrl}/healthz`
