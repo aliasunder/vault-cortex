@@ -3491,6 +3491,9 @@ describe("vault_move_folder error contracts", () => {
 
   it("aborts when files keep arriving in the folder", async () => {
     const { run, runPath } = await plantFolder()
+    // Reading this note keeps the server busy between its two looks at the folder,
+    // so a file arrives in between even while this process waits for the CPU.
+    await writeFile(join(runPath, "Many links.md"), `[[${run}/Folder/a]]\n`.repeat(20_000))
     // Mutable: the loop below adds files until the call has answered.
     let hasAnswered = false
     const addFilesUntilAnswered = async (): Promise<void> => {
