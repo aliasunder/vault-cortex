@@ -1745,7 +1745,7 @@ Docker hardening, and durability seatbelts above.
     (see Stored-entry checks)
   - one ending in `.md` in any letter case, which the tools add themselves
 - **Protected paths** (`isProtectedPath()`, shared by delete and move, and
-  `folderMoveTakesProtected()` for a whole folder) block deleting or moving a
+  `overlapsProtectedFolderByName()` for a whole folder) block deleting or moving a
   note or file in the configured folders, moving one of those folders or a
   folder that holds one, and moving anything into them:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the

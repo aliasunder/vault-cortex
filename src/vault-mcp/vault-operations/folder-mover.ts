@@ -9,7 +9,10 @@
  *    3. Scan every note and canvas for links the move changes. The scan does not
  *       ask the search index, which can lag a save, so a note saved a moment ago
  *       is not missed.
- *    4. Lock the files to rewrite, rename the folder on disk, then rewrite each.
+ *    4. Lock the files to rewrite, check that nothing changed since the listing,
+ *       and rename the folder on disk.
+ *    5. Rewrite the links in each file, then remove the parent folders the move
+ *       left empty if the caller asked for that.
  *
  *  - The folder is renamed in one step with everything in it, hidden files and
  *    empty subfolders included, so nothing is copied and nothing can be lost or
@@ -24,23 +27,26 @@
 import { lstat, readFile, readlink, rename } from "node:fs/promises"
 import { join, posix, resolve } from "node:path"
 import { UnkeepableOpeningBlockError } from "../obsidian-markdown/frontmatter.js"
-import { createMovePlan, rewriteLinksForMove } from "../obsidian-markdown/link-rewriter.js"
-import type { MovePlan } from "../obsidian-markdown/link-rewriter.js"
+import {
+  listPathsBeforeAndAfterMove,
+  rewriteLinksForMove,
+} from "../obsidian-markdown/link-rewriter.js"
+import type { PathsBeforeAndAfterMove } from "../obsidian-markdown/link-rewriter.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import {
-  assertMoveWorksWithStoredSpellings,
+  assertPathsAreSpelledAsStored,
   buildMoveAbortError,
   differOnlyInLetterCase,
-  readGuardedStoredPaths,
-  runUnlessMovesOverlap,
+  readUnprotectedStoredPaths,
+  runMoveUnlessConflicting,
 } from "./move-guards.js"
 import type { StoredPath } from "./stored-path.js"
 import {
   atomicWriteFile,
-  checkNewNamesAndPlaceFolder,
-  folderEntryMoveTakesProtected,
-  folderMoveTakesProtected,
-  isProtectedFolder,
+  checkNewNamesAndMoveFolder,
+  overlapsProtectedFolderOnDisk,
+  overlapsProtectedFolderByName,
+  isProtectedFolderOrInsideOne,
   isProtectedPath,
   pruneEmptyParents,
   resolveStoredPath,
@@ -49,7 +55,10 @@ import {
 } from "./vault-filesystem.js"
 import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
-import { isOtherWriteBelow, withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
+import {
+  isOtherWriteInsideFolder,
+  withExclusiveMultiFileLock,
+} from "../../utils/file-write-lock.js"
 import {
   isMissingPathError,
   lstatOrNull,
@@ -126,10 +135,10 @@ const resolveFolderPaths = (
   const newPath = resolveVaultRelativePath({ vaultPath, notePath: params.newPath })
 
   if (oldPath === newPath) throw new Error("source and destination are the same path")
-  if (folderMoveTakesProtected({ folder: oldPath, protectedPaths })) {
+  if (overlapsProtectedFolderByName({ folder: oldPath, protectedPaths })) {
     throw new Error(protectedFolderMessage(oldPath))
   }
-  if (isProtectedFolder({ folder: newPath, protectedPaths })) {
+  if (isProtectedFolderOrInsideOne({ folder: newPath, protectedPaths })) {
     throw new Error(`cannot move into protected path "${newPath}"`)
   }
   if (differOnlyInLetterCase({ oldPath, newPath })) {
@@ -159,42 +168,50 @@ const resolveFolderPaths = (
 // ── What moves ──────────────────────────────────────────────────
 
 /** Lists the vault and pairs each note and file in the folder with its new
- *  path. A new path can land in a protected folder although the folder's own
- *  new path does not: "X" moved to "Life" puts "X/Journal/a.md" in a protected
- *  "Life/Journal". */
-const planFolderMove = async (
-  params: { vaultPath: string; paths: FolderPaths; protectedPaths: readonly string[] },
+ *  path. */
+const listPathsForFolderMove = async (
+  params: { vaultPath: string; paths: FolderPaths },
   logger: Logger,
-): Promise<MovePlan> => {
-  const { vaultPath, paths, protectedPaths } = params
+): Promise<PathsBeforeAndAfterMove> => {
+  const { vaultPath, paths } = params
   const { oldPath: oldFolder, newPath: newFolder } = paths
   const [allNotePaths, allAssetPaths] = await Promise.all([
     vaultFs.listNotes({ vaultPath }, logger),
     vaultFs.listAssets({ vaultPath }, logger),
   ])
-  const movedPaths = [...allNotePaths, ...allAssetPaths].filter((path) => {
+  const pathsInFolder = [...allNotePaths, ...allAssetPaths].filter((path) => {
     return isAtOrInside({ path, folder: oldFolder })
   })
   const newPathsByOldPath = new Map(
-    movedPaths.map((path) => [path, toMovedPath({ path, oldFolder, newFolder })]),
+    pathsInFolder.map((path) => [path, toMovedPath({ path, oldFolder, newFolder })]),
   )
-  const newProtectedPath = [...newPathsByOldPath.values()].find((path) => {
+  return listPathsBeforeAndAfterMove({ allNotePaths, allAssetPaths, newPathsByOldPath })
+}
+
+/** Refuses a move that would put a note or file in a protected folder although
+ *  the folder's own new path is not in one: "X" moved to "Life" puts
+ *  "X/Journal/a.md" in a protected "Life/Journal". */
+const assertNothingLandsInProtectedFolder = (params: {
+  newPathsByOldPath: ReadonlyMap<string, string>
+  protectedPaths: readonly string[]
+}): void => {
+  const { newPathsByOldPath, protectedPaths } = params
+  const pathInProtectedFolder = [...newPathsByOldPath.values()].find((path) => {
     return isProtectedPath({ path, protectedPaths })
   })
 
-  if (newProtectedPath) {
-    throw new Error(`cannot move into protected path "${newProtectedPath}"`)
-  }
-  return createMovePlan({ allNotePaths, allAssetPaths, newPathsByOldPath })
+  if (!pathInProtectedFolder) return
+  throw new Error(`cannot move into protected path "${pathInProtectedFolder}"`)
 }
 
 // ── Checks on disk ──────────────────────────────────────────────
 
 /** The first symlink among the existing entries on a path, vault-relative. */
-const findSymlinkOnPath = async (
-  vaultPath: string,
-  storedPath: StoredPath,
-): Promise<string | undefined> => {
+const findSymlinkOnPath = async (params: {
+  vaultPath: string
+  storedPath: StoredPath
+}): Promise<string | undefined> => {
+  const { vaultPath, storedPath } = params
   const existingNames = storedPath.names.slice(0, storedPath.identities.length)
   const entryPaths = existingNames.map((_name, index) => {
     return existingNames.slice(0, index + 1).join("/")
@@ -220,8 +237,8 @@ const assertNoSymlinkedFolder = async (params: {
 }): Promise<void> => {
   const { vaultPath, paths, oldStoredPath, newStoredPath } = params
   const symlinkedFolder =
-    (await findSymlinkOnPath(vaultPath, oldStoredPath)) ??
-    (await findSymlinkOnPath(vaultPath, newStoredPath))
+    (await findSymlinkOnPath({ vaultPath, storedPath: oldStoredPath })) ??
+    (await findSymlinkOnPath({ vaultPath, storedPath: newStoredPath }))
 
   if (!symlinkedFolder) return
   throw new Error(
@@ -239,23 +256,27 @@ const assertNoSymlinkedFolder = async (params: {
  *  - The entries are read from disk, because the vault's listing leaves out
  *    hidden and broken symlinks and those to folders. */
 const assertSymlinksKeepTheirTargets = async (paths: FolderPaths): Promise<void> => {
-  const { oldFullPath: oldFolder, newFullPath: newFolder } = paths
-  const entries = (await readDescendantEntriesOrNull(oldFolder)) ?? []
+  const { oldFullPath, newFullPath } = paths
+  const entries = (await readDescendantEntriesOrNull(oldFullPath)) ?? []
 
   for (const entry of entries.filter((descendant) => descendant.isSymbolicLink())) {
     const linkPath = join(entry.parentPath, entry.name)
-    const newLinkPath = toMovedPath({ path: linkPath, oldFolder, newFolder })
+    const newLinkPath = toMovedPath({
+      path: linkPath,
+      oldFolder: oldFullPath,
+      newFolder: newFullPath,
+    })
     const writtenTarget = await readlink(linkPath)
     const targetNow = resolve(entry.parentPath, writtenTarget)
     const targetAfterMove = resolve(posix.dirname(newLinkPath), writtenTarget)
-    const targetMoves = isAtOrInside({ path: targetNow, folder: oldFolder })
-    const wantedTarget = targetMoves
-      ? toMovedPath({ path: targetNow, oldFolder, newFolder })
+    const targetIsInFolder = isAtOrInside({ path: targetNow, folder: oldFullPath })
+    const targetItMustReach = targetIsInFolder
+      ? toMovedPath({ path: targetNow, oldFolder: oldFullPath, newFolder: newFullPath })
       : targetNow
 
-    if (targetAfterMove === wantedTarget) continue
+    if (targetAfterMove === targetItMustReach) continue
 
-    const pathInFolder = linkPath.slice(oldFolder.length)
+    const pathInFolder = linkPath.slice(oldFullPath.length)
     throw new Error(
       `cannot move folder "${paths.oldPath}": the symlink "${paths.oldPath}${pathInFolder}" would lose its target; ask the vault's owner to move the folder`,
     )
@@ -264,7 +285,7 @@ const assertSymlinksKeepTheirTargets = async (paths: FolderPaths): Promise<void>
 
 /** Refuses a move whose source is no folder, or whose new path is taken, by an
  *  empty folder too. */
-const assertFolderMovesToFreePath = async (paths: FolderPaths): Promise<void> => {
+const assertSourceIsFolderAndDestinationIsFree = async (paths: FolderPaths): Promise<void> => {
   const sourceStats = await lstatOrNull(paths.oldFullPath)
 
   if (!sourceStats?.isDirectory()) throw new Error(`folder not found: "${paths.oldPath}"`)
@@ -281,9 +302,10 @@ const assertFolderCanMove = async (params: {
 }): Promise<void> => {
   const { vaultPath, paths, protectedPaths } = params
   const { oldPath, newPath, oldFullPath, newFullPath } = paths
-  // The vault's listing holds no folders, so unlike a note's, the old path has no
-  // listed spelling beside the canonical one.
-  const storedPaths = await readGuardedStoredPaths({
+  // canonicalOldPath is the spelling that errors quote. A note's listed spelling
+  // can differ from it, but the vault's listing holds no folders, so a folder has
+  // only the one.
+  const storedPaths = await readUnprotectedStoredPaths({
     vaultPath,
     oldFullPath,
     canonicalOldPath: oldPath,
@@ -292,17 +314,17 @@ const assertFolderCanMove = async (params: {
     protectedPaths,
   })
   const { oldStoredPath, newStoredPath } = storedPaths
-  // readGuardedStoredPaths refuses only a path inside a protected folder. A
+  // readUnprotectedStoredPaths refuses only a path inside a protected folder. A
   // folder can also be one, or hold one.
-  const takesProtected = await folderEntryMoveTakesProtected({
+  const overlapsProtected = await overlapsProtectedFolderOnDisk({
     vaultPath,
     storedPath: oldStoredPath,
     protectedPaths,
   })
 
-  if (takesProtected) throw new Error(protectedFolderMessage(oldPath))
+  if (overlapsProtected) throw new Error(protectedFolderMessage(oldPath))
 
-  assertMoveWorksWithStoredSpellings({
+  assertPathsAreSpelledAsStored({
     oldPath,
     canonicalOldPath: oldPath,
     newPath,
@@ -310,7 +332,7 @@ const assertFolderCanMove = async (params: {
   })
   await assertNoSymlinkedFolder({ vaultPath, paths, oldStoredPath, newStoredPath })
 
-  await assertFolderMovesToFreePath(paths)
+  await assertSourceIsFolderAndDestinationIsFree(paths)
   await assertSymlinksKeepTheirTargets(paths)
 }
 
@@ -320,16 +342,17 @@ const assertFolderCanMove = async (params: {
 type ScanOutcome = "needs-rewrite" | "unaffected" | "unchecked"
 
 const scanFile = async (
-  params: { vaultPath: string; path: string; movePlan: MovePlan },
+  params: { vaultPath: string; path: string; pathsBeforeAndAfter: PathsBeforeAndAfterMove },
   logger: Logger,
 ): Promise<ScanOutcome> => {
-  const { vaultPath, path, movePlan } = params
+  const { vaultPath, path, pathsBeforeAndAfter } = params
   try {
     const rawContent = await readFile(resolveStoredPath(vaultPath, path), "utf8")
 
-    // Obsidian creates a canvas as an empty file, which is not valid JSON.
+    // An empty file holds no links. Obsidian also creates a canvas as an empty
+    // file, which would fail to parse as JSON.
     if (!rawContent.trim()) return "unaffected"
-    return rewriteLinksForMove({ sourcePath: path, rawContent }, movePlan)
+    return rewriteLinksForMove({ sourcePath: path, rawContent }, pathsBeforeAndAfter)
       ? "needs-rewrite"
       : "unaffected"
   } catch (error) {
@@ -356,17 +379,20 @@ const scanFile = async (
  *  changes and the ones that could not be checked, both as they are before the
  *  move. */
 const scanVault = async (
-  params: { vaultPath: string; movePlan: MovePlan },
+  params: { vaultPath: string; pathsBeforeAndAfter: PathsBeforeAndAfterMove },
   logger: Logger,
 ): Promise<{ pathsToRewrite: string[]; uncheckedPaths: string[] }> => {
-  const { vaultPath, movePlan } = params
-  const scannedPaths = [...movePlan.allNotePaths, ...movePlan.allAssetPaths.filter(isCanvasPath)]
+  const { vaultPath, pathsBeforeAndAfter } = params
+  const scannedPaths = [
+    ...pathsBeforeAndAfter.allNotePaths,
+    ...pathsBeforeAndAfter.allAssetPaths.filter(isCanvasPath),
+  ]
   const outcomes = await mapWithConcurrency({
     items: scannedPaths,
     concurrency: FILE_CONCURRENCY,
     mapper: async (path) => ({
       path,
-      outcome: await scanFile({ vaultPath, path, movePlan }, logger),
+      outcome: await scanFile({ vaultPath, path, pathsBeforeAndAfter }, logger),
     }),
   })
   const pathsWith = (wantedOutcome: ScanOutcome): string[] => {
@@ -380,24 +406,23 @@ const scanVault = async (
 /** Refuses the move when the folder's notes and files are no longer the ones
  *  that were listed: a new one would move without its links being rewritten. */
 const assertFolderUnchanged = async (
-  params: { vaultPath: string; paths: FolderPaths; movePlan: MovePlan },
+  params: { vaultPath: string; paths: FolderPaths; pathsBeforeAndAfter: PathsBeforeAndAfterMove },
   logger: Logger,
 ): Promise<void> => {
-  const { vaultPath, paths, movePlan } = params
-  const folder = paths.oldPath
+  const { vaultPath, paths, pathsBeforeAndAfter } = params
   const [notePaths, assetPaths] = await Promise.all([
-    vaultFs.listNotes({ vaultPath, folder }, logger),
-    vaultFs.listAssets({ vaultPath, folder }, logger),
+    vaultFs.listNotes({ vaultPath, folder: paths.oldPath }, logger),
+    vaultFs.listAssets({ vaultPath, folder: paths.oldPath }, logger),
   ])
   const currentPaths = [...notePaths, ...assetPaths]
-  const { newPathsByOldPath } = movePlan
+  const { newPathsByOldPath } = pathsBeforeAndAfter
   const isUnchanged =
     currentPaths.length === newPathsByOldPath.size &&
     currentPaths.every((path) => newPathsByOldPath.has(path))
 
   if (isUnchanged) return
   throw new Error(
-    `move aborted: a note or file was added to or removed from "${folder}" while the move prepared. Nothing was moved.`,
+    `move aborted: a note or file was added to or removed from "${paths.oldPath}" while the move prepared. Nothing was moved.`,
   )
 }
 
@@ -440,17 +465,24 @@ type SaveOutcome =
   | { status: "nothing-to-save" }
 
 const rewriteFile = async (
-  params: { vaultPath: string; pathBeforeMove: string; movePlan: MovePlan },
+  params: {
+    vaultPath: string
+    pathBeforeMove: string
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
+  },
   logger: Logger,
 ): Promise<SaveOutcome> => {
-  const { vaultPath, pathBeforeMove, movePlan } = params
-  const path = movePlan.newPathsByOldPath.get(pathBeforeMove) ?? pathBeforeMove
+  const { vaultPath, pathBeforeMove, pathsBeforeAndAfter } = params
+  const path = pathsBeforeAndAfter.newPathsByOldPath.get(pathBeforeMove) ?? pathBeforeMove
   const fullPath = resolveStoredPath(vaultPath, path)
   try {
     const rawContent = await readFileOrNull(fullPath)
 
     if (rawContent === null) return { status: "nothing-to-save" }
-    const rewrite = rewriteLinksForMove({ sourcePath: pathBeforeMove, rawContent }, movePlan)
+    const rewrite = rewriteLinksForMove(
+      { sourcePath: pathBeforeMove, rawContent },
+      pathsBeforeAndAfter,
+    )
 
     if (!rewrite) return { status: "nothing-to-save" }
     await atomicWriteFile({ filePath: fullPath, content: rewrite.content }, logger)
@@ -474,15 +506,16 @@ const rewriteFilesFoundByScan = async (
     vaultPath: string
     paths: FolderPaths
     pathsToRewrite: readonly string[]
-    movePlan: MovePlan
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
   },
   logger: Logger,
 ): Promise<{ linksUpdated: number; updatedPaths: string[] }> => {
-  const { vaultPath, paths, pathsToRewrite, movePlan } = params
+  const { vaultPath, paths, pathsToRewrite, pathsBeforeAndAfter } = params
   const outcomes = await mapWithConcurrency({
     items: pathsToRewrite,
     concurrency: FILE_CONCURRENCY,
-    mapper: (pathBeforeMove) => rewriteFile({ vaultPath, pathBeforeMove, movePlan }, logger),
+    mapper: (pathBeforeMove) =>
+      rewriteFile({ vaultPath, pathBeforeMove, pathsBeforeAndAfter }, logger),
   })
   const failedPaths = outcomes.flatMap((outcome) => {
     return outcome.status === "failed" ? [outcome.path] : []
@@ -501,45 +534,57 @@ const rewriteFilesFoundByScan = async (
   }
 }
 
+/** The last look at the vault before the rename. It refuses the move when another
+ *  call changed something while the move scanned. */
+const assertNothingChangedDuringScan = async (
+  params: {
+    vaultPath: string
+    paths: FolderPaths
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
+    ownLockedPaths: readonly string[]
+  },
+  logger: Logger,
+): Promise<void> => {
+  const { vaultPath, paths, pathsBeforeAndAfter, ownLockedPaths } = params
+  // Another call could remove the folder if it was empty, or create one at the
+  // new path by writing a note below it.
+  await assertSourceIsFolderAndDestinationIsFree(paths)
+
+  // Running writes are checked before the folder is listed again. A new note's
+  // path stays locked until the note is saved, so a note that is not on disk yet
+  // is found here, and one already saved is found by the listing. In the other
+  // order, a note saved during the listing could be missed by both.
+  if (isOtherWriteInsideFolder({ folderPath: paths.oldFullPath, ownLockedPaths })) {
+    throw new Error("concurrent write in progress")
+  }
+  await assertFolderUnchanged({ vaultPath, paths, pathsBeforeAndAfter }, logger)
+}
+
 // ── Orchestration ───────────────────────────────────────────────
 
 /** Renames the folder, rewrites the files the scan found, then prunes. The
  *  caller holds the lock on each of those files. A failed save throws, so
  *  nothing is pruned after one. */
-const commitFolderMove = async (
+const renameAndRewrite = async (
   params: {
-    move: FolderMoveParams
+    vaultPath: string
+    pruneEmptyFolders: boolean
     paths: FolderPaths
-    movePlan: MovePlan
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
     pathsToRewrite: readonly string[]
     uncheckedPaths: readonly string[]
-    lockedPaths: readonly string[]
+    ownLockedPaths: readonly string[]
   },
   logger: Logger,
 ): Promise<FolderMoveResult> => {
-  const { move, paths, movePlan, pathsToRewrite, uncheckedPaths, lockedPaths } = params
-  const { vaultPath } = move
+  const { vaultPath, paths, pathsBeforeAndAfter, pathsToRewrite, uncheckedPaths } = params
   const { oldPath, newPath } = paths
-  const nameAdvisories = await checkNewNamesAndPlaceFolder({
+  const nameAdvisories = await checkNewNamesAndMoveFolder({
     vaultPath,
     fullPath: paths.newFullPath,
     sourcePath: oldPath,
-    assertNothingChanged: async () => {
-      // While the move scanned, another call could remove the folder if it was
-      // empty, or create one at the new path by writing a note below it.
-      await assertFolderMovesToFreePath(paths)
-
-      // A new note's path is locked from before its name check until the note is
-      // saved, so isOtherWriteBelow finds a note that is not on disk yet. It runs
-      // before assertFolderUnchanged lists the folder: in the other order, a note
-      // saved during the listing could be missing from it and have released its
-      // lock already.
-      if (isOtherWriteBelow({ folderPath: paths.oldFullPath, heldPaths: lockedPaths })) {
-        throw new Error("concurrent write in progress")
-      }
-      await assertFolderUnchanged({ vaultPath, paths, movePlan }, logger)
-    },
-    placeFolder: async () => {
+    checkBeforeCreatingParents: () => assertNothingChangedDuringScan(params, logger),
+    renameIntoPlace: async () => {
       // Logged first: if the server stops before the last save, this line is the
       // only record of which files the move had to rewrite.
       logger.info("renaming a folder, then rewriting links", {
@@ -551,14 +596,14 @@ const commitFolderMove = async (
     },
   })
   const { linksUpdated, updatedPaths } = await rewriteFilesFoundByScan(
-    { vaultPath, paths, pathsToRewrite, movePlan },
+    { vaultPath, paths, pathsToRewrite, pathsBeforeAndAfter },
     logger,
   )
-  const prunedFolderCount = move.pruneEmptyFolders
+  const prunedFolderCount = params.pruneEmptyFolders
     ? await pruneEmptyParents({ vaultPath, path: oldPath }, logger)
     : 0
   const uncheckedPathsAfterMove = uncheckedPaths.map((path) => {
-    return movePlan.newPathsByOldPath.get(path) ?? path
+    return pathsBeforeAndAfter.newPathsByOldPath.get(path) ?? path
   })
   const advisories =
     uncheckedPathsAfterMove.length > 0
@@ -567,7 +612,7 @@ const commitFolderMove = async (
           `These files could not be read, so their links were not checked: ${quotePaths(uncheckedPathsAfterMove)}.`,
         ]
       : nameAdvisories
-  const movedPaths = [...movePlan.newPathsByOldPath.keys()]
+  const movedPaths = [...pathsBeforeAndAfter.newPathsByOldPath.keys()]
   const notesMoved = movedPaths.filter((path) => path.endsWith(".md")).length
   const filesMoved = movedPaths.length - notesMoved
 
@@ -592,6 +637,38 @@ const commitFolderMove = async (
   }
 }
 
+/** The paths to lock for the whole move: the folder's own two, and those of each
+ *  note and file in it, before and after the move. */
+const listFolderLockPaths = (params: {
+  vaultPath: string
+  paths: FolderPaths
+  newPathsByOldPath: ReadonlyMap<string, string>
+}): string[] => {
+  const { vaultPath, paths, newPathsByOldPath } = params
+  // A lock covers one path and nothing below it, so each note and file has its
+  // own.
+  const pathsInFolder = [...newPathsByOldPath.keys(), ...newPathsByOldPath.values()]
+  return [
+    // A folder can have a note's name, such as "Old.md". These two locks keep
+    // another call from saving a note at either path between the last check and
+    // the rename, which would then move that note instead of the folder.
+    paths.oldFullPath,
+    paths.newFullPath,
+    ...pathsInFolder.map((path) => resolveStoredPath(vaultPath, path)),
+  ]
+}
+
+/** The paths no lock is held on yet. The locks are not re-entrant, so taking one
+ *  twice would refuse the move. Compared as the locks fold their keys: "old/a.md"
+ *  outside the folder shares a key with "Old/a.md" in it. */
+const listPathsNotYetLocked = (params: {
+  fullPaths: readonly string[]
+  lockedPaths: readonly string[]
+}): string[] => {
+  const foldedLockedPaths = new Set(params.lockedPaths.map(caseFoldPath))
+  return params.fullPaths.filter((fullPath) => !foldedLockedPaths.has(caseFoldPath(fullPath)))
+}
+
 /** Moves a folder to a new path and rewrites every link the move would break or
  *  redirect, in the folder and outside it.
  *  - Both paths name the folder itself; the last name of newPath is the folder's
@@ -601,47 +678,38 @@ const commitFolderMove = async (
  *    refused when one of its paths is being written.
  *  - A write to any other path in the folder, such as a new note's, refuses the
  *    move right before the rename.
- *  - No other move runs meanwhile (runUnlessMovesOverlap). */
+ *  - No other move runs meanwhile (runMoveUnlessConflicting). */
 const moveFolder = async (params: FolderMoveParams, logger: Logger): Promise<FolderMoveResult> => {
-  const { vaultPath, protectedPaths } = params
+  const { vaultPath, protectedPaths, pruneEmptyFolders } = params
   const paths = resolveFolderPaths(params)
 
-  return runUnlessMovesOverlap({ vaultPath, runsAlone: true }, async () => {
-    const movePlan = await planFolderMove({ vaultPath, paths, protectedPaths }, logger)
-    const { newPathsByOldPath } = movePlan
-    const toFullPath = (path: string): string => resolveStoredPath(vaultPath, path)
-    // A lock covers one path and nothing below it, so each note and file has its
-    // own. The two on the folder's paths keep a write from putting a file there.
-    // Without the lock on the old path, a move of an empty folder "Old.md" to
-    // "New.js" could rename a note instead: after the last look at both paths,
-    // another call could remove the folder and save a note as "Old.md".
-    const folderLockPaths = [
-      paths.oldFullPath,
-      paths.newFullPath,
-      ...[...newPathsByOldPath.keys(), ...newPathsByOldPath.values()].map(toFullPath),
-    ]
-
-    // The locks are not re-entrant, so the second one leaves out what the first
-    // holds. Compared as the locks fold their keys: "old/a.md" outside the folder
-    // shares a key with "Old/a.md" in it.
-    const foldedLockedPaths = new Set(folderLockPaths.map(caseFoldPath))
+  return runMoveUnlessConflicting({ vaultPath, mustRunAlone: true }, async () => {
+    const pathsBeforeAndAfter = await listPathsForFolderMove({ vaultPath, paths }, logger)
+    const { newPathsByOldPath } = pathsBeforeAndAfter
+    assertNothingLandsInProtectedFolder({ newPathsByOldPath, protectedPaths })
+    const folderLockPaths = listFolderLockPaths({ vaultPath, paths, newPathsByOldPath })
 
     return withExclusiveMultiFileLock(folderLockPaths, async () => {
       await assertFolderCanMove({ vaultPath, paths, protectedPaths })
-      const { pathsToRewrite, uncheckedPaths } = await scanVault({ vaultPath, movePlan }, logger)
-      const rewriteLockPaths = pathsToRewrite
-        .map(toFullPath)
-        .filter((fullPath) => !foldedLockedPaths.has(caseFoldPath(fullPath)))
+      const { pathsToRewrite, uncheckedPaths } = await scanVault(
+        { vaultPath, pathsBeforeAndAfter },
+        logger,
+      )
+      const rewriteLockPaths = listPathsNotYetLocked({
+        fullPaths: pathsToRewrite.map((path) => resolveStoredPath(vaultPath, path)),
+        lockedPaths: folderLockPaths,
+      })
 
       return withExclusiveMultiFileLock(rewriteLockPaths, () => {
-        return commitFolderMove(
+        return renameAndRewrite(
           {
-            move: params,
+            vaultPath,
+            pruneEmptyFolders,
             paths,
-            movePlan,
+            pathsBeforeAndAfter,
             pathsToRewrite,
             uncheckedPaths,
-            lockedPaths: [...folderLockPaths, ...rewriteLockPaths],
+            ownLockedPaths: [...folderLockPaths, ...rewriteLockPaths],
           },
           logger,
         )

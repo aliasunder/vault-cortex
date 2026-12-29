@@ -39,9 +39,9 @@ import {
   atomicCopyFileExclusive,
   carriedMode,
   checkNewNamesAndCreateParents,
-  checkNewNamesAndPlaceFolder,
-  folderEntryMoveTakesProtected,
-  folderMoveTakesProtected,
+  checkNewNamesAndMoveFolder,
+  overlapsProtectedFolderOnDisk,
+  overlapsProtectedFolderByName,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -2169,16 +2169,16 @@ describe("checkNewNamesAndCreateParents", () => {
   })
 })
 
-describe("checkNewNamesAndPlaceFolder", () => {
+describe("checkNewNamesAndMoveFolder", () => {
   it("lets no other new name be checked from the look at the source until the folder is placed", async () => {
     const events: string[] = []
     // Mutable: started while the source is looked at, and awaited after the call.
     let otherCheck: Promise<unknown> | undefined
 
-    await checkNewNamesAndPlaceFolder({
+    await checkNewNamesAndMoveFolder({
       vaultPath: vault,
       fullPath: join(vault, "New"),
-      assertNothingChanged: async () => {
+      checkBeforeCreatingParents: async () => {
         otherCheck = checkNewNamesAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "Other/a.md"),
@@ -2187,7 +2187,7 @@ describe("checkNewNamesAndPlaceFolder", () => {
         await new Promise((resolve) => setTimeout(resolve, 100))
         events.push("source looked at")
       },
-      placeFolder: async () => {
+      renameIntoPlace: async () => {
         await mkdir(join(vault, "New"))
         events.push("folder placed")
       },
@@ -2199,20 +2199,20 @@ describe("checkNewNamesAndPlaceFolder", () => {
   })
 
   it("creates no parent folder and places nothing when the source has changed", async () => {
-    const placeFolder = vi.fn(async () => {})
+    const renameIntoPlace = vi.fn(async () => {})
 
     await expect(
-      checkNewNamesAndPlaceFolder({
+      checkNewNamesAndMoveFolder({
         vaultPath: vault,
         fullPath: join(vault, "Area/New"),
-        assertNothingChanged: async () => {
+        checkBeforeCreatingParents: async () => {
           throw new Error("the source changed")
         },
-        placeFolder,
+        renameIntoPlace,
       }),
     ).rejects.toThrow(new Error("the source changed"))
 
-    expect(placeFolder).not.toHaveBeenCalled()
+    expect(renameIntoPlace).not.toHaveBeenCalled()
     expect(await readdir(vault)).toEqual([])
   })
 })
@@ -2712,7 +2712,7 @@ describe("isProtectedPath", () => {
   })
 })
 
-describe("folderMoveTakesProtected", () => {
+describe("overlapsProtectedFolderByName", () => {
   it.each([
     { folder: "Life/Journal", expected: true },
     { folder: "life/journal", expected: true },
@@ -2724,17 +2724,19 @@ describe("folderMoveTakesProtected", () => {
     { folder: "Li", expected: false },
     { folder: "Journal", expected: false },
   ])("answers $expected for $folder when Life/Journal is protected", ({ folder, expected }) => {
-    expect(folderMoveTakesProtected({ folder, protectedPaths: ["Life/Journal"] })).toBe(expected)
+    expect(overlapsProtectedFolderByName({ folder, protectedPaths: ["Life/Journal"] })).toBe(
+      expected,
+    )
   })
 
   it("protects nothing for a setting at the vault root or above it", () => {
     const protectedPaths = ["", ".", "../Life/Journal"]
 
-    expect(folderMoveTakesProtected({ folder: "Life", protectedPaths })).toBe(false)
+    expect(overlapsProtectedFolderByName({ folder: "Life", protectedPaths })).toBe(false)
   })
 })
 
-describe("folderEntryMoveTakesProtected", () => {
+describe("overlapsProtectedFolderOnDisk", () => {
   // Every entry reports inode 0, so only the stored names can tell the folders
   // apart. folder-mover.test.ts covers a folder that only its entry on disk gives
   // away.
@@ -2751,7 +2753,7 @@ describe("folderEntryMoveTakesProtected", () => {
       fullPath: join(vault, scenario.folder),
     })
 
-    const takesProtected = await folderEntryMoveTakesProtected({
+    const takesProtected = await overlapsProtectedFolderOnDisk({
       vaultPath: vault,
       storedPath,
       protectedPaths: ["Life/Journal"],

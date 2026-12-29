@@ -8017,14 +8017,14 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
   })
 })
 
-describe("runNoteOrFileMoveUnlessOverlap", () => {
+describe("runNoteOrFileMoveUnlessConflicting", () => {
   const LETTER_CASE_RENAME = { vaultPath: "/vault", oldPath: "Beta.md", newPath: "beta.md" }
   const ORDINARY_MOVE = { vaultPath: "/vault", oldPath: "Solo.md", newPath: "Renamed.md" }
 
   /** Starts a move that stays running until `finish` is called. */
   const startMove = (paths: typeof ORDINARY_MOVE) => {
     const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
-    const move = mover.runNoteOrFileMoveUnlessOverlap(paths, () => moveResult)
+    const move = mover.runNoteOrFileMoveUnlessConflicting(paths, () => moveResult)
     const finish = (): void => resolveMove("moved")
     // The running moves are shared by the whole file, so a failed assertion must
     // not leave this one running
@@ -8059,14 +8059,14 @@ describe("runNoteOrFileMoveUnlessOverlap", () => {
     const { move, finish } = startMove(running)
     const laterMove = vi.fn(async () => "moved later")
 
-    await expect(mover.runNoteOrFileMoveUnlessOverlap(later, laterMove)).rejects.toThrow(
+    await expect(mover.runNoteOrFileMoveUnlessConflicting(later, laterMove)).rejects.toThrow(
       new Error("concurrent write in progress"),
     )
     expect(laterMove).not.toHaveBeenCalled()
 
     finish()
     await expect(move).resolves.toBe("moved")
-    await expect(mover.runNoteOrFileMoveUnlessOverlap(later, laterMove)).resolves.toBe(
+    await expect(mover.runNoteOrFileMoveUnlessConflicting(later, laterMove)).resolves.toBe(
       "moved later",
     )
   })
@@ -8086,7 +8086,7 @@ describe("runNoteOrFileMoveUnlessOverlap", () => {
     const { move, finish } = startMove(running)
 
     await expect(
-      mover.runNoteOrFileMoveUnlessOverlap(later, async () => "moved meanwhile"),
+      mover.runNoteOrFileMoveUnlessConflicting(later, async () => "moved meanwhile"),
     ).resolves.toBe("moved meanwhile")
 
     finish()
@@ -8094,13 +8094,13 @@ describe("runNoteOrFileMoveUnlessOverlap", () => {
   })
 
   it("lets other moves run after a letter-case rename fails", async () => {
-    const failedRename = mover.runNoteOrFileMoveUnlessOverlap(LETTER_CASE_RENAME, async () => {
+    const failedRename = mover.runNoteOrFileMoveUnlessConflicting(LETTER_CASE_RENAME, async () => {
       throw new Error("the rename failed")
     })
     await expect(failedRename).rejects.toThrow(new Error("the rename failed"))
 
     await expect(
-      mover.runNoteOrFileMoveUnlessOverlap(ORDINARY_MOVE, async () => "moved"),
+      mover.runNoteOrFileMoveUnlessConflicting(ORDINARY_MOVE, async () => "moved"),
     ).resolves.toBe("moved")
   })
 })

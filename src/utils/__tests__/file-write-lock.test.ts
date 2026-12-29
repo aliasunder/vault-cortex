@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 import {
-  isOtherWriteBelow,
+  isOtherWriteInsideFolder,
   withFileLock,
   withExclusiveFileLock,
   withExclusiveMultiFileLock,
@@ -548,7 +548,7 @@ describe("case- and normalization-folded lock keys", () => {
   })
 })
 
-describe("isOtherWriteBelow", () => {
+describe("isOtherWriteInsideFolder", () => {
   const folderPath = join(tmpdir(), `other-write-${randomUUID()}`, "Old")
 
   it.each([
@@ -567,7 +567,7 @@ describe("isOtherWriteBelow", () => {
     },
   ])("answers $expected while $label is locked", async ({ lockedPath, expected }) => {
     const answer = await withExclusiveFileLock(lockedPath, async () => {
-      return isOtherWriteBelow({ folderPath, heldPaths: [] })
+      return isOtherWriteInsideFolder({ folderPath, ownLockedPaths: [] })
     })
 
     expect(answer).toBe(expected)
@@ -577,10 +577,10 @@ describe("isOtherWriteBelow", () => {
     const heldPath = join(folderPath, "Held.md")
 
     const answers = await withExclusiveFileLock(heldPath, async () => {
-      const heldPaths = [join(folderPath, "held.md")]
-      const whileOnlyHeld = isOtherWriteBelow({ folderPath, heldPaths })
+      const ownLockedPaths = [join(folderPath, "held.md")]
+      const whileOnlyHeld = isOtherWriteInsideFolder({ folderPath, ownLockedPaths })
       const whileOtherLocked = await withFileLock(join(folderPath, "other.md"), async () => {
-        return isOtherWriteBelow({ folderPath, heldPaths })
+        return isOtherWriteInsideFolder({ folderPath, ownLockedPaths })
       })
       return { whileOnlyHeld, whileOtherLocked }
     })
@@ -591,7 +591,7 @@ describe("isOtherWriteBelow", () => {
   it("forgets a write once it has settled", async () => {
     await withExclusiveFileLock(join(folderPath, "a.md"), async () => "saved")
 
-    expect(isOtherWriteBelow({ folderPath, heldPaths: [] })).toBe(false)
+    expect(isOtherWriteInsideFolder({ folderPath, ownLockedPaths: [] })).toBe(false)
   })
 })
 

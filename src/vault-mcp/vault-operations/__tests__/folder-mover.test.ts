@@ -11,7 +11,7 @@ import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { formatCanvas } from "../../obsidian-markdown/__tests__/helpers/canvas-text.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { folderMover } from "../folder-mover.js"
-import { runUnlessMovesOverlap } from "../move-guards.js"
+import { runMoveUnlessConflicting } from "../move-guards.js"
 import { vaultFs } from "../vault-filesystem.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
@@ -1031,7 +1031,7 @@ describe("moveFolder — changes while the move prepares", () => {
   it("refuses to start while another move runs", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
 
-    await runUnlessMovesOverlap({ vaultPath, runsAlone: false }, async () => {
+    await runMoveUnlessConflicting({ vaultPath, mustRunAlone: false }, async () => {
       await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
         new Error("concurrent write in progress"),
       )
@@ -1042,16 +1042,16 @@ describe("moveFolder — changes while the move prepares", () => {
 
   it("keeps another move from starting until it ends", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({ "Old/a.md": "a\n" })
-    const otherMove = { vaultPath, runsAlone: false }
+    const otherMove = { vaultPath, mustRunAlone: false }
 
     const runningMove = moveFolder({ oldPath: "Old", newPath: "New" })
-    await expect(runUnlessMovesOverlap(otherMove, async () => "moved")).rejects.toThrow(
+    await expect(runMoveUnlessConflicting(otherMove, async () => "moved")).rejects.toThrow(
       new Error("concurrent write in progress"),
     )
     await runningMove
 
     expect(await readTree()).toEqual({ "New/a.md": "a\n" })
-    await expect(runUnlessMovesOverlap(otherMove, async () => "moved")).resolves.toBe("moved")
+    await expect(runMoveUnlessConflicting(otherMove, async () => "moved")).resolves.toBe("moved")
   })
 
   it.skipIf(tempDiskIgnoresLetterCase)(

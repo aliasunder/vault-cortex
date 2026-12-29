@@ -891,14 +891,14 @@ the description and each parameter's Zod `.describe()` text.
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete: also `isInsideProtectedFolderEntry`;
-   - a move: `readGuardedStoredPaths` (`move-guards.ts`), which makes the
+   - a move: `readUnprotectedStoredPaths` (`move-guards.ts`), which makes the
      hidden and protected checks for both paths;
-   - a delete or move of a whole folder: also `folderEntryMoveTakesProtected`,
+   - a delete or move of a whole folder: also `overlapsProtectedFolderOnDisk`,
      because the other checks refuse only a path inside a protected folder, and
      a folder can also be one or hold one;
    - a write that can create a note, file or folder: last,
      `checkNewNamesAndCreateParents` in place of `mkdir`, or
-     `checkNewNamesAndPlaceFolder` when the new entry is a folder. Add the
+     `checkNewNamesAndMoveFolder` when the new entry is a folder. Add the
      advisories they return to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
@@ -909,7 +909,7 @@ the description and each parameter's Zod `.describe()` text.
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
-   - For `checkNewNamesAndCreateParents` or `checkNewNamesAndPlaceFolder`, in
+   - For `checkNewNamesAndCreateParents` or `checkNewNamesAndMoveFolder`, in
      the same test file, two tests that call the data-layer function and assert
      the refusal:
      - Create one name, then call the function with that name in another

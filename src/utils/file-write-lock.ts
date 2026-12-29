@@ -113,16 +113,16 @@ export const withExclusiveFileLock = <T>(
 ): Promise<T> => withExclusiveMultiFileLock([filePath], operation)
 
 /** Whether a write is in progress on any path below `folderPath`, leaving out
- *  the locks on `heldPaths`, which the caller holds itself. An operation on a
+ *  the locks on `ownLockedPaths`, which the caller holds itself. An operation on a
  *  whole folder needs this check, because a lock on the folder covers that one
  *  path and nothing below it. */
-export const isOtherWriteBelow = (params: {
+export const isOtherWriteInsideFolder = (params: {
   folderPath: string
-  heldPaths: readonly string[]
+  ownLockedPaths: readonly string[]
 }): boolean => {
   const folderPrefix = `${lockKeyForPath(params.folderPath)}${sep}`
-  const heldKeys = new Set(params.heldPaths.map(lockKeyForPath))
+  const ownKeys = new Set(params.ownLockedPaths.map(lockKeyForPath))
   return [...fileWriteLocks.keys()].some((key) => {
-    return key.startsWith(folderPrefix) && !heldKeys.has(key)
+    return key.startsWith(folderPrefix) && !ownKeys.has(key)
   })
 }

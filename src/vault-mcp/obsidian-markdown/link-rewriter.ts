@@ -31,8 +31,9 @@ import { isCanvasPath } from "./file-kinds.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 
-/** What a move changes in the vault. Build one with createMovePlan. */
-export type MovePlan = {
+/** The vault's paths before a move and after it. Build one with
+ *  listPathsBeforeAndAfterMove. */
+export type PathsBeforeAndAfterMove = {
   /** Every note path and every file path in the vault, before the move and after
    *  it. */
   allNotePaths: readonly string[]
@@ -42,16 +43,17 @@ export type MovePlan = {
   /** The new path of each moved note and file, by its old path. One path names
    *  a note or a file, never both, so the map needs no kind. */
   newPathsByOldPath: ReadonlyMap<string, string>
-  /** The names a link has to write to be able to reach a moved note or file, at
-   *  its old path or its new one (links.listLinkNamesReaching). */
-  movedLinkNames: ReadonlySet<string>
+  /** The names of the links that can reach a moved note or file, at its old path
+   *  or its new one (links.listLinkNamesReaching). In a file that keeps its place,
+   *  a link with any other name reaches the same file before and after. */
+  linkNamesMoveCanAffect: ReadonlySet<string>
 }
 
-export const createMovePlan = (params: {
+export const listPathsBeforeAndAfterMove = (params: {
   allNotePaths: readonly string[]
   allAssetPaths: readonly string[]
   newPathsByOldPath: ReadonlyMap<string, string>
-}): MovePlan => {
+}): PathsBeforeAndAfterMove => {
   const { allNotePaths, allAssetPaths, newPathsByOldPath } = params
   const toPathAfterMove = (path: string): string => newPathsByOldPath.get(path) ?? path
   const oldAndNewPaths = [...newPathsByOldPath.keys(), ...newPathsByOldPath.values()]
@@ -61,7 +63,7 @@ export const createMovePlan = (params: {
     allAssetPaths,
     allAssetPathsAfter: allAssetPaths.map(toPathAfterMove),
     newPathsByOldPath,
-    movedLinkNames: new Set(oldAndNewPaths.flatMap(links.listLinkNamesReaching)),
+    linkNamesMoveCanAffect: new Set(oldAndNewPaths.flatMap(links.listLinkNamesReaching)),
   }
 }
 
@@ -69,7 +71,7 @@ export const createMovePlan = (params: {
  *  oldSourcePath is where its links resolve from before the move, and
  *  newSourcePath is where they resolve from afterwards. The two differ only for
  *  a source that itself moves, which shifts how its relative links resolve. */
-type RewriteContext = MovePlan & {
+type RewriteContext = PathsBeforeAndAfterMove & {
   oldSourcePath: string
   newSourcePath: string
 }
@@ -87,6 +89,20 @@ type LinkForm = "basename" | "absolute" | "relative"
  *  carry their extension ([text](Note.md), ![alt](photo.png)); wikilinks to
  *  notes drop it ([[Note]]). */
 type LinkGrammar = "wikilink" | "markdown"
+
+/** A link's target as Obsidian stores it, with its grammar. readsBack says
+ *  whether a spelling, written into the link's own text, reads back as that
+ *  spelling. */
+type LinkToRewrite = {
+  rawTarget: string
+  grammar: LinkGrammar
+  readsBack: (candidate: string) => boolean
+}
+
+/** Returns a link's replacement target, or null to leave the link unchanged. A
+ *  move binds chooseNewTarget to its paths, and extractLinks passes a function
+ *  that records each target and changes nothing. */
+type ChooseNewTarget = (link: LinkToRewrite) => string | null
 
 // ── Target classification + construction ────────────────────────
 
@@ -159,9 +175,10 @@ const wikilinkReadsBackAs = (target: string): boolean => {
  *     path with desiredTarget's extension, because the extensionless `B`
  *     reaches a note `B.md` beside `B.png` instead of the file. A markdown
  *     link always keeps its extension state, so it gets no third spelling;
- *  4. the file name alone, with and without the extension as in steps 2 and 3,
- *     for a folder no link can write: `[[C#/Plan]]` names a heading in a note
- *     `C`, and `[[Plan]]` reaches `C#/Plan.md` when no other `Plan.md` takes it.
+ *  4. the file name alone, with and without the extension as in steps 2 and 3.
+ *     This serves a folder whose name no link can write: `[[C#/Plan]]` names a
+ *     heading in a note `C`, and `[[Plan]]` reaches `C#/Plan.md` when no other
+ *     `Plan.md` takes it.
  *
  *  - A note whose path ends with the file's whole path and ".md" (`B.png.md`
  *    in any folder, for a `B.png` at the vault root) takes every spelling, so
@@ -250,6 +267,25 @@ const linkWritesNewNameExactly = (params: {
   return spellings.some((spelling) => composedNewPath.endsWith(toComposedUnicode(spelling)))
 }
 
+/** Whether the file name a link writes needs no change.
+ *  - When the move changes the file name, even only in letter case, the link must
+ *    write the new name in its own letter case. After a rename from Foo.md to
+ *    foo.md, [[Foo]] still reaches foo.md, yet it is rewritten to [[foo]].
+ *  - A move that keeps the file name leaves [[real]] alone, as Obsidian does on a
+ *    folder move. */
+const needsNoNameUpdate = (params: {
+  rawTarget: string
+  targetPathBefore: string
+  desiredTarget: string
+  keepsExtension: boolean
+}): boolean => {
+  const { rawTarget, targetPathBefore, desiredTarget, keepsExtension } = params
+  const keepsFileName = posix.basename(targetPathBefore) === posix.basename(desiredTarget)
+
+  if (keepsFileName) return true
+  return linkWritesNewNameExactly({ rawTarget, newTargetPath: desiredTarget, keepsExtension })
+}
+
 /** Whether a link that named its target by a `./` or `../` path still does
  *  from the new places of its note and target. When the steps end at the
  *  vault root, the resolver searches the whole vault for what follows them, so
@@ -273,15 +309,19 @@ const relativePathStillNamesTarget = (params: {
 }
 
 /** Returns the replacement target for one link, or null to leave it unchanged.
- *  Null when unresolved, still pointing at the right path, not affected, left
- *  to a note that takes its name, or when no spelling reaches the target from
- *  the new location. A target matching both a note and an asset resolves to
- *  the note. Only a link to a moved path follows the move. A link to any
- *  other file is rewritten only when its source note moves, or when the moved
- *  file would take it: a `real.md` moved under the linking note's folder takes
- *  `[[real]]` from `m/real.md`. */
-const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): string | null => {
-  const { rawTarget, grammar, readsBack } = params
+ *  In order, a link stays as written when:
+ *  1. it reaches nothing before the move;
+ *  2. a note takes its name, which Obsidian lets it (neitherEndMoves below);
+ *  3. it still reaches the right file and writes that file's current name;
+ *  4. no spelling reaches the right file from the new location.
+ *
+ *  The right file is the one the link reached before the move, at its new path if
+ *  it moved. So a link to a file that stays changes only when its own note moves,
+ *  or when the moved file would take it: a `real.md` moved under the linking
+ *  note's folder takes `[[real]]` from `m/real.md`. A target matching both a note
+ *  and an asset resolves to the note. */
+const chooseNewTarget = (link: LinkToRewrite, context: RewriteContext): string | null => {
+  const { rawTarget, grammar, readsBack } = link
 
   const resolvedTargetBefore = links.resolveNoteOrAsset({
     target: rawTarget,
@@ -292,13 +332,13 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
   if (resolvedTargetBefore === null) return null
 
-  const { kind: targetKind, path: resolvedBefore } = resolvedTargetBefore
+  const { kind: targetKind, path: targetPathBefore } = resolvedTargetBefore
 
   // Follow a moved note or file to its new location; every other target
   // keeps its resolved path, and the rewrite below only re-expresses how the
   // link reaches it.
-  const movedTargetPath = context.newPathsByOldPath.get(resolvedBefore)
-  const desiredTarget = movedTargetPath ?? resolvedBefore
+  const movedTargetPath = context.newPathsByOldPath.get(targetPathBefore)
+  const desiredTarget = movedTargetPath ?? targetPathBefore
 
   // Resolves against the post-move vault from the source's new location —
   // shared by the "already resolves" check and the candidate verifier.
@@ -320,19 +360,19 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   // Obsidian reads `[[photo]]` for photo.png as broken, so once a note becomes
   // photo.md, that note is what the link means there. The moved note's own
   // links still keep their files.
-  const writesResolvedName = writesWholeFileName({ rawTarget, resolvedPath: resolvedBefore })
+  const writesResolvedName = writesWholeFileName({ rawTarget, resolvedPath: targetPathBefore })
   const reachesFileWithoutExtension = targetKind === "asset" && !writesResolvedName
   const sourceStays = context.oldSourcePath === context.newSourcePath
-  const isOtherFile = sourceStays && !movedTargetPath
+  const neitherEndMoves = sourceStays && !movedTargetPath
   const givesWayToNote =
-    isOtherFile && reachesFileWithoutExtension && resolveAfterMove(rawTarget)?.kind === "note"
+    neitherEndMoves && reachesFileWithoutExtension && resolveAfterMove(rawTarget)?.kind === "note"
 
   if (givesWayToNote) return null
 
   const form = classifyLinkForm({
     rawTarget,
     sourcePath: context.oldSourcePath,
-    resolvedTarget: resolvedBefore,
+    resolvedTarget: targetPathBefore,
   })
 
   // The replacement keeps the original link's extension state. The extension
@@ -347,24 +387,15 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
   const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
   const keepExtension = grammarWritesExtension && writesResolvedName
 
-  // A link that already resolves correctly from the new location is left
-  // alone. When the move changes the file name, even only in letter case, a
-  // link to the moved path must also write the new name in its own letter
-  // case. After a rename from Foo.md to foo.md, [[Foo]] still reaches foo.md,
-  // yet it is rewritten to [[foo]]. A move that keeps the file name leaves
-  // [[real]] alone while it still reaches the note, as Obsidian does on a
-  // folder move.
-  const keepsFileName = posix.basename(resolvedBefore) === posix.basename(desiredTarget)
-  const writtenNameIsCurrent =
-    keepsFileName ||
-    linkWritesNewNameExactly({
-      rawTarget,
-      newTargetPath: desiredTarget,
-      keepsExtension: keepExtension,
-    })
+  // A link that already resolves correctly from the new location is left alone.
   const staysAsWritten =
     resolveFromNewSource(rawTarget) === desiredTarget &&
-    writtenNameIsCurrent &&
+    needsNoNameUpdate({
+      rawTarget,
+      targetPathBefore,
+      desiredTarget,
+      keepsExtension: keepExtension,
+    }) &&
     relativePathStillNamesTarget({
       rawTarget,
       formBeforeMove: form,
@@ -397,26 +428,13 @@ const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): stri
 
 type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 
-/** Takes a link's target as Obsidian stores it, with its grammar, and returns
- *  its replacement, or null to leave the link unchanged. readsBack says whether
- *  a spelling, written into the link's own text, reads back as that spelling.
- *  A move binds rewriteTarget to a context; its scan for notes passes one that
- *  records each target and changes nothing (extractLinks). */
-type RewriteLink = (params: RewriteLinkParams) => string | null
-
-type RewriteLinkParams = {
-  rawTarget: string
-  grammar: LinkGrammar
-  readsBack: (candidate: string) => boolean
-}
-
 /** Rewrites one matched wikilink, preserving the embed marker, heading, and
  *  alias; null when the target needs no change. */
-const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string | null => {
+const rewriteWikilinkText = (linkText: string, chooseTarget: ChooseNewTarget): string | null => {
   const parts = links.splitWikilink(linkText)
 
   if (!parts) return null
-  const newTarget = rewriteLink({
+  const newTarget = chooseTarget({
     rawTarget: parts.storedTarget,
     grammar: "wikilink",
     readsBack: wikilinkReadsBackAs,
@@ -457,9 +475,9 @@ const markdownLinkReadsBackAs = (
  *    with the old target, and every other space stays. */
 const rewriteMarkdownDestination = (params: {
   linkText: string
-  rewriteLink: RewriteLink
+  chooseTarget: ChooseNewTarget
 }): TextEdit | null => {
-  const { linkText, rewriteLink } = params
+  const { linkText, chooseTarget } = params
   const parts = links.splitMarkdownLink(linkText)
 
   if (!parts) return null
@@ -493,7 +511,7 @@ const rewriteMarkdownDestination = (params: {
   // hide the dot (photo%2Epng) or span the extension (photo.p%6Eg). Each
   // spelling the rewrite tries must read back, so one that cannot (a name
   // with a leading space, which Obsidian trims) falls through to the next.
-  const newTarget = rewriteLink({
+  const newTarget = chooseTarget({
     rawTarget: parts.storedTarget,
     grammar: "markdown",
     readsBack: (candidate) => Boolean(findWrittenDestination(candidate)),
@@ -502,26 +520,26 @@ const rewriteMarkdownDestination = (params: {
   if (newTarget === null) return null
   const written = findWrittenDestination(newTarget)
 
-  // rewriteLink returns only a spelling its readsBack accepted.
-  if (!written) throw new Error("rewriteLink returned a spelling no destination carries")
+  // chooseTarget returns only a spelling its readsBack accepted.
+  if (!written) throw new Error("chooseTarget returned a spelling no destination carries")
   return { start: targetStart, end: headingEnd, replacement: written.destination }
 }
 
 /** The edits one matched link needs, offset into its line: none, or one. */
 const rewriteLinkMatch = (params: {
   linkMatch: LinkMatch
-  rewriteLink: RewriteLink
+  chooseTarget: ChooseNewTarget
 }): TextEdit[] => {
-  const { linkMatch, rewriteLink } = params
+  const { linkMatch, chooseTarget } = params
 
   if (linkMatch.kind === "wikilink") {
-    const replacement = rewriteWikilinkText(linkMatch.text, rewriteLink)
+    const replacement = rewriteWikilinkText(linkMatch.text, chooseTarget)
 
     if (replacement === null) return []
     return [{ start: linkMatch.start, end: linkMatch.end, replacement }]
   }
 
-  const destinationEdit = rewriteMarkdownDestination({ linkText: linkMatch.text, rewriteLink })
+  const destinationEdit = rewriteMarkdownDestination({ linkText: linkMatch.text, chooseTarget })
 
   if (!destinationEdit) return []
   return [
@@ -537,7 +555,7 @@ const rewriteLinkMatch = (params: {
  *  inline-code spans. */
 const rewriteBodyLine = (
   line: string,
-  rewriteLink: RewriteLink,
+  chooseTarget: ChooseNewTarget,
 ): { line: string; linksRewritten: number } => {
   // Links are found outside inline code, so a link opener inside a code span
   // cannot swallow a link after it. Matches can nest (`[![a](b.png)](c.md)`),
@@ -546,14 +564,14 @@ const rewriteBodyLine = (
   // destination.
   const edits = links
     .matchLinksInLine(line)
-    .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
+    .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, chooseTarget }))
   return { line: applyTextEdits(line, edits), linksRewritten: edits.length }
 }
 
 /** Rewrites every link in a note body, skipping fenced code blocks. */
 const rewriteBody = (
   body: string,
-  rewriteLink: RewriteLink,
+  chooseTarget: ChooseNewTarget,
 ): { body: string; linksRewritten: number } => {
   // Code lines (fence delimiters and fenced content) pass through verbatim;
   // classifyLines from obsidian-markdown/lines.ts owns the fence state machine.
@@ -566,7 +584,7 @@ const rewriteBody = (
       outputLines.push(text)
       continue
     }
-    const rewrite = rewriteBodyLine(text, rewriteLink)
+    const rewrite = rewriteBodyLine(text, chooseTarget)
     outputLines.push(rewrite.line)
     linksRewritten += rewrite.linksRewritten
   }
@@ -582,7 +600,7 @@ const rewriteBody = (
  *  YAML as it is, as Obsidian's metadata cache reads no properties in it. */
 const rewritePropertyLinks = (
   textBeforeBody: string,
-  rewriteLink: RewriteLink,
+  chooseTarget: ChooseNewTarget,
 ): { textBeforeBody: string; linksRewritten: number } => {
   // rewritePropertyTexts passes the values to a callback, so the tally is a
   // counter the callback adds to
@@ -592,7 +610,7 @@ const rewritePropertyLinks = (
     // Frontmatter has no code fences/spans, so every wikilink match is live.
     const edits = links
       .matchWikilinks(value)
-      .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
+      .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, chooseTarget }))
     linksRewritten += edits.length
     return applyTextEdits(value, edits)
   })
@@ -608,10 +626,13 @@ export type LinkRewrite = { content: string; linksRewritten: number }
  *  rewritten note only when something changed, so callers can skip no-op writes.
  *  The properties block gets LF line breaks and the body keeps its own, so a
  *  CRLF note comes back with mixed line endings. */
-const rewriteNoteContent = (rawContent: string, rewriteLink: RewriteLink): LinkRewrite | null => {
+const rewriteNoteContent = (
+  rawContent: string,
+  chooseTarget: ChooseNewTarget,
+): LinkRewrite | null => {
   const { textBeforeBody, body } = splitNoteKeepingBlock(rawContent)
-  const bodyResult = rewriteBody(body, rewriteLink)
-  const propertiesResult = rewritePropertyLinks(textBeforeBody, rewriteLink)
+  const bodyResult = rewriteBody(body, chooseTarget)
+  const propertiesResult = rewritePropertyLinks(textBeforeBody, chooseTarget)
   const linksRewritten = bodyResult.linksRewritten + propertiesResult.linksRewritten
 
   if (linksRewritten === 0) return null
@@ -628,13 +649,13 @@ const rewriteNoteContent = (rawContent: string, rewriteLink: RewriteLink): LinkR
  *  changed. */
 const rewriteCanvasContent = (params: {
   rawContent: string
-  rewriteLink: RewriteLink
+  chooseTarget: ChooseNewTarget
   newPathsByOldPath: ReadonlyMap<string, string>
 }): LinkRewrite | null => {
   return rewriteCanvasLinks({
     canvasJson: params.rawContent,
     rewriteCardText: (text) => {
-      const { body, linksRewritten } = rewriteBody(text, params.rewriteLink)
+      const { body, linksRewritten } = rewriteBody(text, params.chooseTarget)
       return { text: body, linksRewritten }
     },
     // Obsidian opens a file card, and draws a group background, by its exact
@@ -649,29 +670,29 @@ const rewriteCanvasContent = (params: {
  *  changes. Throws on a canvas whose JSON does not parse. */
 export const rewriteLinksForMove = (
   params: { sourcePath: string; rawContent: string },
-  movePlan: MovePlan,
+  pathsBeforeAndAfter: PathsBeforeAndAfterMove,
 ): LinkRewrite | null => {
   const { sourcePath, rawContent } = params
-  const { newPathsByOldPath } = movePlan
+  const { newPathsByOldPath } = pathsBeforeAndAfter
   const sourceMoves = newPathsByOldPath.has(sourcePath)
   const context: RewriteContext = {
-    ...movePlan,
+    ...pathsBeforeAndAfter,
     oldSourcePath: sourcePath,
     newSourcePath: newPathsByOldPath.get(sourcePath) ?? sourcePath,
   }
-  const rewriteLink: RewriteLink = (link) => {
-    // In a file that keeps its place, the move can only affect a link that
-    // names a moved file, so any other link is left without resolving it.
-    const couldChange =
-      sourceMoves || movePlan.movedLinkNames.has(links.pathToLinkName(link.rawTarget))
+  const chooseTarget: ChooseNewTarget = (link) => {
+    // Resolving is the slow part, so a link the move cannot affect skips it.
+    const moveCanAffectLink =
+      sourceMoves ||
+      pathsBeforeAndAfter.linkNamesMoveCanAffect.has(links.pathToLinkName(link.rawTarget))
 
-    return couldChange ? rewriteTarget(link, context) : null
+    return moveCanAffectLink ? chooseNewTarget(link, context) : null
   }
 
   if (isCanvasPath(sourcePath)) {
-    return rewriteCanvasContent({ rawContent, rewriteLink, newPathsByOldPath })
+    return rewriteCanvasContent({ rawContent, chooseTarget, newPathsByOldPath })
   }
-  return rewriteNoteContent(rawContent, rewriteLink)
+  return rewriteNoteContent(rawContent, chooseTarget)
 }
 
 /** The links a file holds:

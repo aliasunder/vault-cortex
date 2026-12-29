@@ -1408,7 +1408,7 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
             notePath: newPath,
           })
           const paths = { vaultPath, oldPath: normalizedOldPath, newPath: normalizedNewPath }
-          return mover.runNoteOrFileMoveUnlessOverlap(paths, async () => {
+          return mover.runNoteOrFileMoveUnlessConflicting(paths, async () => {
             const moveInputs = await readMoveInputs(
               {
                 vaultPath,

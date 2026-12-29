@@ -1,6 +1,7 @@
 /** The checks every move runs, whichever kind of entry it moves: the entries its
  *  paths open, the spellings they are stored under, what counts as a letter-case
- *  rename, and which moves may run at the same time. */
+ *  rename, and which moves may run at the same time. It also builds the error a
+ *  move aborts with when it cannot rewrite a file. */
 
 import { posix } from "node:path"
 import { isInsideProtectedFolderEntry } from "./vault-filesystem.js"
@@ -36,7 +37,7 @@ export const buildMoveAbortError = (params: { subject: string; error: unknown })
  *  moveFolder check the canonical spellings before the lock; a mount can open a
  *  guarded entry under a spelling those checks pass. The protected-folder errors
  *  quote the canonical paths. */
-export const readGuardedStoredPaths = async (params: {
+export const readUnprotectedStoredPaths = async (params: {
   vaultPath: string
   oldFullPath: string
   canonicalOldPath: string
@@ -78,15 +79,14 @@ const storedUnderAnotherNameMessage = (params: { path: string; storedPath: strin
   return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`
 }
 
-/** Refuses a move whose existing source, or whose destination's existing
- *  parent folders, are stored under names other than the ones the move works
- *  with. The path lists, the backlink scan and every rewritten link carry the
- *  working spelling, so a source or a destination folder opened through an
- *  alias beyond the case fold would move the entry under its stored name
- *  while the links pointed at the alias. The destination's final name is the
- *  caller's to choose, so only its existing parents are compared. A source
- *  refusal quotes the canonical spelling the caller sent. */
-export const assertMoveWorksWithStoredSpellings = (params: {
+/** Refuses a move when the disk stores the source, or an existing parent folder
+ *  of the destination, under another spelling than the move's paths have.
+ *  - Every rewritten link takes its spelling from those paths, so the links would
+ *    name a file that Obsidian does not list.
+ *  - The destination's final name is the caller's to choose, so it is not
+ *    compared.
+ *  - A source refusal quotes the canonical spelling the caller sent. */
+export const assertPathsAreSpelledAsStored = (params: {
   oldPath: string
   oldStoredPath: StoredPath
   canonicalOldPath: string
@@ -124,7 +124,7 @@ export const differOnlyInLetterCase = (params: { oldPath: string; newPath: strin
 }
 
 /** The moves running now, each from before it lists the vault to its last save. */
-const runningMoves = new Set<{ vaultPath: string; runsAlone: boolean }>()
+const runningMoves = new Set<{ vaultPath: string; mustRunAlone: boolean }>()
 
 /** Runs a whole move, its listing of the vault included, unless it would overlap
  *  a move that runs alone in the same vault, or runs alone itself while another
@@ -133,18 +133,18 @@ const runningMoves = new Set<{ vaultPath: string; runsAlone: boolean }>()
  *  - A move that runs alone takes notes away from the paths another move listed,
  *    so that move would miss them and leave their links broken.
  *  - Other moves can overlap, because nothing is missing while they run. */
-export const runUnlessMovesOverlap = async <T>(
-  params: { vaultPath: string; runsAlone: boolean },
+export const runMoveUnlessConflicting = async <T>(
+  params: { vaultPath: string; mustRunAlone: boolean },
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {
-  const { vaultPath, runsAlone } = params
+  const { vaultPath, mustRunAlone } = params
   const overlaps = [...runningMoves].some((running) => {
-    return running.vaultPath === vaultPath && (running.runsAlone || runsAlone)
+    return running.vaultPath === vaultPath && (running.mustRunAlone || mustRunAlone)
   })
 
   if (overlaps) throw new Error("concurrent write in progress")
 
-  const move = { vaultPath, runsAlone }
+  const move = { vaultPath, mustRunAlone }
   runningMoves.add(move)
   try {
     return await listVaultAndMove()
