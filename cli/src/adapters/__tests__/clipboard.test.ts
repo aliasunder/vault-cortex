@@ -1,8 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { delimiter, join, relative } from "node:path"
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { createClipboard } from "../clipboard.js"
 
@@ -12,9 +9,6 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-const EXECUTABLE_FILE_MODE = 0o755
-const PLAIN_FILE_MODE = 0o644
-
 const programExit = (status: number | null, error?: Error): SpawnSyncReturns<string> => {
   return { pid: 1, output: [], stdout: "", stderr: "", status, signal: null, error }
 }
@@ -23,22 +17,6 @@ const programExit = (status: number | null, error?: Error): SpawnSyncReturns<str
 const expectedOptions = (text: string) => {
   return { input: text, stdio: ["pipe", "ignore", "ignore"], timeout: 5000 }
 }
-
-/** A folder for PATH that holds an executable file under each name. */
-const makePathFolder = (programNames: ReadonlyArray<string>, mode = EXECUTABLE_FILE_MODE) => {
-  const folder = mkdtempSync(join(tmpdir(), "vault-cli-clipboard-"))
-  onTestFinished(() => {
-    rmSync(folder, { recursive: true, force: true })
-  })
-
-  for (const programName of programNames) {
-    writeFileSync(join(folder, programName), "")
-    chmodSync(join(folder, programName), mode)
-  }
-  return folder
-}
-
-const ALL_LINUX_PROGRAMS = ["clip.exe", "wl-copy", "xclip", "xsel"]
 
 describe("clipboard on each system", () => {
   it.each([
@@ -97,16 +75,11 @@ describe("clipboard on each system", () => {
     },
   ])("copies with $label", ({ env, programName, args }) => {
     vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const pathFolder = makePathFolder(ALL_LINUX_PROGRAMS)
-    const clipboard = createClipboard({ platform: "linux", env: { PATH: pathFolder, ...env } })
+    const clipboard = createClipboard({ platform: "linux", env })
 
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(1)
-    expect(spawnSync).toHaveBeenCalledWith(
-      join(pathFolder, programName),
-      args,
-      expectedOptions("token-text"),
-    )
+    expect(spawnSync).toHaveBeenCalledWith(programName, args, expectedOptions("token-text"))
   })
 
   it.each([
@@ -123,111 +96,31 @@ describe("clipboard on each system", () => {
     { label: "Windows without SystemRoot", platform: "win32" as const, env: {} },
     { label: "Linux without a screen", platform: "linux" as const, env: {} },
     { label: "a system the CLI knows no program for", platform: "freebsd" as const, env: {} },
-  ])("finds and runs no program on $label", ({ platform, env }) => {
+  ])("runs no program on $label", ({ platform, env }) => {
     vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const clipboard = createClipboard({
-      platform,
-      env: { PATH: makePathFolder(ALL_LINUX_PROGRAMS), ...env },
-    })
+    const clipboard = createClipboard({ platform, env })
 
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).not.toHaveBeenCalled()
-  })
-})
-
-describe("clipboard programs on a Linux PATH", () => {
-  it("finds a program in a later folder of PATH", () => {
-    vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const xselFolder = makePathFolder(["xsel"])
-    const searchPath = [makePathFolder([]), xselFolder].join(delimiter)
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: searchPath, DISPLAY: ":0" },
-    })
-
-    expect(clipboard.write("token-text")).toBe(true)
-    expect(spawnSync).toHaveBeenCalledTimes(1)
-    expect(spawnSync).toHaveBeenCalledWith(
-      join(xselFolder, "xsel"),
-      ["--clipboard", "--input"],
-      expectedOptions("token-text"),
-    )
-  })
-
-  it.each([
-    { label: "no PATH", env: { DISPLAY: ":0" } },
-    { label: "no clipboard program on PATH", env: { DISPLAY: ":0", PATH: "/nonexistent" } },
-  ])("finds no program with $label", ({ env }) => {
-    vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const clipboard = createClipboard({ platform: "linux", env })
-
-    expect(clipboard.write("token-text")).toBe(false)
-    expect(spawnSync).not.toHaveBeenCalled()
-  })
-
-  it("passes over a file that can't be run", () => {
-    vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: makePathFolder(["xclip"], PLAIN_FILE_MODE), DISPLAY: ":0" },
-    })
-
-    expect(clipboard.write("token-text")).toBe(false)
-    expect(spawnSync).not.toHaveBeenCalled()
-  })
-
-  it("runs no program from a PATH folder that depends on the current folder", () => {
-    vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const relativeFolder = relative(process.cwd(), makePathFolder(["xclip"]))
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: relativeFolder, DISPLAY: ":0" },
-    })
-
-    expect(clipboard.write("token-text")).toBe(false)
-    expect(spawnSync).not.toHaveBeenCalled()
-  })
-
-  it("passes over a folder that has a program's name", () => {
-    vi.mocked(spawnSync).mockReturnValue(programExit(0))
-    const folderWithXclipFolder = makePathFolder([])
-    mkdirSync(join(folderWithXclipFolder, "xclip"))
-    const xclipFolder = makePathFolder(["xclip"])
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: [folderWithXclipFolder, xclipFolder].join(delimiter), DISPLAY: ":0" },
-    })
-
-    expect(clipboard.write("token-text")).toBe(true)
-    expect(spawnSync).toHaveBeenCalledTimes(1)
-    expect(spawnSync).toHaveBeenCalledWith(
-      join(xclipFolder, "xclip"),
-      ["-selection", "clipboard"],
-      expectedOptions("token-text"),
-    )
   })
 })
 
 describe("clipboard after a program fails", () => {
   it("tries the next program", () => {
     vi.mocked(spawnSync).mockReturnValueOnce(programExit(1)).mockReturnValueOnce(programExit(0))
-    const pathFolder = makePathFolder(ALL_LINUX_PROGRAMS)
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: pathFolder, DISPLAY: ":0" },
-    })
+    const clipboard = createClipboard({ platform: "linux", env: { DISPLAY: ":0" } })
 
     expect(clipboard.write("token-text")).toBe(true)
     expect(spawnSync).toHaveBeenCalledTimes(2)
     expect(spawnSync).toHaveBeenNthCalledWith(
       1,
-      join(pathFolder, "xclip"),
+      "xclip",
       ["-selection", "clipboard"],
       expectedOptions("token-text"),
     )
     expect(spawnSync).toHaveBeenNthCalledWith(
       2,
-      join(pathFolder, "xsel"),
+      "xsel",
       ["--clipboard", "--input"],
       expectedOptions("token-text"),
     )
@@ -235,6 +128,7 @@ describe("clipboard after a program fails", () => {
 
   it.each([
     { label: "every program exits with an error", exit: programExit(1) },
+    { label: "no program is installed", exit: programExit(null, new Error("spawnSync ENOENT")) },
     {
       label: "a program is stopped at the time limit",
       exit: programExit(null, new Error("ETIMEDOUT")),
@@ -243,10 +137,7 @@ describe("clipboard after a program fails", () => {
     { label: "an error comes with exit code 0", exit: programExit(0, new Error("ETIMEDOUT")) },
   ])("reports that nothing was copied when $label", ({ exit }) => {
     vi.mocked(spawnSync).mockReturnValue(exit)
-    const clipboard = createClipboard({
-      platform: "linux",
-      env: { PATH: makePathFolder(ALL_LINUX_PROGRAMS), DISPLAY: ":0" },
-    })
+    const clipboard = createClipboard({ platform: "linux", env: { DISPLAY: ":0" } })
 
     expect(clipboard.write("token-text")).toBe(false)
     expect(spawnSync).toHaveBeenCalledTimes(2)

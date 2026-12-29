@@ -391,20 +391,6 @@ const resolveAuthTokenDisplay = (
   return { kind: "shown", authToken: savedAuthToken ?? `MCP_AUTH_TOKEN in ${targetDir}/.env` }
 }
 
-/**
- * Why a local init's connect message hides the token, or undefined when it
- * may show it. The agent comes before --yes, so that an agent doesn't run init
- * again without the flag.
- */
-const findLocalHiddenSecretReason = (
-  flags: InitFlags,
-  hiddenSecretReason: HiddenSecretReason | undefined,
-): HiddenSecretReason | undefined => {
-  if (hiddenSecretReason?.kind === "agent") return hiddenSecretReason
-  if (flags.yes) return { kind: "yes-flag" }
-  return hiddenSecretReason
-}
-
 // Local flow: resolve vault path → resolve target dir → generate token →
 // write .env → optionally start the container → print connect instructions.
 // Returns a process exit code.
@@ -490,7 +476,9 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  const hiddenSecretReason = findLocalHiddenSecretReason(flags, deps.hiddenSecretReason)
+  // The run's own reason comes before --yes, so that an agent isn't told to run init again without the flag.
+  const yesFlagReason: HiddenSecretReason | undefined = flags.yes ? { kind: "yes-flag" } : undefined
+  const hiddenSecretReason = deps.hiddenSecretReason ?? yesFlagReason
   prompts.print(
     buildConnectMessage({
       mode: "local",

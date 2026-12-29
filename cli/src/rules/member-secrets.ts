@@ -218,7 +218,7 @@ export type MemberAddition =
 /**
  * The listed name that a new member's name repeats, ignoring capitals. With a
  * second entry for "Sam", an owner would take the secret of "sam" for replaced
- * while it still works. The server's page for new secrets compares the same way.
+ * while it still works.
  */
 export const findRepeatedName = (
   listedNames: ReadonlyArray<string>,
@@ -289,6 +289,18 @@ export const toShownMemberName = (name: string): string => {
 }
 
 /**
+ * An entry's name as `member remove` lists it. In an entry the server refuses, a
+ * name as long as a secret may be one, with the two parts swapped, so the entry
+ * is listed by its number.
+ */
+const describeListedName = (entry: MemberSecret, index: number): string => {
+  const position = index + 1
+  const maySwapParts =
+    describeEntryProblem(entry, position) && entry.name.length >= MIN_SECRET_LENGTH
+  return maySwapParts ? `entry ${position} (its name and secret may be swapped)` : entry.name
+}
+
+/**
  * The .env text with every entry under `memberName` removed, or why not: no
  * entry has the name, an entry has no colon, or the list left would still be
  * one the server refuses. The current list is only split, not judged, so this
@@ -313,7 +325,7 @@ export const removeMemberFromEnv = (params: {
     .filter(({ entry }) => !isNamedMember(entry.name))
 
   if (keptEntries.length === currentSplit.memberSecrets.length) {
-    return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(({ name }) => name) }
+    return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(describeListedName) }
   }
   // Each kept entry is checked under its position in .env, the file the refusal
   // says to fix. The shortened list would give an entry after a removed one a lower number.

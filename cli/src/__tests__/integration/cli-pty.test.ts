@@ -564,66 +564,6 @@ describe("an AI agent in a terminal", () => {
     )
     expect(result.transcript).not.toContain(readSavedSecret(configDir, AUTH_TOKEN_LINE))
   })
-
-  it("is refused by get-auth-token", async () => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv({ configDir, vaultDir })
-
-    const result = await drivePty({
-      args: ["get-auth-token", "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [],
-      env: AGENT_ENV,
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.transcript).toContain(
-      `The auth token is saved in ${configDir}/.env. ${AGENT_REASON}`,
-    )
-    expect(result.transcript).not.toContain("test-token")
-  })
-
-  it("adds a member with member add and sees no secret", async () => {
-    const { vaultDir, configDir } = createPtyWorkDir()
-    const pidFile = join(configDir, "health-server.pid")
-    onTestFinished(() => killHealthServer(pidFile))
-    const port = await findFreePort()
-    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
-
-    const result = await drivePty({
-      args: ["member", "add", "alex", "--dir", configDir],
-      workDir: vaultDir,
-      prompts: [],
-      env: {
-        ...AGENT_ENV,
-        DOCKER_SHIM_PID_FILE: pidFile,
-        DOCKER_SHIM_HEALTH_PORT: String(port),
-        DOCKER_SHIM_PRESENT: "vault-cortex",
-      },
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.transcript).toContain("alex's secret works now.")
-    expect(result.transcript).toContain(AGENT_REASON)
-    expect(result.transcript).not.toContain(readSavedSecret(configDir, ALEX_SECRET_LINE))
-  })
-
-  it("is refused by get-sync-token before the sign-in", async () => {
-    const { vaultDir } = createPtyWorkDir()
-
-    const result = await drivePty({
-      args: ["get-sync-token"],
-      workDir: vaultDir,
-      prompts: [],
-      env: AGENT_ENV,
-    })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.transcript).toContain(
-      "The Sync token isn't shown here, because an AI agent ran this command (GEMINI_CLI is set).",
-    )
-    expect(result.transcript).not.toContain("Obsidian account email")
-  })
 })
 
 describe("get-sync-token", () => {

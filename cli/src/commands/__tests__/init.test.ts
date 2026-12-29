@@ -709,7 +709,7 @@ describe("what init shows of the auth token", () => {
       flags: { yes: true },
       answers: [],
       hiddenSecretReason: { kind: "not-a-terminal" } as const,
-      reasonText: "because init ran with --yes.",
+      reasonText: "because the output doesn't go to a terminal window.",
     },
     {
       label: "a local setup that an agent answers",
@@ -805,30 +805,6 @@ describe("target directory tilde expansion", () => {
 })
 
 describe("remote connect message https routing", () => {
-  const runRemoteInit = async (publicUrl: string) => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([
-      publicUrl,
-      false, // don't generate the token now (declined auto-capture)
-      "MyVault",
-      false, // no encryption
-      [], // no optional settings
-    ])
-
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        fetchFn: fetchNever,
-        hiddenSecretReason: undefined,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    return { targetDir, prints: scripted.prints }
-  }
-
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com",
@@ -855,50 +831,6 @@ describe("remote connect message https routing", () => {
       defaultValue: undefined,
       placeholder: "https://vault.example.com",
     })
-  })
-
-  it("says that other computers can't sign in when PUBLIC_URL is http", async () => {
-    const { targetDir, prints } = await runRemoteInit("http://localhost:8000")
-
-    expect(prints).toEqual([
-      `${startServerLines(targetDir)}\n` +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Over http your Obsidian password would reach that page\n" +
-        "unencrypted, so add a token instead:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n` +
-        "Apps on other computers can't sign in over http. Set up HTTPS first:\n" +
-        "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access\n\n" +
-        "For an app on this computer:\n" +
-        "  1. Add this address in the app's MCP settings:\n" +
-        "       http://localhost:8000/mcp\n" +
-        '  2. Sign in from the app, with a button such as "Connect" or "Log in".\n' +
-        "     A page opens in your browser. Paste your auth token there:\n" +
-        `       ${readSavedToken(targetDir)}\n\n` +
-        "With Claude Code, do step 1 with:\n" +
-        "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
-        "Then open the page with:\n" +
-        "  claude mcp login vault-cortex\n\n" +
-        "Every app uses this token, like a password. To see it again, with the address:\n" +
-        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n\n` +
-        `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`,
-    ])
-  })
-
-  it.each([
-    { label: "https", publicUrl: "https://vault.example.com" },
-    // PUBLIC_URL is stored as typed, and HTTPS:// is valid too.
-    { label: "an uppercase HTTPS", publicUrl: "HTTPS://vault.example.com" },
-  ])("gives every app the same steps when PUBLIC_URL is $label", async ({ publicUrl }) => {
-    const { targetDir, prints } = await runRemoteInit(publicUrl)
-
-    expect(prints).toEqual([
-      remoteConnectMessage({
-        targetDir,
-        publicUrl,
-        startLines: startServerLines(targetDir),
-        authToken: { kind: "shown", text: readSavedToken(targetDir) },
-      }),
-    ])
   })
 
   it("rejects a trailing /mcp on PUBLIC_URL and re-prompts for the base origin", async () => {

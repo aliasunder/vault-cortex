@@ -1,8 +1,7 @@
 /** Puts text on this computer's clipboard through the program its system has for that. */
 
 import { spawnSync } from "node:child_process"
-import { accessSync, constants, statSync } from "node:fs"
-import { delimiter, isAbsolute, join, win32 } from "node:path"
+import { win32 } from "node:path"
 
 export type Clipboard = {
   /** Puts the text on the clipboard. False when no program took it. */
@@ -16,28 +15,6 @@ type Environment = Readonly<Record<string, string | undefined>>
 /** Long enough for a slow X or Wayland display. Without a limit, a display that never answers would hang the command. */
 const PROGRAM_TIMEOUT_MS = 5000
 
-const isExecutableFile = (filePath: string): boolean => {
-  try {
-    accessSync(filePath, constants.X_OK)
-    // A folder passes the check above too.
-    return statSync(filePath).isFile()
-  } catch {
-    // Most folders on PATH don't hold the program, which is no error.
-    return false
-  }
-}
-
-/**
- * The path of a program on PATH. Running the program would also tell whether it
- * is there, but would change the clipboard.
- */
-const findOnPath = (programName: string, env: Environment): string | undefined => {
-  // An empty or relative entry leads to the current folder, where a planted
-  // program could be.
-  const pathFolders = (env.PATH ?? "").split(delimiter).filter(isAbsolute)
-  return pathFolders.map((folder) => join(folder, programName)).find(isExecutableFile)
-}
-
 /**
  * The programs a Linux computer can copy with, best first:
  * - clip.exe, in WSL, writes the Windows clipboard, where the user's browser is;
@@ -50,27 +27,21 @@ const findOnPath = (programName: string, env: Environment): string | undefined =
 const listLinuxPrograms = (env: Environment): ClipboardProgram[] => {
   const overSsh = Boolean(env.SSH_CONNECTION)
   const candidates = [
-    { usable: Boolean(env.WSL_DISTRO_NAME) && !overSsh, name: "clip.exe", args: [] },
-    { usable: Boolean(env.WAYLAND_DISPLAY) && !overSsh, name: "wl-copy", args: [] },
-    { usable: Boolean(env.DISPLAY), name: "xclip", args: ["-selection", "clipboard"] },
-    { usable: Boolean(env.DISPLAY), name: "xsel", args: ["--clipboard", "--input"] },
+    { usable: Boolean(env.WSL_DISTRO_NAME) && !overSsh, command: "clip.exe", args: [] },
+    { usable: Boolean(env.WAYLAND_DISPLAY) && !overSsh, command: "wl-copy", args: [] },
+    { usable: Boolean(env.DISPLAY), command: "xclip", args: ["-selection", "clipboard"] },
+    { usable: Boolean(env.DISPLAY), command: "xsel", args: ["--clipboard", "--input"] },
   ]
-  return candidates.flatMap(({ usable, name, args }) => {
-    const command = usable ? findOnPath(name, env) : undefined
-    return command ? [{ command, args }] : []
-  })
+  return candidates.filter(({ usable }) => usable)
 }
 
 /**
- * The clipboard programs to try on this computer, in order. pbcopy and
- * clip.exe come with macOS and Windows, so programs are looked up on PATH only
- * on Linux, WSL included.
+ * The clipboard programs to try on this computer, in order.
  * - Over SSH, pbcopy and clip.exe would write the clipboard of a computer the
  *   user isn't sitting at, so neither is tried.
- * - Every program gets its full path, because a bare name can be looked up in
- *   the current folder, and a planted program there would receive the text.
- *   Without SystemRoot, which clip.exe's path starts from, Windows gets no
- *   program.
+ * - On Windows, clip.exe gets its full path, because Windows looks a bare name up
+ *   in the current folder first, and a planted program there would receive the
+ *   text. Without SystemRoot, which the path starts from, there is no program.
  */
 const listPrograms = (platform: NodeJS.Platform, env: Environment): ClipboardProgram[] => {
   if (platform === "linux") return listLinuxPrograms(env)

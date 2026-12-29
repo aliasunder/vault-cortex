@@ -864,7 +864,8 @@ works. A missing or extra character is the usual cause, so copy it again:
   `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
   colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
-  if you set up with the CLI.
+  if you set up with the CLI. An entry you added to `.env` by hand works after the
+  next [restart](#restart).
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

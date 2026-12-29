@@ -640,7 +640,7 @@ describe("runMemberAdd on a running install", () => {
     expect(added.exitCode).toBe(1)
     expect(added.scripted.warnings).toEqual([
       restartLoopWarning(added.targetDir),
-      restartFailed(added.targetDir, "the server keeps restarting"),
+      savedNotReady({ reason: "the server keeps restarting", fix: "Fix the problem above" }),
       LOOPBACK_NOTE,
     ])
   })
@@ -1876,6 +1876,26 @@ describe("runMemberRemove", () => {
     ])
   })
 
+  it("lists a broken entry whose name could be a secret by its number", async () => {
+    // The two parts are swapped, so the secret stands where the name belongs.
+    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=sam:${SECRET_B},${SECRET_A}:alex`))
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runMemberRemove(
+      "alex",
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `No member named "alex" in ${targetDir}/.env. Members: sam, entry 2 (its name and secret may be swapped).\n` +
+        "If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
   it("refuses a name that is not listed without removing a stopped container", async () => {
     const envContent = localEnv(`MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}`)
     const { targetDir, envFilePath } = makeInstall(envContent)
@@ -2536,7 +2556,7 @@ describe("runMemberGetSecret", () => {
     expect(got.exitCode).toBe(0)
     expect(got.copiedTexts).toEqual([])
     expect(got.scripted.prints).toEqual([handOff({ secret: SECRET_A })])
-    expect(got.scripted.logs).toEqual(["The secret works once the server runs with this .env."])
+    expect(got.scripted.logs).toEqual([])
     expect(got.scripted.warnings).toEqual([LOOPBACK_NOTE])
     expect(got.scripted.outros).toEqual(["Done."])
     expect(allOutput(got.scripted)).not.toContain(SECRET_B)
@@ -2562,7 +2582,6 @@ describe("runMemberGetSecret", () => {
     expect(got.copiedTexts).toEqual([SECRET_A])
     expect(got.scripted.logs).toEqual([
       "alex's secret copied. Send it to alex first, then this address: http://localhost:8000/mcp",
-      "The secret works once the server runs with this .env.",
     ])
     expect(got.scripted.warnings).toEqual([LOOPBACK_NOTE])
     expect(got.scripted.outros).toEqual(["Done."])
@@ -2619,7 +2638,6 @@ describe("runMemberGetSecret", () => {
     expect(got.copiedTexts).toEqual([SECRET_A])
     expect(got.scripted.logs).toEqual([
       `alex's secret copied. Send it to alex first, then this address: PUBLIC_URL in ${got.targetDir}/.env, with /mcp at its end`,
-      "The secret works once the server runs with this .env.",
     ])
     expect(got.scripted.warnings).toEqual([])
   })

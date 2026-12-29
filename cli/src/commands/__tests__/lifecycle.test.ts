@@ -771,6 +771,30 @@ describe("runRestart", () => {
     expect(removeCalls).toEqual([])
   })
 
+  it("keeps the running container when .env has a line Docker can't read, and doesn't print the line", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\nMEMBER_SECRETS: alex:made-up-secret\n`,
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Line 4 of ${targetDir}/.env isn't in the form NAME=value, so Docker can't read the file.\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix the line, then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(recording.calls).toEqual(["inspect:vault-cortex"])
+  })
+
   it("re-creates a remote container without a vault path", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeRemoteEnv(targetDir)

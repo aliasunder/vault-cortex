@@ -72,6 +72,23 @@ export const parseEnvValues = (envContent: string): EnvValues => {
 }
 
 /**
+ * The number of the first line that `docker run --env-file` refuses: the text
+ * before its first "=", or the whole line without one, is empty or holds a
+ * space or tab. Docker prints that text in its error, and in a line such as
+ * "MEMBER_SECRETS: alex:<secret>" it holds the secret.
+ */
+export const findLineDockerRefuses = (envContent: string): number | undefined => {
+  const lineIndex = envContent.split(/\r?\n/).findIndex((line) => {
+    const lineText = line.trimStart()
+
+    if (!lineText || lineText.startsWith("#")) return false
+    const [name] = lineText.split("=")
+    return !name || /[ \t]/.test(name)
+  })
+  return lineIndex === -1 ? undefined : lineIndex + 1
+}
+
+/**
  * Strips matching surrounding quotes from a value — `"foo"` → `foo`,
  * `'bar'` → `bar`, `unquoted` → `unquoted`. Only strips when the
  * opening and closing quote characters match.

@@ -1327,7 +1327,8 @@ works. A missing or extra character is the usual cause, so copy it again:
   `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
   colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
-  if you set up with the CLI.
+  if you set up with the CLI. An entry you added to `.env` by hand works after the
+  next [restart](#restart).
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

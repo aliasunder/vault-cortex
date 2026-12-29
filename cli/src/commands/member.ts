@@ -44,7 +44,6 @@ import {
   describeNoSuchMember,
   describeRemovalOutcome,
   describeUnreadMemberLine,
-  MEMBER_SECRET_NEEDS_SERVER,
   memberOutcomeSucceeded,
   type ComposeEvidence,
 } from "../rules/member-messages.js"
@@ -709,7 +708,6 @@ export const runMemberGetSecret = async (
   } else {
     showMemberHandOff({ memberName, secret, install: initialized }, prompts)
   }
-  prompts.log(MEMBER_SECRET_NEEDS_SERVER)
   prompts.outro("Done.")
   return 0
 }

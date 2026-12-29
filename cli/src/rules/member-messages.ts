@@ -113,11 +113,6 @@ export const memberOutcomeSucceeded = (outcome: MemberOutcome): boolean => {
   }
 }
 
-/** The line telling a Compose install to apply a member change, which re-creates its container from .env. */
-const describeComposeApplyLine = (mode: Mode): string => {
-  return `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
-}
-
 /**
  * The two ways to start an install whose container is not running: the CLI's
  * start, and for a Compose install, whose container the CLI could not see,
@@ -127,7 +122,7 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
   const { targetDir, mode } = params
   return (
     `  CLI install:     ${vaultCortexCommand("start", targetDir)}\n` +
-    describeComposeApplyLine(mode)
+    `  Compose install: docker compose up -d in its folder, as its setup guide shows: ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}`
   )
 }
 
@@ -415,9 +410,6 @@ const describeServerAddress = (params: {
   return mcpUrl ?? `PUBLIC_URL in ${targetDir}/.env, with /mcp at its end`
 }
 
-/** Said by `member get-secret`, which reads only .env and can't tell whether the server runs with it. */
-export const MEMBER_SECRET_NEEDS_SERVER = "The secret works once the server runs with this .env."
-
 /** What the owner sends a member, each value alone on its line, and what the member does with it. */
 export const describeMemberHandOff = (params: {
   shownName: string
@@ -482,7 +474,8 @@ const chooseNotReadyText = (
         fixCommand: `${vaultCortexCommand("logs", targetDir)} --follow`,
       }
     case "restarting":
-      return { reason: "the server keeps restarting", ...fixAndRestart }
+      // start's own warning above ends with the restart command.
+      return { reason: "the server keeps restarting", fix: "Fix the problem above" }
     case "not-started": {
       const oldServerNote =
         cause.oldContainer === "running" ? ", so the server still runs without them" : ""
