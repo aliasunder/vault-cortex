@@ -27,10 +27,10 @@ See every command, or the flags of one:
 
 ```bash
 npx vault-cortex@latest --help
-npx vault-cortex@latest upgrade --help
+npx vault-cortex@latest init --help
 ```
 
-`help` and `help upgrade` print the same. These are the commands:
+Each command has its own section:
 
 - [`init`](#init) — interactive setup: scaffold the config, generate the auth
   token, start the server
