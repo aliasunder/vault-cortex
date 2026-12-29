@@ -323,7 +323,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     case "cli":
       return {
         whereToChange: ON_THE_SERVER,
-        placeHtml: `in the <code>.env</code> file in the <code>vault-cortex</code> folder that <code>init</code> made, ${ON_THE_SERVER}`,
+        placeHtml: `in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, ${ON_THE_SERVER}`,
         applyHtml: `On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
       }
     case "compose":
@@ -370,6 +370,7 @@ const renderLostDeviceHelp = ({
     isOpen,
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it.</li>
+  <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
   <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, ${whereToChange}. “Change your MCP token” below says how.</li>${memberStep}
 </ol>`,
   })
@@ -458,7 +459,7 @@ const renderChangeToken = (installMethod: InstallMethod | undefined): string => 
   const steps =
     tokenStepsHtml ??
     renderSettingSteps({
-      changeHtml: `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use a new random value of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters, which a password manager can make.`,
+      changeHtml: `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
       applyHtml,
     })
   return renderFold({
@@ -664,7 +665,7 @@ ${nameForm}`,
     }),
   ].join("\n")
   const bodyParts = [
-    `<p>Each gets a secret of their own to approve apps with, so your MCP token stays with you and you can remove one without the others. It gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
+    `<p>Each gets a secret of their own to approve apps with, so your MCP token stays with you and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
       ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
       : "",

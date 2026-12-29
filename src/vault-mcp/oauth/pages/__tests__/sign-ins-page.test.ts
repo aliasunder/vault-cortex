@@ -427,7 +427,7 @@ describe("the parts around the list", () => {
       "Change your MCP token",
     ])
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how.",
+      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. If you never approved it, someone else may have your MCP token. Change the token, below.",
@@ -439,7 +439,7 @@ describe("the parts around the list", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"] })
 
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how. If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.",
+      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how. If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. If its line names a person, ask them. If nobody knows it, someone else may have what it was approved with. Change your MCP token or remove that person, below.",
@@ -679,13 +679,13 @@ describe("a reload", () => {
 describe("the parts of the list page that depend on the install", () => {
   const NAME_FORM_WORDS = "Name Create secret"
   const ADD_INTRO =
-    "Each gets a secret of their own to approve apps with, so your MCP token stays with you and you can remove one without the others. It gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop. Added already: sam."
+    "Each gets a secret of their own to approve apps with, so your MCP token stays with you and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop. Added already: sam."
   const REMOVE_INTRO =
     "Added: sam. Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
     "This signs everyone out, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Those aren't listed here."
   const NEW_TOKEN =
-    "Use a new random value of at least 32 characters, which a password manager can make."
+    "Use at least 32 new random letters and digits, which a password manager can make."
   const DIR_NOTE = "If you gave init another folder, add --dir with that folder."
   const COMMAND_PLACE =
     "On the computer that runs the server, in the folder where you ran init (the one that holds the vault-cortex folder), run this with the name at the end:"
@@ -726,7 +726,7 @@ describe("the parts of the list page that depend on the install", () => {
       installMethod: "cli",
       add: `${COMMAND_PLACE} npx vault-cortex@latest member add Copy It saves the entry, restarts the server and shows what to send. Put a name with a space in quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
       remove: `${COMMAND_PLACE} npx vault-cortex@latest member remove Copy It deletes the entry, restarts the server and signs out their apps. Put a name with a space in quotes. ${DIR_NOTE}`,
-      changeToken: `Change MCP_AUTH_TOKEN in the .env file in the vault-cortex folder that init made, on the computer that runs the server. ${NEW_TOKEN} On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
+      changeToken: `Change MCP_AUTH_TOKEN in the .env file in your vault-cortex folder, or in the folder you gave init, on the computer that runs the server. ${NEW_TOKEN} On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
     },
     {
       label: "Docker Compose",
@@ -1029,7 +1029,7 @@ describe("the page with a new secret", () => {
       label: "the CLI",
       installMethod: "cli",
       place:
-        "in the <code>.env</code> file in the <code>vault-cortex</code> folder that <code>init</code> made, on the computer that runs the server",
+        "in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, on the computer that runs the server",
       hint: OTHER_ENTRIES_HINT,
       apply:
         "On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> another folder, add <code>--dir</code> with that folder.",
