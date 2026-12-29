@@ -471,6 +471,19 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     )
   })
 
+  it.skipIf(runsAsRoot)("fails closed when a link's target cannot be resolved", async () => {
+    const { vault, notePath } = await createLockedVault(0o000)
+    await symlink(notePath, join(vault, "linked.md"))
+    const reading = readStoredPath({ rootPath: vault, fullPath: join(vault, "linked.md") })
+
+    // Node's message can hold the server's real path, so only the cause has it.
+    await expect(reading).rejects.toHaveProperty(
+      "message",
+      'path traversal blocked: "linked.md" cannot resolve a link target',
+    )
+    await expect(reading).rejects.toHaveProperty("cause.code", "EACCES")
+  })
+
   it.skipIf(runsAsRoot)("fails closed when a folder on the path cannot be listed", async () => {
     // Search permission alone lets lstat reach the note but refuses the listing
     const { vault, lockedFolder, notePath } = await createLockedVault(0o100)

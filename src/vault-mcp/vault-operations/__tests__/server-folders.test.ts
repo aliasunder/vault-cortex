@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { realpathSync } from "node:fs"
+import { readlinkSync, realpathSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -121,6 +121,31 @@ describe("server folders", () => {
     await symlink(inner, join(vault, "step"))
     // Read as text, step/../missing.md would be a missing note in the vault.
     expect(await refusesLinkTo({ vault, target: "step/../missing.md" })).toBe(true)
+  })
+
+  it("stops at the first missing name of a link that climbs back to itself", async () => {
+    const { vault } = await createFolders()
+    const realVault = realpathSync(vault)
+    await symlink("missing/../linked", join(vault, "linked"))
+    expect(leadsToServerFolder(join(vault, "linked"))).toBe(false)
+    const readsInVault = vi
+      .mocked(readlinkSync)
+      .mock.calls.map(([path]) => path)
+      .filter((path) => path === join(realVault, "linked") || path === join(realVault, "missing"))
+    expect(readsInVault).toEqual([join(realVault, "linked"), join(realVault, "missing")])
+  })
+
+  it("fails with ELOOP when a link becomes a loop during the check", async () => {
+    const { vault } = await createFolders()
+    const linkPath = join(vault, "linked")
+    await symlink("linked", linkPath)
+    // The first read still found a link to a missing entry.
+    vi.mocked(realpathSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("no such file or directory"), { code: "ENOENT" })
+    })
+    expect(() => leadsToServerFolder(linkPath)).toThrow(
+      Object.assign(new Error("ELOOP: too many links in one path"), { code: "ELOOP" }),
+    )
   })
 
   it("compares a data folder behind a link by its real path", async () => {

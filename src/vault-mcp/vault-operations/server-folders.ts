@@ -2,38 +2,69 @@
 import env from "env-var"
 import { lstatSync, readlinkSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { resolveDataFolder } from "./data-paths.js"
 
-/** The real address of an absolute path. A missing target keeps the address
- *  that its links and existing parents lead to. */
+/** Linux follows at most 40 links in one path, then fails with ELOOP. */
+const MAX_FOLLOWED_LINKS = 40
+
+/** The link's target, or null for an entry that is no link. */
+const readLinkTargetOrNull = (path: string): string | null => {
+  try {
+    return readlinkSync(path)
+  } catch (error) {
+    if (isErrnoException(error, "EINVAL")) return null
+    throw error
+  }
+}
+
+/** The address a path to a missing entry leads to.
+ *  - The path is walked name by name, as the filesystem walks it, so a `..`
+ *    climbs from where the link before it leads.
+ *  - The walk ends at the first missing name, because no link lies below it.
+ *  - The limit on links ends a loop that appears during the walk. */
+const resolveMissingPath = (path: string): string => {
+  // The last name comes first, so the walk takes the next name with pop. The
+  // empty name before a leading slash is walked too, and leads nowhere else.
+  const pendingNames = path.split(sep).toReversed()
+  // Each name is read below the address that the names before it led to
+  let address = "/"
+  let followedLinks = 0
+
+  for (let name = pendingNames.pop(); name !== undefined; name = pendingNames.pop()) {
+    const entryPath = join(address, name)
+
+    try {
+      const target = readLinkTargetOrNull(entryPath)
+
+      if (target === null) {
+        address = entryPath
+        continue
+      }
+      followedLinks += 1
+      if (isAbsolute(target)) address = "/"
+      pendingNames.push(...target.split(sep).toReversed())
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error
+      return join(entryPath, ...pendingNames.toReversed())
+    }
+
+    if (followedLinks > MAX_FOLLOWED_LINKS) {
+      throw Object.assign(new Error("ELOOP: too many links in one path"), { code: "ELOOP" })
+    }
+  }
+  return address
+}
+
+/** The real address of an absolute path, whether or not an entry is there. */
 const resolveFolderPath = (path: string): string => {
   try {
     return realpathSync(path)
   } catch (error) {
     if (!isMissingPathError(error)) throw error
-  }
-
-  const parentPath = dirname(path)
-
-  if (parentPath === path) return path
-
-  const storedPath = join(resolveFolderPath(parentPath), basename(path))
-
-  // A dangling link still names a target that must be checked.
-  try {
-    const target = readlinkSync(storedPath)
-    // A `..` in the target climbs from where the link before it leads, so the
-    // target is passed on as written, never normalized as text.
-    const targetPath = isAbsolute(target) ? target : `${dirname(storedPath)}/${target}`
-    return resolveFolderPath(targetPath)
-  } catch (error) {
-    const hasNoLink = isMissingPathError(error) || isErrnoException(error, "EINVAL")
-
-    if (!hasNoLink) throw error
-    return storedPath
+    return resolveMissingPath(path)
   }
 }
 

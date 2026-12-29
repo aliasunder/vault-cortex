@@ -879,7 +879,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const relativePath = relative(vaultPath, fullPath)
 
       if (hasHiddenPathSegment(relativePath)) continue
-      if (entry.isSymbolicLink() && refusesServerPath(fullPath)) continue
+      if (entry.isSymbolicLink() && refusesServerPath(fullPath)) {
+        logger.debug("rescan skipped, link to a server folder", { path: relativePath })
+        continue
+      }
 
       // getWatched() keys are resolved paths (chokidar resolves internally).
       const trackedSiblings = watchedChildren[resolvePath(entry.parentPath)]
