@@ -23,6 +23,15 @@ manages the container so you don't have to.
 
 ## Commands
 
+See every command, or the flags of one:
+
+```bash
+npx vault-cortex@latest --help
+npx vault-cortex@latest upgrade --help
+```
+
+`help` and `help upgrade` print the same. These are the commands:
+
 - [`init`](#init) — interactive setup: scaffold the config, generate the auth
   token, start the server
 - [`configure`](#configure) — change optional settings interactively and
@@ -42,8 +51,6 @@ manages the container so you don't have to.
   your apps ask for
 - [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync token
   for remote setups
-
-Run `npx vault-cortex@latest <command> --help` for all flags.
 
 ## Secrets and AI agents
 

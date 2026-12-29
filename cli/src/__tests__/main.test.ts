@@ -114,4 +114,22 @@ describe("run", () => {
 
     expect(process.exitCode).toBe(1)
   })
+
+  it("prints the help to stdout and exits 0 without a command", async () => {
+    const stdoutWrite = vi.spyOn(process.stdout, "write").mockReturnValue(true)
+    const stderrWrite = vi.spyOn(process.stderr, "write").mockReturnValue(true)
+    onTestFinished(() => {
+      stdoutWrite.mockRestore()
+      stderrWrite.mockRestore()
+    })
+
+    await runCliWithStdout([], undefined)
+
+    expect(stdoutWrite).toHaveBeenCalledTimes(1)
+    expect(stdoutWrite).toHaveBeenCalledWith(
+      expect.stringMatching(/^Usage: npx vault-cortex@latest \[options\] \[command\]\n/),
+    )
+    expect(stderrWrite).not.toHaveBeenCalled()
+    expect(process.exitCode).toBeUndefined()
+  })
 })

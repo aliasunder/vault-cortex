@@ -42,5 +42,14 @@ export const run = async (version: string): Promise<void> => {
     runGetSyncToken: (flags) => runGetSyncToken(flags, { ...deps, hiddenSecretReason }),
     runGetAuthToken: (flags) => runGetAuthToken(flags, { ...deps, clipboard, hiddenSecretReason }),
   })
+  const hasArguments = process.argv.length > 2
+
+  // Commander treats a run without a command as a mistake: it would print the
+  // help to stderr and exit 1. A root action that prints the help instead would
+  // turn off Commander's `help` command and its "unknown command" error.
+  if (!hasArguments) {
+    program.outputHelp()
+    return
+  }
   await program.parseAsync()
 }
