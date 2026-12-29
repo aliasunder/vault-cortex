@@ -411,7 +411,7 @@ const MAX_BACKLINK_VERIFY_RETRIES = 3
  *  listLinkableNames's names) can take in a note's or Canvas's text, for a
  *  substring pre-filter before the full parse. A link that percent-encodes,
  *  escapes or references the name's characters holds the plain name in the
- *  decoded view someSearchableViewHolds tries, except an embed with a
+ *  decoded view rawOrDecodedTextHolds tries, except an embed with a
  *  malformed escape, which Obsidian stores with its percent text undecoded. */
 const listFoldedNameSpellings = (linkableName: string): string[] => {
   // Pre-filter names are folded so a link in another letter case or accent
@@ -462,7 +462,7 @@ const decodeJsonStringEscape = ({ groups }: RegExpExecArray): string => {
  *  3. that text decoded the way a stored markdown link reads it, so a text
  *     card's `a\_b.md` reads as `a_b.md`.
  *  A view identical to an earlier one is not tried again. */
-const someSearchableViewHolds = (params: {
+const rawOrDecodedTextHolds = (params: {
   path: string
   content: string
   holdsSpelling: (view: string) => boolean
@@ -536,7 +536,7 @@ const discoverBacklinksFromFilesystem = async (
         const content = await readFile(fullPath, "utf8")
         // Skip files whose text can't contain a link — a cheap substring
         // pre-filter before the full parse below.
-        const couldContainLink = someSearchableViewHolds({
+        const couldContainLink = rawOrDecodedTextHolds({
           path: candidatePath,
           content,
           holdsSpelling: holdsNameSpelling,
