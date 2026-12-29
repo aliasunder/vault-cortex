@@ -97,7 +97,7 @@ type StoredFiles = Readonly<{
 export type VaultComparison = Readonly<{
   /** Files whose stored rows match them; they are read again once the server listens. */
   keptFiles: readonly VaultFile[]
-  /** New and changed files, read before the server listens. */
+  /** New and changed files, and those `isAlwaysRead` names, read before the server listens. */
   filesToRead: readonly VaultFile[]
   /** Vault paths missing from both lists links resolve against, the notes and the non-markdown
    *  files. A stored link that names one may now reach it. */
@@ -133,7 +133,7 @@ export const markEveryFileUnread = (db: Database.Database): void => {
   if (storesAssetSizes) db.exec("UPDATE non_md_files SET bytes = NULL")
 }
 
-/** Creates the covering indexes readStoredFiles reads
+/** Creates the covering indexes readStoredTimesAndSizes reads
  *  (https://www.sqlite.org/queryplanner.html#_covering_indexes). Each holds the path, time and size,
  *  so SQLite never reads the rows, where the text sits before the time and size. */
 export const createStoredFileIndexes = (
@@ -148,7 +148,7 @@ export const createStoredFileIndexes = (
   }
 }
 
-export const readStoredFiles = (
+export const readStoredTimesAndSizes = (
   db: Database.Database,
   params: { fileToolsEnabled: boolean },
 ): StoredFiles => {
@@ -175,16 +175,16 @@ export const readStoredFiles = (
  *  - A file changed while keeping its size and modified time counts as kept, so its rows are right
  *    again only once the re-read pass reaches it. While file tools are off, so does a canvas changed
  *    while keeping its size, because no row holds its time.
- *  - `needsReading` names the files that are always read, whatever the index holds for them. */
+ *  - `isAlwaysRead` names the files that are always read, whatever the index holds for them. */
 export const compareVaultWithIndex = (params: {
   vaultFiles: readonly VaultFile[]
   stored: StoredFiles
   /** While file tools are on, a non-markdown file is kept only when its search row holds its time and
    *  size. */
   fileToolsEnabled: boolean
-  needsReading: (relativePath: string) => boolean
+  isAlwaysRead: (relativePath: string) => boolean
 }): VaultComparison => {
-  const { vaultFiles, stored, fileToolsEnabled, needsReading } = params
+  const { vaultFiles, stored, fileToolsEnabled, isAlwaysRead } = params
 
   const matchesStoredNote = (file: VaultFile): boolean => {
     const storedNote = stored.notes.get(file.relativePath)
@@ -204,7 +204,7 @@ export const compareVaultWithIndex = (params: {
   }
 
   const isKept = (file: VaultFile): boolean => {
-    if (needsReading(file.relativePath)) return false
+    if (isAlwaysRead(file.relativePath)) return false
     return file.relativePath.endsWith(".md") ? matchesStoredNote(file) : matchesStoredAsset(file)
   }
 

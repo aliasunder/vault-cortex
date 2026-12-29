@@ -4,7 +4,11 @@ import { join } from "node:path"
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { createSearchIndex } from "../search-index.js"
-import { compareVaultWithIndex, readStoredFiles, type VaultFile } from "../vault-comparison.js"
+import {
+  compareVaultWithIndex,
+  readStoredTimesAndSizes,
+  type VaultFile,
+} from "../vault-comparison.js"
 
 const vaultFile = (relativePath: string, modifiedAtMs = 1000, sizeBytes = 10): VaultFile => ({
   relativePath,
@@ -20,7 +24,7 @@ const compare = (
 ) => {
   const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
     fileToolsEnabled: true,
-    needsReading: () => false,
+    isAlwaysRead: () => false,
     ...params,
   })
   return {
@@ -137,7 +141,7 @@ describe("compareVaultWithIndex", () => {
           ["note.md", { mtime: 1000, bytes: 10 }],
         ]),
       },
-      needsReading: (path) => path.startsWith("About Me/"),
+      isAlwaysRead: (path) => path.startsWith("About Me/"),
     })
 
     expect(comparison).toEqual({
@@ -165,7 +169,7 @@ describe("compareVaultWithIndex", () => {
   })
 })
 
-describe("readStoredFiles", () => {
+describe("readStoredTimesAndSizes", () => {
   it("reads the notes' and files' times and sizes from an index, never from the rows that hold their text", async () => {
     const directory = await mkdtemp(join(tmpdir(), "stored-files-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
@@ -177,7 +181,7 @@ describe("readStoredFiles", () => {
       database.close()
     })
 
-    readStoredFiles(database, { fileToolsEnabled: true })
+    readStoredTimesAndSizes(database, { fileToolsEnabled: true })
 
     const readPlan = (table: string): string[] => {
       const tableQueries = executedSql.filter((sql) => sql.includes(`FROM ${table}`))

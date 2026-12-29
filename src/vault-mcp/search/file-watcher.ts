@@ -1179,6 +1179,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
  *    missed or replaced by an older read.
  *  - Resolves with updateFromVault's result (the note count and the background passes) once the
  *    non-PDF held changes commit their index writes, or at heldChangesDeadline if they take longer.
+ *    The `pdfPass` it returns also covers the held PDFs.
  *  - PDF text is extracted once the caller releases the extractor after listening. */
 export const watchVaultAndUpdateIndex = async (
   params: WatchVaultParams,

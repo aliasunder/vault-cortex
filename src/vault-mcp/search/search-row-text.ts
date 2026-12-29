@@ -46,7 +46,7 @@ export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
  *  - the SVG's text is extracted as the file is read, so a start, which holds a group of files'
- *    read text until its write (readAndWriteFiles in search-index.ts), holds an
+ *    read text until its write (readAndIndexFiles in search-index.ts), holds an
  *    SVG's text and never its source;
  *  - one extraction blocks the main thread for at most a few hundred milliseconds;
  *  - text after the first 4 MiB of source is not searched. */
