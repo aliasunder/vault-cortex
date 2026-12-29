@@ -55,7 +55,7 @@ describe("assertSuppliedImagePresent", () => {
       assertSuppliedImagePresent({
         image: IMAGE,
         variableName: "REMOTE_IMAGE",
-        buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+        buildCommand: "npm run build:remote-image",
       }),
     ).resolves.toBeUndefined()
   })
@@ -74,11 +74,11 @@ describe("assertSuppliedImagePresent", () => {
       assertSuppliedImagePresent({
         image: missingImage,
         variableName: "REMOTE_IMAGE",
-        buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+        buildCommand: "npm run build:remote-image",
       }),
     ).rejects.toThrow(
       new Error(
-        `REMOTE_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. npm run build:remote-image builds vault-cortex:remote-ci.`,
+        `REMOTE_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. Build it with: npm run build:remote-image`,
       ),
     )
   })

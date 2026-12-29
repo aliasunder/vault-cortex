@@ -1,7 +1,7 @@
 name: Upgrade Tests
 
-# Tests an upgrade from the last release on both images using the same vault
-# and data volumes. Runs before tagging a server release, on demand, and on
+# This workflow tests an upgrade from the last release on both images using the same vault
+# and data volumes. It runs before tagging a server release, on demand, and on
 # pull requests that change this workflow.
 on:
   workflow_dispatch:
@@ -17,8 +17,9 @@ permissions:
 
 jobs:
   upgrade-tests:
+    # This job uses amd64 because the pull-request check tests upgrades on both architectures.
     runs-on: ubuntu-latest
-    # Bound image builds, registry retries and tests while holding the release queue.
+    # This limit bounds builds, registry retries and tests while holding the release queue.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,7 +30,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-        # Avoid downloading CUDA binaries on linux/x64.
+        # This setting avoids downloading CUDA binaries on linux/x64.
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
       - name: Set up Docker Buildx
@@ -37,6 +38,7 @@ jobs:
       - name: Cache-bust date for apt-get upgrade
         id: date
         run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+      # The caches come from arch_smoke.yml runs on main.
       - name: Build local image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

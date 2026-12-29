@@ -66,11 +66,10 @@ export const assertSuppliedImagePresent = async ({
   const inspection = await docker(["image", "inspect", image])
 
   if (inspection.code !== 0) {
-    const buildSentence = buildCommand.endsWith(".") ? buildCommand : `${buildCommand}.`
     // The message carries Docker's error, which tells a missing image apart
     // from a stopped daemon.
     throw new Error(
-      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. ${buildSentence}`,
+      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. Build it with: ${buildCommand}`,
     )
   }
 }
@@ -175,7 +174,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
     await assertSuppliedImagePresent({
       image,
       variableName: "REMOTE_IMAGE",
-      buildCommand: "npm run build:remote-image builds vault-cortex:remote-ci",
+      buildCommand: "npm run build:remote-image",
     })
 
   project.provide("remoteImage", image)

@@ -46,10 +46,12 @@ type SampleInput = {
 const sampleInputs: ReadonlyArray<SampleInput> = [
   { path: ".", type: "directory" },
   { path: ".obsidian", type: "directory" },
+  // app.json is empty so Obsidian uses system trash; only those deletes enter the later sweep.
   { path: ".obsidian/app.json", content: "{}\n" },
   { path: ".trash", type: "directory" },
   { path: ".trash/user-kept.md", content: "A discarded sketch kept by its author.\n" },
   { path: "About Me", type: "directory" },
+  // One template name holds user text; the other four template names are deliberately missing.
   { path: "About Me/Me.md", content: "My own memory text must survive.\n" },
   { path: "Notes", type: "directory" },
   { path: "Notes/known.md", content: "# Orchard\n\nThe amberorchard grows beside a brook.\n" },
@@ -75,8 +77,8 @@ const sampleInputs: ReadonlyArray<SampleInput> = [
   { path: "日本語.md", content: "# 庭\n" },
   { path: "cafe\u0301.md", content: "Keep the decomposed name.\n" },
   { path: "no\u00a0break.md", content: "Keep the no-break space.\n" },
-  { path: "\u0043ase.md", content: "Upper-case name.\n" },
-  { path: "\u0063ase.md", content: "Lower-case name.\n" },
+  { path: "Case.md", content: "Upper-case name.\n" },
+  { path: "case.md", content: "Lower-case name.\n" },
   { path: "read-only.md", content: "Keep this read-only.\n", mode: 0o444 },
   { path: "empty-folder", type: "directory" },
   { path: "linked.md", type: "link", linkTarget: "windows.md" },

@@ -30,7 +30,21 @@ const PDF_DEADLINE_SECONDS = 60
 // Other background passes have no stable wire completion signal across releases.
 const BACKGROUND_SETTLE_MS = 5_000
 
-type ImageCase = { label: string; image: string; releasedImage: string; mode: "local" | "remote" }
+type ImageCase = {
+  label: string
+  image: string
+  releasedImage: string
+  start: typeof runImageContainer
+  extraEnv: Record<string, string>
+  extraVolumes: (prefix: string) => string[]
+  expectedPaths: ReadonlyArray<string>
+}
+type UpgradeRun = {
+  imageCase: ImageCase
+  prefix: string
+  volume: string
+  boot: (options: { image: string; name: string }) => Promise<number>
+}
 type ReleasedState = { paths: string[]; client: RegisteredClient; tokens: IssuedTokens }
 type UpgradeOutcome = {
   before: Record<string, string>
@@ -59,7 +73,7 @@ const searchPaths = async ({ port, query }: { port: number; query: string }): Pr
   }
 }
 
-const releasedState = async (port: number): Promise<ReleasedState> => {
+const searchDeleteAndSignIn = async (port: number): Promise<ReleasedState> => {
   const paths = await searchPaths({ port, query: "amberorchard" })
   const client = await createTestClient(port, { bearer: AUTH_TOKEN })
   try {
@@ -97,44 +111,15 @@ const stopAndRemove = async (name: string): Promise<void> => {
   await dockerOrThrow(["rm", "-v", name])
 }
 
-const upgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
-  const prefix = `upgrade-${inject("dockerRunId")}-${imageCase.mode}-${randomBytes(4).toString("hex")}`
-  const volume = `${prefix}-vault`
-  const volumes = [`${volume}:/vault`, `${prefix}-data:/data`]
-  const remoteEnv =
-    imageCase.mode === "remote"
-      ? {
-          OBSIDIAN_AUTH_TOKEN: "fake-sync-token-for-upgrade-tests",
-          VAULT_NAME: "upgrade-vault",
-          DEVICE_NAME: "upgrade-device",
-          OB_STUB_SYNC_EMPTY: "1",
-        }
-      : {}
-  const env = {
-    MCP_AUTH_TOKEN: AUTH_TOKEN,
-    PUBLIC_URL: "http://localhost:8000",
-    VAULT_PATH: "/vault",
-    INDEX_DB_PATH: "/data/index.db",
-    ...remoteEnv,
-  }
-  const mountedVolumes =
-    imageCase.mode === "remote" ? [...volumes, `${prefix}-config:/home/obsidian/.config`] : volumes
-  const start = imageCase.mode === "remote" ? runContainer : runImageContainer
-  const boot = async ({ image, name }: { image: string; name: string }): Promise<number> => {
-    await start({
-      name,
-      image,
-      env,
-      volumes: mountedVolumes,
-      publishPort: true,
-      blockedHosts: ["huggingface.co"],
-    })
-    const port = await publishedPort(name)
-    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
-    return port
-  }
-
-  await seedSampleVault({ image: imageCase.image, volume, name: `${prefix}-seed` })
+const runLastRelease = async ({
+  imageCase,
+  prefix,
+  volume,
+  boot,
+}: UpgradeRun): Promise<{
+  released: ReleasedState
+  before: Record<string, string>
+}> => {
   const oldName = `${prefix}-released`
   const releaseLabel = (
     await dockerOrThrow([
@@ -148,7 +133,7 @@ const upgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
   const runReleased = async (): Promise<ReleasedState> => {
     try {
       const port = await boot({ image: imageCase.releasedImage, name: oldName })
-      const state = await releasedState(port)
+      const state = await searchDeleteAndSignIn(port)
       await stopAndRemove(oldName)
       return state
     } catch (error) {
@@ -160,6 +145,18 @@ const upgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
   }
   const released = await runReleased()
   const before = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-before` })
+  return { released, before }
+}
+
+const runNewBuild = async ({
+  run: { imageCase, prefix, volume, boot },
+  released,
+  before,
+}: {
+  run: UpgradeRun
+  released: ReleasedState
+  before: Record<string, string>
+}): Promise<UpgradeOutcome> => {
   const newName = `${prefix}-new`
   const port = await boot({ image: imageCase.image, name: newName })
   const afterSearchPaths = await searchPaths({ port, query: "amberorchard" })
@@ -187,16 +184,59 @@ const upgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
   }
 }
 
+const runUpgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
+  const prefix = `upgrade-${inject("dockerRunId")}-${randomBytes(4).toString("hex")}`
+  const volume = `${prefix}-vault`
+  const env = {
+    MCP_AUTH_TOKEN: AUTH_TOKEN,
+    PUBLIC_URL: "http://localhost:8000",
+    VAULT_PATH: "/vault",
+    INDEX_DB_PATH: "/data/index.db",
+    ...imageCase.extraEnv,
+  }
+  const volumes = [`${volume}:/vault`, `${prefix}-data:/data`, ...imageCase.extraVolumes(prefix)]
+  const boot = async ({ image, name }: { image: string; name: string }): Promise<number> => {
+    await imageCase.start({
+      name,
+      image,
+      env,
+      volumes,
+      publishPort: true,
+      blockedHosts: ["huggingface.co"],
+    })
+    const port = await publishedPort(name)
+    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+    return port
+  }
+  await seedSampleVault({ image: imageCase.image, volume, name: `${prefix}-seed` })
+  const run = { imageCase, prefix, volume, boot }
+  const { released, before } = await runLastRelease(run)
+  return runNewBuild({ run, released, before })
+}
+
+const remainingPaths = SAMPLE_PATHS.filter((path) => path !== "delete-me.md")
+
 describe.each<ImageCase>([
   {
     label: "server-only image",
-    mode: "local",
+    start: runImageContainer,
+    extraEnv: {},
+    extraVolumes: () => [],
+    expectedPaths: [...remainingPaths, ".trash/delete-me.md"].toSorted(),
     image: inject("localImage"),
     releasedImage: inject("releasedLocalImage"),
   },
   {
     label: "image with Sync",
-    mode: "remote",
+    start: runContainer,
+    extraEnv: {
+      OBSIDIAN_AUTH_TOKEN: "fake-sync-token-for-upgrade-tests",
+      VAULT_NAME: "upgrade-vault",
+      DEVICE_NAME: "upgrade-device",
+      OB_STUB_SYNC_EMPTY: "1",
+    },
+    extraVolumes: (prefix) => [`${prefix}-config:/home/obsidian/.config`],
+    expectedPaths: [...remainingPaths, ".obsidian/.sync.lock"].toSorted(),
     image: inject("remoteImage"),
     releasedImage: inject("releasedRemoteImage"),
   },
@@ -205,16 +245,11 @@ describe.each<ImageCase>([
   let outcome: UpgradeOutcome
 
   beforeAll(async () => {
-    outcome = await upgrade(imageCase)
+    outcome = await runUpgrade(imageCase)
   })
 
   it("records every sample path after the last release", () => {
-    const remaining = SAMPLE_PATHS.filter((path) => path !== "delete-me.md")
-    const expected =
-      imageCase.mode === "local"
-        ? [...remaining, ".trash/delete-me.md"].toSorted()
-        : [...remaining, ".obsidian/.sync.lock"].toSorted()
-    expect(Object.keys(outcome.before).toSorted()).toEqual(expected)
+    expect(Object.keys(outcome.before).toSorted()).toEqual(imageCase.expectedPaths)
   })
 
   it("the vault is exactly as the last release left it", () => {

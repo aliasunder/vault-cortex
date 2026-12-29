@@ -1,7 +1,8 @@
 /** Container harness shared by the remote-boot and upgrade tiers.
  *
- *  - Docker arguments go through `execFile` as an argv array. Log merging
- *    uses a fixed shell command with container names passed as arguments.
+ *  - Every Docker call goes through `execFile` with an argv array, never a
+ *    shell string, so container names, env values, and mount paths are
+ *    passed verbatim.
  *  - Every container and named volume it creates carries the run's label
  *    (`RUN_LABEL_KEY`), which the run teardown uses to remove leftovers. */
 
@@ -145,7 +146,13 @@ export type ContainerHandle = {
   cleanup: () => Promise<void>
 }
 
-/** Starts the image unchanged; blocked hosts resolve to the container's own loopback. */
+/** Starts the image unchanged; blocked hosts resolve to the container's own loopback.
+ *
+ *  The returned cleanup removes the container together with its anonymous
+ *  volumes (`rm -v`); named volumes passed in `volumes` are removed
+ *  explicitly, since `rm -v` leaves those alone. A removal that fails
+ *  throws, naming the container or volume, so the scenario that leaked the
+ *  object fails. */
 export const runImageContainer = async ({
   name,
   image,
@@ -207,13 +214,7 @@ export const runImageContainer = async ({
  *  file swapped: the `ob` stub is bind-mounted read-only over the real Sync
  *  client's `cli.js`, so every `ob` call that the init chain makes hits the
  *  stub while the s6 chain, `init-first-sync`, and the volumes stay real.
- *  That single mount is what lets the tests run without Sync credentials.
- *
- *  The returned cleanup removes the container together with its anonymous
- *  volumes (`rm -v`); named volumes passed in `volumes` are removed
- *  explicitly, since `rm -v` leaves those alone. A removal that fails
- *  throws, naming the container or volume, so the scenario that leaked the
- *  object fails. */
+ *  That single mount is what lets the tests run without Sync credentials. */
 export const runContainer = (options: RunContainerOptions): Promise<ContainerHandle> => {
   // The upgrade tier mounts this stand-in in the last released image too.
   return runImageContainer({
