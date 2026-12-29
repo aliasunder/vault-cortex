@@ -340,7 +340,7 @@ The root logger in `src/logger.ts` writes structured JSON to stdout and stderr.
 fields. Part of a line:
 
 ```text
-{"level":"info","message":"read note","source":"vault-filesystem.ts:67","tool":"vault_read_note","path":"Plan.md"}
+{"message":"read note","source":"vault-filesystem.ts:67","tool":"vault_read_note","path":"Plan.md"}
 ```
 
 **Logger chain — context flows via `.child()`:**
@@ -777,7 +777,7 @@ The rest are the author's responsibility at write time.
 
 ### Pages a person uses
 
-- Check a changed page at the size of a phone, 375 × 812 px. Nothing is
+- Check pages at the size of a phone, 375 × 812 px. Nothing is
   wider than the screen, buttons are at least 44 px high, and form fields
   use 16 px text, because Safari on an iPhone zooms into smaller ones.
 - Every state says what happened and what to do next: "The password was
