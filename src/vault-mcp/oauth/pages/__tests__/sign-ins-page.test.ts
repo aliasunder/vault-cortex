@@ -322,15 +322,28 @@ describe("the list of signed-in apps", () => {
     expect(html).toMatch(/<details class="button-fold">\s*<summary>Add a person or device</)
   })
 
-  it("colours the button for signing out, and keeps it in view, only once an app is ticked", () => {
+  it("colours the button for signing out only once an app is ticked", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
 
     expect(html).toContain(
       ".sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}",
     )
-    expect(html).toContain(".sign-out:not(:has(:checked)) .bar{position:static}")
     expect(html).toMatch(
       /<form [^>]*class="sign-out">(?:(?!<\/form>).)*value="sign_out" class="primary"/s,
+    )
+  })
+
+  it("keeps the button for signing out in view only once an app is ticked", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
+
+    const barDeclarations = readDeclarations(html, /^(position|bottom):/)
+    expect(barDeclarations.filter((declaration) => declaration.includes(".bar "))).toEqual([
+      ".bar position:sticky",
+      ".bar bottom:0",
+      ".sign-out:not(:has(:checked)) .bar position:static",
+    ])
+    expect(html).toMatch(
+      /<form [^>]*class="sign-out">(?:(?!<\/form>).)*<div class="bar"><button type="submit" name="action" value="sign_out"/s,
     )
   })
 
@@ -459,20 +472,47 @@ describe("the list of signed-in apps", () => {
     const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
     expect(notes).toEqual([
       "A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.",
-      "“Renewed” means the app kept its sign-in, as one in use does about every 6 hours. It doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.",
+      "“Renewed” means the app extended its sign-in, as an app in use does about every 6 hours. It doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.",
     ])
   })
 
-  it.each([
+  it.each<{ label: string; apps: Array<Partial<ListedSignIn>>; isExplained: boolean }>([
     {
-      label: "one person approved it twice",
-      approvers: ["sam", undefined, "sam"],
+      label: "explains one person's two approvals",
+      apps: [{ approvedBy: "sam" }, {}, { approvedBy: "sam" }],
       isExplained: true,
     },
-    { label: "the owner approved it twice", approvers: [undefined, undefined], isExplained: true },
-    { label: "two people approved it once", approvers: [undefined, "sam"], isExplained: false },
-  ])("explains an app that is listed twice: $label, $isExplained", ({ approvers, isExplained }) => {
-    const signIns = approvers.map((approvedBy) => createSignIn({ approvedBy }))
+    {
+      label: "explains the owner's two approvals",
+      apps: [{}, {}],
+      isExplained: true,
+    },
+    {
+      // An app that registers gets another ID on each computer.
+      label: "explains one app under two IDs",
+      apps: [{ appId: "id-on-laptop" }, { appId: "id-on-desktop" }],
+      isExplained: true,
+    },
+    {
+      label: "ignores one app two people approved",
+      apps: [{}, { approvedBy: "sam" }],
+      isExplained: false,
+    },
+    {
+      label: "ignores two apps of one person",
+      apps: [{ appName: "Claude" }, { appName: "Cursor" }],
+      isExplained: false,
+    },
+    {
+      label: "ignores two apps shown by their hosts",
+      apps: [
+        { appName: undefined, appId: "https://one.example/client.json" },
+        { appName: undefined, appId: "https://two.example/client.json" },
+      ],
+      isExplained: false,
+    },
+  ])("the note about an app listed twice $label", ({ apps, isExplained }) => {
+    const signIns = apps.map((app) => createSignIn(app))
     const html = renderSignInsPage({ ...LIST, memberNames: ["sam"], signIns })
 
     const explanation = "An app listed twice was approved twice, such as on two computers."
@@ -489,8 +529,12 @@ describe("the list of signed-in apps", () => {
     const html = renderSignInsPage({ ...LIST, memberNames: ["sam"], signIns: [] })
 
     expect(readGroups(html)).toEqual([{ heading: "Approved by sam", appNames: [] }])
-    expect(html.match(/No app (?:is )?signed in\./g)).toEqual(["No app signed in."])
-    expect(html).toContain("isn't listed here.")
+    expect(html).not.toContain("No app is signed in.")
+    const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
+    expect(notes).toEqual([
+      "No app signed in.",
+      "An app that sends your MCP token itself, such as a script, isn't listed here.",
+    ])
   })
 
   it("says so when no app is signed in, and offers nothing to sign out", () => {
@@ -818,7 +862,7 @@ describe("the parts of the list page that depend on the install", () => {
     "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
   const REMOVE_INTRO = "Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
-    "This signs out every app, so sign in again with the new token on the devices you keep. Other people sign in again with their own secrets, which stay the same. It is also the only way to stop an app that sends the token itself, such as a script."
+    "This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Other people sign in again with their own secrets, which stay the same."
   const NEW_TOKEN =
     "Use at least 32 new random letters and digits, which a password manager can make."
   const DIR_NOTE = "If you gave init another folder, add --dir with that folder."
@@ -859,7 +903,7 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "the CLI",
       installMethod: "cli",
-      add: `${COMMAND_PLACE} with the name at the end: npx vault-cortex@latest member add Copy It makes the secret, restarts the server and shows the address and the secret to send. Put the name in double quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
+      add: `${COMMAND_PLACE} with the name in double quotes at the end: npx vault-cortex@latest member add Copy It makes the secret, restarts the server and shows the address and the secret to send. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
       remove: `${COMMAND_PLACE}: npx vault-cortex@latest member remove sam Copy It deletes the entry, restarts the server and signs out their apps. ${DIR_NOTE}`,
       changeToken: `Change MCP_AUTH_TOKEN in the .env file in your vault-cortex folder, or in the folder you gave init, on the computer that runs the server. ${NEW_TOKEN} On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
     },
@@ -932,8 +976,8 @@ describe("the parts of the list page that depend on the install", () => {
   it("says that other people sign in again only when there are some", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "compose" })
 
-    expect(readFoldWords(html, "Change your MCP token")).toMatch(
-      /^This signs out every app, so sign in again with the new token on the devices you keep\. It is also the only way/,
+    expect(readFoldWords(html, "Change your MCP token")).toBe(
+      `This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Change MCP_AUTH_TOKEN in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NEW_TOKEN} In that folder, run docker compose up -d.`,
     )
   })
 
@@ -957,6 +1001,23 @@ describe("the parts of the list page that depend on the install", () => {
     ])
     const buttons = loadCopyButtons({ html, clipboard: { writeText: vi.fn() } })
     expect(buttons.map(({ hidden }) => hidden)).toEqual([false, false, false])
+  })
+
+  it("offers the command for a name with an inner hyphen, a dot or letters of any language", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["alex-laptop", "maya_2.home", "José", "प्रिया"],
+      installMethod: "cli",
+    })
+
+    expect(readCommands(html)).toEqual([
+      "npx vault-cortex@latest member add ",
+      "npx vault-cortex@latest member remove alex-laptop",
+      "npx vault-cortex@latest member remove maya_2.home",
+      "npx vault-cortex@latest member remove José",
+      "npx vault-cortex@latest member remove प्रिया",
+    ])
   })
 
   // The word comes from the style, so a copied or selected command ends before it.
@@ -1141,6 +1202,13 @@ describe("the page after an action", () => {
     expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
   })
 
+  it("says only that the apps had ended before when none is left on the list", () => {
+    const html = renderAfter({ kind: "signed_out", signedOut: [] })
+
+    const [, topHtml = ""] = /<h1>Signed-in apps<\/h1>(.*?)<details/s.exec(html) ?? []
+    expect(toWords(topHtml)).toBe("Already signed out.")
+  })
+
   it("has one target for every link within the page", () => {
     const memberNames = ["sam lee", "maya", "प्रिया", "a&b"]
     const signedOut = [...memberNames, undefined].map((approvedBy) => createSignIn({ approvedBy }))
@@ -1182,22 +1250,22 @@ describe("the page after an action", () => {
       top: "Signed out Example App. There is more to do if you lost a device or didn't know an app.",
     },
     {
-      label: "the message, then who has access, when the apps had ended before",
+      label: "message, then lead, for ended apps",
       lastAction: { kind: "signed_out", signedOut: [] },
       top: `Already signed out. ${LEAD}`,
     },
     {
-      label: "the message, then who has access, when nothing was ticked",
+      label: "message, then lead, with nothing ticked",
       lastAction: { kind: "nothing_ticked" },
       top: `Tick the apps to sign out first. ${LEAD}`,
     },
     {
-      label: "the message, then who has access, after a new secret",
+      label: "message, then lead, after a new secret",
       lastAction: { kind: "secret_shown", name: "maya" },
       top: `maya can connect once you have added the entry and applied the change. ${LEAD}`,
     },
     {
-      label: "who has access after a refused name",
+      label: "the lead after a refused name",
       lastAction: { kind: "name_refused", typedName: "", refusal: { status: "name_missing" } },
       top: LEAD,
     },

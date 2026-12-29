@@ -76,6 +76,14 @@ describe("a secret for a new member", () => {
     expect(createSecretFor(typedName)).toEqual({ status: "name_not_allowed" })
   })
 
+  // The sign-ins page puts a name into a command to paste in a terminal.
+  it.each(["`", "\\", "!", ";", "&", "|", "<", ">", "(", ")", "*", "?", "[", "{", "~", "%", "^"])(
+    "refuses a name with %j, which a terminal can read its own way",
+    (character) => {
+      expect(createSecretFor(`maya${character}sam`)).toEqual({ status: "name_not_allowed" })
+    },
+  )
+
   it.each(["alex", "alex ", " alex", "Alex", "ALEX"])(
     "refuses %j, which MEMBER_SECRETS already lists",
     (typedName) => {

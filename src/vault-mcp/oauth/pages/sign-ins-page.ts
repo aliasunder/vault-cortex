@@ -24,12 +24,13 @@ export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
 
 const TITLE = "Signed-in apps"
 
-/** The text fields, the buttons and the lines that open a fold are at least 44px high,
- *  so a finger hits them.
- *  "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
- *  then there is nothing to press it for. A browser without :has() always does both.
- *  The part of the help that a link leads to stands out, because the last one is too near
- *  the page's end to be scrolled to the top. */
+/** - The text fields, the buttons and the lines that open a fold are at least 44px high,
+ *    so a finger hits them.
+ *  - "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
+ *    then there is nothing to press it for. A browser without :has() always shows the
+ *    colour and keeps the button in view.
+ *  - The part of the help that a link leads to stands out, because "Don't know an app?" is
+ *    too near the page's end to be scrolled to the top. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}
@@ -424,32 +425,28 @@ const renderSettingSteps = ({
 </ol>`
 }
 
-/** A CLI command about one person. */
+/** One of the CLI's `member` commands, with where to run it. */
 const renderMemberCommand = ({
   command,
-  memberName,
-  outcome,
+  typedNext,
+  note,
 }: {
-  command: "add" | "remove"
-  /** Left out where the owner types the name after pasting the command, which then ends
-   *  with a space. With an example name in it, a pasted command would add or remove
-   *  someone the owner didn't mean. */
-  memberName?: string | undefined
+  /** What follows `member`, such as `remove sam`. */
+  command: string
+  /** Shown after the command for what the owner types at its end (renderCopyField). */
+  typedNext?: string
   /** What the command does, in a sentence. */
-  outcome: string
+  note: string
 }): string => {
-  const commandStart = `npx vault-cortex@latest member ${command} `
-  const quotedName = memberName?.includes(" ") ? `"${memberName}"` : memberName
-  const runThis = memberName ? "run this" : "run this with the name at the end"
-  const quotesNote = memberName ? "" : "Put the name in double quotes."
+  const runThis = typedNext ? "run this with the name in double quotes at the end" : "run this"
   const commandField = renderCopyField({
-    value: `${commandStart}${quotedName ?? ""}`,
+    value: `npx vault-cortex@latest member ${command}`,
     label: "the command",
-    typedNext: memberName ? undefined : '"name"',
+    typedNext,
   })
   return `<p>On the computer that runs the server, in the folder where you ran <code>init</code> (the one that holds the <code>vault-cortex</code> folder), ${runThis}:</p>
 ${commandField}
-<p class="hint">${[outcome, quotesNote, CLI_DIR_NOTE].filter(Boolean).join(" ")}</p>`
+<p class="hint">${note} ${CLI_DIR_NOTE}</p>`
 }
 
 /** How to remove one person, for the end of the list of their apps. */
@@ -475,19 +472,24 @@ const renderRemoveMember = ({
   })
   const editSteps = `${settingSteps}
 <p>That signs out their apps.</p>`
-  const commandSteps = renderMemberCommand({
-    command: "remove",
-    memberName,
-    outcome: "It deletes the entry, restarts the server and signs out their apps.",
-  })
+
   // A name typed into .env or given to `member add` can hold characters that a terminal reads
   // its own way, quotes or not. The CLI reads a name that starts with a hyphen as an option.
   const isSafeInCommand = isAllowedMemberName(memberName) && !memberName.startsWith("-")
+  const quotedName = memberName.includes(" ") ? `"${memberName}"` : memberName
+  const steps =
+    installMethod === "cli" && isSafeInCommand
+      ? renderMemberCommand({
+          command: `remove ${quotedName}`,
+          note: "It deletes the entry, restarts the server and signs out their apps.",
+        })
+      : editSteps
+
   return renderFold({
     summary: escapeHtml(memberNameToRemovalSummary(memberName)),
     isOpen,
     bodyHtml: `<p>Signing out their apps isn't enough, because their secret still works.</p>
-${installMethod === "cli" && isSafeInCommand ? commandSteps : editSteps}`,
+${steps}`,
   })
 }
 
@@ -505,15 +507,16 @@ const renderAppRows = (signIns: ReadonlyArray<ListedSignIn>): string => {
   </ul>`
 }
 
-/** Whether one person's group lists two apps with the same name. */
+/** Whether any group of the list has two apps with the same name. */
 const hasRepeatedApp = (signIns: ReadonlyArray<ListedSignIn>): boolean => {
-  const appsByApprover = signIns.map((signIn) => {
+  const approverAndAppKeys = signIns.map((signIn) => {
     return JSON.stringify([signIn.approvedBy, signInToAppName(signIn)])
   })
-  return new Set(appsByApprover).size < signIns.length
+  return new Set(approverAndAppKeys).size < signIns.length
 }
 
-/** Beside an empty list too, where the owner could otherwise read that nobody has access. */
+/** The page shows this beside an empty list too, because the owner could otherwise take that
+ *  list to mean that nobody has access. */
 const UNLISTED_APPS_NOTE =
   "An app that sends your MCP token itself, such as a script, isn't listed here."
 
@@ -534,6 +537,7 @@ const renderSignIns = ({
   memberNamesWithOpenSteps: ReadonlyArray<string>
 }): string => {
   const signInsByApprover = Map.groupBy(signIns, ({ approvedBy }) => approvedBy)
+
   // When the server starts, it ends the sign-ins of every name that MEMBER_SECRETS no longer
   // has, so each approver is in memberNames. If one isn't, its app must still show, or the
   // owner couldn't sign it out.
@@ -541,6 +545,7 @@ const renderSignIns = ({
   const ownSignIns = signInsByApprover.get(undefined) ?? []
   const ownHeading = groupNames.length > 0 ? "<h2>Approved with your MCP token</h2>\n" : ""
   const ownGroup = ownSignIns.length > 0 ? `${ownHeading}${renderAppRows(ownSignIns)}` : ""
+
   /** One person's apps, then the steps for removing that person. */
   const renderMemberGroup = (memberName: string): string => {
     const memberSignIns = signInsByApprover.get(memberName) ?? []
@@ -553,6 +558,7 @@ const renderSignIns = ({
 ${appsHtml}
 ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
   }
+
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
 
   if (signIns.length === 0) {
@@ -570,7 +576,7 @@ ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
 </form>
 <p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.${repeatedAppNote}</p>
-<p class="muted">“Renewed” means the app kept its sign-in, as one in use does about every ${renewalHours} hours. It doesn't show whether anyone read your notes. ${UNLISTED_APPS_NOTE}</p>`
+<p class="muted">“Renewed” means the app extended its sign-in, as an app in use does about every ${renewalHours} hours. It doesn't show whether anyone read your notes. ${UNLISTED_APPS_NOTE}</p>`
 }
 
 const renderChangeToken = ({
@@ -594,7 +600,7 @@ const renderChangeToken = ({
     : ""
   return renderFold({
     summary: "Change your MCP token",
-    bodyHtml: `<p>This signs out every app, so sign in again with the new token on the devices you keep.${memberNote} It is also the only way to stop an app that sends the token itself, such as a script.</p>
+    bodyHtml: `<p>This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
 ${steps}`,
   })
 }
@@ -684,6 +690,7 @@ export const renderNewSecretPage = ({
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
+
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
   const localAddressNote = showLocalAddressNote
@@ -784,9 +791,11 @@ const renderAddMember = ({
 ${nameForm}`
   const commandThenForm = [
     renderMemberCommand({
-      command: "add",
-      outcome:
-        "It makes the secret, restarts the server and shows the address and the secret to send.",
+      // The command ends before the name. With an example name in it, a pasted command would
+      // add someone the owner didn't mean.
+      command: "add ",
+      typedNext: '"name"',
+      note: "It makes the secret, restarts the server and shows the address and the secret to send.",
     }),
     renderFold({
       summary: "Make the secret here instead (more steps)",
@@ -847,9 +856,11 @@ export const renderSignInsPage = ({
   const hasMembers = memberNames.length > 0
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
-  // The message after a sign-out links to the first two parts of the help, so they are then
-  // open. The help is below the list, so that leaves the list in view.
+
+  // The message after a sign-out links to the first two parts of the help, so they start open.
+  // They are below the list, so the list stays in view.
   const isHelpOpen = signedOut.length > 0
+
   const memberLinks = memberNames.map((memberName) => {
     return `<a href="#${memberNameToGroupId(memberName)}">${escapeHtml(memberName)}</a>`
   })
@@ -860,6 +871,7 @@ export const renderSignInsPage = ({
   ]
     .filter(Boolean)
     .join(" ")
+
   // The message after a sign-out has the next step, so it stands alone.
   const needsLead = signIns.length > 0 && signedOut.length === 0
   const parts = [
