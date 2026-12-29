@@ -51,9 +51,10 @@ it says where the secret is saved and which command shows it. `get-auth-token` a
 `member get-secret` take `--copy`, which puts the secret on your clipboard without
 showing it.
 
-So an agent can run these commands for you without a secret ending up in your
-chat, as long as it doesn't open the `.env` that holds them. Run `get-sync-token`
-and `init --mode remote` yourself, because they ask for your Obsidian password.
+So the common coding agents can run these commands for you without a secret ending
+up in your chat, as long as they don't open the `.env` that holds them. Run
+`get-sync-token` and `init --mode remote` yourself, because they ask for your
+Obsidian password.
 
 ## init
 

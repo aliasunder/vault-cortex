@@ -787,6 +787,10 @@ server's own auth tokens) are handled:
 
   Windows has no Unix owners or mode bits, so none of these apply there.
 
+- **The CLI's output** — the CLI shows a secret only at a terminal where it
+  finds no AI agent's variable, and never with `init --yes`. This prevents an
+  accident, and is no access control: whoever can run the CLI can also read
+  `.env`.
 - **Enforcement** — Gitleaks scans every PR and push to main for
   committed secrets (see [Automated Scanning](#automated-scanning)).
 
