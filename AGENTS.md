@@ -1325,22 +1325,17 @@ keywords whatever the vectors do.
 
 ### Upgrade tests — when to add
 
-`npm run test:upgrade` runs the last release, then the new build, on the
-same sample vault and data volumes for both images. No vault difference
-is allowed. It also checks a search by keyword, a search by meaning, and an
-app's earlier access and refresh tokens. It runs on every pull request and
-before each server release, with a stand-in for Obsidian Sync.
-
-Build both images first; `LOCAL_IMAGE` and `REMOTE_IMAGE` must name them.
-`RELEASED_VERSION` optionally chooses the starting release.
-[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the commands.
+`npm run test:upgrade` moves a sample vault and its data volumes from the
+last release to the new build, on both images, and fails on any vault
+difference. [CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the
+commands.
 
 **Always add:**
 
-- A new kind of vault write at startup, or a new kind of vault file read
-  in the background → a state in `helpers/sample-vault.ts`.
-- A change to what the data folder stores that a user would notice →
-  a check after the upgrade.
+- New vault write at startup, or new background read of vault files → a
+  state in `helpers/sample-vault.ts`.
+- User-visible change to what the data folder stores → a check after the
+  upgrade, beside those for search and sign-ins.
 
 **Never add:**
 
