@@ -123,7 +123,7 @@ CLI, or from a manual login), paste it into `OBSIDIAN_AUTH_TOKEN` on the
 deploy form — the container skips the setup page and starts syncing
 immediately.
 
-To generate a token from the command line:
+To generate a token from the command line on your own computer:
 
 ```bash
 npx vault-cortex@latest get-sync-token
@@ -230,11 +230,15 @@ The same three steps in every app:
 
 **Other clients:**
 
-- **Claude Code** — one command instead of a settings screen; the same
-  consent page opens:
+- **Claude Code** — two commands instead of a settings screen; the second
+  opens the same consent page:
 
   ```bash
   claude mcp add --scope user --transport http vault-cortex https://<host>/mcp
+  ```
+
+  ```bash
+  claude mcp login vault-cortex
   ```
 
 - **Scripts and MCP Inspector** — send `MCP_AUTH_TOKEN` as an

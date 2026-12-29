@@ -1,9 +1,10 @@
 import { Command } from "commander"
 
 import type { ConfigureFlags } from "./commands/configure.js"
+import type { GetAuthTokenFlags } from "./commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "./commands/get-sync-token.js"
 import type { InitFlags } from "./commands/init.js"
-import type { MemberFlags } from "./commands/member.js"
+import type { MemberFlags, MemberGetSecretFlags } from "./commands/member.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "./commands/lifecycle.js"
 import type { UpgradeFlags } from "./commands/upgrade.js"
 
@@ -21,9 +22,11 @@ export type ProgramOptions = {
   runDown: (flags: DownFlags) => Promise<number>
   runList: () => Promise<number>
   runMemberAdd: (name: string, flags: MemberFlags) => Promise<number>
+  runMemberGetSecret: (name: string, flags: MemberGetSecretFlags) => Promise<number>
   runMemberRemove: (name: string, flags: MemberFlags) => Promise<number>
   runMemberList: (flags: MemberFlags) => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
+  runGetAuthToken: (flags: GetAuthTokenFlags) => Promise<number>
 }
 
 export const buildProgram = (options: ProgramOptions): Command => {
@@ -118,13 +121,13 @@ export const buildProgram = (options: ProgramOptions): Command => {
   const memberCommand = program
     .command("member")
     .description(
-      "Add, remove or list the people who share this install (their MEMBER_SECRETS entries)",
+      "Add, remove or list the people who share this install (their MEMBER_SECRETS entries), or get a person's secret",
     )
 
   memberCommand
     .command("add")
     .description(
-      "Give a person their own secret for the consent page, save it to .env, restart a running server, and show the secret to send them; on a Docker Compose install, only show the entry to paste",
+      "Give a person their own secret to sign in with, save it to .env, restart a running server, and show the secret to send them; on a Docker Compose install, only show the entry to paste",
     )
     .argument(
       "<name>",
@@ -133,6 +136,16 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .action(async (name: string, flags: MemberFlags) => {
       process.exitCode = await options.runMemberAdd(name, flags)
+    })
+
+  memberCommand
+    .command("get-secret")
+    .description("Show a person's saved secret and the address to send with it")
+    .argument("<name>", "the name the person was added under")
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .option("--copy", "copy the secret to the clipboard without showing it")
+    .action(async (name: string, flags: MemberGetSecretFlags) => {
+      process.exitCode = await options.runMemberGetSecret(name, flags)
     })
 
   memberCommand
@@ -156,12 +169,21 @@ export const buildProgram = (options: ProgramOptions): Command => {
 
   program
     .command("get-sync-token")
-    .description(
-      "Sign in to your Obsidian account and print the Sync auth token, or write it to .env",
-    )
+    .description("Sign in to your Obsidian account and show the Sync token, or save it to .env")
     .option("--dir <path>", "directory containing .env to update with the token")
     .action(async (flags: GetSyncTokenFlags) => {
       process.exitCode = await options.runGetSyncToken(flags)
+    })
+
+  program
+    .command("get-auth-token")
+    .description(
+      "Show the server's address and the token your apps ask for (MCP_AUTH_TOKEN in .env)",
+    )
+    .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
+    .option("--copy", "copy the token to the clipboard without showing it")
+    .action(async (flags: GetAuthTokenFlags) => {
+      process.exitCode = await options.runGetAuthToken(flags)
     })
 
   program.action(() => {

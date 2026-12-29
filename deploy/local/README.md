@@ -33,7 +33,7 @@ npx vault-cortex@latest init
 
 The CLI asks for your vault path, writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
-prints the token with the connection details for your MCP client
+prints the token with the steps to connect an app
 ([CLI reference →](../../cli/)). At the vault path prompt, type the path with
 or without quotes, or drag the folder into the terminal.
 
@@ -124,6 +124,14 @@ The server listens at `http://localhost:8000/mcp`.
   apps on other computers in your home network, see
   [Other computers on your network](#other-computers-on-your-network).
 
+Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
+with the CLI, this command shows it, with the server's address. Run it from the
+folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
+
 ### Claude Code
 
 1. Add the server:
@@ -135,8 +143,15 @@ The server listens at `http://localhost:8000/mcp`.
    `--scope user` registers it for every project; drop it to scope the server
    to the current directory only.
 
-2. Approve the consent page with your `MCP_AUTH_TOKEN` (a browser tab opens
-   automatically).
+2. Sign in:
+
+   ```bash
+   claude mcp login vault-cortex
+   ```
+
+   A consent page opens in your browser. Approve it with your
+   `MCP_AUTH_TOKEN`.
+
 3. Done. The client receives auto-refreshing access tokens, so the token
    itself never sits in client config.
 
@@ -416,7 +431,8 @@ For each install:
 
 - **Connect it as its own server** in your MCP client, under its own name and
   port. For Claude Code:
-  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`.
+  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`,
+  then `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
@@ -775,10 +791,15 @@ A person on another computer needs an `https` address. Get one from a
 `.env` to it. Your own OAuth clients then connect there too. The person can
 connect only while this computer is on.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
@@ -811,18 +832,18 @@ What the names do and don't do:
 ## Troubleshooting
 
 **"This sign-in can't continue", and the page says the server doesn't have the
-app's registration.** Your MCP client saved login details the server no
-longer has. Deleting the server's volumes (the **Stop and delete all volumes**
-commands under [Stop](#stop)) or starting a fresh install under a new name
-leaves the server without its record of connected clients, so the client's
-saved login no longer matches. The same happens when a sign-in was started more
-than an hour ago and never approved. That page lists these steps too. Clear the
-client's stored authorization for this server and reconnect so it registers
-fresh:
+app's registration.** Your MCP client saved login details the server no longer
+has. Deleting the server's volumes (the **Stop and delete all volumes** commands
+under [Stop](#stop)) or starting a fresh install under a new name leaves the
+server without its record of connected clients, so the client's saved login no
+longer matches. The same happens when a sign-in was started more than an hour
+ago and never approved. Clear the client's stored authorization for this server
+and reconnect so it registers fresh:
 
 - **Claude Code:** `claude mcp remove vault-cortex`, then
   `claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp`
-  (use your own name and port if you changed them).
+  and `claude mcp login vault-cortex` (use your own name and port if you changed
+  them).
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
   home folder (`%USERPROFILE%\.mcp-auth` on Windows) and restart the client.
 - **Other clients:** remove and re-add the server.
@@ -843,9 +864,14 @@ consent form removes every space and line break from what you paste before
 checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
-  colon in that entry.
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
+
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

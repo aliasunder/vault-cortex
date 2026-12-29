@@ -5,7 +5,9 @@
 import { styleText } from "node:util"
 
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
+import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "./env-values.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
+import { describeHiddenSecret, type HiddenSecretReason } from "./secret-visibility.js"
 
 /**
  * How a start ended:
@@ -29,27 +31,8 @@ type TextStyle = Parameters<typeof styleText>[0]
 // is set (any value, including empty — per the NO_COLOR spec) so
 // captured/redirected output stays plain — no stray escape codes in copied
 // commands or logs.
-export const paint = (style: TextStyle, text: string): string => {
+const paint = (style: TextStyle, text: string): string => {
   return process.stdout.isTTY && !("NO_COLOR" in process.env) ? styleText(style, text) : text
-}
-
-// The connect message is framed by a top and a bottom rule only. With no side
-// border, every line between them still copies clean. 56 columns keeps a rule
-// inside an 80-column terminal.
-const RULE_WIDTH = 56
-
-const topRule = (label: string): string => {
-  const labelPart = `╭── ${label} `
-  const fillWidth = Math.max(0, RULE_WIDTH - labelPart.length - "╮".length)
-  return paint("dim", `${labelPart}${"─".repeat(fillWidth)}╮`)
-}
-
-const bottomRule = (): string => paint("dim", `╰${"─".repeat(RULE_WIDTH - "╰╯".length)}╯`)
-
-const sectionRule = (label: string): string => {
-  const labelPart = `── ${label} `
-  const fillWidth = Math.max(0, RULE_WIDTH - labelPart.length)
-  return paint("dim", `${labelPart}${"─".repeat(fillWidth)}`)
 }
 
 /**
@@ -173,8 +156,10 @@ type CliCommand =
   | "logs"
   | "list"
   | "get-sync-token"
+  | "get-auth-token"
   | `member add ${string}`
   | `member remove ${string}`
+  | `member get-secret ${string}`
 
 /**
  * Matches a folder path or a member's name that stays literal inside quotes in
@@ -461,7 +446,7 @@ const COMPOSE_TO_CLI_GUIDE_URL =
   "https://github.com/aliasunder/vault-cortex/blob/main/cli/README.md#compose-installs"
 
 /** Said beside a docker compose command, because one run without the project's own files and options acts on another project. */
-const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
+export const WITH_COMPOSE_OPTIONS = "with the Compose files and options you started it with"
 
 /**
  * The refusal of a command on an install Docker Compose runs:
@@ -617,6 +602,20 @@ export const buildEnvUnquoteFailedMessage = (params: {
   )
 }
 
+/** The error for the .env line that findLineDockerRefuses found. It gives the line's number, because the line can hold a secret. */
+export const buildEnvLineRefusedMessage = (params: {
+  lineNumber: number
+  targetDir: string
+}): string => {
+  const { lineNumber, targetDir } = params
+  return (
+    `Line ${lineNumber} of ${targetDir}/.env must be in the form NAME=value, with no space before the =, for the server to read it.\n` +
+    "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+    "Fix the line, then start the server with:\n" +
+    `  ${vaultCortexCommand("restart", targetDir)}`
+  )
+}
+
 /** The error after a failed `docker run`, whose own output is printed above it. */
 export const buildDockerRunFailedMessage = (targetDir: string): string => {
   return (
@@ -663,7 +662,7 @@ const startStatusLine = (params: {
   }
 }
 
-const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https://")
+const isHttpsUrl = (url: string): boolean => URL.parse(url)?.protocol === "https:"
 
 /**
  * The two ways to sign a container in to Obsidian Sync:
@@ -675,13 +674,8 @@ const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https
  * Over http the password would cross the network unencrypted, so only the
  * terminal route is offered.
  */
-const syncSignInLines = (params: {
-  publicUrl: string
-  targetDir: string
-  /** Where the page's auth token is: "below" in a connect message, the .env otherwise. */
-  authTokenWhere: string
-}): string => {
-  const { publicUrl, targetDir, authTokenWhere } = params
+const syncSignInLines = (params: { publicUrl: string; targetDir: string }): string => {
+  const { publicUrl, targetDir } = params
   const waitingLine =
     "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\nsyncing."
   const tokenCommand = `  ${vaultCortexCommand("get-sync-token", targetDir)}`
@@ -689,7 +683,7 @@ const syncSignInLines = (params: {
   if (isHttpsUrl(publicUrl)) {
     return (
       `${waitingLine} Open the page:\n  ${publicUrl}\n` +
-      `It asks for the auth token ${authTokenWhere} and your Obsidian password,\n` +
+      "It asks for the auth token (see below) and your Obsidian password,\n" +
       "and the server restarts itself when you finish.\n" +
       `Or sign in from this terminal:\n${tokenCommand}`
     )
@@ -705,10 +699,7 @@ const syncSignInLines = (params: {
  * decides it; where nothing was detected (a start that did not run or did
  * not finish), the .env's missing Sync token does.
  */
-const needsSignInLines = (
-  startStatus: StartOfferStatus,
-  obsidianTokenMissing: boolean,
-): boolean => {
+const needsSignInLines = (startStatus: StartOfferStatus, hasObsidianToken: boolean): boolean => {
   switch (startStatus) {
     case "setup":
       return true
@@ -718,7 +709,7 @@ const needsSignInLines = (
     case "starting":
     case "not-started":
     case "refused":
-      return obsidianTokenMissing
+      return !hasObsidianToken
   }
 }
 
@@ -728,29 +719,28 @@ const remoteStartLine = (params: {
   instanceName: string
   publicUrl: string
   startStatus: StartOfferStatus
-  obsidianTokenMissing: boolean
+  hasObsidianToken: boolean
 }): string => {
-  const { targetDir, instanceName, publicUrl, startStatus, obsidianTokenMissing } = params
+  const { targetDir, instanceName, publicUrl, startStatus, hasObsidianToken } = params
   const statusLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  if (!needsSignInLines(startStatus, obsidianTokenMissing)) return statusLine
-  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir, authTokenWhere: "below" })}`
+  if (!needsSignInLines(startStatus, hasObsidianToken)) return statusLine
+  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
+}
+
+const describeAuthTokenCommand = (targetDir: string): string => {
+  return `To see the auth token:\n  ${vaultCortexCommand("get-auth-token", targetDir)}`
 }
 
 /**
- * What start, restart, upgrade and configure print when the server came up
- * in setup mode: the sign-in steps, with the auth token found in the .env.
+ * What start, restart, upgrade, configure, member add and member remove print
+ * when the server came up in setup mode: the sign-in steps, then the command
+ * that shows the auth token the page asks for.
  */
 export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
-  const { publicUrl, targetDir } = params
-  const signInLines = syncSignInLines({
-    publicUrl,
-    targetDir,
-    authTokenWhere: "(MCP_AUTH_TOKEN in .env)",
-  })
   return (
     "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
-    `work yet.\n${signInLines}`
+    `work yet.\n${syncSignInLines(params)}\n${describeAuthTokenCommand(params.targetDir)}`
   )
 }
 
@@ -766,287 +756,135 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
 }
 
+/** The install's MCP endpoint, when its PUBLIC_URL is one the server accepts. */
+export const readEnvMcpUrl = (params: { envValues: EnvValues; mode: Mode }): string | undefined => {
+  const publicUrl = readEnvPublicUrl(params.envValues)
+
+  if (!publicUrl || validatePublicUrl(publicUrl).kind === "error") return undefined
+  return mcpUrlFor({ mode: params.mode, publicUrl })
+}
+
 /** What start, restart, upgrade and configure print once the server answers. */
 export const buildServerAddressMessage = (params: {
   mode: Mode
   publicUrl: string
   targetDir: string
 }): string => {
-  const { targetDir } = params
-  return `MCP address: ${mcpUrlFor(params)}\n` + `Auth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`
+  return `Address: ${mcpUrlFor(params)}\n${describeAuthTokenCommand(params.targetDir)}`
 }
+
+/** A value to copy, alone on its line, so selecting the line copies just the value. */
+export const describeValue = (label: string, value: string): string => {
+  return `${label}:\n  ${paint("cyan", value)}`
+}
+
+/** The auth token as init may print it. With none in .env, `authToken` holds where it belongs instead. */
+export type AuthTokenDisplay =
+  { kind: "shown"; authToken: string } | { kind: "hidden"; reason: HiddenSecretReason }
 
 /**
- * Auth-token block shared by both modes. tokenWritten distinguishes whether
- * this run's generated token actually landed in .env — when an existing .env
- * was kept, the connect message must point at the token on disk instead of one
- * that was never saved (pasting it would fail auth with no hint why). When the
- * token was written, it goes alone on its own line so selecting that line
- * copies just the token — no "Auth token: " prefix to trim.
+ * The connect message's first part, for the apps that its steps don't fit, and
+ * the lead of the steps, which says whom they do fit:
+ * - over https every app can use the address;
+ * - a local install over http is at localhost (validatePublicUrl accepts no
+ *   other http address there). claude.ai and a phone can't reach it, and
+ *   Claude Desktop's dialog refuses http;
+ * - on a remote install over http, an app on another computer refuses to sign in.
  */
-const tokenBlock = (params: {
-  targetDir: string
-  token: string
-  tokenWritten: boolean
-}): string => {
-  const { targetDir, token, tokenWritten } = params
-  return tokenWritten
-    ? `${paint("dim", "Auth token:")}\n  ${paint("cyan", token)}`
-    : `${paint("dim", "Auth token:")} use the existing MCP_AUTH_TOKEN in ${targetDir}/.env`
-}
+const chooseConnectLead = (params: {
+  mode: Mode
+  publicUrl: string
+}): { otherAppsNote: string | undefined; stepsLead: string } => {
+  const { mode, publicUrl } = params
 
-// ── Shared connect-message blocks ───────────────────────────────────────────
-// Both modes print the same skeleton; only the URL and the bits the topology
-// forces apart (start line, the Claude-apps caveat, optional-settings list,
-// docs link) differ. Sharing these blocks keeps the two messages in lockstep.
-// `mcpUrl` is the full endpoint (`<base>/mcp`); `healthUrl` is `<base>/healthz`.
-
-const connectUrlBlock = (mcpUrl: string, tokenLine: string): string => {
-  return `Connect your MCP client:
-  ${paint("dim", "URL:")}        ${paint("cyan", mcpUrl)}
-  ${tokenLine}`
-}
-
-// OAuth connect instruction + the Claude Code walkthrough — shared by every
-// variant. You register the server by its URL however your MCP client allows:
-// a CLI (`claude mcp add`, `opencode mcp add`), a connector dialog, or a
-// config file — then approve the consent page. Claude Code is the worked
-// example. The per-mode caveats (which clients need https, the localhost
-// bridge) are appended by the builders. The connector is named after the
-// instance, so a second instance gets its own entry instead of replacing the first.
-const connectGuidance = (mcpUrl: string, instanceName: string): string => {
-  return `Add the URL above as a remote MCP server (leave Client ID/Secret empty),
-then approve the consent page with the token. For example, Claude Code:
-  1. claude mcp add --scope user --transport http ${instanceName} ${mcpUrl}
-  2. approve the browser consent page with the token above
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config`
-}
-
-const curlGuidance = (mcpUrl: string): string => {
-  return `Clients without OAuth, scripts, and curl send the token directly:
-  curl -H "Authorization: Bearer <token>" ${mcpUrl}`
-}
-
-const smokeTest = (healthUrl: string): string => {
-  return `Smoke test:
-  curl ${healthUrl}`
-}
-
-/**
- * Remote health-check block. Running, in setup mode or still starting: the
- * CLI verified localhost on the VPS (or the container is still coming up),
- * but the public URL is a different check (ingress — DNS, TLS, proxy), so the
- * command stays, reworded as the works-from-any-device check. Not started or
- * exiting: the plain smoke test to run once the server is up.
- */
-const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartOfferStatus): string => {
-  switch (startStatus) {
-    case "running":
-    case "setup":
-    case "starting":
-      return `Health check — works from any device that can reach the URL:
-  curl ${healthUrl}`
-    case "restarting":
-    case "not-started":
-    case "refused":
-      return smokeTest(healthUrl)
+  if (isHttpsUrl(publicUrl)) return { otherAppsNote: undefined, stepsLead: "Connect an app:" }
+  if (mode === "remote") {
+    return {
+      otherAppsNote: `Apps on other computers can't sign in over http. Set up HTTPS first:\n  ${SETUP_GUIDE_URLS.remote}#https-access`,
+      stepsLead: "For an app on this computer:",
+    }
+  }
+  return {
+    otherAppsNote: `For Claude Desktop, claude.ai or a phone, follow the guide:\n  ${SETUP_GUIDE_URLS.local}#connect-your-mcp-client`,
+    stepsLead: "For any other app:",
   }
 }
 
-// The restart command goes on its own line: it quotes targetDir, so wrapping
-// it in quotes inside a sentence would break the copy-paste.
-const editEnvGuidance = (targetDir: string): string => {
-  return `Or edit ${targetDir}/.env directly — change a value (uncommenting it
-first if needed), then apply it (plain docker restart does not re-read .env):
-  ${vaultCortexCommand("restart", targetDir)}`
-}
-
-const updateGuidance = (targetDir: string): string => {
-  return `Update to the latest release:
-  ${vaultCortexCommand("upgrade", targetDir)}`
-}
-
 /**
- * The connect messages' Settings section. The list names what the configure
- * chooser offers in each mode.
+ * Claude Code's commands for step 1 and for opening the page. Each has its own
+ * lead, because claude mcp add can read a second command pasted with it as its
+ * input. The connector is named after the instance, so a second instance gets
+ * its own entry instead of replacing the first.
  */
-const settingsGuidance = (params: { targetDir: string; mode: Mode }): string => {
-  const { targetDir, mode } = params
-  const lastSettings = mode === "remote" ? "timezone, sync direction" : "timezone"
-
-  return `Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, upload links, read-only mode, semantic
-search, port, ${lastSettings}):
-  ${vaultCortexCommand("configure", targetDir)}
-
-${editEnvGuidance(targetDir)}
-
-${updateGuidance(targetDir)}`
-}
-
-// Over https every client converges, including the Claude apps' connector
-// dialog, so there is nothing to set up. Shared by both modes: a local install
-// behind a reverse proxy is reached the same way as a remote one.
-const HTTPS_CLIENTS_CAVEAT = `Reachable over https from any MCP client — Claude Desktop, claude.ai (web
-and mobile), opencode, Cursor — from any device.`
-
-/**
- * Local-mode "Connect" message. publicUrl comes from the .env on disk: sign-in
- * works only at PUBLIC_URL, which a kept file may set to another port or a
- * reverse proxy, so the printed URLs use its origin.
- */
-export const buildLocalConnectMessage = (params: {
-  targetDir: string
-  instanceName: string
-  token: string
-  startStatus: StartOfferStatus
+const claudeCodeSteps = (params: {
+  mode: Mode
   publicUrl: string
-  tokenWritten: boolean
+  instanceName: string
 }): string => {
-  const { targetDir, instanceName, token, startStatus, publicUrl, tokenWritten } = params
+  const { mode, publicUrl, instanceName } = params
+  // init --mode remote runs on the server, where Claude Code usually is not.
+  const runsElsewhere = mode === "remote" && isHttpsUrl(publicUrl)
+  const lead = runsElsewhere ? "With Claude Code, on your own computer," : "With Claude Code,"
+  return (
+    `${lead} do step 1 with:\n` +
+    `  claude mcp add --scope user --transport http ${instanceName} ${mcpUrlFor(params)}\n` +
+    `Then open the page with:\n  claude mcp login ${instanceName}`
+  )
+}
 
-  const parsedPublicUrl = URL.parse(publicUrl)
-  const baseUrl = parsedPublicUrl?.origin ?? publicUrl
-  const mcpUrl = mcpUrlFor({ mode: "local", publicUrl })
+/**
+ * The end of init: how to connect an app, with the auth token where the page
+ * asks for it. Everything else is in the guides, so the token stays in view.
+ * publicUrl comes from the .env on disk: sign-in works only at PUBLIC_URL,
+ * which a kept file may set to another port or a reverse proxy.
+ */
+export const buildConnectMessage = (
+  params: {
+    targetDir: string
+    instanceName: string
+    publicUrl: string
+    startStatus: StartOfferStatus
+    authToken: AuthTokenDisplay
+  } & ({ mode: "local" } | { mode: "remote"; hasObsidianToken: boolean }),
+): string => {
+  const { mode, targetDir, publicUrl, authToken } = params
+  const { otherAppsNote, stepsLead } = chooseConnectLead({ mode, publicUrl })
+  const appSettings = isHttpsUrl(publicUrl) ? "connector or MCP settings" : "MCP settings"
+  const showCommand = vaultCortexCommand("get-auth-token", targetDir)
+  const tokenStep =
+    authToken.kind === "shown"
+      ? `Paste your auth token there:\n       ${paint("cyan", authToken.authToken)}`
+      : "It asks for the auth token."
+  const authTokenNote =
+    authToken.kind === "shown"
+      ? `Every app uses this token, like a password. To see it again, with the address:\n  ${showCommand}`
+      : describeHiddenSecret({
+          secretName: "The auth token",
+          targetDir,
+          reason: authToken.reason,
+          showCommand,
+        })
+  // The CLI checked the server from this computer, but a remote install's
+  // address also depends on DNS, TLS and a proxy. A server in setup mode answers
+  // "ok":true too, so the check also works before the Obsidian Sync sign-in.
+  const addressCheck =
+    mode === "remote" && isHttpsUrl(publicUrl)
+      ? `To check that other devices can reach the server, open this page on one of them. It says "ok":true:\n  ${publicUrl}/healthz`
+      : undefined
 
-  // validatePublicUrl accepts plain http only at localhost, so over http the
-  // address is on this machine, which claude.ai and Claude Mobile can't reach.
-  // Claude Desktop's connector dialog rejects http, so it needs the mcp-remote
-  // bridge.
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const clientCaveat =
-    parsedPublicUrl?.protocol === "https:"
-      ? HTTPS_CLIENTS_CAVEAT
-      : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost address.
-Claude Desktop only accepts https URLs in its connector dialog, so bridge
-it with mcp-remote:
-  "${instanceName}": {
-    "command": "npx",
-    "args": ["-y", "mcp-remote", "${mcpUrl}",
-      "--header", "Authorization: Bearer <token above>"]
-  }`
-
-  const startLine = startStatusLine({ startStatus, instanceName, targetDir })
-
-  const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
-
-  // Once the server is confirmed up, the smoke test is dropped — the CLI just
-  // verified this exact URL, so re-printing it reads as leftover homework.
-  // Assembled as a filtered list so the omission leaves no stray blank line.
-  const nonOauthBlocks = [
-    curlGuidance(mcpUrl),
-    startStatus === "running" ? undefined : smokeTest(`${baseUrl}/healthz`),
+  return [
+    params.mode === "remote" ? remoteStartLine(params) : startStatusLine(params),
+    otherAppsNote,
+    `${stepsLead}
+  1. Add this address in the app's ${appSettings}:
+       ${paint("cyan", mcpUrlFor({ mode, publicUrl }))}
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. ${tokenStep}`,
+    claudeCodeSteps(params),
+    addressCheck,
+    authTokenNote,
+    `To change settings:\n  ${vaultCortexCommand("configure", targetDir)}`,
   ]
     .filter(Boolean)
     .join("\n\n")
-
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const connectMessage = `${topRule("Connect")}
-
-${startLine}
-
-${sectionRule("MCP client")}
-
-${connectUrlBlock(mcpUrl, tokenLine)}
-
-${connectGuidance(mcpUrl, instanceName)}
-
-${clientCaveat}
-
-${sectionRule("Non-OAuth")}
-
-${nonOauthBlocks}
-
-${sectionRule("Settings")}
-
-${settingsGuidance({ targetDir, mode: "local" })}
-
-Full docs: https://github.com/aliasunder/vault-cortex
-
-${bottomRule()}`
-
-  return connectMessage
-}
-
-/** Remote-mode "Connect" message. See tokenBlock for the tokenWritten rationale. */
-export const buildRemoteConnectMessage = (params: {
-  targetDir: string
-  instanceName: string
-  token: string
-  publicUrl: string
-  startStatus: StartOfferStatus
-  obsidianTokenMissing: boolean
-  tokenWritten: boolean
-}): string => {
-  const {
-    targetDir,
-    instanceName,
-    token,
-    publicUrl,
-    startStatus,
-    obsidianTokenMissing,
-    tokenWritten,
-  } = params
-
-  const startLine = remoteStartLine({
-    targetDir,
-    instanceName,
-    publicUrl,
-    startStatus,
-    obsidianTokenMissing,
-  })
-
-  const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
-  const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
-
-  // Over https every client converges — nothing to set up. Over http the Claude
-  // apps' connector dialog needs TLS, and other clients can sign in only on
-  // the machine the server runs on. We already know which case it is, so the
-  // http branch states it rather than asking.
-  // Case-insensitive: askPublicUrl stores the scheme as typed, so an HTTPS://
-  // input is valid and must still route to the https branch.
-  const clientCaveat = isHttpsUrl(publicUrl)
-    ? HTTPS_CLIENTS_CAVEAT
-    : `Over http, these steps work only on the machine the server runs on,
-because MCP clients refuse to sign in over http from another computer.
-To connect from one, use that machine's address and send the token as
-a header:
-${SETUP_GUIDE_URLS.remote}#direct-access-testing-only
-claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
-those clients (see the HTTPS section in the remote guide).`
-
-  // Flush-left on purpose: this is printed as plain text (see paint), so
-  // leading whitespace would render as literal indentation.
-  const connectMessage = `${topRule("Connect")}
-
-${startLine}
-
-${sectionRule("MCP client")}
-
-${connectUrlBlock(mcpUrl, tokenLine)}
-
-${connectGuidance(mcpUrl, instanceName)}
-
-${clientCaveat}
-
-${sectionRule("Non-OAuth")}
-
-${curlGuidance(mcpUrl)}
-
-${remoteHealthCheckBlock(`${publicUrl}/healthz`, startStatus)}
-
-${sectionRule("Settings")}
-
-${settingsGuidance({ targetDir, mode: "remote" })}
-
-For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
-${SETUP_GUIDE_URLS.remote}#https-access
-
-${bottomRule()}`
-
-  return connectMessage
 }

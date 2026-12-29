@@ -4,7 +4,9 @@ import { parsePublicUrl } from "../../../../src/vault-mcp/config.js"
 import {
   containsEnvLineBreak,
   detectMode,
+  findLineDockerRefuses,
   parseEnvValues,
+  readEnvAuthToken,
   readEnvBindAddress,
   readEnvInstanceName,
   readEnvObsidianToken,
@@ -14,6 +16,37 @@ import {
   readEnvVaultPath,
   validatePublicUrl,
 } from "../env-values.js"
+
+describe("findLineDockerRefuses", () => {
+  it.each([
+    { label: "a colon and a space in place of the equals sign", line: "MCP_AUTH_TOKEN: abc123" },
+    { label: "a space before the equals sign", line: "PORT =9000" },
+    { label: "a tab before the equals sign", line: "PORT\t=9000" },
+    { label: "export before the name", line: "export PORT=9000" },
+    { label: "no name before the equals sign", line: "=9000" },
+  ])("gives the number of a line with $label", ({ line }) => {
+    expect(findLineDockerRefuses(`# Settings\n\nTZ=UTC\n${line}\nPORT=8000\n`)).toBe(4)
+  })
+
+  it.each([
+    { label: "a comment", line: "# MEMBER_SECRETS: name:secret" },
+    { label: "a comment after spaces", line: "  # a note" },
+    { label: "a line of spaces", line: "   " },
+    { label: "spaces before the name", line: "  PORT=9000" },
+    { label: "spaces and a colon in the value", line: "VAULT_NAME=My Vault: notes" },
+    { label: "an empty value", line: "PORT=" },
+    { label: "a name alone", line: "PORT" },
+  ])("accepts $label, with either line ending", ({ line }) => {
+    expect(findLineDockerRefuses(`TZ=UTC\n${line}\nPORT=8000\n`)).toBeUndefined()
+    expect(findLineDockerRefuses(`TZ=UTC\r\n${line}\r\nPORT=8000\r\n`)).toBeUndefined()
+  })
+
+  it("accepts a byte order mark before a first-line comment, as Docker does", () => {
+    const byteOrderMark = String.fromCodePoint(0xfeff)
+
+    expect(findLineDockerRefuses(`${byteOrderMark}# My settings\nPORT=8000\n`)).toBeUndefined()
+  })
+})
 
 describe("readEnvValue", () => {
   it("reads the value of an active line", () => {
@@ -255,6 +288,21 @@ describe("readEnvInstanceName", () => {
       kind: "invalid",
       message: `INSTANCE_NAME "${value}" is not a valid instance name — use at least two lowercase letters, digits, hyphens or underscores, starting with a letter or digit.`,
     })
+  })
+})
+
+describe("readEnvAuthToken", () => {
+  it.each([
+    { label: "no line", envContent: "PORT=8000\n" },
+    { label: "only a comment", envContent: "# MCP_AUTH_TOKEN=abc123\n" },
+    { label: "an empty value", envContent: "MCP_AUTH_TOKEN=\n" },
+    { label: "a quoted value of only spaces", envContent: 'MCP_AUTH_TOKEN="  "\n' },
+  ])("returns undefined for $label", ({ envContent }) => {
+    expect(readEnvAuthToken(parseEnvValues(envContent))).toBeUndefined()
+  })
+
+  it("takes off one pair of quotes and the spaces inside them", () => {
+    expect(readEnvAuthToken(parseEnvValues("MCP_AUTH_TOKEN=' abc123 '\n"))).toBe("abc123")
   })
 })
 
