@@ -735,6 +735,49 @@ describe("member secrets", () => {
   )
 })
 
+describe("a command that re-creates the server where no clipboard program is found", () => {
+  it.each([
+    {
+      label: "the first start",
+      args: ["start"],
+      question: "No clipboard here. Show your auth token on this screen?",
+      presentContainer: "",
+      shows: /Nothing copied\. Your auth token:\s+f{64}\s/,
+      outro: "Start complete.",
+    },
+    {
+      label: "member add",
+      args: ["member", "add", "alex"],
+      question: "alex is saved. No clipboard here. Show alex's secret on this screen?",
+      presentContainer: "vault-cortex",
+      shows: /Nothing copied\. alex's secret:\s+[0-9a-f]{64}\s/,
+      outro: "Member added.",
+    },
+  ])("asks at the end of $label, and shows the secret after a yes", async (askCase) => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
+
+    const result = await drivePty({
+      args: [...askCase.args, "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [{ match: askCase.question, send: "y", label: "show → yes" }],
+      env: {
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_PRESENT: askCase.presentContainer,
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toMatch(askCase.shows)
+    expect(result.transcript).toContain(askCase.outro)
+  })
+})
+
 describe("member add on a Docker Compose install", () => {
   it("asks before it shows the entry when no clipboard program is found, and saves nothing", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()

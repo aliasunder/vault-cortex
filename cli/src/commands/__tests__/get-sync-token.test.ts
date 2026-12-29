@@ -42,6 +42,9 @@ const makeTempTargetDir = (): string => {
 describe("runGetSyncToken without --dir", () => {
   const SIGN_IN_ANSWERS: ScriptedAnswer[] = ["user@example.com", "password"]
   const QUESTION = "No clipboard here. Show your Sync token on this screen?"
+  const DECLINED =
+    "Nothing copied or shown. To see your Sync token, run this in your own terminal:\n" +
+    "  npx vault-cortex@latest get-sync-token --show"
 
   /** Runs the command on a terminal with a working clipboard and a sign-in that gives "my-sync-token". */
   const runWithoutDir = async (
@@ -116,7 +119,7 @@ describe("runGetSyncToken without --dir", () => {
 
     expect(result.exitCode).toBe(1)
     expect(result.scripted.asked).toEqual([QUESTION])
-    expect(result.scripted.errors).toEqual(["Nothing copied or shown."])
+    expect(result.scripted.errors).toEqual([DECLINED])
   })
 
   it("asks after the sign-in when the clipboard takes nothing, so the token isn't lost", async () => {
@@ -137,7 +140,7 @@ describe("runGetSyncToken without --dir", () => {
     })
 
     expect(result.exitCode).toBe(1)
-    expect(result.scripted.errors).toEqual(["Nothing copied or shown."])
+    expect(result.scripted.errors).toEqual([DECLINED])
     expect(result.output).not.toContain("my-sync-token")
   })
 

@@ -1429,7 +1429,10 @@ describe("runMemberAdd on a Docker Compose install", () => {
     ])
     expect(declined.scripted.confirmCalls).toEqual([question])
     expect(declined.exitCode).toBe(1)
-    expect(declined.scripted.errors).toEqual(["Nothing copied or shown."])
+    expect(declined.scripted.errors).toEqual([
+      "Nothing copied or shown. To see alex's entry, run this in your own terminal:\n" +
+        `  npx vault-cortex@latest member add 'alex' --dir '${declined.targetDir}' --show`,
+    ])
     expect(allOutput(declined.scripted)).not.toContain(NEW_SECRET)
   })
 

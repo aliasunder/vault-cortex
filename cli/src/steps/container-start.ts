@@ -496,7 +496,7 @@ const start = async (
 const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
 
 /**
- * Re-creates the install's container without asking: checks that the CLI may
+ * Re-creates the install's container: checks that the CLI may
  * re-create it, then runs the start sequence, then what the user does next. Returns a
  * process exit code:
  * - running: the server's address, completionWhenRunning's log, what happened to

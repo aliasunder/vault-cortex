@@ -50,8 +50,9 @@ it, unless you add `--show` or say yes when it asks. Each command says whether i
 copied something.
 
 An AI agent can run these commands for you without a secret ending up in your
-chat, as long as it leaves `--show` out. Run `get-sync-token` and
-`init --mode remote` yourself, because they ask for your Obsidian password.
+chat, as long as it leaves `--show` out and says no when a command asks to show
+one. Run `get-sync-token` and `init --mode remote` yourself, because they ask for
+your Obsidian password.
 
 ## init
 
@@ -72,9 +73,8 @@ What it does:
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints your connection details — the MCP URL and how to connect your client
-6. Copies your auth token to the clipboard once the server is running. Where it
-   copies nothing, such as over SSH, it says so and gives the command that gets
-   the token
+6. Copies your auth token to the clipboard once the server is running. Where
+   there is no clipboard, such as over SSH, it asks before it shows the token
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -338,8 +338,8 @@ paste on the consent page:
 npx vault-cortex@latest get-auth-token
 ```
 
-Where there is no clipboard, such as over SSH, add `--show` to see the token in
-your terminal instead. A Linux desktop has one when `xclip` or `xsel` is
+Where there is no clipboard, such as over SSH, it asks before it shows the token,
+and `--show` skips that question. A Linux desktop has one when `xclip` or `xsel` is
 installed, or on Wayland `wl-copy` (from the `wl-clipboard` package).
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.

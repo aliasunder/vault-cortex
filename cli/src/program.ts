@@ -191,9 +191,7 @@ export const buildProgram = (options: ProgramOptions): Command => {
 
   program
     .command("get-auth-token")
-    .description(
-      "Copy the token your apps ask for (MCP_AUTH_TOKEN in .env) to the clipboard, without showing it",
-    )
+    .description("Copy the token your apps ask for (MCP_AUTH_TOKEN in .env) to the clipboard")
     .option("--dir <path>", INSTALL_DIR_DESCRIPTION)
     .option("--show", SHOW_AUTH_TOKEN_DESCRIPTION)
     .action(async (flags: GetAuthTokenFlags) => {

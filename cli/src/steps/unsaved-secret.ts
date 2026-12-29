@@ -4,7 +4,6 @@ import {
   describeSecretCopied,
   describeSecretNotCopied,
   describeShownSecret,
-  NOTHING_COPIED_OR_SHOWN,
 } from "../rules/messages.js"
 import { secretCopy, type SecretCopyDeps } from "./secret-copy.js"
 
@@ -20,16 +19,9 @@ const askToShow = async (labels: UnsavedSecretLabels, deps: SecretCopyDeps): Pro
   const { prompts } = deps
   const outcome = await secretCopy.offerToShow(labels, deps)
 
-  switch (outcome) {
-    case "to-show":
-      return true
-    case "declined":
-      prompts.error(NOTHING_COPIED_OR_SHOWN)
-      return false
-    case "no-clipboard":
-      prompts.error(describeSecretNotCopied({ outcome, ...labels }))
-      return false
-  }
+  if (outcome === "to-show") return true
+  prompts.error(describeSecretNotCopied({ outcome, ...labels }))
+  return false
 }
 
 /**

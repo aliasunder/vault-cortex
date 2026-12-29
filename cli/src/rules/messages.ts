@@ -808,8 +808,6 @@ export const askToShowSecret = (secretLabel: string): string => {
   return `No clipboard here. Show ${secretLabel} on this screen?`
 }
 
-export const NOTHING_COPIED_OR_SHOWN = "Nothing copied or shown."
-
 /** The command that gets a saved secret. Without a clipboard program the copy would fail, so the command shows the secret. */
 export const describeSecretCommand = (params: {
   secretLabel: string
@@ -844,7 +842,7 @@ export const describeSecretNotCopied = (params: {
     case "no-clipboard":
       return `Nothing copied: no clipboard here. ${secretCommand}`
     case "declined":
-      return `${NOTHING_COPIED_OR_SHOWN} ${secretCommand}`
+      return `Nothing copied or shown. ${secretCommand}`
   }
 }
 
