@@ -73,6 +73,8 @@ const releasedImage = async ({
     await pullImage(image)
     return image
   } catch (error) {
+    // The moving tag is another release, so the run would pass for an upgrade it never made.
+    if (process.env.RELEASED_VERSION) throw error
     printLine(
       `Could not pull ${image}; falling back to ${RELEASE_REGISTRY}:${fallbackTag}. ${String(error)}`,
     )

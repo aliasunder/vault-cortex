@@ -336,6 +336,7 @@ describe.each<ImageCase>([
   })
 
   // Comparing before with after proves nothing about a mode, time or link the seed never set.
+  // Each time follows the entry's place in sampleInputs, so a new entry goes below these two.
   it("records the read-only note and the link as they were seeded", () => {
     expect({
       note: outcome.before["read-only.md"],

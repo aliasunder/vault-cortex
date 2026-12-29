@@ -28,7 +28,15 @@ import {
   startPkce,
 } from "./helpers/oauth-test-server.js"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
-import { base64Url } from "../../../__tests__/integration/helpers/sign-in.js"
+import {
+  base64Url,
+  isIssuedTokens,
+  isRegisteredClient,
+} from "../../../__tests__/integration/helpers/sign-in.js"
+import type {
+  IssuedTokens,
+  RegisteredClient,
+} from "../../../__tests__/integration/helpers/sign-in.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
 // README/CONTRIBUTING) — allowlisted by the secret scanner, never a real key.
@@ -1534,27 +1542,6 @@ describe("OAuth protected resource metadata", () => {
 })
 
 describe("OAuth refresh over HTTP", () => {
-  type RegisteredClient = { client_id: string; client_secret: string }
-  type IssuedTokens = { access_token: string; refresh_token: string }
-
-  const isRegisteredClient = (value: unknown): value is RegisteredClient => {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      "client_id" in value &&
-      "client_secret" in value
-    )
-  }
-
-  const isIssuedTokens = (value: unknown): value is IssuedTokens => {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      "access_token" in value &&
-      "refresh_token" in value
-    )
-  }
-
   const createRefreshTest = async (): Promise<{ baseUrl: string; oauth: OAuthProvider }> => {
     const dir = await mkdtemp(join(tmpdir(), "oauth-refresh-http-"))
     const oauth = createOAuthProvider({

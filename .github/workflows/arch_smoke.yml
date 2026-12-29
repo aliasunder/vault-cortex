@@ -7,13 +7,14 @@ name: Arch Smoke
 # provides. Each leg:
 #   1. build --target local — natively executes the Dockerfile deps-stage
 #      native-binding assertion for its arch
-#   2. boot smoke — run the image against a small fixture vault; /healthz
+#   2. build --target remote
+#   3. boot smoke — run the local image against a small fixture vault; /healthz
 #      returning 200 proves better-sqlite3 + sqlite-vec loaded and the
 #      FTS index built (server.ts exits 1 on any startup failure), then
 #      an authenticated MCP initialize round-trip is asserted
-#   3. build --target remote, then upgrade tests run the last release and
-#      both built images on the same volumes
-#   4. the remote-boot vitest suite boots the remote image with the Sync CLI
+#   4. upgrade tests — run the last release, then both built images, on
+#      the same volumes
+#   5. the remote-boot vitest suite boots the remote image with the Sync CLI
 #      stubbed (src/__tests__/docker/fixtures/ob),
 #      so the s6 init chain runs end-to-end without Sync credentials
 #
