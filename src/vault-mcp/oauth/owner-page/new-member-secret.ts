@@ -30,8 +30,9 @@ export type MemberSecretOutcome =
 export type MemberNameRefusal = Exclude<MemberSecretOutcome, { status: "created" }>
 
 /** The same text for names that a person would read as one: in any letter case, and with an
- *  accent typed as part of its letter or as its own character. */
-const nameToComparisonKey = (name: string): string => name.normalize("NFC").toLowerCase()
+ *  accent typed as part of its letter or as its own character. Lower case comes first,
+ *  because some letters are one character with their accent only when they are small. */
+const nameToComparisonKey = (name: string): string => name.toLowerCase().normalize("NFC")
 
 export const createMemberSecret = ({
   typedName,

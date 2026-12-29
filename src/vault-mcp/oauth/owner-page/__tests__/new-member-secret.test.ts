@@ -105,6 +105,26 @@ describe("a secret for a new member", () => {
     expect(outcome).toEqual({ status: "name_listed", name: listedName })
   })
 
+  // Unicode has "ẖ" as one character, but its capital only as a letter and a mark.
+  it("refuses a listed name in small letters whose capital has no character of its own", () => {
+    const listedName = `H${String.fromCodePoint(0x331)}ana`
+    const typedName = `${String.fromCodePoint(0x1e96)}ana`
+
+    const outcome = createMemberSecret({ typedName, memberNames: [listedName] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: listedName })
+  })
+
+  it("makes a secret for a name that differs from a listed one by its accent", () => {
+    const outcome = createMemberSecret({ typedName: "José", memberNames: ["Jose"] })
+
+    expect(outcome).toEqual({
+      status: "created",
+      name: "José",
+      secret: expect.stringMatching(SECRET_PATTERN),
+    })
+  })
+
   it("refuses a name that is listed with a capital, and gives it as listed", () => {
     const outcome = createMemberSecret({ typedName: "sam", memberNames: ["alex", "Sam"] })
 
