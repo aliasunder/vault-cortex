@@ -70,8 +70,7 @@ WORKDIR /app
 # changed.
 ARG APT_UPGRADE_DATE
 RUN apt-get update -qq && apt-get upgrade -y && apt-get install -y --no-install-recommends tini \
-    && rm -rf /var/lib/apt/lists/* \
-    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+    && rm -rf /var/lib/apt/lists/*
 # VAULT_PATH and INDEX_DB_PATH are deliberately NOT set here: the remote
 # target's init-derive-env supplies them at boot (defaults, or paths under
 # STORAGE_ROOT in single-volume mode) and can only tell "unset" from
@@ -92,7 +91,10 @@ LABEL io.modelcontextprotocol.server.name="io.github.aliasunder/vault-cortex" \
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist/src ./dist/src
 COPY package.json ./
-RUN mkdir -p /data && chown node:node /data
+# The bits are removed after the copies, so that a dependency cannot bring a
+# setuid program owned by root into the image.
+RUN mkdir -p /data && chown node:node /data \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 EXPOSE 8000
 
 # ---------------------------------------------------------------------------
