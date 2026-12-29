@@ -43,6 +43,7 @@ const resolveMissingPath = (path: string): string => {
         address = entryPath
         continue
       }
+
       followedLinks += 1
       if (isAbsolute(target)) address = "/"
       pendingNames.push(...target.split(sep).toReversed())
@@ -55,6 +56,7 @@ const resolveMissingPath = (path: string): string => {
       throw Object.assign(new Error("ELOOP: too many links in one path"), { code: "ELOOP" })
     }
   }
+
   return address
 }
 

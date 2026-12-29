@@ -139,8 +139,11 @@ describe("server folders", () => {
     const { vault } = await createFolders()
     const linkPath = join(vault, "linked")
     await symlink("linked", linkPath)
-    // The first read still found a link to a missing entry.
-    vi.mocked(realpathSync).mockImplementationOnce(() => {
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs")
+    // The first read still found a link to a missing entry. Node's module loader also calls
+    // realpathSync, so only this link's read fails.
+    vi.mocked(realpathSync).mockImplementation((path, options) => {
+      if (path !== linkPath) return actualFs.realpathSync(path, options)
       throw Object.assign(new Error("no such file or directory"), { code: "ENOENT" })
     })
     expect(() => leadsToServerFolder(linkPath)).toThrow(
