@@ -23,7 +23,8 @@ services:
     restart: unless-stopped
     # Passes every line of .env to the server, so a setting that a later release
     # adds works without an edit to this file. The values under environment win
-    # over .env. If your settings are in a file with another name, put it here.
+    # over .env. If your settings are in a file with another name, put that name
+    # here.
     env_file: .env
     environment:
       PORT: "8000"

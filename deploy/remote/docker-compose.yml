@@ -27,7 +27,7 @@ services:
     # Passes every line of .env to the container, so a setting that a later
     # release adds works without an edit to this file. The values under
     # environment win over .env. If your settings are in a file with another
-    # name, put it here.
+    # name, put that name here.
     env_file: .env
     environment:
       # --- Obsidian Sync (s6 init chain + sync service) ---
@@ -51,9 +51,9 @@ services:
       HOST: "0.0.0.0"
       VAULT_PATH: /vault
       INDEX_DB_PATH: /data/index.db
-      # Empty, whatever .env says: STORAGE_ROOT is for hosts with one volume. Here
-      # it would move Obsidian Sync's sign-in and state off the obsidian_config
-      # volume, and they would be lost when the container is re-created.
+      # Stays empty whatever .env says. STORAGE_ROOT is for hosts that allow one
+      # volume. Here it would move Obsidian Sync's sign-in and state off the
+      # obsidian_config volume, and re-creating the container would lose them.
       STORAGE_ROOT: ""
       # Tells the server's pages which steps to show for changing a setting.
       INSTALL_METHOD: compose
