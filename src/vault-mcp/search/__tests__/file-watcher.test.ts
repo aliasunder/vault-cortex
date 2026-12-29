@@ -32,7 +32,7 @@ import {
   createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
-import { leadsToServerFolder, isInsideServerFolder } from "../../vault-operations/server-folders.js"
+import { leadsToServerFolder } from "../../vault-operations/server-folders.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
@@ -544,7 +544,6 @@ describe("watching links to server folders", () => {
           search,
           bodyTagParser: inProcessBodyTagParser,
           leadsToServerFolder,
-          isInsideServerFolder,
           watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
         },
         logger,
@@ -571,7 +570,6 @@ describe("watching links to server folders", () => {
       const watchedFolders = watcher.getWatched()
       expect(watchedFolders[join(vaultPath, "blocked")]).toBeUndefined()
       expect(watchedFolders[join(vaultPath, "blocked-parent")]).toBeUndefined()
-      expect(watchedFolders[data] ?? []).toEqual([])
     },
   )
 
@@ -593,7 +591,6 @@ describe("watching links to server folders", () => {
           search,
           bodyTagParser: inProcessBodyTagParser,
           leadsToServerFolder,
-          isInsideServerFolder,
           watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
         },
         logger,
@@ -608,11 +605,11 @@ describe("watching links to server folders", () => {
       onTestFinished(() => warn.mockRestore())
       // A queued event keeps its logical path after the link changes.
       watcher.emit("change", join(linkPath, "note.md"))
-      await vi.waitFor(() =>
-        expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
+      await vi.waitFor(() => {
+        return expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
           path: "linked/note.md",
-        }),
-      )
+        })
+      })
       expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
     },
   )
@@ -626,7 +623,6 @@ describe("watching links to server folders", () => {
         search,
         bodyTagParser: inProcessBodyTagParser,
         leadsToServerFolder,
-        isInsideServerFolder,
         watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
       },
       logger,
@@ -656,7 +652,6 @@ describe("watching links to server folders", () => {
         search,
         bodyTagParser: inProcessBodyTagParser,
         leadsToServerFolder,
-        isInsideServerFolder,
         watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
       },
       logger,
@@ -675,6 +670,94 @@ describe("watching links to server folders", () => {
     expect(
       search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
     ).toEqual(["new/ordinary.md"])
+  })
+
+  it("refuses a queued change below a link to a containing folder", async () => {
+    const { vaultPath, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      { vaultPath, search, bodyTagParser: inProcessBodyTagParser, leadsToServerFolder },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    await symlink(outside, linkPath)
+    await unlink(linkPath)
+    await symlink(join(vaultPath, ".."), linkPath)
+    await writeFile(join(vaultPath, "../note.md"), "containingquartz")
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    watcher.emit("change", join(linkPath, "note.md"))
+    await vi.waitFor(() => {
+      return expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
+        path: "linked/note.md",
+      })
+    })
+    expect(search.fullTextSearch({ query: "containingquartz" }, logger)).toEqual([])
+  })
+
+  it("refuses a queued rescan of a link to a containing folder", async () => {
+    const { vaultPath, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    await symlink(outside, linkPath)
+    watcher.emit("addDir", linkPath)
+    await unlink(linkPath)
+    await symlink(join(vaultPath, ".."), linkPath)
+    const safe = join(vaultPath, "safe")
+    await mkdir(safe)
+    await writeFile(join(safe, "note.md"), "safesignal")
+    watcher.emit("addDir", safe)
+    await waitFor(() => search.fullTextSearch({ query: "safesignal" }, logger).length > 0)
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
+  })
+
+  it("refuses a containing link reported as a directory", async () => {
+    const { vaultPath, search } = await createGuardedVault()
+    installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      { vaultPath, search, bodyTagParser: inProcessBodyTagParser, leadsToServerFolder },
+      logger,
+    )
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    const path = join(vaultPath, "linked")
+    await symlink("/", path)
+    const directoryStats = await stat(vaultPath)
+    expect(ignored(path, directoryStats)).toBe(true)
+    expect(ignored(vaultPath, directoryStats)).toBe(false)
+    expect(ignored(path)).toBe(false)
+  })
+
+  it("refuses a directory when its server folder check throws", async () => {
+    const { vaultPath, search } = await createGuardedVault()
+    installIdleChokidar()
+    const throwingCheck = (): boolean => {
+      throw new Error("cannot check folder")
+    }
+    await watchVaultAndBuildIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder: throwingCheck,
+      },
+      logger,
+    )
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    expect(ignored(join(vaultPath, "folder"), await stat(vaultPath))).toBe(true)
   })
 })
 

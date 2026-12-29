@@ -14,7 +14,7 @@ import { createSearchModels } from "./search/search-models.js"
 import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { resolveDataFolder } from "./vault-operations/data-paths.js"
-import { leadsToServerFolder, isInsideServerFolder } from "./vault-operations/server-folders.js"
+import { leadsToServerFolder } from "./vault-operations/server-folders.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
 import { trashSweeper } from "./vault-operations/trash-sweeper.js"
@@ -306,7 +306,6 @@ export const startServer = async (): Promise<void> => {
         maxFileBytes: config.maxFileBytes,
         watcherOptions: { usePolling: config.windowsBindMount },
         leadsToServerFolder,
-        isInsideServerFolder,
       },
       logger,
     )

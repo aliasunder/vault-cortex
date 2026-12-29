@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isInsideServerFolder, leadsToServerFolder } from "../server-folders.js"
+import { leadsToServerFolder } from "../server-folders.js"
 
 vi.mock("node:fs", { spy: true })
 
@@ -39,16 +39,38 @@ describe("server folders", () => {
     await createFolders()
     vi.stubEnv("INDEX_DB_PATH", "")
     expect(leadsToServerFolder(folder)).toBe(true)
-    expect(isInsideServerFolder(join(folder, "state"))).toBe(true)
+    expect(leadsToServerFolder(join(folder, "state"))).toBe(true)
     expect(leadsToServerFolder(`${folder}-notes`)).toBe(false)
   })
 
   it("refuses a folder that contains a server folder only when reached through a link", async () => {
-    const { root, data } = await createFolders()
-    expect(leadsToServerFolder(root)).toBe(true)
-    expect(isInsideServerFolder(root)).toBe(false)
-    expect(leadsToServerFolder("/")).toBe(true)
-    expect(isInsideServerFolder(data)).toBe(true)
+    const { root, vault, data } = await createFolders()
+    const link = join(vault, "containing")
+    await symlink(root, link)
+    await symlink("/", join(vault, "filesystem"))
+    expect(leadsToServerFolder(link)).toBe(true)
+    expect(leadsToServerFolder(root)).toBe(false)
+    expect(leadsToServerFolder(join(vault, "filesystem"))).toBe(true)
+    expect(leadsToServerFolder(data)).toBe(true)
+  })
+
+  it("refuses a child below a link to a containing folder", async () => {
+    const { root, vault } = await createFolders()
+    await writeFile(join(root, "note.md"), "ordinary")
+    await symlink(root, join(vault, "containing"))
+    expect(leadsToServerFolder(join(vault, "containing/note.md"))).toBe(true)
+    expect(leadsToServerFolder(join(root, "note.md"))).toBe(false)
+  })
+
+  it("judges links below a vault root that is itself a link", async () => {
+    const { root, vault } = await createFolders()
+    const vaultAlias = join(root, "vault-alias")
+    await symlink(vault, vaultAlias)
+    vi.stubEnv("VAULT_PATH", vaultAlias)
+    await symlink(root, join(vault, "containing"))
+    await writeFile(join(vault, "note.md"), "ordinary")
+    expect(leadsToServerFolder(join(vaultAlias, "containing/note.md"))).toBe(true)
+    expect(leadsToServerFolder(join(vaultAlias, "note.md"))).toBe(false)
   })
 
   it("resolves a chain of links into the data folder", async () => {
@@ -70,13 +92,13 @@ describe("server folders", () => {
     const { root, data } = await createFolders()
     await symlink(data, join(root, "data-alias"))
     vi.stubEnv("INDEX_DB_PATH", join(root, "data-alias", "index.db"))
-    expect(isInsideServerFolder(join(data, "state.md"))).toBe(true)
+    expect(leadsToServerFolder(join(data, "state.md"))).toBe(true)
   })
 
   it("compares a data folder that does not exist yet by its resolved path", async () => {
     const { root } = await createFolders()
     vi.stubEnv("INDEX_DB_PATH", join(root, "future", "data", "index.db"))
-    expect(isInsideServerFolder(join(root, "future", "data", "state.md"))).toBe(true)
+    expect(leadsToServerFolder(join(root, "future", "data", "state.md"))).toBe(true)
   })
 
   it("excludes a server folder that contains the real vault path", async () => {

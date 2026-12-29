@@ -48,5 +48,5 @@ export const filterValidSymlinks = async (params: {
         }
       },
     })
-  ).filter((entry): entry is Dirent => entry !== null)
+  ).filter((entry) => entry !== null)
 }

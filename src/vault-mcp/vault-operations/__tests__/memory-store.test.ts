@@ -171,6 +171,28 @@ afterEach(async () => {
 })
 
 describe("getMemory", () => {
+  it.each([
+    { label: "listing", file: undefined, message: 'cannot list memory folder "About Me"' },
+    { label: "single file", file: "State", message: 'cannot read memory file "About Me/State.md"' },
+  ])("refuses a memory $label through a link to a containing folder", async ({ file, message }) => {
+    const root = await mkdtemp(join(tmpdir(), "memory-containing-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await mkdir(join(root, "data"))
+    await writeFile(join(root, "State.md"), "ordinary content")
+    vi.stubEnv("INDEX_DB_PATH", join(root, "data/index.db"))
+    vi.stubEnv("VAULT_PATH", vault)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await rm(join(vault, "About Me"), { recursive: true })
+    await symlink(root, join(vault, "About Me"))
+    const reading = file
+      ? getMemory({ vaultPath: vault, file }, logger)
+      : listMemoryFiles({ vaultPath: vault }, logger)
+
+    await expect(reading).rejects.toThrow(new Error(message))
+  })
+
   it("refuses a memory file that links to the data folder with the memory read error", async () => {
     const data = await mkdtemp(join(tmpdir(), "memory-data-"))
     onTestFinished(() => rm(data, { recursive: true, force: true }))

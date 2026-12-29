@@ -1,6 +1,6 @@
 /** Identifies the server folders that vault links and file watching refuse to enter. */
 import env from "env-var"
-import { readlinkSync, realpathSync } from "node:fs"
+import { lstatSync, readlinkSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isMissingPathError } from "../../utils/fs.js"
@@ -37,15 +37,13 @@ const resolveFolderPath = (path: string): string => {
 
 const isWithinFolder = (params: { folder: string; path: string }): boolean => {
   const pathFromFolder = relative(params.folder, params.path)
-  return (
-    pathFromFolder === "" || (pathFromFolder.split(sep)[0] !== ".." && !isAbsolute(pathFromFolder))
-  )
+  return pathFromFolder.split(sep)[0] !== ".." && !isAbsolute(pathFromFolder)
 }
 
 /** The server's folders, by their real paths. One that contains the vault is
  *  left out, because it would refuse every link inside the vault. */
-const readServerFolders = (): string[] => {
-  const vaultPath = resolveFolderPath(env.get("VAULT_PATH").default("/vault").asString())
+const readServerFolders = (vaultRoot: string): string[] => {
+  const vaultPath = resolveFolderPath(vaultRoot)
   const dataFolder = resolveDataFolder(env.get("INDEX_DB_PATH").asString())
   const syncEnabled = env.get("OBSIDIAN_SYNC").default("false").asBool()
   const syncFolders = syncEnabled
@@ -59,21 +57,43 @@ const readServerFolders = (): string[] => {
   return resolvedFolders.filter((folder) => !isWithinFolder({ folder, path: vaultPath }))
 }
 
-/** Whether a link leads into one of the server's folders, or to a folder that
- *  holds one, such as `/`. */
-export const leadsToServerFolder = (path: string): boolean => {
-  const targetPath = resolveFolderPath(path)
-  return readServerFolders().some((folder) => {
-    return (
-      isWithinFolder({ folder, path: targetPath }) ||
-      isWithinFolder({ folder: targetPath, path: folder })
-    )
-  })
+const isSymbolicLinkPath = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch (error) {
+    if (isMissingPathError(error)) return false
+    throw error
+  }
 }
 
-/** Whether a folder or file is one of the server's own. A folder that only
- *  holds one is not: the vault can hold the data folder. */
-export const isInsideServerFolder = (path: string): boolean => {
-  const targetPath = resolveFolderPath(path)
-  return readServerFolders().some((folder) => isWithinFolder({ folder, path: targetPath }))
+/** The path and each folder above it, up to the vault root. A path outside the
+ *  vault stands alone, because the links above the vault are the owner's setup. */
+const listPathsBelowVault = (params: { path: string; vaultRoot: string }): string[] => {
+  const { path, vaultRoot } = params
+
+  if (!isWithinFolder({ folder: vaultRoot, path })) return [path]
+  const segments = relative(vaultRoot, path).split(sep)
+  return segments.map((_segment, index) => join(vaultRoot, ...segments.slice(0, index + 1)))
+}
+
+/** Whether a path opens something in one of the server's folders, or goes
+ *  through a link to a folder that contains one, such as `/`. An ordinary
+ *  folder may contain one: the data folder can be kept inside the vault. */
+export const leadsToServerFolder = (path: string): boolean => {
+  const fullPath = resolve(path)
+  const vaultRoot = resolve(env.get("VAULT_PATH").default("/vault").asString())
+  const serverFolders = readServerFolders(vaultRoot)
+  const targetPath = resolveFolderPath(fullPath)
+  const opensServerFolder = serverFolders.some((folder) => {
+    return isWithinFolder({ folder, path: targetPath })
+  })
+
+  if (opensServerFolder) return true
+
+  const linkTargets = listPathsBelowVault({ path: fullPath, vaultRoot })
+    .filter(isSymbolicLinkPath)
+    .map(resolveFolderPath)
+  return linkTargets.some((linkTarget) => {
+    return serverFolders.some((folder) => isWithinFolder({ folder: linkTarget, path: folder }))
+  })
 }

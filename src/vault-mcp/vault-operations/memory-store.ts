@@ -15,7 +15,7 @@ import {
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
-import { isInsideServerFolder, leadsToServerFolder } from "./server-folders.js"
+import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
@@ -221,7 +221,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
   /** Refuses a memory folder that a link leads into the server's own files. */
   const assertMemoryFolderAllowed = (vaultPath: string): void => {
-    if (!isInsideServerFolder(join(vaultPath, memoryDir))) return
+    if (!leadsToServerFolder(join(vaultPath, memoryDir))) return
     throw new Error(`memory folder "${memoryDir}" leads to the server's own files`)
   }
 
