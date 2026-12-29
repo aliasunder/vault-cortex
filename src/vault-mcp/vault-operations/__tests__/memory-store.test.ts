@@ -3125,6 +3125,25 @@ describe("listMemoryFiles", () => {
     expect(outlines.map((outline) => outline.file)).toEqual(["Opinions", "Principles"])
   })
 
+  it("leaves out a file that links to the data folder, logs it and still lists the files", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-listing-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    vi.stubEnv("VAULT_PATH", vault)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "state.md"), "server state")
+    await symlink(join(data, "state.md"), join(vault, "About Me", "State.md"))
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
+    expect(outlines.map((outline) => outline.file)).toEqual(["Opinions", "Principles"])
+    expect(warn).toHaveBeenCalledExactlyOnceWith("symlink target refused, skipping", {
+      path: join("About Me", "State.md"),
+    })
+  })
+
   it.skipIf(runsAsRoot)(
     "rejects an unreadable memory file with a vault-relative message",
     async () => {
