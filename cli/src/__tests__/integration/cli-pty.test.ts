@@ -532,7 +532,7 @@ describe("member add", () => {
     const secret = readSavedSecret(configDir, ALEX_SECRET_LINE)
     expect(result.transcript).toMatch(
       new RegExp(
-        `alex can sign in now\\.[\\s\\S]+Address:\\s+http://localhost:${port}/mcp\\s+Secret:\\s+${secret}\\s`,
+        `alex's secret works now\\.[\\s\\S]+Address:\\s+http://localhost:${port}/mcp\\s+Secret:\\s+${secret}\\s`,
       ),
     )
   })
@@ -603,7 +603,7 @@ describe("an AI agent in a terminal", () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.transcript).toContain("alex can sign in now.")
+    expect(result.transcript).toContain("alex's secret works now.")
     expect(result.transcript).toContain(AGENT_REASON)
     expect(result.transcript).not.toContain(readSavedSecret(configDir, ALEX_SECRET_LINE))
   })

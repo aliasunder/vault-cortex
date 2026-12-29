@@ -139,7 +139,7 @@ describe("describeAdditionNotReady", () => {
       `alex is saved, but ${status}.\n` +
         "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d):\n" +
         "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-        "alex can sign in after that.",
+        "alex's secret works after that.",
     )
   })
 })

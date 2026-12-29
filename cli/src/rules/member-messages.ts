@@ -520,7 +520,7 @@ export const describeAdditionNotReady = (params: {
   const { cause, shownName, targetDir } = params
   const { reason, fix, fixCommand } = chooseNotReadyText(cause, targetDir)
   const fixLines = fixCommand ? `${fix}:\n  ${fixCommand}` : `${fix}.`
-  return `${shownName} is saved, but ${reason}.\n${fixLines}\n${shownName} can sign in after that.`
+  return `${shownName} is saved, but ${reason}.\n${fixLines}\n${shownName}'s secret works after that.`
 }
 
 /**

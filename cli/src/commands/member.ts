@@ -16,6 +16,7 @@ import {
   addMemberToEnv,
   describeInvalidMemberName,
   EMPTY_MEMBER_NAME_MESSAGE,
+  findRepeatedName,
   formatMemberSecrets,
   imagePredatesMemberSecrets,
   parseMemberSecrets,
@@ -217,7 +218,10 @@ const prepareAddition = (
   switch (addition.kind) {
     case "listed":
       prompts.error(
-        describeMemberAlreadyListed({ shownName: memberName, targetDir: install.targetDir }),
+        describeMemberAlreadyListed({
+          shownName: addition.listedName,
+          targetDir: install.targetDir,
+        }),
       )
       return undefined
     case "invalid":
@@ -284,10 +288,12 @@ const showComposeEntry = (
     )
     return 1
   }
-  if (listedNames.includes(memberName)) {
+  const listedName = findRepeatedName(listedNames, memberName)
+
+  if (listedName) {
     prompts.error(
       describeComposeMemberAlreadyListed({
-        shownName: memberName,
+        shownName: listedName,
         evidence,
         targetDir,
         mode: install.mode,
@@ -420,7 +426,7 @@ const addMemberToCliInstall = async (
   const succeeded = memberOutcomeSucceeded(outcome)
 
   if (outcome.kind === "running") {
-    prompts.log(`${memberName} can sign in now.`)
+    prompts.log(`${memberName}'s secret works now.`)
   } else {
     const notReady = describeAdditionNotReady({
       cause: outcome,

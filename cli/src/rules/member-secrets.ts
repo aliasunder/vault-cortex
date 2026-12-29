@@ -211,7 +211,21 @@ export const formatMemberSecrets = (memberSecrets: ReadonlyArray<MemberSecret>):
 }
 
 export type MemberAddition =
-  { kind: "ok"; envContent: string } | { kind: "listed" } | { kind: "invalid"; message: string }
+  | { kind: "ok"; envContent: string }
+  | { kind: "listed"; listedName: string }
+  | { kind: "invalid"; message: string }
+
+/**
+ * The listed name that a new member's name repeats, ignoring capitals. With a
+ * second entry for "Sam", an owner would take the secret of "sam" for replaced
+ * while it still works. The server's page for new secrets compares the same way.
+ */
+export const findRepeatedName = (
+  listedNames: ReadonlyArray<string>,
+  memberName: string,
+): string | undefined => {
+  return listedNames.find((name) => name.toLowerCase() === memberName.toLowerCase())
+}
 
 /**
  * The .env text with a member added, or why not: the name is already listed,
@@ -228,7 +242,12 @@ export const addMemberToEnv = (params: {
   const currentRead = parseMemberSecrets(inputs)
 
   if (currentRead.kind === "invalid") return currentRead
-  if (currentRead.memberSecrets.some(({ name }) => name === memberName)) return { kind: "listed" }
+  const listedName = findRepeatedName(
+    currentRead.memberSecrets.map(({ name }) => name),
+    memberName,
+  )
+
+  if (listedName) return { kind: "listed", listedName }
   const newSetting = formatMemberSecrets([
     ...currentRead.memberSecrets,
     { name: memberName, secret },

@@ -320,7 +320,7 @@ const savedNotReady = (params: {
 }): string => {
   const { reason, fix, fixCommand } = params
   const fixLines = fixCommand ? `${fix}:\n  npx vault-cortex@latest ${fixCommand}` : `${fix}.`
-  return `alex is saved, but ${reason}.\n${fixLines}\nalex can sign in after that.`
+  return `alex is saved, but ${reason}.\n${fixLines}\nalex's secret works after that.`
 }
 
 /** The outcome of a restart that failed, with what is known of the old server. */
@@ -484,7 +484,7 @@ describe("runMemberAdd on a running install", () => {
     expect(scripted.warnings).toEqual([LOOPBACK_NOTE])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      "alex can sign in now.",
+      "alex's secret works now.",
       seeAgain(targetDir),
     ])
     expect(scripted.outros).toEqual(["Member added."])
@@ -502,7 +502,7 @@ describe("runMemberAdd on a running install", () => {
     expect(added.scripted.warnings).toEqual([])
     expect(added.scripted.logs).toEqual([
       "Starting container...",
-      "alex can sign in now.",
+      "alex's secret works now.",
       hiddenSecret(added.targetDir),
     ])
     expect(added.scripted.outros).toEqual(["Member added."])
@@ -1057,10 +1057,15 @@ describe("runMemberAdd refusals", () => {
     })
   })
 
-  it("refuses a name already listed", async () => {
+  it.each([
+    { label: "a name already listed", name: "alex" },
+    // Its owner would take the listed secret for replaced, while it still works.
+    { label: "a listed name in other capitals, naming it as it is listed", name: "Alex" },
+  ])("refuses $label", async ({ name }) => {
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
 
     const refused = await runRefusedAdd({
+      name,
       envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
       docker,
       calls,
@@ -1373,6 +1378,12 @@ describe("runMemberAdd on a Docker Compose install", () => {
     {
       label: "a name already listed",
       name: "alex",
+      envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
+      lead: undefined,
+    },
+    {
+      label: "a listed name in other capitals",
+      name: "ALEX",
       envContent: localEnv(`MEMBER_SECRETS=alex:${SECRET_A}`),
       lead: undefined,
     },
