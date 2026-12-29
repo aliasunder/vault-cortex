@@ -326,9 +326,9 @@ const listTagsUsingNewName = (
 }
 
 /** The tags whose name changes. A tag that already has the new spelling is left
- *  out first: listDistinctTagsIgnoringCase keeps the first spelling it sees, so when only the
- *  letter case changes, a `project` seen first would hide the `Project` that
- *  changes. */
+ *  out first. When only the letter case changes, a `project` seen first would
+ *  otherwise hide the `Project` that changes, because
+ *  listDistinctTagsIgnoringCase keeps the first spelling it sees. */
 const listRenamedTags = (
   allTags: ReadonlyArray<string>,
   rename: TagRename,

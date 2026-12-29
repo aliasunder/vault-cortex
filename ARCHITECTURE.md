@@ -1623,8 +1623,8 @@ Docker hardening, and durability seatbelts above.
     it.
   - **Each note is read again just before it is saved,** so an edit saved since
     the plan is kept and gets the rename too.
-  - **A failed write leaves the tag renamed in the other notes.** The error names the notes
-    that still have the old tag and says how to finish.
+  - **A failed write leaves the tag renamed in the other notes.** The error
+    names the notes that still have the old tag and says how to finish.
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
   as one file. When a synced vault has both, even for an instant, Obsidian Sync
