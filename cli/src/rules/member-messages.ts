@@ -63,7 +63,10 @@ export const describeMemberCopyFailed = (params: {
   shownName: string
   targetDir: string
 }): string => {
-  return describeCopyFailed(memberSecretCommand(params))
+  return describeCopyFailed({
+    secretName: `${params.shownName}'s secret`,
+    showCommand: memberSecretCommand(params),
+  })
 }
 
 /** The guides' Restart section, whose note says how a Compose install applies a changed .env. */

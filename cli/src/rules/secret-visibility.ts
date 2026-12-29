@@ -96,6 +96,7 @@ export const describeHiddenSecret = (params: {
 }
 
 /** The error of --copy when no clipboard program took the secret, as over SSH. */
-export const describeCopyFailed = (showCommand: string): string => {
-  return `Nothing was copied: the clipboard can't be reached from here.\n${describeShowCommand(showCommand)}`
+export const describeCopyFailed = (params: { secretName: string; showCommand: string }): string => {
+  const { secretName, showCommand } = params
+  return `${secretName} wasn't copied: the clipboard can't be reached from here.\n${describeShowCommand(showCommand)}`
 }

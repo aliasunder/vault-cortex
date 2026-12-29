@@ -2556,7 +2556,7 @@ describe("runMemberGetSecret", () => {
 
     expect(got.exitCode).toBe(1)
     expect(got.scripted.errors).toEqual([
-      "Nothing was copied: the clipboard can't be reached from here.\n" +
+      "alex's secret wasn't copied: the clipboard can't be reached from here.\n" +
         "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
         `  npx vault-cortex@latest member get-secret 'alex' --dir '${got.targetDir}'`,
     ])

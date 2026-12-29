@@ -136,7 +136,7 @@ describe("runGetAuthToken", () => {
         logs: [],
         warnings: [],
         errors: [
-          `Nothing was copied: the clipboard can't be reached from here.\n${seeCommand(targetDir)}`,
+          `The auth token wasn't copied: the clipboard can't be reached from here.\n${seeCommand(targetDir)}`,
         ],
         prints: [],
         outros: [],

@@ -93,8 +93,13 @@ describe("describeHiddenSecret", () => {
 
 describe("describeCopyFailed", () => {
   it("gives the command that shows the secret, and no second --copy", () => {
-    expect(describeCopyFailed("npx vault-cortex@latest get-auth-token")).toBe(
-      "Nothing was copied: the clipboard can't be reached from here.\n" +
+    expect(
+      describeCopyFailed({
+        secretName: "The auth token",
+        showCommand: "npx vault-cortex@latest get-auth-token",
+      }),
+    ).toBe(
+      "The auth token wasn't copied: the clipboard can't be reached from here.\n" +
         "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
         "  npx vault-cortex@latest get-auth-token",
     )

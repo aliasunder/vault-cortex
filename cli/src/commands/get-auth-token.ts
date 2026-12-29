@@ -49,7 +49,7 @@ export const runGetAuthToken = async (
 
   if (flags.copy) {
     if (!clipboard.write(authToken)) {
-      prompts.error(describeCopyFailed(showCommand))
+      prompts.error(describeCopyFailed({ secretName: "The auth token", showCommand }))
       return 1
     }
     prompts.log("Auth token copied. Paste it on the page that asks for it.")
