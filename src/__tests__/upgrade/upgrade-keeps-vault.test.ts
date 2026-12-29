@@ -1,0 +1,251 @@
+/** Tests that upgrading either image preserves the vault, search and an existing sign-in.
+ *  - No vault difference is allowed; the sample starts with a memory folder and fresh trash so startup has nothing to write.
+ *  - An intended difference must name the starting release version so the exception expires after the next release.
+ *  - The real Sync client and stored search vectors are outside this tier. */
+
+import { randomBytes } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
+import { DateTime } from "luxon"
+import { beforeAll, describe, expect, inject, it } from "vitest"
+import { z } from "zod"
+import {
+  dockerOrThrow,
+  publishedPort,
+  runContainer,
+  runImageContainer,
+  waitForHealthz,
+} from "../docker/docker-harness.js"
+import { callTool, createTestClient, textContent } from "../integration/test-harness.js"
+import { authorize, refresh, registerClient } from "../integration/helpers/sign-in.js"
+import type { IssuedTokens, RegisteredClient } from "../integration/helpers/sign-in.js"
+import { mcpStatusWithBearer } from "../integration/helpers/mcp-opening.js"
+import { SAMPLE_PATHS, seedSampleVault } from "./helpers/sample-vault.js"
+import { readVaultRecord } from "./helpers/vault-record.js"
+
+const AUTH_TOKEN = "upgrade-test-token-of-generated-length-sixty-four-characters-long"
+// Two starts and deferred PDF extraction must finish inside the hook's five minutes.
+const BOOT_DEADLINE_MS = 120_000
+// Deferred PDF work can take twenty seconds; leave room for a loaded runner.
+const PDF_DEADLINE_SECONDS = 60
+// Other background passes have no stable wire completion signal across releases.
+const BACKGROUND_SETTLE_MS = 5_000
+
+type ImageCase = { label: string; image: string; releasedImage: string; mode: "local" | "remote" }
+type ReleasedState = { paths: string[]; client: RegisteredClient; tokens: IssuedTokens }
+type UpgradeOutcome = {
+  before: Record<string, string>
+  after: Record<string, string>
+  beforeSearchPaths: string[]
+  afterSearchPaths: string[]
+  pdfPaths: string[]
+  accessStatus: number
+  refreshStatus: number
+  refreshTokens: unknown
+  previousRefreshToken: string
+}
+
+const searchPaths = async ({ port, query }: { port: number; query: string }): Promise<string[]> => {
+  const client = await createTestClient(port, { bearer: AUTH_TOKEN })
+  try {
+    const result = await callTool({ client, name: "vault_search", args: { query } })
+
+    if (result.isError) throw new Error(textContent(result))
+    const answer = z
+      .object({ results: z.array(z.object({ path: z.string() })) })
+      .parse(JSON.parse(textContent(result)))
+    return answer.results.map((entry) => entry.path)
+  } finally {
+    await client.close()
+  }
+}
+
+const releasedState = async (port: number): Promise<ReleasedState> => {
+  const paths = await searchPaths({ port, query: "amberorchard" })
+  const client = await createTestClient(port, { bearer: AUTH_TOKEN })
+  try {
+    const result = await callTool({
+      client,
+      name: "vault_delete_note",
+      args: { path: "delete-me.md" },
+    })
+
+    if (result.isError) throw new Error(textContent(result))
+  } finally {
+    await client.close()
+  }
+
+  const registered = await registerClient(port)
+  const tokens = await authorize({ port, client: registered, authToken: AUTH_TOKEN })
+  return { paths, client: registered, tokens }
+}
+
+const waitForPdf = async (port: number): Promise<string[]> => {
+  const deadline = DateTime.now().plus({ seconds: PDF_DEADLINE_SECONDS })
+
+  while (DateTime.now() < deadline) {
+    const paths = await searchPaths({ port, query: "quartzfalcon" })
+
+    if (paths.includes("reading.pdf")) return paths
+    await sleep(500)
+  }
+
+  return []
+}
+
+const stopAndRemove = async (name: string): Promise<void> => {
+  await dockerOrThrow(["stop", name])
+  await dockerOrThrow(["rm", "-v", name])
+}
+
+const upgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
+  const prefix = `upgrade-${inject("dockerRunId")}-${imageCase.mode}-${randomBytes(4).toString("hex")}`
+  const volume = `${prefix}-vault`
+  const volumes = [`${volume}:/vault`, `${prefix}-data:/data`]
+  const remoteEnv =
+    imageCase.mode === "remote"
+      ? {
+          OBSIDIAN_AUTH_TOKEN: "fake-sync-token-for-upgrade-tests",
+          VAULT_NAME: "upgrade-vault",
+          DEVICE_NAME: "upgrade-device",
+          OB_STUB_SYNC_EMPTY: "1",
+        }
+      : {}
+  const env = {
+    MCP_AUTH_TOKEN: AUTH_TOKEN,
+    PUBLIC_URL: "http://localhost:8000",
+    VAULT_PATH: "/vault",
+    INDEX_DB_PATH: "/data/index.db",
+    ...remoteEnv,
+  }
+  const mountedVolumes =
+    imageCase.mode === "remote" ? [...volumes, `${prefix}-config:/home/obsidian/.config`] : volumes
+  const start = imageCase.mode === "remote" ? runContainer : runImageContainer
+  const boot = async ({ image, name }: { image: string; name: string }): Promise<number> => {
+    await start({
+      name,
+      image,
+      env,
+      volumes: mountedVolumes,
+      publishPort: true,
+      blockedHosts: ["huggingface.co"],
+    })
+    const port = await publishedPort(name)
+    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+    return port
+  }
+
+  await seedSampleVault({ image: imageCase.image, volume, name: `${prefix}-seed` })
+  const oldName = `${prefix}-released`
+  const releaseLabel = (
+    await dockerOrThrow([
+      "image",
+      "inspect",
+      "-f",
+      '{{with index .Config.Labels "org.opencontainers.image.version"}}{{.}}{{end}}',
+      imageCase.releasedImage,
+    ])
+  ).trim()
+  const runReleased = async (): Promise<ReleasedState> => {
+    try {
+      const port = await boot({ image: imageCase.releasedImage, name: oldName })
+      const state = await releasedState(port)
+      await stopAndRemove(oldName)
+      return state
+    } catch (error) {
+      throw new Error(
+        `Last release ${releaseLabel || inject("releasedVersion")} (${imageCase.releasedImage}) failed`,
+        { cause: error },
+      )
+    }
+  }
+  const released = await runReleased()
+  const before = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-before` })
+  const newName = `${prefix}-new`
+  const port = await boot({ image: imageCase.image, name: newName })
+  const afterSearchPaths = await searchPaths({ port, query: "amberorchard" })
+  const accessStatus = await mcpStatusWithBearer(port, released.tokens.access_token)
+  const response = await refresh({
+    port,
+    client: released.client,
+    refreshToken: released.tokens.refresh_token,
+  })
+  const refreshTokens: unknown = await response.json()
+  const pdfPaths = await waitForPdf(port)
+  await sleep(BACKGROUND_SETTLE_MS)
+  await stopAndRemove(newName)
+  const after = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-after` })
+  return {
+    before,
+    after,
+    beforeSearchPaths: released.paths,
+    afterSearchPaths,
+    pdfPaths,
+    accessStatus,
+    refreshStatus: response.status,
+    refreshTokens,
+    previousRefreshToken: released.tokens.refresh_token,
+  }
+}
+
+describe.each<ImageCase>([
+  {
+    label: "server-only image",
+    mode: "local",
+    image: inject("localImage"),
+    releasedImage: inject("releasedLocalImage"),
+  },
+  {
+    label: "image with Sync",
+    mode: "remote",
+    image: inject("remoteImage"),
+    releasedImage: inject("releasedRemoteImage"),
+  },
+])("$label", (imageCase) => {
+  // The upgrade is expensive and runs once; the tests only read the captured outcome.
+  let outcome: UpgradeOutcome
+
+  beforeAll(async () => {
+    outcome = await upgrade(imageCase)
+  })
+
+  it("records every sample path after the last release", () => {
+    const remaining = SAMPLE_PATHS.filter((path) => path !== "delete-me.md")
+    const expected =
+      imageCase.mode === "local"
+        ? [...remaining, ".trash/delete-me.md"].toSorted()
+        : [...remaining, ".obsidian/.sync.lock"].toSorted()
+    expect(Object.keys(outcome.before).toSorted()).toEqual(expected)
+  })
+
+  it("the vault is exactly as the last release left it", () => {
+    expect(outcome.after).toEqual(outcome.before)
+  })
+
+  it("a search finds the known note, as it did before the upgrade", () => {
+    expect({
+      before: outcome.beforeSearchPaths,
+      after: outcome.afterSearchPaths,
+      pdf: outcome.pdfPaths,
+    }).toEqual({
+      before: ["Notes/known.md"],
+      after: ["Notes/known.md"],
+      pdf: ["reading.pdf"],
+    })
+  })
+
+  it("the app's access token still opens a session", () => {
+    expect(outcome.accessStatus).toBe(200)
+  })
+
+  it("the app's refresh token still brings new tokens", () => {
+    expect(outcome.refreshStatus).toBe(200)
+    const tokens = z
+      .object({
+        access_token: z.string().min(1),
+        refresh_token: z.string().min(1),
+        scope: z.literal("vault"),
+      })
+      .parse(outcome.refreshTokens)
+    expect(tokens.refresh_token).not.toBe(outcome.previousRefreshToken)
+  })
+})
