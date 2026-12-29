@@ -110,10 +110,9 @@ LOCAL_IMAGE=vault-cortex:local-ci REMOTE_IMAGE=vault-cortex:remote-ci npm run te
 The run starts from the release `package.json` names, or from `:latest` and
 `:remote` when that release cannot be pulled. Set `RELEASED_VERSION` (`1.2.2`)
 to start from another; the run stops when that one cannot be pulled. The run
-labels its containers and volumes with `vault-cortex.test-run=<run ID>` (the ID
-is printed when the run starts) and removes them when it ends. If a run is
-killed, remove what it left with the commands above, leaving out the last one:
-the images are the ones you built.
+labels its containers and volumes with `vault-cortex.test-run=<run ID>`, prints
+the ID, and removes them when it ends. After a killed run, remove them with the
+commands above, except the last one: the images are the ones you built.
 [AGENTS.md](./AGENTS.md#upgrade-tests--when-to-add) says when to add a test.
 
 `npm run test:embedding` boots the server with the real embedding model
