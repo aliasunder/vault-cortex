@@ -6,7 +6,10 @@ import {
   serializePropertiesBlock,
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
-import { mergePropertiesInPlace, mergePropertiesIntoBlock } from "../properties-block-edits.js"
+import {
+  mergePropertiesKeepingOtherLines,
+  mergePropertiesIntoBlock,
+} from "../properties-block-edits.js"
 import { parseFrontmatterTags } from "../tags.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
 import { noteProperties } from "./helpers/random-properties.js"
@@ -90,13 +93,13 @@ describe("mergePropertiesIntoBlock on random properties", () => {
   })
 })
 
-describe("mergePropertiesInPlace on random properties", () => {
+describe("mergePropertiesKeepingOtherLines on random properties", () => {
   it("returns the text mergePropertiesIntoBlock returns, wherever it does not decline", async () => {
     await fc.assert(
       fc.property(mergeCase, ({ current, updates }) => {
         const textBeforeBody = serializePropertiesBlock(current)
         fc.pre(textBeforeBody !== "")
-        const editedText = mergePropertiesInPlace({ textBeforeBody, updates })
+        const editedText = mergePropertiesKeepingOtherLines({ textBeforeBody, updates })
         fc.pre(editedText !== undefined)
 
         expect(editedText).toBe(mergePropertiesIntoBlock({ textBeforeBody, updates }))

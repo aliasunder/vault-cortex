@@ -87,9 +87,9 @@ const CONCURRENT_WRITE_REREAD_ERROR_ENTRY =
  *  the calling model's context. */
 const MAX_LISTED_RENAME_ENTRIES = 100
 
-/** One list of a tag rename's result, cut to MAX_LISTED_RENAME_ENTRIES, with the
- *  count of the entries left out beside it. */
-const limitRenameList = (
+/** The result fields for one list of a tag rename: the list, cut to
+ *  MAX_LISTED_RENAME_ENTRIES, and `<list>_not_listed` when entries are left out. */
+const buildLimitedListFields = (
   field: "renamed_tags" | "already_in_use" | "notes",
   entries: ReadonlyArray<unknown>,
 ): Record<string, unknown> => {
@@ -1617,12 +1617,17 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
             notesChanged: result.notes_changed,
             occurrences: result.occurrences,
           })
-          const { renamed_tags: renamedTags, already_in_use: tagsInUse, notes, ...counts } = result
+          const {
+            renamed_tags: renamedTags,
+            already_in_use: tagsUsingNewName,
+            notes,
+            ...counts
+          } = result
           return JSON.stringify({
             ...counts,
-            ...limitRenameList("renamed_tags", renamedTags),
-            ...(tagsInUse && limitRenameList("already_in_use", tagsInUse)),
-            ...limitRenameList("notes", notes),
+            ...buildLimitedListFields("renamed_tags", renamedTags),
+            ...(tagsUsingNewName && buildLimitedListFields("already_in_use", tagsUsingNewName)),
+            ...buildLimitedListFields("notes", notes),
           })
         },
       )

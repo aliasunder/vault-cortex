@@ -43,7 +43,7 @@ export const BODY_TAG_PARSE_TIMEOUT_MS = 2_000
 /** The tag names the index stores for a parse result, which are none unless it
  *  parsed. Callers handle "unavailable" and "closed" before this, because those
  *  keep the stored tags. */
-export const bodyTagsFromParseResult = (
+export const bodyTagNamesFromParseResult = (
   result: Exclude<BodyTagParseResult, { outcome: "unavailable" | "closed" }>,
 ): string[] => {
   return result.outcome === "parsed" ? result.tags.map(({ name }) => name) : []
@@ -66,7 +66,7 @@ type ParseReply =
 type JobEnd = ParseReply | WorkerStop | { kind: "over-limit" }
 
 const isBodyTag = (value: unknown): value is BodyTag => {
-  return isRecord(value) && typeof value.name === "string" && typeof value.start === "number"
+  return isRecord(value) && typeof value.name === "string" && typeof value.nameStart === "number"
 }
 
 const isParseReply = (message: unknown): message is ParseReply => {

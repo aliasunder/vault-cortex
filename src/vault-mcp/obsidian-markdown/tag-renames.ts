@@ -4,12 +4,8 @@
 
 import { applyTextEdits } from "../../utils/apply-text-edits.js"
 import type { BodyTag } from "./body-tags.js"
-import {
-  splitNoteKeepingBlock,
-  splitPropertiesBlock,
-  UnsupportedPropertiesBlockError,
-} from "./frontmatter.js"
-import { mergePropertiesInPlace } from "./properties-block-edits.js"
+import { splitNoteKeepingBlock, splitPropertiesBlock } from "./frontmatter.js"
+import { mergePropertiesKeepingOtherLines } from "./properties-block-edits.js"
 import {
   extractTagName,
   findTagsKey,
@@ -80,7 +76,7 @@ export const parseTagRename = (names: { from: string; to: string }): TagRename =
 
 /** The new name of `from` or of a tag nested under it, whose nested part keeps
  *  its own letters; undefined for any other tag. */
-const renameTagName = (tag: string, rename: TagRename): string | undefined => {
+const getNewTagName = (tag: string, rename: TagRename): string | undefined => {
   if (!isSameOrNestedTag({ tag, parentTag: rename.from })) return undefined
 
   // Cut by levels, because a letter such as `İ` is longer in lowercase, so the
@@ -90,10 +86,10 @@ const renameTagName = (tag: string, rename: TagRename): string | undefined => {
   return [rename.to, ...nestedLevels].join("/")
 }
 
-/** The new name of a tag the rename changes; undefined for another tag, and for
- *  one that is already spelled the new way. */
-export const findChangedTagName = (tag: string, rename: TagRename): string | undefined => {
-  const newName = renameTagName(tag, rename)
+/** Like getNewTagName, but undefined also for a tag that is already spelled the new
+ *  way, so a returned name always differs from the tag. */
+export const getNewTagNameIfChanged = (tag: string, rename: TagRename): string | undefined => {
+  const newName = getNewTagName(tag, rename)
   return newName === tag ? undefined : newName
 }
 
@@ -107,7 +103,7 @@ const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined =
   const name = extractTagName(entry)
 
   if (!isObsidianTagName(name)) return undefined
-  const newName = renameTagName(name, rename)
+  const newName = getNewTagName(name, rename)
 
   if (!newName) return undefined
   const trimmedEntry = entry.trim()
@@ -116,145 +112,148 @@ const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined =
   return `${leadingHash}${newName}${trailingSlash}`
 }
 
-/** The text two entries of a list share when Obsidian keeps only one of them
- *  after a rename. It keeps both `work` and `work/`, though it reads them as one
- *  tag, so a `/` at the end stays in this text. */
-const toDuplicateKey = (entry: string): string => foldTag(removeLeadingHash(entry.trim()))
+/** Folds an entry so that two entries of one tag give the same text. A `/` at the
+ *  end stays, because Obsidian keeps both `work` and `work/` in a list. */
+const foldTagEntry = (entry: string): string => foldTag(removeLeadingHash(entry.trim()))
 
 /** A `tags` list with its tags renamed. A renamed entry is left out when the new
  *  list already has that tag, from another entry or from an earlier renamed one.
  *  Entries of other tags all stay, duplicates too. */
 const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): unknown[] => {
-  const otherTextEntries = entries
+  const textEntriesOfOtherTags = entries
     .filter((entry) => typeof entry === "string")
     .filter((entry) => !renameTagEntry(entry, rename))
-  // Grows as renamed entries are kept, so each is compared with the ones before it
-  const keptKeys = new Set(otherTextEntries.map(toDuplicateKey))
+  // Grows with each renamed entry the new list takes
+  const tagsInNewList = new Set(textEntriesOfOtherTags.map(foldTagEntry))
 
-  const newEntries: unknown[] = []
+  const newList: unknown[] = []
   for (const entry of entries) {
     const renamedEntry = renameTagEntry(entry, rename)
 
     if (!renamedEntry) {
-      newEntries.push(entry)
+      newList.push(entry)
       continue
     }
-    const duplicateKey = toDuplicateKey(renamedEntry)
+    const foldedEntry = foldTagEntry(renamedEntry)
 
-    if (keptKeys.has(duplicateKey)) continue
-    keptKeys.add(duplicateKey)
-    newEntries.push(renamedEntry)
+    if (tagsInNewList.has(foldedEntry)) continue
+    tagsInNewList.add(foldedEntry)
+    newList.push(renamedEntry)
   }
-  return newEntries
+  return newList
 }
 
-/** A `tags` value with its tags renamed, and how many of its entries changed,
- *  with those left out as duplicates. A value with no changed entry is returned
- *  as it is. */
+/** A `tags` value with its tags renamed, and how many of its entries got another
+ *  name. A value with no such entry is returned as it is. */
 const renameTagsValue = (
   value: unknown,
   rename: TagRename,
 ): { value: unknown; occurrences: number } => {
-  // Spaces around an entry are no reason to write a note that has the new name
   const isChanged = (entry: unknown): boolean => {
     const renamedEntry = renameTagEntry(entry, rename)
-    return typeof entry === "string" && (renamedEntry ?? entry.trim()) !== entry.trim()
-  }
 
-  if (Array.isArray(value)) {
-    const occurrences = value.filter(isChanged).length
-    return { value: occurrences > 0 ? renameTagsInList(value, rename) : value, occurrences }
+    if (typeof entry !== "string" || !renamedEntry) return false
+    // Spaces around an entry are no reason to write a note that has the new name
+    return renamedEntry !== entry.trim()
   }
-  return isChanged(value)
-    ? { value: renameTagEntry(value, rename), occurrences: 1 }
-    : { value, occurrences: 0 }
+  const entries: unknown[] = Array.isArray(value) ? value : [value]
+  const occurrences = entries.filter(isChanged).length
+
+  if (occurrences === 0) return { value, occurrences }
+  if (Array.isArray(value)) return { value: renameTagsInList(value, rename), occurrences }
+  return { value: renameTagEntry(value, rename), occurrences }
 }
 
 // ── A whole note ────────────────────────────────────────────────
 
-/** Why a note cannot be changed without a risk to its other text. */
-type Refusal = { status: "refused"; reason: string }
+/** A rename that cannot be done in one note. The message is the reason alone,
+ *  because a rename of many notes lists it beside the note's path. */
+export class NoteRenameError extends Error {}
 
-/** Renames the tag in the note's properties and returns the text before the body.
- *  The value goes to the key Obsidian reads tags from, so a second `tags` key
- *  stays as it is. A block that is not valid YAML holds no tags. */
+/** Renames the tag in the `tags` property and returns the text before the body,
+ *  or undefined when nothing in it changes. The value goes to the key Obsidian
+ *  reads tags from, so a second `tags` key stays as it is. */
 const renamePropertyTags = (params: {
   content: string
   properties: Readonly<Record<string, unknown>>
-  rawTextBeforeBody: string
   rename: TagRename
-}): { status: "renamed"; textBeforeBody: string; occurrences: number } | Refusal => {
-  const { content, properties, rawTextBeforeBody, rename } = params
+}): { textBeforeBody: string; occurrences: number } | undefined => {
+  const { content, properties, rename } = params
   const tagsKey = findTagsKey(properties)
-  const currentValue = tagsKey ? properties[tagsKey] : undefined
-  const { value, occurrences } = renameTagsValue(currentValue, rename)
 
-  if (!tagsKey || occurrences === 0) {
-    return { status: "renamed", textBeforeBody: rawTextBeforeBody, occurrences: 0 }
+  if (!tagsKey) return undefined
+  const { value, occurrences } = renameTagsValue(properties[tagsKey], rename)
+
+  if (occurrences === 0) return undefined
+  const editedText = mergePropertiesKeepingOtherLines({
+    textBeforeBody: splitNoteKeepingBlock(content).textBeforeBody,
+    updates: { [tagsKey]: value },
+  })
+
+  // Refused, because writing the block again can lose a comment or change a number,
+  // and nobody looks at each note of a rename to see it
+  if (editedText === undefined) {
+    throw new NoteRenameError(
+      "its properties block could only be written again whole, which can change its other properties",
+    )
   }
-
-  const { textBeforeBody } = splitNoteKeepingBlock(content)
-  try {
-    const editedText = mergePropertiesInPlace({ textBeforeBody, updates: { [tagsKey]: value } })
-
-    if (editedText !== undefined)
-      return { status: "renamed", textBeforeBody: editedText, occurrences }
-    return {
-      status: "refused",
-      reason:
-        "its properties block could only be written again whole, which can change its other properties",
-    }
-  } catch (error) {
-    if (!(error instanceof UnsupportedPropertiesBlockError)) throw error
-    return { status: "refused", reason: error.message }
-  }
+  return { textBeforeBody: editedText, occurrences }
 }
 
-/** The note's new text, and how many places in it changed: 0 for a note without
- *  the tag, or one that spells it the new way everywhere. */
-export type NoteTagRename = { status: "renamed"; content: string; occurrences: number } | Refusal
+const renameBodyTags = (params: {
+  body: string
+  bodyTags: ReadonlyArray<BodyTag>
+  rename: TagRename
+}): { body: string; occurrences: number } => {
+  const { body, bodyTags, rename } = params
+  const changedTags = bodyTags.flatMap(({ name, nameStart }) => {
+    const newName = getNewTagNameIfChanged(name, rename)
+    return newName ? [{ name, nameStart, newName }] : []
+  })
+  // A guard against a parser defect, which no known note has: an edit at a wrong
+  // place would change other text and leave the tag
+  const everyTagIsAtItsPlace = changedTags.every(({ name, nameStart }) => {
+    return body.startsWith(`#${name}`, nameStart - 1)
+  })
+
+  if (!everyTagIsAtItsPlace) {
+    throw new NoteRenameError("a tag was not found at its place in the text")
+  }
+
+  const edits = changedTags.map(({ name, nameStart, newName }) => {
+    return { start: nameStart, end: nameStart + name.length, replacement: newName }
+  })
+  return { body: applyTextEdits(body, edits), occurrences: edits.length }
+}
 
 /**
- * Renames a tag and the tags nested under it in one note.
- * - `properties` are the note's properties, none for a block that is not valid YAML.
+ * Renames a tag and the tags nested under it in one note. `occurrences` counts
+ * the places changed: 0 for a note without the tag, or one that spells it the
+ * new way everywhere.
+ * - `properties` are the note's properties. A block that is not valid YAML has none.
  * - `bodyTags` are the tags `locateBodyTags` finds in this note's body.
  * - All other text stays, line breaks included. Only a changed properties block
  *   loses a BOM and gets LF line breaks, as in every edit of a property.
+ *
+ * Throws `NoteRenameError`, or the `UnsupportedPropertiesBlockError` of the
+ * property's edit, for a note that cannot be changed without a risk to its other
+ * text.
  */
 export const renameTagInNote = (params: {
   content: string
   properties: Readonly<Record<string, unknown>>
   bodyTags: ReadonlyArray<BodyTag>
   rename: TagRename
-}): NoteTagRename => {
+}): { content: string; occurrences: number } => {
   const { content, properties, bodyTags, rename } = params
-  // splitPropertiesBlock keeps the body's bytes, so the body ends `content`
+  // splitPropertiesBlock keeps the body's bytes, so `content` ends with the body
   const { body } = splitPropertiesBlock(content)
-  const rawTextBeforeBody = content.slice(0, content.length - body.length)
-  const propertiesRename = renamePropertyTags({ content, properties, rawTextBeforeBody, rename })
+  const textBeforeBodyAsWritten = content.slice(0, content.length - body.length)
 
-  if (propertiesRename.status === "refused") return propertiesRename
-
-  const changedTags = bodyTags.flatMap(({ name, start }) => {
-    const newName = findChangedTagName(name, rename)
-    return newName ? [{ name, start, newName }] : []
-  })
-  // A guard against a parser defect, which no known note has: an edit at a wrong
-  // place would change other text and leave the tag
-  const everyTagIsAtItsPlace = changedTags.every(({ name, start }) => {
-    return body.startsWith(`#${name}`, start - 1)
-  })
-
-  if (!everyTagIsAtItsPlace) {
-    return { status: "refused", reason: "a tag was not found at its place in the text" }
-  }
-
-  const edits = changedTags.map(({ name, start, newName }) => {
-    return { start, end: start + name.length, replacement: newName }
-  })
+  const renamedProperties = renamePropertyTags({ content, properties, rename })
+  const renamedBody = renameBodyTags({ body, bodyTags, rename })
   return {
-    status: "renamed",
-    content: `${propertiesRename.textBeforeBody}${applyTextEdits(body, edits)}`,
-    occurrences: propertiesRename.occurrences + edits.length,
+    content: `${renamedProperties?.textBeforeBody ?? textBeforeBodyAsWritten}${renamedBody.body}`,
+    occurrences: (renamedProperties?.occurrences ?? 0) + renamedBody.occurrences,
   }
 }

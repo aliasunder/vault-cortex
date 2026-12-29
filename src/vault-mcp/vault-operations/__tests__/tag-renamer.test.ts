@@ -339,7 +339,11 @@ describe("renameTag", () => {
         Object.entries(files).map(([path, body]) => {
           const edits = locateBodyTags(body)
             .filter(({ name }) => isSameOrNestedTag({ tag: name, parentTag: "project" }))
-            .map(({ start }) => ({ start, end: start + "project".length, replacement: "work" }))
+            .map(({ nameStart }) => ({
+              start: nameStart,
+              end: nameStart + "project".length,
+              replacement: "work",
+            }))
           return [path, applyTextEdits(body, edits)]
         }),
       )
@@ -609,7 +613,7 @@ describe("renameTag", () => {
       )
       expect(await readVault(vaultPath)).toEqual(files)
       expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith("tag rename could not work out a note", {
+      expect(logger.error).toHaveBeenCalledWith("tag rename could not read a note's tags", {
         path: "deep.md",
         error: "[RangeError]: Maximum call stack size exceeded",
       })
@@ -796,7 +800,7 @@ describe("renameTag", () => {
   // Each long note's old and new text are 26 million characters, so only the first
   // fits under 50 million. Ten notes are planned at once, so the second is the
   // eleventh.
-  it("works a note out again at its write when the texts held before it leave no room", async () => {
+  it("builds a note's new text again at its write when the texts held before it leave no room", async () => {
     const longText = "x".repeat(13_000_000)
     const shortNotes = Object.fromEntries(
       Array.from({ length: 9 }, (_unused, index) => [`b${index}.md`, "#project\n"]),
@@ -807,7 +811,7 @@ describe("renameTag", () => {
       "z.md": `#project ${longText}`,
     })
     const parse = vi.fn<RenameParams["bodyTagParser"]["parse"]>(async () => {
-      return { outcome: "parsed", tags: [{ name: "project", start: 1 }] }
+      return { outcome: "parsed", tags: [{ name: "project", nameStart: 1 }] }
     })
 
     const result = await renameTag({ vaultPath, bodyTagParser: { parse } })

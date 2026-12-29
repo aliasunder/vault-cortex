@@ -14,10 +14,10 @@ const TAG_CANDIDATE_RE = new RegExp(`#\\d*(?!\\d)${TAG_NAME_CHARACTER_CLASS}`)
  *  has no tags. */
 export const hasTagCandidate = (text: string): boolean => TAG_CANDIDATE_RE.test(text)
 
-/** A tag written in a note's body: its bare name, and where the name starts in
- *  the body, just past the `#`. A trailing `/` that belongs to the tag's text
+/** A tag written in a note's body, with the place in the body where its name
+ *  starts, after the `#`. A trailing `/` that belongs to the tag's text
  *  but not to its name comes right after the name. */
-export type BodyTag = Readonly<{ name: string; start: number }>
+export type BodyTag = Readonly<{ name: string; nameStart: number }>
 
 /** The name the Tags view lists for a raw tag name: one trailing `/` removed. */
 const stripOneTrailingSlash = (rawName: string): string =>
@@ -36,9 +36,9 @@ const collectTags = (root: ParsedNode): BodyTag[] => {
     // node a position, so the check only narrows the optional fields
     if (node.type === "tag" && node.value && node.position) {
       const name = stripOneTrailingSlash(node.value)
-      const start = node.position.start.offset + 1
+      const nameStart = node.position.start.offset + 1
 
-      if (isObsidianTagName(name)) tags.push({ name, start })
+      if (isObsidianTagName(name)) tags.push({ name, nameStart })
       return
     }
 

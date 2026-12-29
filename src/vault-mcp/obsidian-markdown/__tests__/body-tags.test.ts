@@ -145,26 +145,26 @@ describe("locateBodyTags", () => {
     { label: "a list after a byte-order mark", body: `${BYTE_ORDER_MARK}- a #tag` },
     { label: "a footnote after a byte-order mark", body: `${BYTE_ORDER_MARK}[^1]: a #tag` },
   ])("gives the place of the name in $label", ({ body }) => {
-    expect(locateBodyTags(body)).toEqual([{ name: "tag", start: body.indexOf("tag") }])
+    expect(locateBodyTags(body)).toEqual([{ name: "tag", nameStart: body.indexOf("tag") }])
   })
 
   // The letter just before the tag is the tag's own name, so a place that is
   // one marker too early would still hold that name
   it("does not take an equal letter in the text for the tag", () => {
-    expect(locateBodyTags("%%\na%%> > a #a")).toEqual([{ name: "a", start: 13 }])
+    expect(locateBodyTags("%%\na%%> > a #a")).toEqual([{ name: "a", nameStart: 13 }])
   })
 
   it("leaves a trailing slash out of the name", () => {
     expect(locateBodyTags("#tag/ #tag//")).toEqual([
-      { name: "tag", start: 1 },
-      { name: "tag/", start: 7 },
+      { name: "tag", nameStart: 1 },
+      { name: "tag/", nameStart: 7 },
     ])
   })
 
   it("lists an inline footnote's tags after every tag outside one", () => {
     expect(locateBodyTags("^[#in] #out")).toEqual([
-      { name: "out", start: 8 },
-      { name: "in", start: 3 },
+      { name: "out", nameStart: 8 },
+      { name: "in", nameStart: 3 },
     ])
   })
 })

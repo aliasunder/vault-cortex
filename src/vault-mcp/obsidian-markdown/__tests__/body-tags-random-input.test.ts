@@ -22,14 +22,14 @@ describe("locateBodyTags on random Markdown", () => {
         const tags = locateBodyTags(body)
         locatedTagCount += tags.length
 
-        const textAtPlaces = tags.map(({ name, start }) => {
-          return body.slice(start - 1, start + name.length)
+        const textAtPlaces = tags.map(({ name, nameStart }) => {
+          return body.slice(nameStart - 1, nameStart + name.length)
         })
         expect(textAtPlaces).toEqual(tags.map(({ name }) => `#${name}`))
 
         const newNames = tags.map((_tag, tagIndex) => `new${tagIndex}`)
-        const edits = tags.map(({ name, start }, tagIndex) => {
-          return { start, end: start + name.length, replacement: `new${tagIndex}` }
+        const edits = tags.map(({ name, nameStart }, tagIndex) => {
+          return { start: nameStart, end: nameStart + name.length, replacement: `new${tagIndex}` }
         })
         expect(parseBodyTags(applyTextEdits(body, edits))).toEqual(newNames)
       }),

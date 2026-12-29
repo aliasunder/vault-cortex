@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { locateBodyTags } from "../body-tags.js"
-import { parseNoteSkippingUnreadableBlock, splitPropertiesBlock } from "../frontmatter.js"
 import {
-  findChangedTagName,
+  parseNoteSkippingUnreadableBlock,
+  splitPropertiesBlock,
+  UnsupportedPropertiesBlockError,
+} from "../frontmatter.js"
+import {
+  getNewTagNameIfChanged,
   isSameOrNestedTag,
+  NoteRenameError,
   parseTagRename,
   renameTagInNote,
-  type NoteTagRename,
   type TagRename,
 } from "../tag-renames.js"
 
@@ -15,13 +19,13 @@ const BOM = String.fromCodePoint(0xfeff)
 
 /** Renames in a note whose properties and body tags are read as the server reads
  *  them. */
-const renameInNote = (content: string, rename: TagRename): NoteTagRename => {
+const renameInNote = (content: string, rename: TagRename): ReturnType<typeof renameTagInNote> => {
   const { data: properties } = parseNoteSkippingUnreadableBlock(content)
   const bodyTags = locateBodyTags(splitPropertiesBlock(content).body)
   return renameTagInNote({ content, properties, bodyTags, rename })
 }
 
-const renameProjectToWork = (content: string): NoteTagRename => {
+const renameProjectToWork = (content: string): ReturnType<typeof renameTagInNote> => {
   return renameInNote(content, { from: "project", to: "work" })
 }
 
@@ -110,23 +114,23 @@ describe("isSameOrNestedTag", () => {
   })
 })
 
-describe("findChangedTagName", () => {
+describe("getNewTagNameIfChanged", () => {
   it.each([
     { tag: "Project", newName: "area/work" },
     { tag: "project/Alpha/x", newName: "area/work/Alpha/x" },
     { tag: "project//a", newName: "area/work//a" },
     { tag: "projects", newName: undefined },
   ])("gives $newName for $tag", ({ tag, newName }) => {
-    expect(findChangedTagName(tag, { from: "project", to: "area/work" })).toBe(newName)
+    expect(getNewTagNameIfChanged(tag, { from: "project", to: "area/work" })).toBe(newName)
   })
 
   it("keeps the nested part when the old name is longer in lowercase", () => {
     expect("İ".toLowerCase()).toHaveLength(2)
-    expect(findChangedTagName("İ/Alpha", { from: "i\u0307", to: "work" })).toBe("work/Alpha")
+    expect(getNewTagNameIfChanged("İ/Alpha", { from: "i\u0307", to: "work" })).toBe("work/Alpha")
   })
 
   it("renames one level of a nested tag", () => {
-    expect(findChangedTagName("a/B/c", { from: "a/b", to: "a/x" })).toBe("a/x/c")
+    expect(getNewTagNameIfChanged("a/B/c", { from: "a/b", to: "a/x" })).toBe("a/x/c")
   })
 })
 
@@ -210,7 +214,6 @@ describe("renameTagInNote in the tags property", () => {
     },
   ])("renames $label", ({ before, after, occurrences }) => {
     expect(renameProjectToWork(`---\n${before}\n---\nbody\n`)).toEqual({
-      status: "renamed",
       content: `---\n${after}\n---\nbody\n`,
       occurrences,
     })
@@ -219,7 +222,6 @@ describe("renameTagInNote in the tags property", () => {
   // Not recorded from Obsidian. The server reads " work " as the tag work
   it("adds no second entry for a tag the list already has with spaces around it", () => {
     expect(renameProjectToWork('---\ntags: [" work ", project, z]\n---\nbody\n')).toEqual({
-      status: "renamed",
       content: '---\ntags:\n  - " work "\n  - z\n---\nbody\n',
       occurrences: 1,
     })
@@ -234,7 +236,7 @@ describe("renameTagInNote in the tags property", () => {
   ])("leaves $label", ({ block }) => {
     const content = `---\n${block}\n---\nbody\n`
 
-    expect(renameProjectToWork(content)).toEqual({ status: "renamed", content, occurrences: 0 })
+    expect(renameProjectToWork(content)).toEqual({ content, occurrences: 0 })
   })
 
   // Obsidian rewrites these lines, and here changed the second key, which it
@@ -245,7 +247,6 @@ describe("renameTagInNote in the tags property", () => {
         "---\nid: 007 # keep\nTags: [project] # mine\n# note\ntags: [project]\n---\nbody\n",
       ),
     ).toEqual({
-      status: "renamed",
       content: "---\nid: 007 # keep\nTags: # mine\n  - work\n# note\ntags: [project]\n---\nbody\n",
       occurrences: 1,
     })
@@ -255,7 +256,6 @@ describe("renameTagInNote in the tags property", () => {
     const content = "---\ntags: [Work, Work]\n---\n#Work\n"
 
     expect(renameInNote(content, { from: "work", to: "Work" })).toEqual({
-      status: "renamed",
       content,
       occurrences: 0,
     })
@@ -265,27 +265,28 @@ describe("renameTagInNote in the tags property", () => {
     const content = '---\ntags: [" project "]\n---\nText\n'
 
     expect(renameInNote(content, { from: "Project", to: "project" })).toEqual({
-      status: "renamed",
       content,
       occurrences: 0,
     })
   })
 
   it("refuses a value with an explicit YAML tag", () => {
-    expect(renameProjectToWork("---\ntags: !!seq [project]\n---\nbody\n")).toEqual({
-      status: "refused",
-      reason: "properties block uses the YAML tag !!seq, which rewriting the note would drop",
-    })
+    expect(() => renameProjectToWork("---\ntags: !!seq [project]\n---\nbody\n")).toThrow(
+      new UnsupportedPropertiesBlockError({
+        kind: "explicit-tag",
+        message: "properties block uses the YAML tag !!seq, which rewriting the note would drop",
+      }),
+    )
   })
 
   it("refuses a block that could only be written again whole", () => {
     const content = "---\nid: 007\ntags: &t [project]\nkeywords: *t\n---\n#project\n"
 
-    expect(renameProjectToWork(content)).toEqual({
-      status: "refused",
-      reason:
+    expect(() => renameProjectToWork(content)).toThrow(
+      new NoteRenameError(
         "its properties block could only be written again whole, which can change its other properties",
-    })
+      ),
+    )
   })
 })
 
@@ -385,7 +386,6 @@ describe("renameTagInNote in the body", () => {
     ].join("\n")
 
     expect(renameProjectToWork(before)).toEqual({
-      status: "renamed",
       content: after,
       occurrences: 28,
     })
@@ -416,7 +416,6 @@ describe("renameTagInNote in the body", () => {
     },
   ])("keeps every other character of $label", ({ before, after }) => {
     expect(renameProjectToWork(before)).toEqual({
-      status: "renamed",
       content: after,
       occurrences: 1,
     })
@@ -424,20 +423,19 @@ describe("renameTagInNote in the body", () => {
 
   it("keeps the body's line breaks when the properties change too", () => {
     expect(renameProjectToWork("---\r\ntags: project\r\n---\r\na #project\r\nend")).toEqual({
-      status: "renamed",
       content: "---\ntags: work\n---\na #work\r\nend",
       occurrences: 2,
     })
   })
 
   it("refuses a note when a tag is not at its place", () => {
-    expect(
-      renameTagInNote({
+    expect(() => {
+      return renameTagInNote({
         content: "a project #project\n",
         properties: {},
-        bodyTags: [{ name: "project", start: 2 }],
+        bodyTags: [{ name: "project", nameStart: 2 }],
         rename: { from: "project", to: "work" },
-      }),
-    ).toEqual({ status: "refused", reason: "a tag was not found at its place in the text" })
+      })
+    }).toThrow(new NoteRenameError("a tag was not found at its place in the text"))
   })
 })

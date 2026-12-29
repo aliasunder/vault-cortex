@@ -7,7 +7,7 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
 import {
-  mergePropertiesInPlace,
+  mergePropertiesKeepingOtherLines,
   mergePropertiesIntoBlock,
   rewritePropertyTexts,
 } from "../properties-block-edits.js"
@@ -829,12 +829,12 @@ describe("mergePropertiesIntoBlock", () => {
   )
 })
 
-// ── mergePropertiesInPlace ──────────────────────────────────────
+// ── mergePropertiesKeepingOtherLines ────────────────────────────
 
-describe("mergePropertiesInPlace", () => {
+describe("mergePropertiesKeepingOtherLines", () => {
   it("changes the property and keeps the lines of the others", () => {
     expect(
-      mergePropertiesInPlace({
+      mergePropertiesKeepingOtherLines({
         textBeforeBody: "---\nid: 007 # keep\ntags: [a]\n---\n",
         updates: { tags: ["b"] },
       }),
@@ -844,7 +844,7 @@ describe("mergePropertiesInPlace", () => {
   it("returns the text as it is when nothing changes", () => {
     const textBeforeBody = "---\nid: 007 # keep\ntags: [a]\n---\n"
 
-    expect(mergePropertiesInPlace({ textBeforeBody, updates: { tags: ["a"] } })).toBe(
+    expect(mergePropertiesKeepingOtherLines({ textBeforeBody, updates: { tags: ["a"] } })).toBe(
       textBeforeBody,
     )
   })
@@ -860,7 +860,7 @@ describe("mergePropertiesInPlace", () => {
     },
   ])("returns undefined when $label", ({ blockLines }) => {
     expect(
-      mergePropertiesInPlace({
+      mergePropertiesKeepingOtherLines({
         textBeforeBody: `---\n${blockLines}---\n`,
         updates: { tags: ["b"] },
       }),
@@ -869,13 +869,16 @@ describe("mergePropertiesInPlace", () => {
 
   it("returns an empty text, not undefined, when the last property is removed", () => {
     expect(
-      mergePropertiesInPlace({ textBeforeBody: "---\ntags: [a]\n---\n", updates: { tags: null } }),
+      mergePropertiesKeepingOtherLines({
+        textBeforeBody: "---\ntags: [a]\n---\n",
+        updates: { tags: null },
+      }),
     ).toBe("")
   })
 
   it("throws the refusals of a merge", () => {
     const thrown = catchThrown(() => {
-      return mergePropertiesInPlace({
+      return mergePropertiesKeepingOtherLines({
         textBeforeBody: "---\ntags: !!seq [a]\n---\n",
         updates: { tags: ["b"] },
       })
