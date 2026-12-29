@@ -831,8 +831,11 @@ describe("the page after an action", () => {
   /** Matches the message above the page, capturing its style and its text. */
   const MESSAGE_PATTERN = /<div class="(notice|error)" role="status">(.*?)<\/div>/
 
-  const renderAfter = (lastAction: LastAction): string => {
-    return renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"], lastAction })
+  const renderAfter = (
+    lastAction: LastAction,
+    memberNames: ReadonlyArray<string> = ["sam"],
+  ): string => {
+    return renderSignInsPage({ ...LIST, signIns: [], memberNames, lastAction })
   }
 
   it.each<{ label: string; signedOut: ListedSignIn[]; text: string }>([
@@ -901,7 +904,7 @@ describe("the page after an action", () => {
 
   it.each([
     { label: "an app a person approved", approvers: ["sam"] },
-    { label: "apps a person and the owner approved", approvers: [undefined, "sam"] },
+    { label: "apps a person and the owner approved", approvers: [undefined, "sam", undefined] },
   ])("opens only the part about removing a person after signing out $label", ({ approvers }) => {
     const signedOut = approvers.map((approvedBy) => createSignIn({ approvedBy }))
 
@@ -912,10 +915,19 @@ describe("the page after an action", () => {
   })
 
   it.each([
-    { label: "after signing out an app the owner approved", signedOut: [createSignIn({})] },
-    { label: "when the apps had ended before", signedOut: [] },
-  ])("opens nothing $label", ({ signedOut }) => {
-    const html = renderAfter({ kind: "signed_out", signedOut })
+    {
+      label: "after signing out an app the owner approved",
+      signedOut: [createSignIn()],
+      memberNames: ["sam"],
+    },
+    {
+      label: "after a sign-out while no one is added",
+      signedOut: [createSignIn()],
+      memberNames: [],
+    },
+    { label: "when the apps had ended before", signedOut: [], memberNames: ["sam"] },
+  ])("opens nothing $label", ({ signedOut, memberNames }) => {
+    const html = renderAfter({ kind: "signed_out", signedOut }, memberNames)
 
     expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
   })

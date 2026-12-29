@@ -208,6 +208,7 @@ const renderPageIdField = (pageId: string): string => {
 
 const renderSignIns = (signIns: ReadonlyArray<ListedSignIn>, pageId: string): string => {
   if (signIns.length === 0) return `<p>No app is signed in.</p>`
+
   const checkInHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
   return `<p class="muted">An app in use checks in about every ${checkInHours} hours. A check-in doesn't show whether anyone read your notes. The server doesn't know which device an app is on. Claude's web, desktop and phone apps on one account sign out together.</p>
 <form method="POST" action="${SIGN_INS_PAGE_PATH}">
@@ -342,8 +343,8 @@ const formatNames = (names: ReadonlyArray<string>): string => {
   return new Intl.ListFormat("en").format(names)
 }
 
-/** The ID and the line of the part renderRemoveMember makes. Other parts and messages
- *  send the owner to it. */
+/** The ID of the part renderRemoveMember makes, and the line that opens it. A link uses
+ *  the ID, and other text quotes the line. */
 const REMOVE_MEMBER_ID = "remove-member"
 const REMOVE_MEMBER_SUMMARY = "Remove a person or device"
 
@@ -442,6 +443,8 @@ const renderChangeToken = (installMethod: InstallMethod | undefined): string => 
   const steps =
     tokenStepsHtml ??
     renderSettingSteps({
+      // Docker Compose reads a `$` or a leading quote in a .env value as syntax, so the new
+      // token is only letters and digits.
       changeHtml: `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
       applyHtml,
     })
@@ -463,6 +466,7 @@ export type LastAction =
 const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   // Another copy of the page, or the app itself, may have signed it out before.
   if (signedOut.length === 0) return "Already signed out."
+
   const signInsByLabel = Map.groupBy(signedOut, (signIn) => {
     const appName = signInToAppName(signIn)
     return signIn.approvedBy ? `${appName} (approved by ${signIn.approvedBy})` : appName
@@ -630,6 +634,7 @@ const renderAddMember = ({
       bodyHtml: `<p>First set an <code>MCP_AUTH_TOKEN</code> of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. The server doesn't start with a shorter one once other people have secrets.</p>`,
     })
   }
+
   const needsOpenForm = Boolean(refusedName)
   const nameForm = renderNameForm({ pageId, refusedName })
   const { placeHtml } = installMethodToSettingSteps(installMethod)
@@ -680,7 +685,8 @@ type SignInsPageParams = AddMemberParams & {
   lastAction?: LastAction | undefined
 }
 
-/** The open page: the list, with every other job closed until the owner opens it.
+/** The open page: the list, with every other job in a part that starts closed unless the
+ *  owner's last action needs it.
  *  “Lost a device?” and “Add a person or device” are above the list, because people come
  *  for those and a long list would hide them. */
 export const renderSignInsPage = ({
@@ -696,8 +702,8 @@ export const renderSignInsPage = ({
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
   // A person's secret still works after their app is signed out, so the page opens the part
-  // about removing them. It opens nothing for an app the owner approved: that is as often a
-  // tidy-up as a lost device, and the steps for one would push the list off a phone's screen.
+  // about removing them. Signing out an app the owner approved opens no part, because the
+  // lost-device steps would push the list off a phone's screen for an owner who only tidies up.
   const signedOutMemberApp = signedOut.some(({ approvedBy }) => Boolean(approvedBy))
   const removeMember = hasMembers
     ? renderRemoveMember({ memberNames, installMethod, isOpen: signedOutMemberApp })
