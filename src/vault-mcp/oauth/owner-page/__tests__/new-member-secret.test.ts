@@ -82,4 +82,10 @@ describe("a secret for a new member", () => {
       expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
     },
   )
+
+  it("refuses a name that is listed with a capital, and gives it as listed", () => {
+    const outcome = createMemberSecret({ typedName: "sam", memberNames: ["alex", "Sam"] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: "Sam" })
+  })
 })

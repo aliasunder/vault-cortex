@@ -175,6 +175,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
       return renderSignInsPage({
         ...list,
         lastAction: { kind: "signed_out", signedOut: list.signIns },
+        memberNames: [text],
       })
     },
   },

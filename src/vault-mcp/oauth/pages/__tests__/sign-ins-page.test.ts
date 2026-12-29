@@ -158,6 +158,13 @@ const runScripts = (html: string, browserGlobals: object): void => {
 const COPY_BUTTON_PATTERN =
   /<code>([^<]*)<\/code><button type="button" class="secondary" data-copy hidden/g
 
+/** Each value to copy with the name a screen reader gives its button. */
+const readCopyButtonNames = (html: string): Array<{ value: string; name: string }> => {
+  return [...html.matchAll(/<code>([^<]*)<\/code><button[^>]* aria-label="([^"]+)"/g)].map(
+    ([, value = "", name = ""]) => ({ value, name }),
+  )
+}
+
 /** Loads a page in a browser with the given clipboard and returns its Copy buttons. */
 const loadCopyButtons = ({
   html,
@@ -310,6 +317,29 @@ describe("the list of signed-in apps", () => {
     ])
   })
 
+  // The line has no min-height. Its text is 1.425rem high and its padding adds 1.4rem,
+  // which makes 45.2 pixels.
+  it("makes the line that opens a part big enough for a phone", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [] })
+
+    const sizes = readDeclarations(html, /^(padding|font-size|line-height):/)
+    expect(sizes.filter((declaration) => declaration.startsWith("summary "))).toEqual([
+      "summary padding:.7rem 0",
+      "summary font-size:.95rem",
+      "summary line-height:1.5",
+    ])
+  })
+
+  it("explains check-ins, what the list can't show and what a sign-out does", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
+
+    const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
+    expect(notes).toEqual([
+      "An app in use checks in about every 6 hours. A check-in doesn't show whether anyone read your notes. The server doesn't know which device an app is on. Claude's web, desktop and phone apps on one account sign out together.",
+      "A signed-out app loses access at once, and comes back only when someone approves it again.",
+    ])
+  })
+
   it("says so when no app is signed in, and offers nothing to sign out", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [] })
 
@@ -338,10 +368,9 @@ describe("the list of signed-in apps", () => {
     expect(html).not.toContain("<i>")
   })
 
-  it("explains why no one can be added, in place of the form", () => {
-    const installMethods = ["cli", "compose"] as const
-
-    for (const installMethod of installMethods) {
+  it.each(["cli", "compose"] as const)(
+    "explains why no one can be added, in place of the form, on %s",
+    (installMethod) => {
       const html = renderSignInsPage({
         ...LIST,
         signIns: [],
@@ -353,8 +382,8 @@ describe("the list of signed-in apps", () => {
         "First set an MCP_AUTH_TOKEN of at least 32 characters. The server doesn't start with a shorter one once other people have secrets.",
       )
       expect(readForms(html)).toEqual([])
-    }
-  })
+    },
+  )
 
   it.each([
     { label: "says", showLocalAddressNote: true },
@@ -758,6 +787,19 @@ describe("the parts of the list page that depend on the install", () => {
     },
   )
 
+  it("say nothing about an only entry while several people are added", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["sam", "maya"],
+      installMethod: "render",
+    })
+
+    expect(readFoldWords(html, "Remove a person or device")).toBe(
+      "Added: sam and maya. Signing out their apps isn't enough, because their secret still works. Delete their name and the secret after it from MEMBER_SECRETS on your service's Environment tab on Render. Save and deploy the change. That signs out their apps.",
+    )
+  })
+
   it("links an AWS owner to the guide for changing the token", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "aws" })
 
@@ -783,6 +825,20 @@ describe("the parts of the list page that depend on the install", () => {
     const buttons = loadCopyButtons({ html, clipboard: { writeText: vi.fn() } })
     expect(buttons.map(({ hidden }) => hidden)).toEqual([false, false])
   })
+
+  it("names the button beside each of the CLI's commands, for a screen reader", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["sam"],
+      installMethod: "cli",
+    })
+
+    expect(readCopyButtonNames(html)).toEqual([
+      { value: "npx vault-cortex@latest member add ", name: "Copy the command" },
+      { value: "npx vault-cortex@latest member remove ", name: "Copy the command" },
+    ])
+  })
 })
 
 describe("the page after an action", () => {
@@ -798,6 +854,11 @@ describe("the page after an action", () => {
       label: "one app",
       signedOut: [createSignIn({ appName: "Claude" })],
       text: "Signed out Claude. If you lost a device, “Lost a device?” says what else to do.",
+    },
+    {
+      label: "an app with no name of its own by its document's host",
+      signedOut: [createSignIn({ appName: undefined })],
+      text: "Signed out app.example. If you lost a device, “Lost a device?” says what else to do.",
     },
     {
       label: "several sign-ins of one app",
@@ -860,7 +921,6 @@ describe("the page after an action", () => {
       approvers: [undefined, "sam"],
       opened: ["Lost a device?", "Remove a person or device"],
     },
-    { label: "had ended before", approvers: [], opened: [] },
   ])("opens the part about what is left to do for an app that $label", (testCase) => {
     const { approvers, opened } = testCase
     const signedOut = approvers.map((approvedBy) => createSignIn({ approvedBy }))
@@ -869,6 +929,12 @@ describe("the page after an action", () => {
 
     const openParts = readFolds(html).filter(({ isOpen }) => isOpen)
     expect(openParts.map(({ summary }) => summary)).toEqual(opened)
+  })
+
+  it("opens nothing when the apps had ended before", () => {
+    const html = renderAfter({ kind: "signed_out", signedOut: [] })
+
+    expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
   })
 
   it("links to the part about removing the person", () => {
@@ -1071,11 +1137,7 @@ describe("the page with a new secret", () => {
     })
 
     it("names each button by what it copies, for a screen reader", () => {
-      const buttonNames = [
-        ...renderFor().matchAll(/<code>([^<]*)<\/code><button[^>]* aria-label="([^"]+)"/g),
-      ].map(([, value, name]) => ({ value, name }))
-
-      expect(buttonNames).toEqual([
+      expect(readCopyButtonNames(renderFor())).toEqual([
         { value: "maya:s3cret", name: "Copy the entry" },
         { value: "https://vault.example/mcp", name: "Copy the address" },
         { value: "s3cret", name: "Copy the secret" },
