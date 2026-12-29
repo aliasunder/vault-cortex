@@ -343,6 +343,37 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
     expect(owner.stdout.trim()).toBe("1000")
   })
 
+  it("keeps every path under /app unwritable by the server's user", async () => {
+    const result = await dockerOrThrow([
+      "exec",
+      "--user",
+      "1000:1000",
+      name,
+      "find",
+      "/app",
+      "-writable",
+      "-print",
+    ])
+    expect(result).toBe("")
+  })
+
+  it("retains setuid or setgid only on s6-overlay-suexec", async () => {
+    const result = await execInContainer(name, [
+      "find",
+      "/",
+      "-xdev",
+      "-type",
+      "f",
+      "-perm",
+      "/6000",
+      "-print",
+    ])
+    expect(result.code).toBe(0)
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "/package/admin/s6-overlay-helpers-0.1.2.1/command/s6-overlay-suexec",
+    ])
+  })
+
   it("serves a note delivered by the first sync over MCP", async () => {
     expect(await readSyncedNoteOverMcp(port)).toBe(REMOTE_BOOT_NOTE)
   })
