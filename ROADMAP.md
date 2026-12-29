@@ -55,7 +55,8 @@ that vault-cortex can use as it is, on day one.
 
 ### Trusting an agent with part of the vault
 
-Controls for people who let an agent write, and want to decide how far:
+For people who let an agent write to their vault and want to limit or undo
+what it changes:
 
 - Limiting every write to the folders you list
 - Bringing back a note an agent changed or replaced
