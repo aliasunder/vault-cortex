@@ -116,12 +116,13 @@ first.
    ```
 
    The output must say `Generated MCP auth token (saved to .env)`. `init` doesn't start
-   the server. It prints how to start it and how to connect an app, but do step 4 first.
+   the server. Its output says how to start the server and connect an app, but go on
+   with step 4 instead.
 
 4. **Apply the user's answers from section 1.** The command below is the settings
-   command. Later steps use it again, with other settings in place of `"TZ=…"`. It writes
-   each `"NAME=value"` at the end of the command into `.env`, then prints the main
-   settings without the token:
+   command. Later steps use it again, with other settings in place of `"TZ=…"`. It
+   writes each `"NAME=value"` at the end of the command into `.env`, then prints the
+   main settings without the token:
 
    ```bash
    node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
@@ -358,9 +359,10 @@ command to the user. Steps 1 to 3 are named after the sections of the
    they are about to paste it, because anything they copy afterwards, such as
    `<address>`, replaces it on the clipboard.
    - After Railway or Render, the user has it already.
-   - If the install is on this computer and the user will paste the token here, offer to
-     copy it for them. Ask them to tell you when the consent page is open, then run this
-     command. It must say `Auth token copied`.
+   - If the install is on this computer, and the user will paste the token on this
+     computer too, offer to copy it for them. Ask them to tell you when they are ready
+     to paste it, for example when the consent page is open. Then run this command. It
+     must say `Auth token copied`.
 
      ```bash
      npx -y vault-cortex@latest get-auth-token --copy --dir "<install folder>"
