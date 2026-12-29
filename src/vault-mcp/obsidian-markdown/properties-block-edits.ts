@@ -48,7 +48,7 @@ const splitTextBeforeBody = (textBeforeBody: string): { blockLines: string; clos
   }
 }
 
-// ── Explicit tags ──────────────────────────────────────────────
+// ── Explicit tags ───────────────────────────────────────────────
 
 const YAML_CORE_TAG_PREFIX = "tag:yaml.org,2002:"
 
@@ -76,7 +76,7 @@ const assertNoExplicitTag = (nodeOrDocument: Node | Document): void => {
   })
 }
 
-// ── A property's own lines ─────────────────────────────────────
+// ── A property's own lines ──────────────────────────────────────
 
 /**
  * The offset just past a value's last content. A list or a mapping of several
@@ -146,7 +146,7 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
     .join("")
 }
 
-// ── Merging properties ─────────────────────────────────────────
+// ── Merging properties ──────────────────────────────────────────
 
 type Properties = Readonly<Record<string, unknown>>
 
@@ -260,7 +260,7 @@ const findPropertyChanges = (params: {
   return new Map(changedEntries)
 }
 
-// ── Editing the changed properties' lines ──────────────────────
+// ── Editing the changed properties' lines ───────────────────────
 
 /** The name a pair's key has in the parsed properties, or undefined when the key
  *  is not a single value: a list, a mapping or an alias (`*a : 1`). */
@@ -511,7 +511,7 @@ const editOnlyChangedProperties = (params: {
   return editedLines.trim() ? `${FENCE}${editedLines}${closer}` : ""
 }
 
-// ── Writing the whole block again ──────────────────────────────
+// ── Writing the whole block again ───────────────────────────────
 
 /** Matches a whole number as YAML writes it, in decimal, octal or hexadecimal. */
 const WHOLE_NUMBER = /^(?:[-+]?\d+|0o[0-7]+|0x[\da-fA-F]+)$/
@@ -571,7 +571,7 @@ const rewriteWholeBlock = (params: { blockLines: string; changes: PropertyChange
   )
 }
 
-// ── The merge ──────────────────────────────────────────────────
+// ── The merge ───────────────────────────────────────────────────
 
 type MergeParams = {
   textBeforeBody: string
@@ -629,7 +629,7 @@ export const mergePropertiesIntoBlock = (params: MergeParams): string => {
   )
 }
 
-// ── Rewriting text values ──────────────────────────────────────
+// ── Rewriting text values ───────────────────────────────────────
 
 /**
  * Whether a block text that the `yaml` library wrote still reads as
