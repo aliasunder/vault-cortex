@@ -45,16 +45,16 @@ manages the container so you don't have to.
 
 Run `npx vault-cortex@latest <command> --help` for all flags.
 
-**Tokens and secrets:** a command shows a secret to a person at a terminal. When
-it can tell that an AI agent or a script runs it, or when `init` runs with `--yes`,
-it says where the secret is saved and which command shows it. `get-auth-token` and
-`member get-secret` take `--copy`, which puts the secret on your clipboard without
-showing it.
+## Secrets and AI agents
+
+A command shows a secret to a person at a terminal. When it can tell that an AI
+agent or a script runs it, or when `init` runs with `--yes`, it names the file that
+holds the secret and the command that shows it.
 
 So an agent such as Claude Code, Codex, Cursor or Gemini CLI can run these commands
-for you without a secret ending up in your chat. Tell it not to open the `.env`,
-which holds them. Run `get-sync-token` and `init --mode remote` yourself, because
-they ask for your Obsidian password.
+for you without a secret ending up in your chat. Tell it not to open the `.env`.
+Run `get-sync-token` and `init --mode remote` yourself, because they ask for your
+Obsidian password.
 
 ## init
 
@@ -323,10 +323,7 @@ Show the server's address and the token your apps ask for (`MCP_AUTH_TOKEN`):
 npx vault-cortex@latest get-auth-token
 ```
 
-`--copy` puts the token on your clipboard without showing it. Over SSH there is
-no clipboard to copy to, so leave `--copy` out there. A Linux desktop has one
-when `xclip` or `xsel` is installed, or on Wayland `wl-copy` (from the
-`wl-clipboard` package).
+`--copy` puts the token on your clipboard without showing it.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
