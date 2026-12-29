@@ -804,7 +804,7 @@ describe("target directory tilde expansion", () => {
   })
 })
 
-describe("remote connect message https routing", () => {
+describe("the PUBLIC_URL that a remote init asks for", () => {
   it("suggests an https address when it asks for PUBLIC_URL", async () => {
     const scripted = createScriptedPrompts([
       "https://vault.example.com",

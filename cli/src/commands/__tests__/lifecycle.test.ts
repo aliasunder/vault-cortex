@@ -16,6 +16,7 @@ import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
+  allOutput,
   cliContainer,
   createRecordingDocker,
   createRecordingDockerHolding,
@@ -787,11 +788,12 @@ describe("runRestart", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `Line 4 of ${targetDir}/.env isn't in the form NAME=value, so Docker can't read the file.\n` +
+      `Line 4 of ${targetDir}/.env isn't in the form NAME=value, with no space before the =, so the server can't read it.\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
         "Fix the line, then start the server with:\n" +
         `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
+    expect(allOutput(scripted)).not.toContain("made-up-secret")
     expect(recording.calls).toEqual(["inspect:vault-cortex"])
   })
 

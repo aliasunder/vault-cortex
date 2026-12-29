@@ -189,8 +189,6 @@ Claude Desktop's "Add custom connector" dialog accepts `https` URLs only. A remo
 
 **claude.ai (web and mobile)** connects to the remote setup only — its connectors are fetched server-side and can never reach localhost. On claude.ai, add the server URL under Settings → Connectors → **Add custom connector**; the connector then works in the Claude mobile app too.
 
-> The [local guide](./deploy/local/#other-oauth-clients-cursor-and-most-mcp-clients) says to add the server as a "remote MCP server". "Remote" there names the connection type (HTTP); in the local setup the server still runs entirely on your machine.
-
 ---
 
 ## How It Works

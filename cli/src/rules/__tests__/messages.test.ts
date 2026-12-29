@@ -489,13 +489,17 @@ To change settings:
   npx vault-cortex@latest configure --dir '/srv/vault-cortex'`)
   })
 
-  it("reads an upper-case HTTPS scheme as https", () => {
+  it.each([
+    { label: "the app's steps", startStatus: "running" as const },
+    { label: "the Obsidian sign-in", startStatus: "setup" as const },
+  ])("reads an upper-case HTTPS scheme as https in $label", ({ startStatus }) => {
+    const httpsInstall = { ...remoteRunning, startStatus }
     const message = buildConnectMessage({
-      ...remoteRunning,
+      ...httpsInstall,
       publicUrl: "HTTPS://vault.example.com",
     })
 
-    expect(message.replaceAll("HTTPS://", "https://")).toBe(buildConnectMessage(remoteRunning))
+    expect(message.replaceAll("HTTPS://", "https://")).toBe(buildConnectMessage(httpsInstall))
   })
 
   it("names a second install's connector and logs after its instance", () => {

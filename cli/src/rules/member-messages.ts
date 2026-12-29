@@ -474,7 +474,7 @@ const chooseNotReadyText = (
         fixCommand: `${vaultCortexCommand("logs", targetDir)} --follow`,
       }
     case "restarting":
-      // start's own warning above ends with the restart command.
+      // start's own warning, printed above this text, already gives the restart command.
       return { reason: "the server keeps restarting", fix: "Fix the problem above" }
     case "not-started": {
       const oldServerNote =

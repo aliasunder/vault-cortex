@@ -40,6 +40,12 @@ describe("findLineDockerRefuses", () => {
     expect(findLineDockerRefuses(`TZ=UTC\n${line}\nPORT=8000\n`)).toBeUndefined()
     expect(findLineDockerRefuses(`TZ=UTC\r\n${line}\r\nPORT=8000\r\n`)).toBeUndefined()
   })
+
+  it("accepts a byte order mark before a first-line comment, as Docker does", () => {
+    const byteOrderMark = String.fromCodePoint(0xfeff)
+
+    expect(findLineDockerRefuses(`${byteOrderMark}# My settings\nPORT=8000\n`)).toBeUndefined()
+  })
 })
 
 describe("readEnvValue", () => {

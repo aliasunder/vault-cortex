@@ -216,9 +216,9 @@ export type MemberAddition =
   | { kind: "invalid"; message: string }
 
 /**
- * The listed name that a new member's name repeats, ignoring capitals. With a
- * second entry for "Sam", an owner would take the secret of "sam" for replaced
- * while it still works.
+ * The listed name that a new member's name repeats, ignoring capitals. If "Sam"
+ * could be added beside "sam", an owner might think the secret of "sam" was
+ * replaced, while that secret still works.
  */
 export const findRepeatedName = (
   listedNames: ReadonlyArray<string>,
@@ -289,15 +289,15 @@ export const toShownMemberName = (name: string): string => {
 }
 
 /**
- * An entry's name as `member remove` lists it. In an entry the server refuses, a
- * name as long as a secret may be one, with the two parts swapped, so the entry
- * is listed by its number.
+ * An entry's name as `member remove` lists it. When the server refuses an entry
+ * and its name is as long as a secret, the owner may have typed the secret first,
+ * so the entry is listed by its number and the name isn't printed.
  */
 const describeListedName = (entry: MemberSecret, index: number): string => {
   const position = index + 1
-  const maySwapParts =
-    describeEntryProblem(entry, position) && entry.name.length >= MIN_SECRET_LENGTH
-  return maySwapParts ? `entry ${position} (its name and secret may be swapped)` : entry.name
+  const entryRefused = Boolean(describeEntryProblem(entry, position))
+  const nameMayBeSecret = entryRefused && entry.name.length >= MIN_SECRET_LENGTH
+  return nameMayBeSecret ? `entry ${position} (its name and secret may be swapped)` : entry.name
 }
 
 /**

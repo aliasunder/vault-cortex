@@ -176,7 +176,8 @@ npx vault-cortex@latest member list
 
 `member add` and `member remove` restart a running server. `member add` then
 shows the address and the new secret for you to send, and `member get-secret`
-shows them again, or copies the secret with `--copy`.
+shows them again. With `--copy`, it copies the secret without showing it
+([what a Linux desktop needs](#get-auth-token)).
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
@@ -324,7 +325,7 @@ npx vault-cortex@latest get-auth-token
 ```
 
 `--copy` copies the token without showing it. A Linux desktop needs `xclip` or
-`xsel` for it, or `wl-copy` on Wayland.
+`xsel` for it, or `wl-copy` (package `wl-clipboard`) on Wayland.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

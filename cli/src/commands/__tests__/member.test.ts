@@ -1876,9 +1876,13 @@ describe("runMemberRemove", () => {
     ])
   })
 
-  it("lists a broken entry whose name could be a secret by its number", async () => {
-    // The two parts are swapped, so the secret stands where the name belongs.
-    const { targetDir } = makeInstall(localEnv(`MEMBER_SECRETS=sam:${SECRET_B},${SECRET_A}:alex`))
+  it("lists a broken entry whose name could be a secret by its number, and a valid long name as it is", async () => {
+    const longName = "Sam from the Thursday reading group"
+    // The two parts are swapped, so the secret stands where the name belongs. 32 characters is the shortest secret the server accepts.
+    const swappedEntry = `${"a".repeat(32)}:alex`
+    const { targetDir } = makeInstall(
+      localEnv(`MEMBER_SECRETS=${longName}:${SECRET_B},${swappedEntry}`),
+    )
     const { docker } = createMemberDocker({ lookups: [runningCli] })
     const scripted = createScriptedPrompts()
 
@@ -1890,7 +1894,7 @@ describe("runMemberRemove", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `No member named "alex" in ${targetDir}/.env. Members: sam, entry 2 (its name and secret may be swapped).\n` +
+      `No member named "alex" in ${targetDir}/.env. Members: ${longName}, entry 2 (its name and secret may be swapped).\n` +
         "If an earlier member remove saved this removal but the server wasn't re-created, apply it with:\n" +
         `  npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])

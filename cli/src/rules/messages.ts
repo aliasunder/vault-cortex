@@ -602,14 +602,14 @@ export const buildEnvUnquoteFailedMessage = (params: {
   )
 }
 
-/** The error when .env has a line Docker refuses. It gives the line's number, because the line can hold a secret. */
+/** The error when .env has a line that sets nothing for the server. It gives the line's number, because the line can hold a secret. */
 export const buildEnvLineRefusedMessage = (params: {
   lineNumber: number
   targetDir: string
 }): string => {
   const { lineNumber, targetDir } = params
   return (
-    `Line ${lineNumber} of ${targetDir}/.env isn't in the form NAME=value, so Docker can't read the file.\n` +
+    `Line ${lineNumber} of ${targetDir}/.env isn't in the form NAME=value, with no space before the =, so the server can't read it.\n` +
     "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
     "Fix the line, then start the server with:\n" +
     `  ${vaultCortexCommand("restart", targetDir)}`

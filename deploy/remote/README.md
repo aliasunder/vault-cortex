@@ -390,7 +390,8 @@ your password would cross the network unencrypted. Get a token as step 4 of
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
 2. **Paste your `MCP_AUTH_TOKEN`** from `.env` in the token field. If you set up
-   with the CLI, `npx vault-cortex@latest get-auth-token` shows it too.
+   with the CLI, `npx vault-cortex@latest get-auth-token` shows it too: run it
+   on the server, from the folder you ran `init` in.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -1327,8 +1328,10 @@ works. A missing or extra character is the usual cause, so copy it again:
   `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
   colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
-  if you set up with the CLI. An entry you added to `.env` by hand works after the
-  next [restart](#restart).
+  if you set up with the CLI.
+
+An entry you added to `.env` by hand works only after the container is re-created:
+see **Changed `.env`?** under [Restart](#restart).
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

@@ -98,4 +98,20 @@ describe("run", () => {
     expect(runMemberGetSecret).toHaveBeenCalledTimes(1)
     expect(runMemberGetSecret).toHaveBeenCalledWith("alex", flags, { ...deps, clipboard })
   })
+
+  it.each([
+    { label: "get-auth-token", cliArguments: ["get-auth-token"], command: runGetAuthToken },
+    { label: "get-sync-token", cliArguments: ["get-sync-token"], command: runGetSyncToken },
+    {
+      label: "member get-secret",
+      cliArguments: ["member", "get-secret", "alex"],
+      command: runMemberGetSecret,
+    },
+  ])("exits 1 when $label refuses to show the secret", async ({ cliArguments, command }) => {
+    vi.mocked(command).mockResolvedValueOnce(1)
+
+    await runCliWithStdout(cliArguments, true)
+
+    expect(process.exitCode).toBe(1)
+  })
 })

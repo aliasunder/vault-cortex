@@ -420,13 +420,14 @@ const resolveStartableManager = (
  * The start sequence every command shares, run after the caller has checked
  * that the CLI may re-create the container:
  * 1. refuses a taken host port, or one it can't check, before anything changes;
- * 2. refuses a .env with a line Docker can't read, and takes the quotes off its
- *    values in place, refusing when it cannot, before anything is removed;
- * 3. removes the install's own container (the one the caller checked, by
+ * 2. refuses a .env with a line the server can't read, before anything is removed;
+ * 3. takes the quotes off the .env's values in place, refusing when it cannot,
+ *    before anything is removed;
+ * 4. removes the install's own container (the one the caller checked, by
  *    ID), since docker run refuses a name in use;
- * 4. runs a new container from the .env on disk;
- * 5. waits for /healthz on this machine, watching the container's restarts;
- * 6. probes a remote PUBLIC_URL once, informationally, when the server answers.
+ * 5. runs a new container from the .env on disk;
+ * 6. waits for /healthz on this machine, watching the container's restarts;
+ * 7. probes a remote PUBLIC_URL once, informationally, when the server answers.
  * Returns how the start ended (StartStatus).
  * healthWaitLabel, when given, replaces the health-wait spinner's default text.
  */
@@ -448,6 +449,7 @@ const start = async (
   if (!(await checkPort({ deployment, finishCommand: "restart" }, deps))) return "not-started"
 
   // docker run would refuse the file only after the removal, and print the line.
+  // Podman takes most such lines, but the server never gets the setting.
   const refusedLineNumber = findLineDockerRefuses(envFile.read(envFilePath) ?? "")
 
   if (refusedLineNumber) {

@@ -72,19 +72,24 @@ export const parseEnvValues = (envContent: string): EnvValues => {
 }
 
 /**
- * The number of the first line that `docker run --env-file` refuses: the text
- * before its first "=", or the whole line without one, is empty or holds a
- * space or tab. Docker prints that text in its error, and in a line such as
- * "MEMBER_SECRETS: alex:<secret>" it holds the secret.
+ * Whether `docker run --env-file` refuses a line: the text before its first
+ * "=", or the whole line without one, is empty or holds a space or tab.
+ */
+const dockerRefusesLine = (line: string): boolean => {
+  const lineText = line.trimStart()
+
+  if (!lineText || lineText.startsWith("#")) return false
+  const [name] = lineText.split("=")
+  return !name || /[ \t]/.test(name)
+}
+
+/**
+ * The number of the first line that `docker run --env-file` refuses. Docker's
+ * error quotes the text before the "=", or the whole line when nothing stands
+ * before it. In "MEMBER_SECRETS: alex:<secret>" the quoted text holds the secret.
  */
 export const findLineDockerRefuses = (envContent: string): number | undefined => {
-  const lineIndex = envContent.split(/\r?\n/).findIndex((line) => {
-    const lineText = line.trimStart()
-
-    if (!lineText || lineText.startsWith("#")) return false
-    const [name] = lineText.split("=")
-    return !name || /[ \t]/.test(name)
-  })
+  const lineIndex = envContent.split(/\r?\n/).findIndex(dockerRefusesLine)
   return lineIndex === -1 ? undefined : lineIndex + 1
 }
 
