@@ -707,6 +707,14 @@ type RebuildFileContent = RebuildFileStat & { content: string }
 /** A file whose text the rebuild reads, with the reader for its kind. */
 type RebuildFileToRead = { file: RebuildFilePaths; searchRowReader: SearchRowTextReader }
 
+type RefusesLink = (path: string) => boolean
+
+/** Throws when a path is now a link to the server's own files. The rebuild can read a file a minute
+ *  after the listing judged it, so each read asks again. */
+const assertNoRefusedLink = (params: { path: string; refusesLink: RefusesLink }): void => {
+  if (params.refusesLink(params.path)) throw new Error("a link to the server's own files")
+}
+
 /** Stats a file for the rebuild, or returns null for a file that vanished after the listing (a
  *  sync race) or failed to stat. Either way, the file's own watcher event indexes it. */
 const readRebuildFileStat = async (
@@ -735,14 +743,15 @@ const readRebuildFileStat = async (
  *  with the size and modified time statted as it read. A file whose stat or read fails is skipped with
  *  a warning and gets no search row. */
 const readRebuildFileText = async (
-  fileToRead: RebuildFileToRead,
+  params: RebuildFileToRead & { refusesLink: RefusesLink },
   logger: Logger,
 ): Promise<{ fileStat: RebuildFileStat; searchRowText: FileSearchText } | null> => {
-  const { file, searchRowReader } = fileToRead
+  const { file, searchRowReader, refusesLink } = params
 
   // Decoding throws on text longer than V8's string limit, so it shares the read's try, and one
   // such file is skipped rather than failing the rebuild.
   try {
+    assertNoRefusedLink({ path: file.absolutePath, refusesLink })
     const { mtimeMs, size } = await stat(file.absolutePath)
     // A text file is read only to its search row here, and the deep-part pass reads the rest after
     // the rebuild's write, one file at a time, so the rebuild never holds 4 MiB of each large text
@@ -770,10 +779,13 @@ const readRebuildFileText = async (
 
 /** Reads a note whole for the rebuild. A note whose stat or read fails is skipped with a warning. */
 const readRebuildNote = async (
-  file: RebuildFilePaths,
+  params: { file: RebuildFilePaths; refusesLink: RefusesLink },
   logger: Logger,
 ): Promise<RebuildFileContent | null> => {
+  const { file, refusesLink } = params
+
   try {
+    assertNoRefusedLink({ path: file.absolutePath, refusesLink })
     const [content, fileStat] = await Promise.all([
       readFile(file.absolutePath, "utf8"),
       stat(file.absolutePath),
@@ -797,19 +809,13 @@ const readRebuildNote = async (
 /** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
  *  read is logged and returns null. */
 const readDeepPartFileText = async (
-  params: {
-    vaultPath: string
-    file: RebuildFileStat
-    refusesLink: (path: string) => boolean
-  },
+  params: { vaultPath: string; file: RebuildFileStat; refusesLink: RefusesLink },
   logger: Logger,
 ): Promise<string | null> => {
   const path = join(params.vaultPath, params.file.relativePath)
 
   try {
-    // The pass can reach a file a minute after the listing judged it, so a link that took the
-    // file's place meanwhile is judged here
-    if (params.refusesLink(path)) throw new Error("a link to the server's own files")
+    assertNoRefusedLink({ path, refusesLink: params.refusesLink })
     // readFileSearchText reads a text file the same way, so a watcher write and this pass give a
     // file the same parts
     return await readFileTextPrefix({ path, maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES })
@@ -854,8 +860,8 @@ export const createSearchIndex = (
   embedder?: Embedder,
   reranker?: Reranker,
   options?: {
-    /** Whether a link leads to the server's own files, so the startup listing
-     *  and the deep-part pass skip it. Left out, every link to a file is read. */
+    /** Whether a link leads to the server's own files, so the rebuild skips
+     *  it. Left out, every link to a file is read. */
     leadsToServerFolder?: (path: string) => boolean
     /** A nonempty vault-relative folder enables direct-child memory entry indexing.
      *  Undefined skips the tables; an empty string creates tables with no entry operations. */
@@ -2910,7 +2916,7 @@ export const createSearchIndex = (
     const fileTextResults = await mapWithConcurrency({
       items: filesToRead,
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (fileToRead) => readRebuildFileText(fileToRead, logger),
+      mapper: (fileToRead) => readRebuildFileText({ ...fileToRead, refusesLink }, logger),
     })
 
     // A file whose text search keeps gets a content row, and a file read here whose text it does
@@ -3336,7 +3342,7 @@ export const createSearchIndex = (
     const noteContentResults = await mapWithConcurrency({
       items: markdownFiles,
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (file) => readRebuildNote(file, logger),
+      mapper: (file) => readRebuildNote({ file, refusesLink }, logger),
     })
     const noteContents = noteContentResults.filter((note) => note !== null)
 

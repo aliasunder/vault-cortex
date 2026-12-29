@@ -5993,6 +5993,54 @@ describe("rebuildFromVault filesystem failures", () => {
     expect(warn).toHaveBeenCalledWith("symlink target refused, skipping", { path: "state.md" })
   })
 
+  it.each([
+    { fileName: "swapped.md", warning: "skipped unreadable note during rebuild" },
+    { fileName: "swapped.txt", warning: "skipped unreadable file during rebuild" },
+  ])(
+    "does not read $fileName when a link to the server's files replaced it after the listing",
+    async ({ fileName, warning }) => {
+      const vaultPath = await mkdtemp(join(tmpdir(), "rebuild-swapped-"))
+      onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+      await writeFile(join(vaultPath, "healthy.md"), "healthyamber")
+      await writeFile(join(vaultPath, fileName), "swappedquartz")
+      // The listing asks only about links, so the first question about this plain file comes
+      // from its reader, which is where a link that replaced it would be judged.
+      const search = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+        leadsToServerFolder: (path) => path === join(vaultPath, fileName),
+      })
+      const warnSpy = vi.spyOn(logger, "warn")
+      onTestFinished(() => warnSpy.mockRestore())
+
+      const rebuilt = await search.rebuildFromVault(
+        {
+          vaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: unusedPdfExtractor,
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      )
+      await Promise.all([
+        rebuilt.embedding,
+        rebuilt.bodyTags,
+        rebuilt.pdfPass,
+        rebuilt.deepPartPass,
+      ])
+
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
+        path: fileName,
+        error: "[Error]: a link to the server's own files",
+      })
+      expect((await search.hybridSearch({ query: "swappedquartz" }, logger)).results).toEqual([])
+      expect(
+        (await search.hybridSearch({ query: "healthyamber" }, logger)).results.map(
+          (entry) => entry.path,
+        ),
+      ).toEqual(["healthy.md"])
+    },
+  )
+
   const createRebuildVault = async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "rebuild-error-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
