@@ -73,9 +73,18 @@ const execFileAsync = promisify(execFile)
 const CHILD_ENTRY = fileURLToPath(
   siblingModuleUrl({ name: "pdf-extraction-child", besideModule: import.meta.url }),
 )
-// The child gets these names and the vault's path, which its link check needs. The server's tokens
-// and other settings never enter the process that parses untrusted PDFs.
-const CHILD_ENVIRONMENT_NAMES = ["PATH", "HOME", "TMPDIR", "TZ", "LANG"] as const
+// The child gets what Node and tsx need to run, and the settings its link check reads beside the
+// vault's path. The server's tokens never enter the process that parses untrusted PDFs.
+const CHILD_ENVIRONMENT_NAMES = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TZ",
+  "LANG",
+  "INDEX_DB_PATH",
+  "OBSIDIAN_SYNC",
+  "XDG_CONFIG_HOME",
+] as const
 
 const childEnvironment = (): Record<string, string> => {
   return Object.fromEntries(

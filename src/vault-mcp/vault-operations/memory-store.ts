@@ -1190,6 +1190,13 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       if (!isErrnoException(error, "ENOENT")) throw error
     }
 
+    if (leadsToServerFolder(dirPath)) {
+      logger.warn("memory templates not written: the folder leads to the server's own files", {
+        memoryDir,
+      })
+      return
+    }
+
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)
 
     // The templates would land in a second spelling of a folder the vault has,

@@ -7,26 +7,28 @@ import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { resolveDataFolder } from "./data-paths.js"
 
-/** Missing targets retain their address, with existing parents and link chains resolved. */
+/** The real address of an absolute path. A missing target keeps the address
+ *  that its links and existing parents lead to. */
 const resolveFolderPath = (path: string): string => {
-  const fullPath = resolve(path)
-
   try {
-    return realpathSync(fullPath)
+    return realpathSync(path)
   } catch (error) {
     if (!isMissingPathError(error)) throw error
   }
 
-  const parentPath = dirname(fullPath)
+  const parentPath = dirname(path)
 
-  if (parentPath === fullPath) return fullPath
+  if (parentPath === path) return path
+
+  const storedPath = join(resolveFolderPath(parentPath), basename(path))
 
   // A dangling link still names a target that must be checked.
-  const storedPath = join(resolveFolderPath(parentPath), basename(fullPath))
-
   try {
     const target = readlinkSync(storedPath)
-    return resolveFolderPath(resolve(dirname(storedPath), target))
+    // A `..` in the target climbs from where the link before it leads, so the
+    // target is passed on as written, never normalized as text.
+    const targetPath = isAbsolute(target) ? target : `${dirname(storedPath)}/${target}`
+    return resolveFolderPath(targetPath)
   } catch (error) {
     const hasNoLink = isMissingPathError(error) || isErrnoException(error, "EINVAL")
 
@@ -66,34 +68,33 @@ const isSymbolicLinkPath = (path: string): boolean => {
   }
 }
 
-/** The path and each folder above it, up to the vault root. A path outside the
+/** The path and each folder above it, below the vault root. A path outside the
  *  vault stands alone, because the links above the vault are the owner's setup. */
 const listPathsBelowVault = (params: { path: string; vaultRoot: string }): string[] => {
   const { path, vaultRoot } = params
 
   if (!isWithinFolder({ folder: vaultRoot, path })) return [path]
-  const segments = relative(vaultRoot, path).split(sep)
+  const segments = relative(vaultRoot, path).split(sep).filter(Boolean)
   return segments.map((_segment, index) => join(vaultRoot, ...segments.slice(0, index + 1)))
 }
 
-/** Whether a path opens something in one of the server's folders, or goes
- *  through a link to a folder that contains one, such as `/`. An ordinary
- *  folder may contain one: the data folder can be kept inside the vault. */
+/** Whether a path in the vault goes through a link that leads into one of the
+ *  server's folders, or to a folder that contains one, such as `/`. Only links
+ *  are judged, so a data folder kept inside the vault stays an ordinary folder. */
 export const leadsToServerFolder = (path: string): boolean => {
-  const fullPath = resolve(path)
   const vaultRoot = resolve(env.get("VAULT_PATH").default("/vault").asString())
-  const serverFolders = readServerFolders(vaultRoot)
-  const targetPath = resolveFolderPath(fullPath)
-  const opensServerFolder = serverFolders.some((folder) => {
-    return isWithinFolder({ folder, path: targetPath })
-  })
-
-  if (opensServerFolder) return true
-
-  const linkTargets = listPathsBelowVault({ path: fullPath, vaultRoot })
+  const linkTargets = listPathsBelowVault({ path: resolve(path), vaultRoot })
     .filter(isSymbolicLinkPath)
     .map(resolveFolderPath)
+
+  if (linkTargets.length === 0) return false
+  const serverFolders = readServerFolders(vaultRoot)
   return linkTargets.some((linkTarget) => {
-    return serverFolders.some((folder) => isWithinFolder({ folder: linkTarget, path: folder }))
+    return serverFolders.some((folder) => {
+      return (
+        isWithinFolder({ folder, path: linkTarget }) ||
+        isWithinFolder({ folder: linkTarget, path: folder })
+      )
+    })
   })
 }

@@ -19,6 +19,14 @@ const createFolders = async () => {
   return { root, vault, data }
 }
 
+/** Whether a new link in the vault to the target is refused. */
+const refusesLinkTo = async (params: { vault: string; target: string }): Promise<boolean> => {
+  const linkPath = join(params.vault, "linked")
+  await rm(linkPath, { force: true })
+  await symlink(params.target, linkPath)
+  return leadsToServerFolder(linkPath)
+}
+
 beforeEach(() => {
   vi.stubEnv("OBSIDIAN_SYNC", "false")
 })
@@ -35,23 +43,29 @@ describe("server folders", () => {
     { label: "/dev", folder: "/dev" },
     { label: "/run", folder: "/run" },
     { label: "/data", folder: "/data" },
-  ])("refuses $label and its children by whole path names", async ({ folder }) => {
-    await createFolders()
+  ])("refuses links to $label and into it by whole path names", async ({ folder }) => {
+    const { vault } = await createFolders()
     vi.stubEnv("INDEX_DB_PATH", "")
-    expect(leadsToServerFolder(folder)).toBe(true)
-    expect(leadsToServerFolder(join(folder, "state"))).toBe(true)
-    expect(leadsToServerFolder(`${folder}-notes`)).toBe(false)
+    expect(await refusesLinkTo({ vault, target: folder })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: join(folder, "state") })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: `${folder}-notes` })).toBe(false)
   })
 
-  it("refuses a folder that contains a server folder only when reached through a link", async () => {
-    const { root, vault, data } = await createFolders()
-    const link = join(vault, "containing")
-    await symlink(root, link)
-    await symlink("/", join(vault, "filesystem"))
-    expect(leadsToServerFolder(link)).toBe(true)
-    expect(leadsToServerFolder(root)).toBe(false)
-    expect(leadsToServerFolder(join(vault, "filesystem"))).toBe(true)
-    expect(leadsToServerFolder(data)).toBe(true)
+  it("refuses a link to a folder that contains a server folder", async () => {
+    const { root, vault } = await createFolders()
+    expect(await refusesLinkTo({ vault, target: root })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: "/" })).toBe(true)
+  })
+
+  it("keeps a data folder inside the vault an ordinary folder and refuses links to it", async () => {
+    const { vault } = await createFolders()
+    const data = join(vault, "data")
+    await mkdir(data)
+    await writeFile(join(data, "state.md"), "ordinary")
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    expect(leadsToServerFolder(data)).toBe(false)
+    expect(leadsToServerFolder(join(data, "state.md"))).toBe(false)
+    expect(await refusesLinkTo({ vault, target: data })).toBe(true)
   })
 
   it("refuses a child below a link to a containing folder", async () => {
@@ -59,89 +73,117 @@ describe("server folders", () => {
     await writeFile(join(root, "note.md"), "ordinary")
     await symlink(root, join(vault, "containing"))
     expect(leadsToServerFolder(join(vault, "containing/note.md"))).toBe(true)
-    expect(leadsToServerFolder(join(root, "note.md"))).toBe(false)
   })
 
-  it("judges links below a vault root that is itself a link", async () => {
+  it("refuses a link that sits behind an allowed folder link", async () => {
+    const { root, vault, data } = await createFolders()
+    const outside = join(root, "outside")
+    await mkdir(outside)
+    await writeFile(join(outside, "note.md"), "ordinary")
+    await symlink(data, join(outside, "inner"))
+    await symlink(outside, join(vault, "allowed"))
+    expect(leadsToServerFolder(join(vault, "allowed/note.md"))).toBe(false)
+    expect(leadsToServerFolder(join(vault, "allowed/inner"))).toBe(true)
+    expect(leadsToServerFolder(join(vault, "allowed/inner/state.md"))).toBe(true)
+  })
+
+  it("judges links below a vault root that is itself a link, and never the root", async () => {
     const { root, vault } = await createFolders()
     const vaultAlias = join(root, "vault-alias")
     await symlink(vault, vaultAlias)
     vi.stubEnv("VAULT_PATH", vaultAlias)
+    vi.stubEnv("INDEX_DB_PATH", join(vault, "data/index.db"))
     await symlink(root, join(vault, "containing"))
     await writeFile(join(vault, "note.md"), "ordinary")
     expect(leadsToServerFolder(join(vaultAlias, "containing/note.md"))).toBe(true)
     expect(leadsToServerFolder(join(vaultAlias, "note.md"))).toBe(false)
+    expect(leadsToServerFolder(vaultAlias)).toBe(false)
   })
 
   it("resolves a chain of links into the data folder", async () => {
     const { root, vault, data } = await createFolders()
     await writeFile(join(data, "state.md"), "private state")
     await symlink(join(data, "state.md"), join(root, "middle"))
-    await symlink(join(root, "middle"), join(vault, "linked.md"))
-    expect(leadsToServerFolder(join(vault, "linked.md"))).toBe(true)
+    expect(await refusesLinkTo({ vault, target: join(root, "middle") })).toBe(true)
   })
 
   it("judges an unresolved link by the address it holds", async () => {
     const { vault, data } = await createFolders()
-    await symlink(join(data, "missing.md"), join(vault, "linked.md"))
-    expect(leadsToServerFolder(join(vault, "linked.md"))).toBe(true)
-    expect(leadsToServerFolder("/proc/self/fd/missing")).toBe(true)
+    expect(await refusesLinkTo({ vault, target: join(data, "missing.md") })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: "/proc/self/fd/missing" })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: "missing.md" })).toBe(false)
+  })
+
+  it("follows .. in an unresolved link from the folder the link before it leads to", async () => {
+    const { vault, data } = await createFolders()
+    const inner = join(data, "inner")
+    await mkdir(inner)
+    await symlink(inner, join(vault, "step"))
+    // Read as text, step/../missing.md would be a missing note in the vault.
+    expect(await refusesLinkTo({ vault, target: "step/../missing.md" })).toBe(true)
   })
 
   it("compares a data folder behind a link by its real path", async () => {
-    const { root, data } = await createFolders()
+    const { root, vault, data } = await createFolders()
     await symlink(data, join(root, "data-alias"))
     vi.stubEnv("INDEX_DB_PATH", join(root, "data-alias", "index.db"))
-    expect(leadsToServerFolder(join(data, "state.md"))).toBe(true)
+    expect(await refusesLinkTo({ vault, target: join(data, "state.md") })).toBe(true)
   })
 
   it("compares a data folder that does not exist yet by its resolved path", async () => {
-    const { root } = await createFolders()
-    vi.stubEnv("INDEX_DB_PATH", join(root, "future", "data", "index.db"))
-    expect(leadsToServerFolder(join(root, "future", "data", "state.md"))).toBe(true)
-  })
-
-  it("excludes a server folder that contains the real vault path", async () => {
     const { root, vault } = await createFolders()
-    await symlink(vault, join(root, "vault-alias"))
-    vi.stubEnv("VAULT_PATH", join(root, "vault-alias"))
-    vi.stubEnv("INDEX_DB_PATH", join(root, "index.db"))
-    expect(leadsToServerFolder(join(root, "other"))).toBe(false)
-    vi.stubEnv("INDEX_DB_PATH", "/index.db")
-    expect(leadsToServerFolder(join(root, "other"))).toBe(false)
+    vi.stubEnv("INDEX_DB_PATH", join(root, "future", "data", "index.db"))
+    const target = join(root, "future", "data", "state.md")
+    expect(await refusesLinkTo({ vault, target })).toBe(true)
   })
 
-  it("refuses the configured Sync folder only while Sync is enabled", async () => {
-    const { root } = await createFolders()
+  it("leaves out a server folder that contains the real vault path", async () => {
+    const { root, vault } = await createFolders()
+    const vaultAlias = join(root, "vault-alias")
+    await symlink(vault, vaultAlias)
+    vi.stubEnv("VAULT_PATH", vaultAlias)
+    vi.stubEnv("INDEX_DB_PATH", join(root, "index.db"))
+    expect(await refusesLinkTo({ vault: vaultAlias, target: join(root, "other") })).toBe(false)
+    vi.stubEnv("INDEX_DB_PATH", "/index.db")
+    expect(await refusesLinkTo({ vault: vaultAlias, target: join(root, "other") })).toBe(false)
+  })
+
+  it("refuses links to the configured Sync folder only while Sync is enabled", async () => {
+    const { root, vault } = await createFolders()
     const config = join(root, "config")
     vi.stubEnv("XDG_CONFIG_HOME", config)
-    expect(leadsToServerFolder(config)).toBe(false)
+    expect(await refusesLinkTo({ vault, target: config })).toBe(false)
     vi.stubEnv("OBSIDIAN_SYNC", "true")
-    expect(leadsToServerFolder(config)).toBe(true)
+    expect(await refusesLinkTo({ vault, target: config })).toBe(true)
   })
 
   it("uses the home config folder for Sync when XDG_CONFIG_HOME is unset", async () => {
-    const { root } = await createFolders()
+    const { root, vault } = await createFolders()
     vi.stubEnv("HOME", root)
     vi.stubEnv("XDG_CONFIG_HOME", undefined)
     vi.stubEnv("OBSIDIAN_SYNC", "true")
-    expect(leadsToServerFolder(join(root, ".config", "token"))).toBe(true)
+    const target = join(root, ".config", "token")
+    expect(await refusesLinkTo({ vault, target })).toBe(true)
   })
 
   it("allows links to ordinary files and folders inside and outside the vault", async () => {
     const { root, vault } = await createFolders()
-    expect(leadsToServerFolder(join(root, "notes"))).toBe(false)
-    expect(leadsToServerFolder(join(vault, "note.md"))).toBe(false)
-    expect(leadsToServerFolder("/app/dist/server.js")).toBe(false)
-    expect(leadsToServerFolder("/etc")).toBe(false)
+    await writeFile(join(vault, "note.md"), "ordinary")
+    expect(await refusesLinkTo({ vault, target: join(vault, "note.md") })).toBe(false)
+    expect(await refusesLinkTo({ vault, target: join(root, "notes") })).toBe(false)
+    expect(await refusesLinkTo({ vault, target: "/app/dist/server.js" })).toBe(false)
+    expect(await refusesLinkTo({ vault, target: "/etc" })).toBe(false)
   })
 
-  it("refuses when a target's real path cannot be checked", async () => {
-    const { vault } = await createFolders()
+  it("throws when a link's target cannot be checked", async () => {
+    const { root, vault } = await createFolders()
+    const linkPath = join(vault, "linked.md")
+    await symlink(join(root, "notes"), linkPath)
     const permissionError = Object.assign(new Error("permission denied"), { code: "EACCES" })
     vi.mocked(realpathSync).mockImplementationOnce(() => {
       throw permissionError
     })
-    expect(() => leadsToServerFolder(join(vault, "linked.md"))).toThrow(permissionError)
+    expect(() => leadsToServerFolder(linkPath)).toThrow(permissionError)
+    expect(realpathSync).toHaveBeenCalledExactlyOnceWith(linkPath)
   })
 })

@@ -497,9 +497,10 @@ describe("watching links to server folders", () => {
   const createGuardedVault = async () => {
     const root = await mkdtemp(join(tmpdir(), "watch-server-folders-"))
     const vaultPath = join(root, "vault")
-    const data = join(vaultPath, "data")
+    const data = join(root, "data")
     const outside = join(root, "outside")
-    await mkdir(data, { recursive: true })
+    await mkdir(vaultPath)
+    await mkdir(data)
     await mkdir(outside)
     vi.stubEnv("VAULT_PATH", vaultPath)
     vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))

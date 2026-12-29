@@ -84,8 +84,8 @@ type FileWatcherOptions = Readonly<{
 
 type WatchVaultParams = Readonly<{
   vaultPath: string
-  /** Whether a link leads to the server's own files, so it is never followed.
-   *  Left out, every link is followed. */
+  /** Whether a path goes through a link to the server's own files, so it is
+   *  never followed. Left out, every link is followed. */
   leadsToServerFolder?: (path: string) => boolean
   search: SearchIndex
   /** Finds each note's body tags off the main thread, for the rebuild and for
@@ -836,7 +836,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       logger.debug("rescan skipped, watcher closed", { path: relative(vaultPath, dirPath) })
       return
     }
-    if (refusesServerPath(dirPath)) return
+    if (refusesServerPath(dirPath)) {
+      logger.debug("rescan skipped, link to a server folder", {
+        path: relative(vaultPath, dirPath),
+      })
+      return
+    }
 
     // The listing does not enter symlinked directories; the loop below rescans
     // those.

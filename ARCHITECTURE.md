@@ -79,7 +79,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
-- **No token reaches the child that parses PDFs and images.** The PDF child receives the vault path and a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs and libvips parse untrusted input; the server itself decodes no image and renders no PDF page ([Files](#files)).
+- **No token reaches the child that parses PDFs and images.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs and libvips parse untrusted input; the server itself decodes no image and renders no PDF page ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
 - **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
 - **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
@@ -1683,21 +1683,11 @@ Docker hardening, and durability seatbelts above.
   filesystems open one entry under several spellings, so every data-layer
   function that opens a caller's path also judges the entry the path opens,
   before its first read or write (inside the write lock for writes).
-  - The walk refuses links to the server's own folders and reads each existing
-    segment's device and inode with `lstat`, so a symlink is judged as the link.
-    A name the parent folder lists exactly is the stored name; otherwise the
-    listed names are compared by identity, case-fold-equal ones first, until a
-    visible name matches.
-  - A hidden match counts only when no visible name carries the identity,
-    because a save links a dot-prefixed temp file to its target
-    (`atomicWriteFileExclusive`).
-  - A segment that does not exist yet, sits under a file or is longer than
-    the filesystem allows keeps its requested spelling, and so does every
-    segment after it; the operation then creates it or refuses it with its
-    own error.
-  - An existing spelling that no listed name carries is refused with an
-    `ENOENT`-form message: the entry moved during the walk, or the mount
-    reports inode 0, which matches nothing. A failed listing propagates.
+  - A link to one of the server's own folders is refused. The hidden-name and
+    protected-folder checks compare `lstat` identities, so they judge any
+    other link as the link itself.
+  - A segment that does not exist yet keeps its requested spelling, and the
+    operation creates it or refuses it with its own error.
   - It costs one folder listing per existing segment; the identity scan
     runs only for a spelling the folder does not list.
   - The file tools also refuse a stored name that is a note.

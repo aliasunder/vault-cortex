@@ -3718,6 +3718,43 @@ describe("bootstrapMemoryDir", () => {
     },
   )
 
+  it.each([
+    {
+      label: "the memory folder links to a missing folder in the data folder",
+      memoryDir: "About Me",
+      linkName: "About Me",
+      targetName: "data/missing",
+    },
+    {
+      label: "a folder above it links to the data folder",
+      memoryDir: "Notes/About Me",
+      linkName: "Notes",
+      targetName: "data",
+    },
+  ])("writes no templates when $label", async ({ memoryDir, linkName, targetName }) => {
+    const root = await mkdtemp(join(tmpdir(), "bootstrap-link-"))
+    onTestFinished(() => rm(root, { recursive: true }))
+    const linkedVault = join(root, "vault")
+    await mkdir(linkedVault)
+    await mkdir(join(root, "data"))
+    vi.stubEnv("VAULT_PATH", linkedVault)
+    vi.stubEnv("INDEX_DB_PATH", join(root, "data/index.db"))
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+      warn.mockRestore()
+    })
+    await symlink(join(root, targetName), join(linkedVault, linkName))
+
+    await createMemoryStore({ memoryDir }).bootstrapMemoryDir({ vaultPath: linkedVault }, logger)
+
+    expect(await readdir(join(root, "data"))).toEqual([])
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "memory templates not written: the folder leads to the server's own files",
+      { memoryDir },
+    )
+  })
+
   it("is a no-op when memory directory already exists", async () => {
     const contentBefore = await readFile(join(vault, "About Me/Principles.md"), "utf8")
     await bootstrapMemoryDir({ vaultPath: vault }, logger)
