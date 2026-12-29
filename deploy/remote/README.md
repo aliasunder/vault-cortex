@@ -1096,8 +1096,8 @@ entries, so with a slow model it can take longer than your MCP client waits.
 
 To see which apps are signed in to your server, open
 `<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last checked
-in (an app in use does so about every 6 hours).
+The page shows who approved each app, when it signed in and when it last renewed
+its sign-in (an app in use does so about every 6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,

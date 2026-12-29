@@ -14,6 +14,7 @@ import {
 import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
+import { isAllowedMemberName } from "../owner-page/new-member-secret.js"
 import type { MemberNameRefusal } from "../owner-page/new-member-secret.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
@@ -24,13 +25,16 @@ export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
 const TITLE = "Signed-in apps"
 
 /** The text fields, the buttons and the lines that open a fold are at least 44px high,
- *  so a finger hits them. */
+ *  so a finger hits them.
+ *  "Sign out selected" gets its colour once an app is ticked, because until then there is
+ *  nothing to press it for. A browser without :has() always shows the colour. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:1rem}
   .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%;overflow-wrap:anywhere}
-  h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
+  h1{font-size:1.25rem;margin-bottom:.75rem;color:#fafafa}
+  h2{font-size:1rem;margin:1.75rem 0 .75rem;color:#fafafa}
   p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
   p{margin-bottom:1rem}
   .muted{color:#a1a1aa;font-size:.875rem}
@@ -53,6 +57,7 @@ const STYLE = `
   .primary:hover{background:#4f46e5}
   .secondary,.reveal{flex:0 0 auto;min-height:44px;padding:0 .9rem;background:#27272a;border:1px solid #3f3f4a;color:#e4e4e7;font-size:.875rem}
   .secondary:hover,.reveal:hover{background:#2e2e38}
+  .sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}
   .sent button{opacity:.6;cursor:default}
   .apps{list-style:none}
   .app{display:flex;gap:.85rem;padding:.8rem 0;border-top:1px solid #2e2e38;cursor:pointer}
@@ -66,12 +71,19 @@ const STYLE = `
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fecaca}
   .copy{display:flex;gap:.5rem;align-items:flex-start;margin-top:.5rem}
   .copy code{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;user-select:all;-webkit-user-select:all}
+  .copy code[data-then]::after{content:attr(data-then);color:#a1a1aa;font-style:italic}
   [hidden]{display:none}
   details{border-top:1px solid #2e2e38}
-  details+p{border-top:1px solid #2e2e38;padding-top:1rem}
   summary{cursor:pointer;padding:.7rem 0;color:#a5b4fc;font-size:.95rem;line-height:1.5}
   details .copy+.hint{margin-bottom:1rem}
   details form{margin-bottom:1.25rem}
+  .folds{border-bottom:1px solid #2e2e38}
+  .button-fold{border-top:none;margin-bottom:1rem}
+  .button-fold>summary{display:block;min-height:44px;padding:.6rem 1rem;text-align:center;list-style:none;font-weight:500;background:#27272a;border:1px solid #52525b;border-radius:6px;color:#fafafa}
+  .button-fold>summary::-webkit-details-marker{display:none}
+  .button-fold>summary::before{content:"+ "}
+  .button-fold[open]>summary::before{content:"− "}
+  .button-fold[open]>summary{margin-bottom:1rem}
 `
 
 /** Every page gets FORGET_FORM_SCRIPT, because a reload that sent the last form again
@@ -156,18 +168,14 @@ const signInToAppName = ({ appId, appName }: ListedSignIn): string => {
   return appNameToDisplayName(appName ?? "") || appIdToDisplayName(appId)
 }
 
-/** A time the browser rewrites in the visitor's own time zone (LOCAL_TIMES_SCRIPT).
- *  Without scripts it stays in the server's. */
-const renderTime = (time: DateTime, show: "day" | "minute"): string => {
-  const serverText =
-    show === "day"
-      ? time.toLocaleString(DateTime.DATE_MED, { locale: "en" })
-      : `${time.toLocaleString(DateTime.DATETIME_MED, { locale: "en" })} ${time.offsetNameShort}`
-  return `<time datetime="${time.toUTC().toISO()}" data-show="${show}">${escapeHtml(serverText)}</time>`
+/** A day in the server's time zone, which a script on the page changes to the visitor's. */
+const renderDay = (time: DateTime): string => {
+  const serverText = time.toLocaleString(DateTime.DATE_MED, { locale: "en" })
+  return `<time datetime="${time.toUTC().toISO()}">${escapeHtml(serverText)}</time>`
 }
 
 const signInDateToText = ({ event, unixSeconds }: SignInDate): string => {
-  const day = renderTime(DateTime.fromSeconds(unixSeconds), "day")
+  const day = renderDay(DateTime.fromSeconds(unixSeconds))
 
   switch (event) {
     case "signed_in":
@@ -177,16 +185,14 @@ const signInDateToText = ({ event, unixSeconds }: SignInDate): string => {
   }
 }
 
-/** One app's row. A check-in is the page's word for a renewal of the sign-in, which an
- *  app in use makes when its access token runs out. */
+/** One app's row. An app in use renews its sign-in whenever its access token runs out.
+ *  The row calls that "renewed", because a word like "active" makes an owner think that
+ *  someone read their notes. */
 const renderSignInRow = (signIn: ListedSignIn): string => {
-  const detailsHtml = [
-    `Last check-in ${renderTime(signIn.lastRenewedAt, "minute")}`,
-    signIn.date ? signInDateToText(signIn.date) : "",
-    signIn.approvedBy
-      ? `Approved by ${escapeHtml(signIn.approvedBy)}`
-      : "Approved with your MCP token",
-  ].filter(Boolean)
+  const renewedDay = renderDay(signIn.lastRenewedAt)
+  const datesHtml = signIn.date
+    ? `${signInDateToText(signIn.date)}, renewed ${renewedDay}`
+    : `Renewed ${renewedDay}`
   const signInCountHtml =
     signIn.signInCount > 1
       ? `<span class="app-detail">${signIn.signInCount} sign-ins, signed out together</span>`
@@ -195,7 +201,7 @@ const renderSignInRow = (signIn: ListedSignIn): string => {
       <input type="checkbox" name="sign_in_id" value="${escapeHtml(signIn.id)}">
       <span class="app-text">
         <span class="app-name">${escapeHtml(signInToAppName(signIn))}</span>
-        ${detailsHtml.map((detailHtml) => `<span class="app-detail">${detailHtml}</span>`).join("\n        ")}
+        <span class="app-detail">${datesHtml}</span>
         ${signInCountHtml}
       </span>
     </label></li>`
@@ -206,36 +212,21 @@ const renderPageIdField = (pageId: string): string => {
   return `<input type="hidden" name="page_id" value="${escapeHtml(pageId)}">`
 }
 
-const renderSignIns = (signIns: ReadonlyArray<ListedSignIn>, pageId: string): string => {
-  if (signIns.length === 0) return `<p>No app is signed in.</p>`
-
-  const checkInHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
-  return `<p class="muted">An app in use checks in about every ${checkInHours} hours. A check-in doesn't show whether anyone read your notes. The server doesn't know which device an app is on. Claude's web, desktop and phone apps on one account sign out together.</p>
-<form method="POST" action="${SIGN_INS_PAGE_PATH}">
-  ${renderPageIdField(pageId)}
-  <ul class="apps">
-    ${signIns.map(renderSignInRow).join("\n    ")}
-  </ul>
-  <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
-</form>
-<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again.</p>`
-}
-
 /** A part of the page that stays closed until the visitor opens it, or that the server
  *  sends open. It needs no script. */
 const renderFold = ({
-  id,
+  className,
   summary,
   bodyHtml,
   isOpen = false,
 }: {
-  /** For a link to this part. */
-  id?: string
+  /** "button-fold" makes the line look like a button, for a job people come to do. */
+  className?: "button-fold"
   summary: string
   bodyHtml: string
   isOpen?: boolean
 }): string => {
-  return `<details${id ? ` id="${id}"` : ""}${isOpen ? " open" : ""}>
+  return `<details${className ? ` class="${className}"` : ""}${isOpen ? " open" : ""}>
 <summary>${summary}</summary>
 ${bodyHtml}
 </details>`
@@ -256,8 +247,19 @@ const COPY_SCRIPT = `
 
 /** A value to copy. Tapping it selects all of it, and COPY_SCRIPT shows the button
  *  where the browser lets a page copy. */
-const renderCopyField = ({ value, label }: { value: string; label: string }): string => {
-  return `<div class="copy"><code>${escapeHtml(value)}</code><button type="button" class="secondary" data-copy hidden aria-label="Copy ${escapeHtml(label)}">Copy</button></div>`
+const renderCopyField = ({
+  value,
+  label,
+  typedNext,
+}: {
+  value: string
+  label: string
+  /** A word for what the owner types after pasting. The style shows it, so neither Copy nor
+   *  a selection takes it along. */
+  typedNext?: string | undefined
+}): string => {
+  const typedNextAttribute = typedNext ? ` data-then="${escapeHtml(typedNext)}"` : ""
+  return `<div class="copy"><code${typedNextAttribute}>${escapeHtml(value)}</code><button type="button" class="secondary" data-copy hidden aria-label="Copy ${escapeHtml(label)}">Copy</button></div>`
 }
 
 /** How the owner changes a setting on their install. */
@@ -343,35 +345,57 @@ const formatNames = (names: ReadonlyArray<string>): string => {
   return new Intl.ListFormat("en").format(names)
 }
 
-/** The ID of the part renderRemoveMember makes, and the line that opens it. A link uses
- *  the ID, and other text quotes the line. */
-const REMOVE_MEMBER_ID = "remove-member"
-const REMOVE_MEMBER_SUMMARY = "Remove a person or device"
+/** The line that opens the steps for removing a person. Other text quotes it. */
+const toRemoveSummary = (memberName: string): string => `How to remove ${memberName}`
+
+/** The ID of a person's group on the list, for a link. It counts the names, because a name
+ *  can hold a space. */
+const toMemberId = (memberName: string, memberNames: ReadonlyArray<string>): string => {
+  return `person-${memberNames.indexOf(memberName) + 1}`
+}
+
+/** The ID of the help for when something is wrong. */
+const HELP_ID = "help"
 
 /** What to do about a lost device. The first step is the one this page can do. */
-const renderLostDeviceHelp = (hasMembers: boolean): string => {
+const renderLostDeviceHelp = ({
+  hasMembers,
+  isOpen,
+}: {
+  hasMembers: boolean
+  isOpen: boolean
+}): string => {
   const memberStep = hasMembers
     ? `
-  <li>If its apps were approved by a name, remove that name too, as “${REMOVE_MEMBER_SUMMARY}” below says. Then add it again with a new secret.</li>`
+  <li>If its apps are listed under a person's or a device's name, remove that name too, above. Then add it again with a new secret.</li>`
     : ""
   return renderFold({
     summary: "Lost a device?",
+    isOpen,
     bodyHtml: `<ol class="short">
-  <li>Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it.</li>
+  <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too. “Change your MCP token” below says how.</li>${memberStep}
+  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how.</li>${memberStep}
 </ol>`,
   })
 }
 
-const renderUnknownAppHelp = (hasMembers: boolean): string => {
+const renderUnknownAppHelp = ({
+  hasMembers,
+  isOpen,
+}: {
+  hasMembers: boolean
+  isOpen: boolean
+}): string => {
+  const tokenAdvice = "someone else may have your MCP token. Change the token, below."
   const advice = hasMembers
-    ? "If its line names a person, ask them. If nobody knows it, someone else may have what it was approved with. Change your MCP token or remove that person, below."
-    : "If you never approved it, someone else may have your MCP token. Change the token, below."
-  return renderFold({
-    summary: "Don't know an app?",
-    bodyHtml: `<p>Sign it out. ${advice}</p>`,
-  })
+    ? `<p>Sign it out. Then:</p>
+<ul class="plain">
+  <li>If it was approved with your MCP token, ${tokenAdvice}</li>
+  <li>If it was approved by a person, ask them. If they don't know it either, remove them, above.</li>
+</ul>`
+    : `<p>Sign it out. If you never approved it, ${tokenAdvice}</p>`
+  return renderFold({ summary: "Don't know an app?", isOpen, bodyHtml: advice })
 }
 
 /** The steps for changing a setting where the install keeps it. */
@@ -388,40 +412,50 @@ const renderSettingSteps = ({
 </ol>`
 }
 
-/** A CLI command about one person. It ends before the name, which the owner types after
- *  pasting it, so it ends with a space too. With an example name in it, a pasted command
- *  would add or remove someone the owner didn't mean. */
+/** A CLI command about one person. */
 const renderMemberCommand = ({
   command,
+  memberName,
   outcome,
 }: {
   command: "add" | "remove"
+  /** Left out where the owner types the name after pasting the command, which then ends
+   *  with a space. With an example name in it, a pasted command would add or remove
+   *  someone the owner didn't mean. */
+  memberName?: string | undefined
   /** What the command does, in a sentence. */
   outcome: string
 }): string => {
-  return `<p>On the computer that runs the server, in the folder where you ran <code>init</code> (the one that holds the <code>vault-cortex</code> folder), run this with the name at the end:</p>
-${renderCopyField({ value: `npx vault-cortex@latest member ${command} `, label: "the command" })}
-<p class="hint">${outcome} Put a name with a space in quotes. ${CLI_DIR_NOTE}</p>`
+  const commandStart = `npx vault-cortex@latest member ${command} `
+  const quotedName = memberName?.includes(" ") ? `"${memberName}"` : memberName
+  return `<p>On the computer that runs the server, in the folder where you ran <code>init</code> (the one that holds the <code>vault-cortex</code> folder), run this${memberName ? "" : " with the name at the end"}:</p>
+${renderCopyField({ value: `${commandStart}${quotedName ?? ""}`, label: "the command", typedNext: memberName ? undefined : "name" })}
+<p class="hint">${outcome} ${memberName ? "" : "Put a name with a space in quotes. "}${CLI_DIR_NOTE}</p>`
 }
 
+/** How to remove one person, for the end of the list of their apps. */
 const renderRemoveMember = ({
+  memberName,
   memberNames,
   installMethod,
   isOpen,
 }: {
-  /** The names MEMBER_SECRETS had when the server started, at least one. */
+  memberName: string
+  /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
   isOpen: boolean
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
-  const deleteEntry = `Delete their name and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`
+  const deleteEntry = `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`
   const otherEntriesNote =
     memberNames.length > 1 ? listNoteHtml : "If it is the only entry, delete the whole setting."
   const steps =
     installMethod === "cli"
       ? renderMemberCommand({
           command: "remove",
+          // A name typed into .env by hand can hold characters a terminal reads its own way.
+          memberName: isAllowedMemberName(memberName) ? memberName : undefined,
           outcome: "It deletes the entry, restarts the server and signs out their apps.",
         })
       : `${renderSettingSteps({
@@ -430,12 +464,77 @@ const renderRemoveMember = ({
         })}
 <p>That signs out their apps.</p>`
   return renderFold({
-    id: REMOVE_MEMBER_ID,
-    summary: REMOVE_MEMBER_SUMMARY,
+    summary: escapeHtml(toRemoveSummary(memberName)),
     isOpen,
-    bodyHtml: `<p>Added: ${escapeHtml(formatNames(memberNames))}. Signing out their apps isn't enough, because their secret still works.</p>
+    bodyHtml: `<p>Signing out their apps isn't enough, because their secret still works.</p>
 ${steps}`,
   })
+}
+
+/** The people whose secrets approved these apps, each once. */
+const listApprovers = (signIns: ReadonlyArray<ListedSignIn>): string[] => {
+  const approverNames = signIns
+    .map(({ approvedBy }) => approvedBy)
+    .filter((approvedBy) => approvedBy !== undefined)
+  return [...new Set(approverNames)]
+}
+
+const renderAppRows = (signIns: ReadonlyArray<ListedSignIn>): string => {
+  return `<ul class="apps">
+    ${signIns.map(renderSignInRow).join("\n    ")}
+  </ul>`
+}
+
+/** The list, in groups by who approved the apps. An added person has a group without an
+ *  app too, because their secret gives access. While nobody is added, there is one list
+ *  with no heading. */
+const renderSignIns = ({
+  signIns,
+  pageId,
+  memberNames,
+  installMethod,
+  openMemberNames,
+}: {
+  signIns: ReadonlyArray<ListedSignIn>
+  pageId: string
+  memberNames: ReadonlyArray<string>
+  installMethod: InstallMethod | undefined
+  /** Whose steps for removing them are open. */
+  openMemberNames: ReadonlyArray<string>
+}): string => {
+  const signInsByApprover = Map.groupBy(signIns, ({ approvedBy }) => approvedBy)
+  // An approver who isn't in memberNames shouldn't happen. If it does, the app must still show.
+  const groupNames = [...new Set([...memberNames, ...listApprovers(signIns)])]
+  const ownSignIns = signInsByApprover.get(undefined) ?? []
+  const ownHeading = groupNames.length > 0 ? "<h2>Approved with your MCP token</h2>\n" : ""
+  const ownGroup = ownSignIns.length > 0 ? `${ownHeading}${renderAppRows(ownSignIns)}` : ""
+  const memberGroups = groupNames.map((memberName) => {
+    const memberSignIns = signInsByApprover.get(memberName) ?? []
+    return [
+      `<h2 id="${toMemberId(memberName, memberNames)}">Approved by ${escapeHtml(memberName)}</h2>`,
+      memberSignIns.length > 0
+        ? renderAppRows(memberSignIns)
+        : `<p class="muted">No app signed in.</p>`,
+      renderRemoveMember({
+        memberName,
+        memberNames,
+        installMethod,
+        isOpen: openMemberNames.includes(memberName),
+      }),
+    ].join("\n")
+  })
+  const groupsHtml = [ownGroup, ...memberGroups].filter(Boolean).join("\n")
+
+  if (signIns.length === 0) return `<p>No app is signed in.</p>\n${groupsHtml}`
+
+  const renewalHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
+  return `<form method="POST" action="${SIGN_INS_PAGE_PATH}" class="sign-out">
+  ${renderPageIdField(pageId)}
+  ${groupsHtml}
+  <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
+</form>
+<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.</p>
+<p class="muted">An app in use renews its sign-in about every ${renewalHours} hours. That doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.</p>`
 }
 
 const renderChangeToken = (installMethod: InstallMethod | undefined): string => {
@@ -450,7 +549,7 @@ const renderChangeToken = (installMethod: InstallMethod | undefined): string => 
     })
   return renderFold({
     summary: "Change your MCP token",
-    bodyHtml: `<p>This signs everyone out, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Those aren't listed here.</p>
+    bodyHtml: `<p>This signs out every app, other people's too, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.</p>
 ${steps}`,
   })
 }
@@ -463,7 +562,10 @@ export type LastAction =
   /** They came back from the page with a new secret, whose entry still has to be added. */
   | { kind: "secret_shown"; name: string }
 
-const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
+const signedOutToHtml = (
+  signedOut: ReadonlyArray<ListedSignIn>,
+  memberNames: ReadonlyArray<string>,
+): string => {
   // Another copy of the page, or the app itself, may have signed it out before.
   if (signedOut.length === 0) return "Already signed out."
 
@@ -475,28 +577,31 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
     const endedCount = signInsOfLabel.reduce((sum, { signInCount }) => sum + signInCount, 0)
     return endedCount > 1 ? `${endedCount} sign-ins of ${label}` : label
   })
-  const approverNames = signedOut
-    .map(({ approvedBy }) => approvedBy)
-    .filter((approvedBy) => approvedBy !== undefined)
-  const uniqueApproverNames = [...new Set(approverNames)]
+  const approverNames = listApprovers(signedOut)
+  const removeLinks = approverNames.map((approverName) => {
+    return `<a href="#${toMemberId(approverName, memberNames)}">${escapeHtml(`remove ${approverName}`)}</a>`
+  })
   const stillApprove =
-    uniqueApproverNames.length > 0
-      ? `${escapeHtml(formatNames(uniqueApproverNames))} can still approve apps, until you <a href="#${REMOVE_MEMBER_ID}">remove them</a>.`
+    approverNames.length > 0
+      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you ${formatNames(removeLinks)}.`
       : ""
   return [
     `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
     stillApprove,
-    "If you lost a device, “Lost a device?” says what else to do.",
+    `If you lost a device or didn't know an app, <a href="#${HELP_ID}">see what else to do</a>.`,
   ]
     .filter(Boolean)
     .join(" ")
 }
 
 /** The message above the page. A refused name has its message beside the field. */
-const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | undefined => {
+const lastActionToMessage = (
+  lastAction: LastAction | undefined,
+  memberNames: ReadonlyArray<string>,
+): PageMessage | undefined => {
   switch (lastAction?.kind) {
     case "signed_out":
-      return { tone: "notice", html: signedOutToHtml(lastAction.signedOut) }
+      return { tone: "notice", html: signedOutToHtml(lastAction.signedOut, memberNames) }
     case "nothing_ticked":
       return { tone: "error", html: "Tick the apps to sign out first." }
     case "secret_shown":
@@ -555,7 +660,7 @@ export const renderNewSecretPage = ({
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
   </li>
   <li>${applyHtml}</li>
-  <li>Send the person this address and this secret, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app shows in the list as “Approved by ${safeName}”.
+  <li>Send the person this address and this secret, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
     <span class="label field-label">Address</span>
     ${renderCopyField({ value: mcpUrl.href, label: "the address" })}${localAddressNote}
     <span class="label field-label">Secret</span>
@@ -580,7 +685,7 @@ const refusalToText = (refusal: MemberNameRefusal): string => {
     case "name_not_allowed":
       return "A name can hold letters, digits, spaces, dots, hyphens and underscores."
     case "name_listed":
-      return `${refusal.name} is added already. For a new secret, remove ${refusal.name} first, as “${REMOVE_MEMBER_SUMMARY}” below says. Once the server has restarted, add them again.`
+      return `${refusal.name} is added already. For a new secret, remove ${refusal.name} first, as “${toRemoveSummary(refusal.name)}” below says. Once the server has restarted, add them again.`
   }
 }
 
@@ -610,8 +715,6 @@ const renderNameForm = ({
 
 type AddMemberParams = {
   pageId: string
-  /** The names MEMBER_SECRETS had when the server started. */
-  memberNames: ReadonlyArray<string>
   canAddMembers: boolean
   /** Whether to say that only the server's own computer can open its address. */
   showLocalAddressNote: boolean
@@ -620,7 +723,6 @@ type AddMemberParams = {
 
 const renderAddMember = ({
   pageId,
-  memberNames,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -630,6 +732,7 @@ const renderAddMember = ({
 
   if (!canAddMembers) {
     return renderFold({
+      className: "button-fold",
       summary,
       bodyHtml: `<p>First set an <code>MCP_AUTH_TOKEN</code> of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. The server doesn't start with a shorter one once other people have secrets.</p>`,
     })
@@ -643,7 +746,8 @@ ${nameForm}`
   const commandThenForm = [
     renderMemberCommand({
       command: "add",
-      outcome: "It saves the entry, restarts the server and shows what to send.",
+      outcome:
+        "It makes the secret, restarts the server and shows the address and the secret to send.",
     }),
     renderFold({
       summary: "Make the secret here instead (more steps)",
@@ -653,14 +757,14 @@ ${nameForm}`,
     }),
   ].join("\n")
   const bodyParts = [
-    `<p>Each gets a secret of their own to approve apps with, so your MCP token stays with you and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
+    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
       ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
       : "",
-    memberNames.length > 0 ? `<p>Added already: ${escapeHtml(formatNames(memberNames))}.</p>` : "",
     installMethod === "cli" ? commandThenForm : formSteps,
   ]
   return renderFold({
+    className: "button-fold",
     summary,
     bodyHtml: bodyParts.filter(Boolean).join("\n"),
     isOpen: needsOpenForm,
@@ -675,20 +779,24 @@ const LOCAL_TIMES_SCRIPT = `
       month: 'short',
       day: 'numeric',
       year: isThisYear ? undefined : 'numeric',
-      ...(time.dataset.show === 'minute' ? { hour: 'numeric', minute: '2-digit' } : {}),
     });
   });
 `
 
 type SignInsPageParams = AddMemberParams & {
+  /** The names MEMBER_SECRETS had when the server started, which is also when the server
+   *  ended the sign-ins of every other name. */
+  memberNames: ReadonlyArray<string>
   signIns: ReadonlyArray<ListedSignIn>
   lastAction?: LastAction | undefined
 }
 
-/** The open page: the list, with every other job in a part that starts closed unless the
- *  owner's last action needs it.
- *  “Lost a device?” and “Add a person or device” are above the list, because people come
- *  for those and a long list would hide them. */
+/** The open page, in the order of what people need from it:
+ *  1. who has access to the notes, and the first step for someone in a hurry;
+ *  2. a button for the one job that isn't about the list;
+ *  3. the apps, with what to do about them beside them;
+ *  4. help for when something is wrong.
+ *  A part starts closed unless the owner's last action needs it. */
 export const renderSignInsPage = ({
   signIns,
   lastAction,
@@ -701,28 +809,38 @@ export const renderSignInsPage = ({
   const hasMembers = memberNames.length > 0
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
-  // A person's secret still works after their app is signed out, so the page opens the part
-  // about removing them. Signing out an app the owner approved opens no part, because the
-  // lost-device steps would push the list off a phone's screen for an owner who only tidies up.
-  const signedOutMemberApp = signedOut.some(({ approvedBy }) => Boolean(approvedBy))
-  const removeMember = hasMembers
-    ? renderRemoveMember({ memberNames, installMethod, isOpen: signedOutMemberApp })
-    : ""
+  const memberLinks = memberNames.map((memberName) => {
+    return `<a href="#${toMemberId(memberName, memberNames)}">${escapeHtml(memberName)}</a>`
+  })
+  const lead = [
+    "These apps have access to your notes.",
+    hasMembers ? `${formatNames(memberLinks)} can approve apps too.` : "",
+    "If you lost a device, sign out every app that could be on it.",
+  ]
+    .filter(Boolean)
+    .join(" ")
+  // The message after a sign-out has the next step, so it stands alone.
+  const needsLead = signIns.length > 0 && lastAction?.kind !== "signed_out"
   const parts = [
-    renderMessage(lastActionToMessage(lastAction)),
-    renderLostDeviceHelp(hasMembers),
-    renderAddMember({
+    renderMessage(lastActionToMessage(lastAction, memberNames)),
+    needsLead ? `<p>${lead}</p>` : "",
+    renderAddMember({ pageId, canAddMembers, showLocalAddressNote, installMethod, refusedName }),
+    renderSignIns({
+      signIns,
       pageId,
       memberNames,
-      canAddMembers,
-      showLocalAddressNote,
       installMethod,
-      refusedName,
+      // Their secret still works after their app is signed out.
+      openMemberNames: listApprovers(signedOut),
     }),
-    renderSignIns(signIns, pageId),
-    renderUnknownAppHelp(hasMembers),
-    removeMember,
-    renderChangeToken(installMethod),
+    // The message after a sign-out links here, so what it leads to is open. It is below the
+    // list, which stays in view.
+    `<h2 id="${HELP_ID}">Something wrong?</h2>
+<div class="folds">
+${renderLostDeviceHelp({ hasMembers, isOpen: signedOut.length > 0 })}
+${renderUnknownAppHelp({ hasMembers, isOpen: signedOut.length > 0 })}
+${renderChangeToken(installMethod)}
+</div>`,
   ]
   return renderShell({
     bodyHtml: `<h1>${TITLE}</h1>

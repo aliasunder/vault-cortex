@@ -12,7 +12,7 @@ const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
 const ALEX = { name: "alex", secret: "alex".repeat(10) }
 
 const PAGE_PATH = "/oauth/sign-ins"
-const LOST_DEVICE_HINT = "If you lost a device, “Lost a device?” says what else to do."
+const HELP_HINT = "If you lost a device or didn't know an app, see what else to do."
 const TEN_MINUTES_MS = 10 * 60 * 1000
 const VISITOR_IP = "203.0.113.7"
 
@@ -23,7 +23,7 @@ const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
 const ROW_PATTERN = /name="sign_in_id" value="([^"]+)">.*?class="app-name">([^<]*)</gs
 
 /** Matches the message above the page. */
-const MESSAGE_PATTERN = /role="status">([^<]*)</
+const MESSAGE_PATTERN = /role="status">(.*?)<\/div>/
 
 /** Matches the reason beside the name field, then what the field holds. */
 const REFUSED_NAME_PATTERN = /id="name-problem">([^<]*)<.*? name="name" value="([^"]*)"/s
@@ -37,7 +37,7 @@ const readPage = async (response: Response) => {
   return {
     status: response.status,
     asksForToken: html.includes('name="token"'),
-    message: MESSAGE_PATTERN.exec(html)?.[1],
+    message: MESSAGE_PATTERN.exec(html)?.[1]?.replace(/<[^>]*>/g, ""),
     apps: [...html.matchAll(ROW_PATTERN)].map(([, id, name]) => ({ id, name })),
     pageId: PAGE_ID_PATTERN.exec(html)?.[1],
   }
@@ -291,7 +291,7 @@ describe("signing apps out from the page", () => {
     expect({ ...page, apps: page.apps.map(({ name }) => name) }).toEqual({
       status: 200,
       asksForToken: false,
-      message: `Signed out Laptop App. ${LOST_DEVICE_HINT}`,
+      message: `Signed out Laptop App. ${HELP_HINT}`,
       apps: ["Phone App"],
       pageId,
     })
@@ -319,8 +319,8 @@ describe("signing apps out from the page", () => {
 
     // The two renew in the same second, so either can come first.
     expect([
-      `Signed out Laptop App and Tablet App. ${LOST_DEVICE_HINT}`,
-      `Signed out Tablet App and Laptop App. ${LOST_DEVICE_HINT}`,
+      `Signed out Laptop App and Tablet App. ${HELP_HINT}`,
+      `Signed out Tablet App and Laptop App. ${HELP_HINT}`,
     ]).toContain(page.message)
     expect(await readAppNames()).toEqual(["Phone App"])
   })
@@ -338,7 +338,7 @@ describe("signing apps out from the page", () => {
       ]),
     )
 
-    expect(page.message).toBe(`Signed out Phone App. ${LOST_DEVICE_HINT}`)
+    expect(page.message).toBe(`Signed out Phone App. ${HELP_HINT}`)
   })
 
   it("takes a form of 16 KB, and signs nothing out for a larger one", async () => {
@@ -462,7 +462,7 @@ describe("making a secret on the page", () => {
       label: "a listed name with a space after it",
       nameField: { name: "alex " },
       reason:
-        "alex is added already. For a new secret, remove alex first, as “Remove a person or device” below says. Once the server has restarted, add them again.",
+        "alex is added already. For a new secret, remove alex first, as “How to remove alex” below says. Once the server has restarted, add them again.",
       keptName: "alex ",
     },
   ])("refuses $label with a reason, and keeps the list and the name", async (testCase) => {

@@ -12,6 +12,8 @@ import { randomBytes } from "node:crypto"
  *    (parseMemberSecretEntry in config.ts). */
 const ALLOWED_NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u
 
+export const isAllowedMemberName = (name: string): boolean => ALLOWED_NAME.test(name)
+
 // 256 random bits, as every documented way to make a secret gives.
 const SECRET_BYTES = 32
 
@@ -36,7 +38,7 @@ export const createMemberSecret = ({
   const name = typedName.trim()
 
   if (!name) return { status: "name_missing" }
-  if (!ALLOWED_NAME.test(name)) return { status: "name_not_allowed" }
+  if (!isAllowedMemberName(name)) return { status: "name_not_allowed" }
   // The server refuses to start on an exact repeat. It would take "Sam" beside "sam", but
   // the owner could then believe that sam's old secret was replaced, while it still works.
   const listedName = memberNames.find((memberName) => {
