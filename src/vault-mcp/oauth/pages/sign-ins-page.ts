@@ -27,7 +27,9 @@ const TITLE = "Signed-in apps"
 /** The text fields, the buttons and the lines that open a fold are at least 44px high,
  *  so a finger hits them.
  *  "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
- *  then there is nothing to press it for. A browser without :has() always does both. */
+ *  then there is nothing to press it for. A browser without :has() always does both.
+ *  The part of the help that a link leads to stands out, because the last one is too near
+ *  the page's end to be scrolled to the top. */
 const STYLE = `
   *{box-sizing:border-box;margin:0;padding:0}
   :root{color-scheme:dark}
@@ -76,6 +78,7 @@ const STYLE = `
   [hidden]{display:none}
   details{border-top:1px solid #2e2e38}
   summary{cursor:pointer;padding:.7rem 0;color:#a5b4fc;font-size:.95rem;line-height:1.5}
+  details:target>summary{color:#fafafa;font-weight:600}
   details .copy+.hint{margin-bottom:1rem}
   details form{margin-bottom:1.25rem}
   .folds{border-bottom:1px solid #2e2e38}
@@ -526,6 +529,14 @@ ${appsHtml}
 ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen: isRemovalOpen })}`
 }
 
+/** Whether one person's group lists two apps with the same name. */
+const hasRepeatedApp = (signIns: ReadonlyArray<ListedSignIn>): boolean => {
+  const appsByApprover = signIns.map((signIn) => {
+    return JSON.stringify([signIn.approvedBy, signInToAppName(signIn)])
+  })
+  return new Set(appsByApprover).size < signIns.length
+}
+
 /** Beside an empty list too, where the owner could otherwise read that nobody has access. */
 const UNLISTED_APPS_NOTE =
   "An app that sends your MCP token itself, such as a script, isn't listed here."
@@ -570,14 +581,17 @@ const renderSignIns = ({
 <p class="muted">${UNLISTED_APPS_NOTE}</p>`
   }
 
+  const repeatedAppNote = hasRepeatedApp(signIns)
+    ? " An app listed twice was approved twice, such as on two computers."
+    : ""
   const renewalHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
   return `<form method="POST" action="${SIGN_INS_PAGE_PATH}" class="sign-out">
   ${renderPageIdField(pageId)}
   ${groupsHtml}
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
 </form>
-<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. An app listed twice was approved twice, such as on two computers. Claude's web, desktop and phone apps on one account sign out together.</p>
-<p class="muted">An app in use renews its sign-in about every ${renewalHours} hours. That doesn't show whether anyone read your notes. ${UNLISTED_APPS_NOTE}</p>`
+<p class="muted">A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.${repeatedAppNote}</p>
+<p class="muted">“Renewed” means the app kept its sign-in, as one in use does about every ${renewalHours} hours. It doesn't show whether anyone read your notes. ${UNLISTED_APPS_NOTE}</p>`
 }
 
 const renderChangeToken = ({

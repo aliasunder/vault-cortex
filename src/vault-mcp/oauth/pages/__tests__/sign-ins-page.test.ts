@@ -458,9 +458,31 @@ describe("the list of signed-in apps", () => {
 
     const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
     expect(notes).toEqual([
-      "A signed-out app loses access at once, and comes back only when someone approves it again. An app listed twice was approved twice, such as on two computers. Claude's web, desktop and phone apps on one account sign out together.",
-      "An app in use renews its sign-in about every 6 hours. That doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.",
+      "A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.",
+      "“Renewed” means the app kept its sign-in, as one in use does about every 6 hours. It doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.",
     ])
+  })
+
+  it.each([
+    {
+      label: "one person approved it twice",
+      approvers: ["sam", undefined, "sam"],
+      isExplained: true,
+    },
+    { label: "the owner approved it twice", approvers: [undefined, undefined], isExplained: true },
+    { label: "two people approved it once", approvers: [undefined, "sam"], isExplained: false },
+  ])("explains an app that is listed twice: $label, $isExplained", ({ approvers, isExplained }) => {
+    const signIns = approvers.map((approvedBy) => createSignIn({ approvedBy }))
+    const html = renderSignInsPage({ ...LIST, memberNames: ["sam"], signIns })
+
+    const explanation = "An app listed twice was approved twice, such as on two computers."
+    expect(html.includes(explanation)).toBe(isExplained)
+  })
+
+  it("marks the part of the help that a link led to", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [] })
+
+    expect(html).toContain("details:target>summary{color:#fafafa;font-weight:600}")
   })
 
   it("says that no app is signed in only once when people are added", () => {
