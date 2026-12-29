@@ -48,7 +48,7 @@ const splitTextBeforeBody = (textBeforeBody: string): { blockLines: string; clos
   }
 }
 
-// ── Explicit tags ───────────────────────────────────────────────
+// ── Explicit tags ──────────────────────────────────────────────
 
 const YAML_CORE_TAG_PREFIX = "tag:yaml.org,2002:"
 
@@ -76,7 +76,7 @@ const assertNoExplicitTag = (nodeOrDocument: Node | Document): void => {
   })
 }
 
-// ── A property's own lines ──────────────────────────────────────
+// ── A property's own lines ─────────────────────────────────────
 
 /**
  * The offset just past a value's last content. A list or a mapping of several
@@ -146,7 +146,7 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
     .join("")
 }
 
-// ── Merging properties ──────────────────────────────────────────
+// ── Merging properties ─────────────────────────────────────────
 
 type Properties = Readonly<Record<string, unknown>>
 
@@ -214,9 +214,9 @@ const renameUpdateToNoteKey = (params: SpellingParams): Properties => {
 /** The properties a merge changes, by name: a new value, or null to remove it. */
 type PropertyChanges = ReadonlyMap<string, unknown>
 
-/** The updates of `tags` and `aliases` under the names the note has for them.
- *  Throws for an unclear update (assertSpellingIsClear). */
-const matchUpdatesToNoteKeys = (params: {
+/** All the updates, with those of `tags` and `aliases` under the names the note
+ *  has for them. Throws for an unclear update (assertSpellingIsClear). */
+const renameUpdatesToNoteKeys = (params: {
   currentData: Properties
   updates: Properties
 }): Properties => {
@@ -250,8 +250,8 @@ const findPropertyChanges = (params: {
   if (noteReading.status !== "properties") throw noteReading.error
   const { data: currentData } = noteReading
 
-  const matchedUpdates = matchUpdatesToNoteKeys({ currentData, updates })
-  const changedEntries = Object.entries(matchedUpdates).filter(([name, value]) => {
+  const updatesUnderNoteKeys = renameUpdatesToNoteKeys({ currentData, updates })
+  const changedEntries = Object.entries(updatesUnderNoteKeys).filter(([name, value]) => {
     const exists = Object.hasOwn(currentData, name)
 
     if (value === null) return exists
@@ -259,6 +259,8 @@ const findPropertyChanges = (params: {
   })
   return new Map(changedEntries)
 }
+
+// ── Editing the changed properties' lines ──────────────────────
 
 /** The name a pair's key has in the parsed properties, or undefined when the key
  *  is not a single value: a list, a mapping or an alias (`*a : 1`). */
@@ -466,6 +468,51 @@ const findEditThatReadsBack = (params: {
   return undefined
 }
 
+/** The block with the changed properties edited in their own lines, `""` when no
+ *  line is left, or undefined for a block this cannot do. Other lines stay, with
+ *  two exceptions:
+ *  - a JSON block gets one line for each property;
+ *  - a comment or a blank line below a removed property can lose its indent. */
+const editOnlyChangedProperties = (params: {
+  blockLines: string
+  closer: string
+  changes: PropertyChanges
+}): string | undefined => {
+  const { blockLines, closer, changes } = params
+
+  // Read with the line break before the closer. A text that keeps its trailing
+  // blank lines (`|+`) then reads the same whether or not another property
+  // follows it, so the edited block can be compared with this reading.
+  const reading = readPropertiesBlock(blockLines)
+
+  if (reading.status !== "properties") throw reading.error
+  const { document, data: currentData } = reading
+  const map = isMap(document.contents) ? document.contents : undefined
+
+  const isReplaced = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.has(name) && changes.get(name) !== null
+  }
+
+  for (const pair of map?.items ?? []) {
+    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
+  }
+
+  const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
+
+  if (linesToEdit === undefined) return undefined
+
+  const mergedData = mergeFrontmatter(currentData, Object.fromEntries(changes))
+  const editedLines = findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
+
+  if (editedLines === undefined) return undefined
+
+  // Removing the last property leaves no block, unless a comment is left in it
+  return editedLines.trim() ? `${FENCE}${editedLines}${closer}` : ""
+}
+
+// ── Writing the whole block again ──────────────────────────────
+
 /** Matches a whole number as YAML writes it, in decimal, octal or hexadecimal. */
 const WHOLE_NUMBER = /^(?:[-+]?\d+|0o[0-7]+|0x[\da-fA-F]+)$/
 
@@ -499,40 +546,6 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
   return Object.fromEntries(Object.entries(document.toJS() ?? {}))
 }
 
-/** The block's lines with the changed properties edited and every other line as
- *  it was, or undefined for a block this cannot do. */
-const editChangedLines = (params: {
-  blockLines: string
-  changes: PropertyChanges
-}): string | undefined => {
-  const { blockLines, changes } = params
-
-  // Read with the line break before the closer. A text that keeps its trailing
-  // blank lines (`|+`) then reads the same whether or not another property
-  // follows it, so the edited block can be compared with this reading.
-  const reading = readPropertiesBlock(blockLines)
-
-  if (reading.status !== "properties") throw reading.error
-  const { document, data: currentData } = reading
-  const map = isMap(document.contents) ? document.contents : undefined
-
-  const isReplaced = (pair: Pair): boolean => {
-    const name = findPropertyName(pair)
-    return name !== undefined && changes.has(name) && changes.get(name) !== null
-  }
-
-  for (const pair of map?.items ?? []) {
-    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
-  }
-
-  const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
-
-  if (linesToEdit === undefined) return undefined
-
-  const mergedData = mergeFrontmatter(currentData, Object.fromEntries(changes))
-  return findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
-}
-
 /** The whole block written again from its merged values, which loses its comments
  *  and number forms. */
 const rewriteWholeBlock = (params: { blockLines: string; changes: PropertyChanges }): string => {
@@ -558,30 +571,26 @@ const rewriteWholeBlock = (params: { blockLines: string; changes: PropertyChange
   )
 }
 
+// ── The merge ──────────────────────────────────────────────────
+
 type MergeParams = {
   textBeforeBody: string
   updates: Properties
 }
 
 /**
- * Merges `updates` into the note's properties block, given as the text before
- * its body, and never writes the whole block again. Returns `""` when the merge
- * removes the last property, and undefined for a block whose changed properties
- * cannot be edited in their own lines. `mergePropertiesIntoBlock` names those
- * blocks, and what both functions throw.
+ * Merges like `mergePropertiesIntoBlock`, but returns undefined for a block that
+ * function would write again whole. Its docstring names those blocks, and what
+ * both functions throw. The note must have a block, so `textBeforeBody` is never
+ * empty.
  */
-export const mergePropertiesKeepingOtherLines = (params: MergeParams): string | undefined => {
+export const mergePropertiesWithoutRewritingBlock = (params: MergeParams): string | undefined => {
   const { textBeforeBody, updates } = params
   const { blockLines, closer } = splitTextBeforeBody(textBeforeBody)
   const changes = findPropertyChanges({ blockLines, updates })
 
   if (changes.size === 0) return textBeforeBody
-  const editedLines = editChangedLines({ blockLines, changes })
-
-  if (editedLines === undefined) return undefined
-
-  // Removing the last property leaves no block, unless a comment is left in it
-  return editedLines.trim() ? `${FENCE}${editedLines}${closer}` : ""
+  return editOnlyChangedProperties({ blockLines, closer, changes })
 }
 
 /**
@@ -610,14 +619,17 @@ export const mergePropertiesIntoBlock = (params: MergeParams): string => {
   const { textBeforeBody, updates } = params
 
   if (!textBeforeBody) return serializePropertiesBlock(mergeFrontmatter({}, updates))
-  const mergedText = mergePropertiesKeepingOtherLines(params)
+  const { blockLines, closer } = splitTextBeforeBody(textBeforeBody)
+  const changes = findPropertyChanges({ blockLines, updates })
 
-  if (mergedText !== undefined) return mergedText
-  const { blockLines } = splitTextBeforeBody(textBeforeBody)
-  return rewriteWholeBlock({ blockLines, changes: findPropertyChanges({ blockLines, updates }) })
+  if (changes.size === 0) return textBeforeBody
+  return (
+    editOnlyChangedProperties({ blockLines, closer, changes }) ??
+    rewriteWholeBlock({ blockLines, changes })
+  )
 }
 
-// ── Rewriting text values ───────────────────────────────────────
+// ── Rewriting text values ──────────────────────────────────────
 
 /**
  * Whether a block text that the `yaml` library wrote still reads as

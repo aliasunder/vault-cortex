@@ -1,17 +1,19 @@
 /** Renames a tag and the tags nested under it in every note, like Rename in
  *  Obsidian's Tags view. The rules for one note are in
- *  ../obsidian-markdown/tag-renames.ts. `renameTag` runs in this order:
+ *  ../obsidian-markdown/tag-rename-rules.ts. `renameTag` runs in this order:
  *    1. `planRename` reads every note and builds its new text, writing nothing.
  *       Notes are found by their files, because the search index can be behind
- *       them. It refuses the whole rename when one note cannot be renamed, or
- *       when no note has the tag.
+ *       them. It refuses the whole rename when the tag cannot be renamed in one
+ *       of the notes, or when no note has the tag.
  *    2. `renameTag` refuses a new name that is in use, unless the caller asked
- *       for a merge. A dry run ends here.
+ *       for a merge or a dry run. A dry run ends here, and its result lists the
+ *       tags in use.
  *    3. `writeNotes` locks the notes to change, all or none, and saves them. A
  *       save that fails leaves the others saved, and the error says how to finish.
  *
- *  A function that cannot rename its note throws. `runOnEachNote` catches it and
- *  goes on with the other notes, so one error can name every such note. */
+ *  A function that cannot rename the tag in its note throws. `runOnEachNote`
+ *  catches it and goes on with the other notes, so one error can cover every such
+ *  note. */
 
 import { isUtf8 } from "node:buffer"
 import { readFile } from "node:fs/promises"
@@ -27,11 +29,11 @@ import { links } from "../obsidian-markdown/links.js"
 import {
   getNewTagNameIfChanged,
   isSameOrNestedTag,
-  NoteRenameError,
+  TagRenameError,
   parseTagRename,
   renameTagInNote,
   type TagRename,
-} from "../obsidian-markdown/tag-renames.js"
+} from "../obsidian-markdown/tag-rename-rules.js"
 import { foldTag, parseFrontmatterTags } from "../obsidian-markdown/tags.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { describeError } from "../../utils/describe-error.js"
@@ -77,7 +79,7 @@ type TagRenameResult = {
 /** Cheap tests of a note's text, made before it is parsed. A note that fails both
  *  cannot hold a tag the rename looks for. */
 type TagPrecheck = {
-  blockMayHoldTag: (blockText: string) => boolean
+  propertiesMayHoldTag: (blockText: string) => boolean
   bodyMayHoldTag: (body: string) => boolean
 }
 
@@ -90,19 +92,19 @@ const createTagPrecheck = (tagsToFind: ReadonlyArray<string>): TagPrecheck => {
   // the name: `#projects` is another tag than `#project`. Every character that
   // can end a tag, and the `/` before a nested part, lets it match. So does `_`,
   // because it can close emphasis around the tag (`_#project_`).
-  const tagsInBody = foldedTags.map((foldedTag) => {
+  const bodyTagPatterns = foldedTags.map((foldedTag) => {
     return new RegExp(`#${RegExp.escape(foldedTag)}(?![\\p{Ll}\\p{Lo}\\p{Nd}-])`, "u")
   })
   return {
     // YAML can write a letter of a name as an escape (`"\u0061"`)
-    blockMayHoldTag: (blockText) => {
+    propertiesMayHoldTag: (blockText) => {
       if (blockText.includes("\\")) return true
       const foldedBlock = links.foldLinkText(blockText)
       return foldedTags.some((foldedTag) => foldedBlock.includes(foldedTag))
     },
     bodyMayHoldTag: (body) => {
       const foldedBody = links.foldLinkText(body)
-      return tagsInBody.some((tagInBody) => tagInBody.test(foldedBody))
+      return bodyTagPatterns.some((pattern) => pattern.test(foldedBody))
     },
   }
 }
@@ -145,7 +147,7 @@ const readNoteFile = async (
     if (isMissingPathError(error)) return null
 
     logger.error("tag rename could not read a note", { path, error: describeError(error) })
-    throw new NoteRenameError(`it could not be read${formatErrorCode(error)}`)
+    throw new TagRenameError(`it could not be read${formatErrorCode(error)}`)
   }
 }
 
@@ -164,13 +166,13 @@ const readBodyTags = async (
     case "no-candidate":
       return []
     case "over-limit":
-      throw new NoteRenameError("reading the tags in its text took too long")
+      throw new TagRenameError("reading the tags in its text took too long")
     case "failed":
     case "dropped":
-      throw new NoteRenameError("the tags in its text could not be read")
+      throw new TagRenameError("the tags in its text could not be read")
     case "unavailable":
     case "closed":
-      throw new NoteRenameError(
+      throw new TagRenameError(
         "the server's tag parser was not running, so the same call can be sent again",
       )
   }
@@ -197,8 +199,8 @@ const readPropertiesAndBodyTags = async (
 
   // The YAML library throws on lists nested thousands deep, and a block without
   // the tag must not stop the rename that way
-  const blockMayHoldTag = blockText !== null && tagPrecheck.blockMayHoldTag(blockText)
-  const properties = blockMayHoldTag ? parseNoteSkippingUnreadableBlock(text).data : {}
+  const needsProperties = blockText !== null && tagPrecheck.propertiesMayHoldTag(blockText)
+  const properties = needsProperties ? parseNoteSkippingUnreadableBlock(text).data : {}
   return { properties, bodyTags }
 }
 
@@ -218,56 +220,46 @@ const findMatchingTags = (
 
 // ── Renaming in one note ───────────────────────────────────────
 
-/** A note's new text, and the text it was built from. */
-type NoteChange = { path: string; sourceText: string; newText: string; occurrences: number }
+type NoteChange = { path: string; oldText: string; newText: string; occurrences: number }
 
-/** Finds a note's matching tags and builds its new text. `change` is null when the
- *  rename changes nothing in the note. */
-const findTagsAndChange = async (
-  params: { path: string; noteFile: NoteFile; context: RenameContext },
-  logger: Logger,
-): Promise<{ matchingTags: string[]; change: NoteChange | null }> => {
-  const { path, noteFile, context } = params
-  const { text: sourceText, isValidUtf8 } = noteFile
-  const { rename, tagsToFind } = context
-  const { properties, bodyTags } = await readPropertiesAndBodyTags(
-    { path, text: sourceText, context },
-    logger,
-  )
-  const matchingTags = findMatchingTags({ properties, bodyTags }, tagsToFind)
-
-  if (matchingTags.length === 0) return { matchingTags, change: null }
+/** Null when the rename changes nothing in the note. */
+const buildNoteChange = (params: {
+  path: string
+  noteFile: NoteFile
+  propertiesAndBodyTags: PropertiesAndBodyTags
+  rename: TagRename
+}): NoteChange | null => {
+  const { path, noteFile, propertiesAndBodyTags, rename } = params
+  const { text: oldText, isValidUtf8 } = noteFile
   const { content: newText, occurrences } = renameTagInNote({
-    content: sourceText,
-    properties,
-    bodyTags,
+    content: oldText,
+    ...propertiesAndBodyTags,
     rename,
   })
 
-  if (occurrences === 0) return { matchingTags, change: null }
+  if (occurrences === 0) return null
 
   // Only a note that would be saved has to be UTF-8
   if (!isValidUtf8) {
-    throw new NoteRenameError(
+    throw new TagRenameError(
       "it holds bytes that are not UTF-8 text, and saving it would lose them",
     )
   }
-  return { matchingTags, change: { path, sourceText, newText, occurrences } }
+  return { path, oldText, newText, occurrences }
 }
 
 // ── Going through many notes ───────────────────────────────────
 
-/** Why the rename could not be done in one note. */
 type NoteFailure = { path: string; reason: string }
 
 const buildNoteFailure = (
   { path, error }: { path: string; error: unknown },
   logger: Logger,
 ): NoteFailure => {
-  const hasReadableReason =
-    error instanceof NoteRenameError || error instanceof UnsupportedPropertiesBlockError
+  const hasMessageForCaller =
+    error instanceof TagRenameError || error instanceof UnsupportedPropertiesBlockError
 
-  if (hasReadableReason) return { path, reason: error.message }
+  if (hasMessageForCaller) return { path, reason: error.message }
 
   // Any other error has to name its note too: the YAML library throws on lists
   // nested thousands deep, and while notes are written such an error would end
@@ -300,7 +292,7 @@ const runOnEachNote = async <Note extends { path: string }, Result extends objec
   }
 }
 
-// ── The tags of all notes ──────────────────────────────────────
+// ── The tags found in all notes ──────────────────────────────────────
 
 /** Each tag once, in the first spelling seen, sorted by name. */
 const listDistinctTagsIgnoringCase = (tags: ReadonlyArray<string>): string[] => {
@@ -316,10 +308,10 @@ const listDistinctTagsIgnoringCase = (tags: ReadonlyArray<string>): string[] => 
 /** The tags that make the new name one in use: a tag that is not being renamed
  *  and equals the new name or is nested under it. */
 const listTagsUsingNewName = (
-  allTags: ReadonlyArray<string>,
+  matchingTags: ReadonlyArray<string>,
   { from, to }: TagRename,
 ): string[] => {
-  const tagsUsingNewName = allTags.filter((tag) => {
+  const tagsUsingNewName = matchingTags.filter((tag) => {
     return isSameOrNestedTag({ tag, parentTag: to }) && !isSameOrNestedTag({ tag, parentTag: from })
   })
   return listDistinctTagsIgnoringCase(tagsUsingNewName)
@@ -330,10 +322,10 @@ const listTagsUsingNewName = (
  *  otherwise hide the `Project` that changes, because
  *  listDistinctTagsIgnoringCase keeps the first spelling it sees. */
 const listRenamedTags = (
-  allTags: ReadonlyArray<string>,
+  matchingTags: ReadonlyArray<string>,
   rename: TagRename,
 ): TagRenameResult["renamed_tags"] => {
-  const changingTags = allTags.filter((tag) => getNewTagNameIfChanged(tag, rename))
+  const changingTags = matchingTags.filter((tag) => getNewTagNameIfChanged(tag, rename))
   return listDistinctTagsIgnoringCase(changingTags).flatMap((tag) => {
     // A changing tag always has a new name, so the check only narrows the type
     const newName = getNewTagNameIfChanged(tag, rename)
@@ -387,6 +379,10 @@ const buildAbortError = (params: {
  *  MAX_CHARACTERS_IN_MEMORY. */
 type NoteToWrite = { path: string; occurrences: number; changeInMemory?: NoteChange }
 
+/** What was found in one note. `noteToWrite` is null for a note that keeps its
+ *  text. */
+type PlannedNote = { matchingTags: string[]; noteToWrite: NoteToWrite | null }
+
 type RenamePlan = {
   notesToWrite: ReadonlyArray<NoteToWrite>
   renamedTags: TagRenameResult["renamed_tags"]
@@ -397,14 +393,14 @@ type RenamePlan = {
 /** Reads every note and builds all changes, writing nothing. Throws when the
  *  rename cannot be done in one of them, and when no note has the tag. */
 const planRename = async (context: RenameContext, logger: Logger): Promise<RenamePlan> => {
-  const { vaultPath, rename } = context
+  const { vaultPath, rename, tagsToFind } = context
   const notePaths = await vaultFs.listNotes({ vaultPath }, logger)
 
   // Grows with each change that stays in memory
   let charactersInMemory = 0
-  const toNoteToWrite = (change: NoteChange): NoteToWrite => {
-    const { path, occurrences, sourceText, newText } = change
-    const totalCharacters = charactersInMemory + sourceText.length + newText.length
+  const buildNoteToWrite = (change: NoteChange): NoteToWrite => {
+    const { path, occurrences, oldText, newText } = change
+    const totalCharacters = charactersInMemory + oldText.length + newText.length
 
     // A shorter note after this one can still fit
     if (totalCharacters > MAX_CHARACTERS_IN_MEMORY) return { path, occurrences }
@@ -412,38 +408,41 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
     return { path, occurrences, changeInMemory: change }
   }
 
-  const { results: readNotes, failures } = await runOnEachNote(
-    {
-      notes: notePaths.map((path) => ({ path })),
-      runOnNote: async ({ path }) => {
-        const noteFile = await readNoteFile({ path, vaultPath }, logger)
+  const planNote = async ({ path }: { path: string }): Promise<PlannedNote | null> => {
+    const noteFile = await readNoteFile({ path, vaultPath }, logger)
 
-        // Deleted since the notes were listed
-        if (!noteFile) return null
-        const { matchingTags, change } = await findTagsAndChange(
-          { path, noteFile, context },
-          logger,
-        )
-        return { matchingTags, noteToWrite: change && toNoteToWrite(change) }
-      },
-    },
+    // Deleted since the notes were listed
+    if (!noteFile) return null
+    const { text } = noteFile
+    const propertiesAndBodyTags = await readPropertiesAndBodyTags({ path, text, context }, logger)
+    const matchingTags = findMatchingTags(propertiesAndBodyTags, tagsToFind)
+
+    if (matchingTags.length === 0) return { matchingTags, noteToWrite: null }
+    const change = buildNoteChange({ path, noteFile, propertiesAndBodyTags, rename })
+    return { matchingTags, noteToWrite: change && buildNoteToWrite(change) }
+  }
+
+  const { results: plannedNotes, failures } = await runOnEachNote(
+    { notes: notePaths.map((path) => ({ path })), runOnNote: planNote },
     logger,
   )
-  const allTags = readNotes.flatMap(({ matchingTags }) => matchingTags)
-  const tagsUsingNewName = listTagsUsingNewName(allTags, rename)
+  const matchingTags = plannedNotes.flatMap((plannedNote) => plannedNote.matchingTags)
+  const tagsUsingNewName = listTagsUsingNewName(matchingTags, rename)
 
   if (failures.length > 0) {
     throw buildAbortError({ failures, tagsUsingNewName, newName: rename.to })
   }
 
-  const hasOldTag = allTags.some((tag) => isSameOrNestedTag({ tag, parentTag: rename.from }))
+  const hasOldTag = matchingTags.some((tag) => {
+    return isSameOrNestedTag({ tag, parentTag: rename.from })
+  })
 
   if (!hasOldTag) throw new Error(`no note has the tag "${rename.from}"`)
   return {
-    notesToWrite: readNotes
+    notesToWrite: plannedNotes
       .map(({ noteToWrite }) => noteToWrite)
       .filter((noteToWrite) => noteToWrite !== null),
-    renamedTags: listRenamedTags(allTags, rename),
+    renamedTags: listRenamedTags(matchingTags, rename),
     tagsUsingNewName,
   }
 }
@@ -451,6 +450,25 @@ const planRename = async (context: RenameContext, logger: Logger): Promise<Renam
 // ── Writing the notes ──────────────────────────────────────────
 
 type WrittenNote = { path: string; occurrences: number }
+
+/** The change planned for the note, or one built again when it cannot be used: the
+ *  note's text is another one now, or the change was not kept in memory. */
+const getChangeForCurrentText = async (
+  params: { noteToWrite: NoteToWrite; noteFile: NoteFile; context: RenameContext },
+  logger: Logger,
+): Promise<NoteChange | null> => {
+  const { noteToWrite, noteFile, context } = params
+  const { path, changeInMemory } = noteToWrite
+  const { text, isValidUtf8 } = noteFile
+
+  // Two files can differ in bytes that are not UTF-8 and give the same text, so
+  // such a note goes on to buildNoteChange, which refuses it
+  const canUsePlannedChange = isValidUtf8 && changeInMemory?.oldText === text
+
+  if (canUsePlannedChange) return changeInMemory
+  const propertiesAndBodyTags = await readPropertiesAndBodyTags({ path, text, context }, logger)
+  return buildNoteChange({ path, noteFile, propertiesAndBodyTags, rename: context.rename })
+}
 
 /** Saves a note's new text. The note is read again first, because Obsidian or
  *  its Sync client can have saved it since:
@@ -460,16 +478,12 @@ const writeNote = async (
   { noteToWrite, context }: { noteToWrite: NoteToWrite; context: RenameContext },
   logger: Logger,
 ): Promise<WrittenNote | null> => {
-  const { path, changeInMemory } = noteToWrite
+  const { path } = noteToWrite
   const { vaultPath } = context
   const noteFile = await readNoteFile({ path, vaultPath }, logger)
 
   if (!noteFile) return null
-
-  const isUnchangedSincePlan = changeInMemory?.sourceText === noteFile.text
-  const { change } = isUnchangedSincePlan
-    ? { change: changeInMemory }
-    : await findTagsAndChange({ path, noteFile, context }, logger)
+  const change = await getChangeForCurrentText({ noteToWrite, noteFile, context }, logger)
 
   if (!change) return null
 
@@ -478,7 +492,7 @@ const writeNote = async (
     await atomicWriteFile({ filePath, content: change.newText }, logger)
   } catch (error) {
     logger.error("tag rename could not write a note", { path, error: describeError(error) })
-    throw new NoteRenameError(`it could not be written${formatErrorCode(error)}`)
+    throw new TagRenameError(`it could not be written${formatErrorCode(error)}`)
   }
   return { path, occurrences: change.occurrences }
 }

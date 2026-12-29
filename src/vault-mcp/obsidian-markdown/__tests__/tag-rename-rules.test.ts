@@ -8,11 +8,11 @@ import {
 import {
   getNewTagNameIfChanged,
   isSameOrNestedTag,
-  NoteRenameError,
+  TagRenameError,
   parseTagRename,
   renameTagInNote,
   type TagRename,
-} from "../tag-renames.js"
+} from "../tag-rename-rules.js"
 
 /** Written as a code point so no invisible literal hides in the source. */
 const BOM = String.fromCodePoint(0xfeff)
@@ -23,6 +23,17 @@ const renameInNote = (content: string, rename: TagRename): ReturnType<typeof ren
   const { data: properties } = parseNoteSkippingUnreadableBlock(content)
   const bodyTags = locateBodyTags(splitPropertiesBlock(content).body)
   return renameTagInNote({ content, properties, bodyTags, rename })
+}
+
+/** The message of a TagRenameError, or null when the throw is anything else.
+ *  `toThrow` with an error instance does not compare the class. */
+const catchRefusalReason = (run: () => unknown): string | null => {
+  try {
+    run()
+  } catch (error) {
+    return error instanceof TagRenameError ? error.message : null
+  }
+  throw new Error("expected the rename to be refused, but it returned")
 }
 
 const renameProjectToWork = (content: string): ReturnType<typeof renameTagInNote> => {
@@ -282,10 +293,8 @@ describe("renameTagInNote in the tags property", () => {
   it("refuses a block that could only be written again whole", () => {
     const content = "---\nid: 007\ntags: &t [project]\nkeywords: *t\n---\n#project\n"
 
-    expect(() => renameProjectToWork(content)).toThrow(
-      new NoteRenameError(
-        "its properties block could only be written again whole, which can change its other properties",
-      ),
+    expect(catchRefusalReason(() => renameProjectToWork(content))).toBe(
+      "its properties block could only be written again whole, which can change its other properties",
     )
   })
 })
@@ -429,13 +438,15 @@ describe("renameTagInNote in the body", () => {
   })
 
   it("refuses a note when a tag is not at its place", () => {
-    expect(() => {
+    const reason = catchRefusalReason(() => {
       return renameTagInNote({
         content: "a project #project\n",
         properties: {},
         bodyTags: [{ name: "project", nameStart: 2 }],
         rename: { from: "project", to: "work" },
       })
-    }).toThrow(new NoteRenameError("a tag was not found at its place in the text"))
+    })
+
+    expect(reason).toBe("a tag was not found at its place in the text")
   })
 })

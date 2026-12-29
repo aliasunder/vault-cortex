@@ -11,7 +11,7 @@ import {
   fixedRuns,
 } from "../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
 import { locateBodyTags } from "../../obsidian-markdown/body-tags.js"
-import { isSameOrNestedTag } from "../../obsidian-markdown/tag-renames.js"
+import { isSameOrNestedTag } from "../../obsidian-markdown/tag-rename-rules.js"
 import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 import { tagRenamer } from "../tag-renamer.js"
 import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
@@ -651,6 +651,20 @@ describe("renameTag", () => {
     expect(await readFile(join(vaultPath, "latin.md"))).toEqual(latinNote)
   })
 
+  it("keeps the bytes of a note that is not UTF-8 text and spells the tag the new way already", async () => {
+    const vaultPath = await createVault({ "a.md": "#Project\n" })
+    const latinNote = Buffer.from("caf\u00e9 #project\n", "latin1")
+    await writeFile(join(vaultPath, "latin.md"), latinNote)
+
+    expect(await renameTag({ vaultPath, from: "Project", to: "project" })).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "Project", to: "project" }],
+      notes: ["a.md"],
+    })
+    expect(await readFile(join(vaultPath, "latin.md"))).toEqual(latinNote)
+  })
+
   // Obsidian Sync writes past the server's locks. Ten notes are written at
   // once, so the changed note is the eleventh.
   describe("a note that changes while others are written", () => {
@@ -736,6 +750,60 @@ describe("renameTag", () => {
       )
       expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": changedNote })
     })
+
+    // The YAML library throws on a list nested this deep when a property follows it
+    it("is named in an error when its new properties make the parser throw, and the rest is written", async () => {
+      const deepNote = `---\ntags: [project]\nx:\n  ${"- ".repeat(6000)}a\ny: 1\n---\n`
+      const vaultPath = await createVault({ ...firstNotes, "z.md": "#project\n" })
+      await actBeforeFirstWrite(() => writeFile(join(vaultPath, "z.md"), deepNote))
+      const logger = createLogger()
+
+      await expect(renameTag({ vaultPath }, logger)).rejects.toThrow(
+        new Error(
+          'tag rename incomplete: 10 of 11 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "z.md": its tags could not be read',
+        ),
+      )
+      expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": deepNote })
+      expect(logger.error).toHaveBeenCalledTimes(1)
+      expect(logger.error).toHaveBeenCalledWith("tag rename could not read a note's tags", {
+        path: "z.md",
+        error: "[RangeError]: Maximum call stack size exceeded",
+      })
+    })
+
+    // The byte 0xff is read as U+FFFD, so both versions of the note give one text
+    it("is named in an error when it holds a byte that is not UTF-8 where the planned text had U+FFFD", async () => {
+      const brokenNote = Buffer.concat([Buffer.from("#project "), Buffer.from([0xff])])
+      const vaultPath = await createVault({ ...firstNotes, "z.md": "#project \ufffd" })
+      const lastNotePath = join(vaultPath, "z.md")
+      await actBeforeFirstWrite(() => writeFile(lastNotePath, brokenNote))
+
+      await expect(renameTag({ vaultPath })).rejects.toThrow(
+        new Error(
+          'tag rename incomplete: 10 of 11 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "z.md": it holds bytes that are not UTF-8 text, and saving it would lose them',
+        ),
+      )
+      expect(await readFile(lastNotePath)).toEqual(brokenNote)
+    })
+
+    it("stays locked against another call until it is written", async () => {
+      const vaultPath = await createVault({ ...firstNotes, "z.md": "#project\n" })
+      const otherCalls: PromiseSettledResult<void>[] = []
+      await actBeforeFirstWrite(async () => {
+        const writeLastNote = async (): Promise<void> => {
+          const lastNotePath = join(vaultPath, "z.md")
+          await withExclusiveFileLock(lastNotePath, () => writeFile(lastNotePath, "Other text\n"))
+        }
+        otherCalls.push(...(await Promise.allSettled([writeLastNote()])))
+      })
+
+      await renameTag({ vaultPath })
+
+      expect(otherCalls).toEqual([
+        { status: "rejected", reason: new Error("concurrent write in progress") },
+      ])
+      expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": "#work\n" })
+    })
   })
 
   it("names the note a write failed on, and the same call with merge finishes", async () => {
@@ -764,6 +832,29 @@ describe("renameTag", () => {
     await renameTag({ vaultPath, merge: true })
 
     expect(await readVault(vaultPath)).toEqual({ "a.md": "#work\n", "b.md": "#work\n" })
+  })
+
+  // Ten notes are written at once, so the last note is written after the failure
+  it("writes the notes that come after one whose write failed", async () => {
+    const laterNotePaths = Array.from("bcdefghijkl", (letter) => `${letter}.md`)
+    const vaultPath = await createVault(
+      Object.fromEntries(["a.md", ...laterNotePaths].map((path) => [path, "#project\n"])),
+    )
+    const writeForReal = await importRealWrite()
+    vi.mocked(atomicWriteFile).mockImplementation(async (params, logger) => {
+      if (!params.filePath.endsWith("a.md")) return writeForReal(params, logger)
+      throw Object.assign(new Error("no space left on device, write"), { code: "ENOSPC" })
+    })
+
+    await expect(renameTag({ vaultPath })).rejects.toThrow(
+      new Error(
+        'tag rename incomplete: 11 of 12 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "a.md": it could not be written (ENOSPC)',
+      ),
+    )
+    expect(await readVault(vaultPath)).toEqual({
+      "a.md": "#project\n",
+      ...Object.fromEntries(laterNotePaths.map((path) => [path, "#work\n"])),
+    })
   })
 
   // The first run turns #project/x/x into #project/x, which a second run would

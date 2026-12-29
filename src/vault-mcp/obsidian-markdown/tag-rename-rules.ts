@@ -5,7 +5,7 @@
 import { applyTextEdits } from "../../utils/apply-text-edits.js"
 import type { BodyTag } from "./body-tags.js"
 import { splitNoteKeepingBlock, splitPropertiesBlock } from "./frontmatter.js"
-import { mergePropertiesKeepingOtherLines } from "./properties-block-edits.js"
+import { mergePropertiesWithoutRewritingBlock } from "./properties-block-edits.js"
 import {
   extractTagName,
   findTagsKey,
@@ -98,7 +98,7 @@ export const getNewTagNameIfChanged = (tag: string, rename: TagRename): string |
 /** An entry of a `tags` value with its tag renamed, or undefined when it is not
  *  text, not a tag, or another tag. A `#` before the name and a `/` after it
  *  stay. Spaces around the entry are dropped. */
-const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined => {
+const getRenamedEntry = (entry: unknown, rename: TagRename): string | undefined => {
   if (typeof entry !== "string") return undefined
   const name = extractTagName(entry)
 
@@ -112,8 +112,9 @@ const renameTagEntry = (entry: unknown, rename: TagRename): string | undefined =
   return `${leadingHash}${newName}${trailingSlash}`
 }
 
-/** Folds an entry so that two entries of one tag give the same text. A `/` at the
- *  end stays, because Obsidian keeps both `work` and `work/` in a list. */
+/** Folds an entry so that two entries Obsidian treats as duplicates give the same
+ *  text. A `/` at the end stays, because Obsidian keeps both `work` and `work/` in
+ *  a list, though it reads them as one tag. */
 const foldTagEntry = (entry: string): string => foldTag(removeLeadingHash(entry.trim()))
 
 /** A `tags` list with its tags renamed. A renamed entry is left out when the new
@@ -122,13 +123,13 @@ const foldTagEntry = (entry: string): string => foldTag(removeLeadingHash(entry.
 const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): unknown[] => {
   const textEntriesOfOtherTags = entries
     .filter((entry) => typeof entry === "string")
-    .filter((entry) => !renameTagEntry(entry, rename))
+    .filter((entry) => !getRenamedEntry(entry, rename))
   // Grows with each renamed entry the new list takes
   const tagsInNewList = new Set(textEntriesOfOtherTags.map(foldTagEntry))
 
   const newList: unknown[] = []
   for (const entry of entries) {
-    const renamedEntry = renameTagEntry(entry, rename)
+    const renamedEntry = getRenamedEntry(entry, rename)
 
     if (!renamedEntry) {
       newList.push(entry)
@@ -143,14 +144,14 @@ const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): u
   return newList
 }
 
-/** A `tags` value with its tags renamed, and how many of its entries got another
- *  name. A value with no such entry is returned as it is. */
+/** A `tags` value with its tags renamed, and how many of its entries changed, with
+ *  those left out as duplicates. A value with no such entry is returned as it is. */
 const renameTagsValue = (
   value: unknown,
   rename: TagRename,
 ): { value: unknown; occurrences: number } => {
   const isChanged = (entry: unknown): boolean => {
-    const renamedEntry = renameTagEntry(entry, rename)
+    const renamedEntry = getRenamedEntry(entry, rename)
 
     if (typeof entry !== "string" || !renamedEntry) return false
     // Spaces around an entry are no reason to write a note that has the new name
@@ -161,14 +162,14 @@ const renameTagsValue = (
 
   if (occurrences === 0) return { value, occurrences }
   if (Array.isArray(value)) return { value: renameTagsInList(value, rename), occurrences }
-  return { value: renameTagEntry(value, rename), occurrences }
+  return { value: getRenamedEntry(value, rename), occurrences }
 }
 
 // ── A whole note ────────────────────────────────────────────────
 
 /** A rename that cannot be done in one note. The message is the reason alone,
  *  because a rename of many notes lists it beside the note's path. */
-export class NoteRenameError extends Error {}
+export class TagRenameError extends Error {}
 
 /** Renames the tag in the `tags` property and returns the text before the body,
  *  or undefined when nothing in it changes. The value goes to the key Obsidian
@@ -185,7 +186,7 @@ const renamePropertyTags = (params: {
   const { value, occurrences } = renameTagsValue(properties[tagsKey], rename)
 
   if (occurrences === 0) return undefined
-  const editedText = mergePropertiesKeepingOtherLines({
+  const editedText = mergePropertiesWithoutRewritingBlock({
     textBeforeBody: splitNoteKeepingBlock(content).textBeforeBody,
     updates: { [tagsKey]: value },
   })
@@ -193,7 +194,7 @@ const renamePropertyTags = (params: {
   // Refused, because writing the block again can lose a comment or change a number,
   // and nobody looks at each note of a rename to see it
   if (editedText === undefined) {
-    throw new NoteRenameError(
+    throw new TagRenameError(
       "its properties block could only be written again whole, which can change its other properties",
     )
   }
@@ -217,7 +218,7 @@ const renameBodyTags = (params: {
   })
 
   if (!everyTagIsAtItsPlace) {
-    throw new NoteRenameError("a tag was not found at its place in the text")
+    throw new TagRenameError("a tag was not found at its place in the text")
   }
 
   const edits = changedTags.map(({ name, nameStart, newName }) => {
@@ -235,7 +236,7 @@ const renameBodyTags = (params: {
  * - All other text stays, line breaks included. Only a changed properties block
  *   loses a BOM and gets LF line breaks, as in every edit of a property.
  *
- * Throws `NoteRenameError`, or the `UnsupportedPropertiesBlockError` of the
+ * Throws `TagRenameError`, or the `UnsupportedPropertiesBlockError` of the
  * property's edit, for a note that cannot be changed without a risk to its other
  * text.
  */

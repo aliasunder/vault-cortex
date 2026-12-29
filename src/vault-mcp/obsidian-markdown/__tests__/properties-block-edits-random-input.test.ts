@@ -7,7 +7,7 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
 import {
-  mergePropertiesKeepingOtherLines,
+  mergePropertiesWithoutRewritingBlock,
   mergePropertiesIntoBlock,
 } from "../properties-block-edits.js"
 import { parseFrontmatterTags } from "../tags.js"
@@ -93,13 +93,13 @@ describe("mergePropertiesIntoBlock on random properties", () => {
   })
 })
 
-describe("mergePropertiesKeepingOtherLines on random properties", () => {
+describe("mergePropertiesWithoutRewritingBlock on random properties", () => {
   it("returns the text mergePropertiesIntoBlock returns, wherever it does not decline", async () => {
     await fc.assert(
       fc.property(mergeCase, ({ current, updates }) => {
         const textBeforeBody = serializePropertiesBlock(current)
         fc.pre(textBeforeBody !== "")
-        const editedText = mergePropertiesKeepingOtherLines({ textBeforeBody, updates })
+        const editedText = mergePropertiesWithoutRewritingBlock({ textBeforeBody, updates })
         fc.pre(editedText !== undefined)
 
         expect(editedText).toBe(mergePropertiesIntoBlock({ textBeforeBody, updates }))
