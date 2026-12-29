@@ -77,7 +77,10 @@ describe("runGetAuthToken", () => {
         logs: [],
         warnings: [],
         errors: [],
-        prints: ["Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef"],
+        prints: [
+          "Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef\n\n" +
+            "Add the address in an app, then paste the token on the page that opens.",
+        ],
         outros: ["Done."],
       },
     })
@@ -152,7 +155,8 @@ describe("runGetAuthToken", () => {
     const { output } = await getFrom(targetDir)
 
     expect(output.prints).toEqual([
-      "Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef",
+      "Address:\n  http://localhost:8000/mcp\nAuth token:\n  abc123deadbeef\n\n" +
+        "Add the address in an app, then paste the token on the page that opens.",
     ])
   })
 

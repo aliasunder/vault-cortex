@@ -363,7 +363,8 @@ For Claude Desktop, claude.ai or a phone, follow the guide:
 For any other app:
   1. Add this address in the app's MCP settings:
        http://localhost:8000/mcp
-  2. A page opens in your browser. Paste your auth token there:
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
        abc123deadbeef
 
 With Claude Code, do step 1 with:
@@ -371,7 +372,7 @@ With Claude Code, do step 1 with:
 Then open the page with:
   claude mcp login vault-cortex
 
-To see the address and token again:
+Every app uses this token, like a password. To see it again, with the address:
   npx vault-cortex@latest get-auth-token --dir '/home/user/vault-cortex'
 
 To change settings:
@@ -392,7 +393,8 @@ For Claude Desktop, claude.ai or a phone, follow the guide:
 For any other app:
   1. Add this address in the app's MCP settings:
        http://localhost:8000/mcp
-  2. A page opens in your browser. It asks for the auth token.
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. It asks for the auth token.
 
 With Claude Code, do step 1 with:
   claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
@@ -414,7 +416,8 @@ To change settings:
 Connect an app:
   1. Add this address in the app's connector or MCP settings:
        https://vault.example.com/mcp
-  2. A page opens in your browser. Paste your auth token there:
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
        abc123deadbeef
 
 With Claude Code, on your own computer, do step 1 with:
@@ -422,10 +425,10 @@ With Claude Code, on your own computer, do step 1 with:
 Then open the page with:
   claude mcp login vault-cortex
 
-To check the address, open this page on another device. It says "ok":true when the server answers:
+To check that other devices can reach the server, open this page on one of them. It says "ok":true:
   https://vault.example.com/healthz
 
-To see the address and token again:
+Every app uses this token, like a password. To see it again, with the address:
   npx vault-cortex@latest get-auth-token --dir '/srv/vault-cortex'
 
 To change settings:
@@ -443,7 +446,8 @@ To change settings:
 Connect an app:
   1. Add this address in the app's connector or MCP settings:
        https://vault.home.example/mcp
-  2. A page opens in your browser. Paste your auth token there:
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
        abc123deadbeef
 
 With Claude Code, do step 1 with:
@@ -451,7 +455,7 @@ With Claude Code, do step 1 with:
 Then open the page with:
   claude mcp login vault-cortex
 
-To see the address and token again:
+Every app uses this token, like a password. To see it again, with the address:
   npx vault-cortex@latest get-auth-token --dir '/home/user/vault-cortex'
 
 To change settings:
@@ -469,7 +473,8 @@ Apps on other computers can't sign in over http. Set up HTTPS first:
 For an app on this computer:
   1. Add this address in the app's MCP settings:
        http://localhost:8000/mcp
-  2. A page opens in your browser. Paste your auth token there:
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
        abc123deadbeef
 
 With Claude Code, do step 1 with:
@@ -477,7 +482,7 @@ With Claude Code, do step 1 with:
 Then open the page with:
   claude mcp login vault-cortex
 
-To see the address and token again:
+Every app uses this token, like a password. To see it again, with the address:
   npx vault-cortex@latest get-auth-token --dir '/srv/vault-cortex'
 
 To change settings:

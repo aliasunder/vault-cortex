@@ -843,7 +843,7 @@ export const buildConnectMessage = (
       : "It asks for the auth token."
   const authTokenNote =
     authToken.kind === "shown"
-      ? `To see the address and token again:\n  ${showCommand}`
+      ? `Every app uses this token, like a password. To see it again, with the address:\n  ${showCommand}`
       : describeHiddenSecret({
           secretName: "The auth token",
           targetDir,
@@ -855,7 +855,7 @@ export const buildConnectMessage = (
   // "ok":true too, so the check also works before the Obsidian Sync sign-in.
   const addressCheck =
     mode === "remote" && isHttpsUrl(publicUrl)
-      ? `To check the address, open this page on another device. It says "ok":true when the server answers:\n  ${publicUrl}/healthz`
+      ? `To check that other devices can reach the server, open this page on one of them. It says "ok":true:\n  ${publicUrl}/healthz`
       : undefined
 
   return [
@@ -864,7 +864,8 @@ export const buildConnectMessage = (
     `${stepsLead}
   1. Add this address in the app's ${appSettings}:
        ${paint("cyan", mcpUrlFor({ mode, publicUrl }))}
-  2. A page opens in your browser. ${tokenStep}`,
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. ${tokenStep}`,
     claudeCodeSteps(params),
     addressCheck,
     authTokenNote,

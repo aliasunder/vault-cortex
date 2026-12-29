@@ -126,7 +126,7 @@ const authTokenText = (
   if (authToken.kind === "shown") {
     return {
       step: `Paste your auth token there:\n       ${authToken.text}`,
-      note: `To see the address and token again:\n${showCommand}`,
+      note: `Every app uses this token, like a password. To see it again, with the address:\n${showCommand}`,
     }
   }
   return {
@@ -159,7 +159,8 @@ const localConnectMessage = (params: {
     "For any other app:\n" +
     "  1. Add this address in the app's MCP settings:\n" +
     "       http://localhost:8000/mcp\n" +
-    `  2. A page opens in your browser. ${step}\n\n` +
+    `  2. Sign in from the app, with a button such as "Connect" or "Log in".\n` +
+    `     A page opens in your browser. ${step}\n\n` +
     "With Claude Code, do step 1 with:\n" +
     "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
     "Then open the page with:\n" +
@@ -197,12 +198,13 @@ const remoteConnectMessage = (params: {
     "Connect an app:\n" +
     "  1. Add this address in the app's connector or MCP settings:\n" +
     `       ${publicUrl}/mcp\n` +
-    `  2. A page opens in your browser. ${step}\n\n` +
+    `  2. Sign in from the app, with a button such as "Connect" or "Log in".\n` +
+    `     A page opens in your browser. ${step}\n\n` +
     "With Claude Code, on your own computer, do step 1 with:\n" +
     `  claude mcp add --scope user --transport http vault-cortex ${publicUrl}/mcp\n` +
     "Then open the page with:\n" +
     "  claude mcp login vault-cortex\n\n" +
-    `To check the address, open this page on another device. It says "ok":true when the server answers:\n  ${publicUrl}/healthz\n\n` +
+    `To check that other devices can reach the server, open this page on one of them. It says "ok":true:\n  ${publicUrl}/healthz\n\n` +
     `${note}\n\n` +
     `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`
   )
@@ -869,13 +871,14 @@ describe("remote connect message https routing", () => {
         "For an app on this computer:\n" +
         "  1. Add this address in the app's MCP settings:\n" +
         "       http://localhost:8000/mcp\n" +
-        "  2. A page opens in your browser. Paste your auth token there:\n" +
+        '  2. Sign in from the app, with a button such as "Connect" or "Log in".\n' +
+        "     A page opens in your browser. Paste your auth token there:\n" +
         `       ${readSavedToken(targetDir)}\n\n` +
         "With Claude Code, do step 1 with:\n" +
         "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
         "Then open the page with:\n" +
         "  claude mcp login vault-cortex\n\n" +
-        "To see the address and token again:\n" +
+        "Every app uses this token, like a password. To see it again, with the address:\n" +
         `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'\n\n` +
         `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`,
     ])

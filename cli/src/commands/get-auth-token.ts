@@ -73,9 +73,12 @@ export const runGetAuthToken = async (
     return 1
   }
   const mcpUrl = readEnvMcpUrl({ envValues, mode })
-  const addressLines = mcpUrl ? `${describeValue("Address", mcpUrl)}\n` : ""
+  const tokenText = describeValue("Auth token", authToken)
+  const connectText = mcpUrl
+    ? `${describeValue("Address", mcpUrl)}\n${tokenText}\n\nAdd the address in an app, then paste the token on the page that opens.`
+    : tokenText
   // print, not log: log puts clack's "│" border before each line, which a copied token would carry.
-  prompts.print(`${addressLines}${describeValue("Auth token", authToken)}`)
+  prompts.print(connectText)
   prompts.outro("Done.")
   return 0
 }
