@@ -28,6 +28,7 @@ import {
   startPkce,
 } from "./helpers/oauth-test-server.js"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
+import { base64Url } from "../../../__tests__/integration/helpers/sign-in.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
 // README/CONTRIBUTING) — allowlisted by the secret scanner, never a real key.
@@ -1552,10 +1553,6 @@ describe("OAuth refresh over HTTP", () => {
       "access_token" in value &&
       "refresh_token" in value
     )
-  }
-
-  const base64Url = (buffer: Buffer): string => {
-    return buffer.toString("base64url")
   }
 
   const createRefreshTest = async (): Promise<{ baseUrl: string; oauth: OAuthProvider }> => {

@@ -335,6 +335,17 @@ describe.each<ImageCase>([
     expect(Object.keys(outcome.before).toSorted()).toEqual(imageCase.expectedPaths)
   })
 
+  // Comparing before with after proves nothing about a mode, time or link the seed never set.
+  it("records the read-only note and the link as they were seeded", () => {
+    expect({
+      note: outcome.before["read-only.md"],
+      link: outcome.before["linked.md"],
+    }).toEqual({
+      note: "file sha256=7233756d9b945f702f2eb29fa6134d8b1216fba336d254194234e4a07ab83db4 size=21 mode=444 owner=1000:1000 mtimeNs=1577836824000000000 target=-",
+      link: 'link sha256=- size=10 mode=777 owner=1000:1000 mtimeNs=1577836826000000000 target="windows.md" base64=d2luZG93cy5tZA==',
+    })
+  })
+
   it("the vault is exactly as the last release left it", () => {
     expect(outcome.after).toEqual(outcome.before)
   })
