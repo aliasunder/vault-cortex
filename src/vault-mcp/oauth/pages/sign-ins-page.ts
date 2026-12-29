@@ -261,8 +261,6 @@ const renderCopyField = ({ value, label }: { value: string; label: string }): st
 
 /** How the owner changes a setting on their install. */
 type SettingSteps = {
-  /** Where the owner has to be to change a setting, to end a sentence. */
-  whereToChange: string
   /** Where the setting is kept, to follow its name in a sentence. */
   placeHtml: string
   /** The step that puts a changed setting into effect, for inside an `<li>`. It can hold
@@ -294,13 +292,11 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   switch (installMethod) {
     case "render":
       return {
-        whereToChange: "on Render",
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
         applyHtml: "Save and deploy the change.",
       }
     case "railway":
       return {
-        whereToChange: "on Railway",
         placeHtml: "on your service's <strong>Variables</strong> tab on Railway",
         applyHtml:
           "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
@@ -308,7 +304,6 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       }
     case "aws":
       return {
-        whereToChange: "where you deploy the server from",
         placeHtml:
           "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
         applyHtml: `Deploy the change:
@@ -322,19 +317,16 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       }
     case "cli":
       return {
-        whereToChange: ON_THE_SERVER,
         placeHtml: `in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, ${ON_THE_SERVER}`,
         applyHtml: `On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
       }
     case "compose":
       return {
-        whereToChange: ON_THE_SERVER,
         placeHtml: `in the <code>.env</code> file next to your <code>docker-compose.yml</code>, ${ON_THE_SERVER}`,
         applyHtml: "In that folder, run <code>docker compose up -d</code>.",
       }
     case undefined:
       return {
-        whereToChange: ON_THE_SERVER,
         placeHtml: "where you keep your server's settings, on the computer that runs it",
         applyHtml: `Apply the change:
     <ul class="plain">
@@ -350,28 +342,23 @@ const formatNames = (names: ReadonlyArray<string>): string => {
   return new Intl.ListFormat("en").format(names)
 }
 
+/** The ID and the line of the part renderRemoveMember makes. Other parts and messages
+ *  send the owner to it. */
+const REMOVE_MEMBER_ID = "remove-member"
+const REMOVE_MEMBER_SUMMARY = "Remove a person or device"
+
 /** What to do about a lost device. The first step is the one this page can do. */
-const renderLostDeviceHelp = ({
-  hasMembers,
-  installMethod,
-  isOpen,
-}: {
-  hasMembers: boolean
-  installMethod: InstallMethod | undefined
-  isOpen: boolean
-}): string => {
-  const { whereToChange } = installMethodToSettingSteps(installMethod)
+const renderLostDeviceHelp = (hasMembers: boolean): string => {
   const memberStep = hasMembers
     ? `
-  <li>If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.</li>`
+  <li>If its apps were approved by a name, remove that name too, as “${REMOVE_MEMBER_SUMMARY}” below says. Then add it again with a new secret.</li>`
     : ""
   return renderFold({
     summary: "Lost a device?",
-    isOpen,
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, ${whereToChange}. “Change your MCP token” below says how.</li>${memberStep}
+  <li>If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too. “Change your MCP token” below says how.</li>${memberStep}
 </ol>`,
   })
 }
@@ -416,10 +403,6 @@ ${renderCopyField({ value: `npx vault-cortex@latest member ${command} `, label: 
 <p class="hint">${outcome} Put a name with a space in quotes. ${CLI_DIR_NOTE}</p>`
 }
 
-/** The ID of the part renderRemoveMember makes. The message after a sign-out links to
- *  it. */
-const REMOVE_MEMBER_ID = "remove-member"
-
 const renderRemoveMember = ({
   memberNames,
   installMethod,
@@ -447,7 +430,7 @@ const renderRemoveMember = ({
 <p>That signs out their apps.</p>`
   return renderFold({
     id: REMOVE_MEMBER_ID,
-    summary: "Remove a person or device",
+    summary: REMOVE_MEMBER_SUMMARY,
     isOpen,
     bodyHtml: `<p>Added: ${escapeHtml(formatNames(memberNames))}. Signing out their apps isn't enough, because their secret still works.</p>
 ${steps}`,
@@ -593,7 +576,7 @@ const refusalToText = (refusal: MemberNameRefusal): string => {
     case "name_not_allowed":
       return "A name can hold letters, digits, spaces, dots, hyphens and underscores."
     case "name_listed":
-      return `${refusal.name} is added already. For a new secret, remove ${refusal.name} first, as “Remove a person or device” below says. Once the server has restarted, add them again.`
+      return `${refusal.name} is added already. For a new secret, remove ${refusal.name} first, as “${REMOVE_MEMBER_SUMMARY}” below says. Once the server has restarted, add them again.`
   }
 }
 
@@ -712,16 +695,16 @@ export const renderSignInsPage = ({
   const hasMembers = memberNames.length > 0
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
-  // Signing an app out leaves the token or secret that approved it working, so the page
-  // opens the part about that one.
-  const signedOutOwnApp = signedOut.some(({ approvedBy }) => !approvedBy)
+  // A person's secret still works after their app is signed out, so the page opens the part
+  // about removing them. It opens nothing for an app the owner approved: that is as often a
+  // tidy-up as a lost device, and the steps for one would push the list off a phone's screen.
   const signedOutMemberApp = signedOut.some(({ approvedBy }) => Boolean(approvedBy))
   const removeMember = hasMembers
     ? renderRemoveMember({ memberNames, installMethod, isOpen: signedOutMemberApp })
     : ""
   const parts = [
     renderMessage(lastActionToMessage(lastAction)),
-    renderLostDeviceHelp({ hasMembers, installMethod, isOpen: signedOutOwnApp }),
+    renderLostDeviceHelp(hasMembers),
     renderAddMember({
       pageId,
       memberNames,

@@ -427,7 +427,7 @@ describe("the parts around the list", () => {
       "Change your MCP token",
     ])
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how.",
+      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too. “Change your MCP token” below says how.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. If you never approved it, someone else may have your MCP token. Change the token, below.",
@@ -439,7 +439,7 @@ describe("the parts around the list", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"] })
 
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too, on the computer that runs the server. “Change your MCP token” below says how. If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.",
+      "Sign out its apps, below. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token too. “Change your MCP token” below says how. If its apps were approved by a name, remove that name too, as “Remove a person or device” below says. Then add it again with a new secret.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. If its line names a person, ask them. If nobody knows it, someone else may have what it was approved with. Change your MCP token or remove that person, below.",
@@ -757,20 +757,6 @@ describe("the parts of the list page that depend on the install", () => {
   })
 
   it.each([
-    { installMethod: "render", where: "on Render" },
-    { installMethod: "railway", where: "on Railway" },
-    { installMethod: "aws", where: "where you deploy the server from" },
-    { installMethod: "cli", where: "on the computer that runs the server" },
-    { installMethod: "compose", where: "on the computer that runs the server" },
-  ] as const)("say where the token is changed on $installMethod", ({ installMethod, where }) => {
-    const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
-
-    expect(readFoldWords(html, "Lost a device?")).toContain(
-      `change the token too, ${where}. “Change your MCP token” below says how.`,
-    )
-  })
-
-  it.each([
     { installMethod: "railway", hidden: "Railway doesn't show a sealed variable" },
     { installMethod: "aws", hidden: "GitHub doesn't show a saved secret" },
   ] as const)(
@@ -914,25 +900,22 @@ describe("the page after an action", () => {
   })
 
   it.each([
-    { label: "the owner approved", approvers: [undefined], opened: ["Lost a device?"] },
-    { label: "a person approved", approvers: ["sam"], opened: ["Remove a person or device"] },
-    {
-      label: "both approved",
-      approvers: [undefined, "sam"],
-      opened: ["Lost a device?", "Remove a person or device"],
-    },
-  ])("opens the part about what is left to do for an app that $label", (testCase) => {
-    const { approvers, opened } = testCase
+    { label: "an app a person approved", approvers: ["sam"] },
+    { label: "apps a person and the owner approved", approvers: [undefined, "sam"] },
+  ])("opens only the part about removing a person after signing out $label", ({ approvers }) => {
     const signedOut = approvers.map((approvedBy) => createSignIn({ approvedBy }))
 
     const html = renderAfter({ kind: "signed_out", signedOut })
 
     const openParts = readFolds(html).filter(({ isOpen }) => isOpen)
-    expect(openParts.map(({ summary }) => summary)).toEqual(opened)
+    expect(openParts.map(({ summary }) => summary)).toEqual(["Remove a person or device"])
   })
 
-  it("opens nothing when the apps had ended before", () => {
-    const html = renderAfter({ kind: "signed_out", signedOut: [] })
+  it.each([
+    { label: "after signing out an app the owner approved", signedOut: [createSignIn({})] },
+    { label: "when the apps had ended before", signedOut: [] },
+  ])("opens nothing $label", ({ signedOut }) => {
+    const html = renderAfter({ kind: "signed_out", signedOut })
 
     expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
   })
