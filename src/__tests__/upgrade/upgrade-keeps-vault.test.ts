@@ -27,7 +27,7 @@ import { mcpStatusWithBearer } from "../integration/helpers/mcp-opening.js"
 import { SAMPLE_PATHS, seedSampleVault } from "./helpers/sample-vault.js"
 import { readVaultRecord } from "./helpers/vault-record.js"
 
-const AUTH_TOKEN = "upgrade-test-token-of-generated-length-sixty-four-characters-long"
+const AUTH_TOKEN = "upgrade-test-token".padEnd(64, "x")
 // Each container start has its own readiness deadline.
 const BOOT_DEADLINE_MS = 120_000
 // Deferred PDF work can take twenty seconds; leave room for a loaded runner.
@@ -37,9 +37,10 @@ const MEANING_DEADLINE_SECONDS = 120
 // The only text in the sample PDF.
 const PDF_WORD = "quartzfalcon"
 const KNOWN_NOTE = "Notes/known.md"
-// A made-up word that stands in the known note alone, so only the keyword index can find it.
+// Stands in a comment of the known note. The text that gets vectors leaves comments out,
+// so only the keyword index can find it.
 const KEYWORD = "vextrolim"
-// This question shares no word with the known note, so only stored vectors can find it.
+// Shares no word with the known note, so only vectors can find it.
 const MEANING_QUESTION = "Which insects fertilize flowering trees?"
 // Other background passes have no stable wire completion signal across releases.
 const BACKGROUND_SETTLE_MS = 5_000

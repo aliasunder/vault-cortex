@@ -5,8 +5,7 @@ import { createHash, randomBytes } from "node:crypto"
 
 export const REDIRECT_URI = "http://127.0.0.1/callback"
 
-export const base64Url = (buffer: Buffer): string =>
-  buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+export const base64Url = (buffer: Buffer): string => buffer.toString("base64url")
 
 export type RegisteredClient = { client_id: string; client_secret: string }
 export type IssuedTokens = { access_token: string; refresh_token: string; scope: string }

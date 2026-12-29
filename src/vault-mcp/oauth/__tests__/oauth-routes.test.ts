@@ -1555,7 +1555,7 @@ describe("OAuth refresh over HTTP", () => {
   }
 
   const base64Url = (buffer: Buffer): string => {
-    return buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+    return buffer.toString("base64url")
   }
 
   const createRefreshTest = async (): Promise<{ baseUrl: string; oauth: OAuthProvider }> => {

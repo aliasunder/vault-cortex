@@ -57,7 +57,7 @@ const sampleInputs: ReadonlyArray<SampleInput> = [
   {
     path: "Notes/known.md",
     content:
-      "# Orchard\n\nHoneybees transfer pollen between apple blossoms, so the orchard bears fruit.\n\nvextrolim\n",
+      "# Orchard\n\nHoneybees transfer pollen between apple blossoms, so the orchard bears fruit.\n\n%% vextrolim %%\n",
   },
   { path: "delete-me.md", content: "A note deleted by the released server.\n" },
   { path: "windows.md", content: "# Windows\r\n\r\nKeep these line endings.\r\n" },
