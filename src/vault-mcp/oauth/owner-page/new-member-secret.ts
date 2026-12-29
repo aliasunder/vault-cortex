@@ -9,7 +9,9 @@ import { randomBytes } from "node:crypto"
  *    colon after a name, and the `$`, `#` and quotes Docker Compose reads its own
  *    way in a .env file.
  *  - It also leaves out the invisible characters the server refuses to start with
- *    (parseMemberSecretEntry in config.ts). */
+ *    (parseMemberSecretEntry in config.ts).
+ *  - The sign-ins page puts an allowed name into a command to paste in a terminal, so a
+ *    character that a shell reads its own way has to stay out too. */
 const ALLOWED_NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u
 
 export const isAllowedMemberName = (name: string): boolean => ALLOWED_NAME.test(name)

@@ -54,7 +54,7 @@ const readRows = (html: string): string[][] => {
 
 /** Each group of the list with the names of its apps, in page order. */
 const readGroups = (html: string): Array<{ heading: string; appNames: string[] }> => {
-  const [list = ""] = html.split('<h2 id="help">')
+  const [list = ""] = html.split("<h2>Something wrong?</h2>")
   const [, ...groups] = list.split(/<h2[^>]*>/)
   return groups.map((group) => {
     const [heading = ""] = group.split("</h2>")
@@ -93,7 +93,7 @@ const toWords = (html: string): string => {
 /** Matches the start of a part that opens and closes, capturing whether the server sent
  *  it open and the line that opens it, or the end of one. */
 const FOLD_EDGE_PATTERN =
-  /<details(?: class="[^"]+")?( open)?>\s*<summary>([^<]*)<\/summary>|<\/details>/g
+  /<details(?: id="[^"]+")?(?: class="[^"]+")?( open)?>\s*<summary>([^<]*)<\/summary>|<\/details>/g
 
 type Fold = { summary: string; isOpen: boolean; bodyHtml: string }
 
@@ -246,6 +246,23 @@ describe("the list of signed-in apps", () => {
     expect(readGroups(html).map(({ heading }) => heading)).toEqual(["Approved by sam"])
   })
 
+  it("offers the sign-out when only an added person approved an app", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      memberNames: ["sam"],
+      signIns: [createSignIn({ approvedBy: "sam" })],
+    })
+
+    expect(readForms(html)).toEqual([
+      { action: "/oauth/sign-ins", fields: ["page_id=page-1", "name", "action=create_secret"] },
+      {
+        action: "/oauth/sign-ins",
+        fields: ["page_id=page-1", "sign_in_id=sign-in-1", "action=sign_out"],
+      },
+    ])
+    expect(html).not.toContain("No app is signed in.")
+  })
+
   it("has no headings while nobody is added", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
 
@@ -257,12 +274,12 @@ describe("the list of signed-in apps", () => {
   it("shows an app whose approver isn't among the added people", () => {
     const html = renderSignInsPage({
       ...LIST,
-      memberNames: ["sam"],
-      signIns: [createSignIn({ approvedBy: "alex" })],
+      memberNames: [],
+      signIns: [createSignIn({ appName: "Claude" }), createSignIn({ approvedBy: "alex" })],
     })
 
     expect(readGroups(html)).toEqual([
-      { heading: "Approved by sam", appNames: [] },
+      { heading: "Approved with your MCP token", appNames: ["Claude"] },
       { heading: "Approved by alex", appNames: ["Example App"] },
     ])
   })
@@ -289,17 +306,29 @@ describe("the list of signed-in apps", () => {
     const memberNames = ["sam", "alex laptop"]
     const html = renderSignInsPage({ ...LIST, memberNames, signIns: [createSignIn()] })
 
-    expect(html).toContain('<a href="#person-1">sam</a> and <a href="#person-2">alex laptop</a>')
-    expect(html).toContain('<h2 id="person-1">Approved by sam</h2>')
-    expect(html).toContain('<h2 id="person-2">Approved by alex laptop</h2>')
+    expect(html).toContain(
+      '<a href="#person-sam">sam</a> and <a href="#person-alex%20laptop">alex laptop</a>',
+    )
+    expect(html).toContain('<h2 id="person-sam">Approved by sam</h2>')
+    expect(html).toContain('<h2 id="person-alex%20laptop">Approved by alex laptop</h2>')
   })
 
-  it("colours the button for signing out only once an app is ticked", () => {
+  it.each([
+    { label: "with the form", canAddMembers: true },
+    { label: "when no one can be added", canAddMembers: false },
+  ])("makes the line for adding a person look like a button $label", ({ canAddMembers }) => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], canAddMembers })
+
+    expect(html).toMatch(/<details class="button-fold">\s*<summary>Add a person or device</)
+  })
+
+  it("colours the button for signing out, and keeps it in view, only once an app is ticked", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()] })
 
     expect(html).toContain(
       ".sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}",
     )
+    expect(html).toContain(".sign-out:not(:has(:checked)) .bar{position:static}")
     expect(html).toMatch(
       /<form [^>]*class="sign-out">(?:(?!<\/form>).)*value="sign_out" class="primary"/s,
     )
@@ -429,15 +458,25 @@ describe("the list of signed-in apps", () => {
 
     const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
     expect(notes).toEqual([
-      "A signed-out app loses access at once, and comes back only when someone approves it again. Claude's web, desktop and phone apps on one account sign out together.",
+      "A signed-out app loses access at once, and comes back only when someone approves it again. An app listed twice was approved twice, such as on two computers. Claude's web, desktop and phone apps on one account sign out together.",
       "An app in use renews its sign-in about every 6 hours. That doesn't show whether anyone read your notes. An app that sends your MCP token itself, such as a script, isn't listed here.",
     ])
+  })
+
+  it("says that no app is signed in only once when people are added", () => {
+    const html = renderSignInsPage({ ...LIST, memberNames: ["sam"], signIns: [] })
+
+    expect(readGroups(html)).toEqual([{ heading: "Approved by sam", appNames: [] }])
+    expect(html.match(/No app (?:is )?signed in\./g)).toEqual(["No app signed in."])
+    expect(html).toContain("isn't listed here.")
   })
 
   it("says so when no app is signed in, and offers nothing to sign out", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [] })
 
-    expect(html).toContain("<p>No app is signed in.</p>")
+    expect(html).toMatch(
+      /<p>No app is signed in\.<\/p>\s*<p class="muted">An app that sends your MCP token itself, such as a script, isn't listed here\.<\/p>/,
+    )
     expect(html).not.toContain("These apps have access")
     expect(readForms(html).map(({ fields }) => fields)).toEqual([
       ["page_id=page-1", "name", "action=create_secret"],
@@ -517,7 +556,7 @@ describe("the parts around the list", () => {
       "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how. If its apps are listed under a person's or a device's name, remove that name too, above. Then add it again with a new secret.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
-      "Sign it out. Then: If it was approved with your MCP token, someone else may have your MCP token. Change the token, below. If it was approved by a person, ask them. If they don't know it either, remove them, above.",
+      "Sign it out. Then: If it was approved with your MCP token, someone else may have the token. Change it, below. If it was approved by a person, ask them. If they don't know it either, remove them, above.",
     )
   })
 })
@@ -757,7 +796,7 @@ describe("the parts of the list page that depend on the install", () => {
     "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
   const REMOVE_INTRO = "Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
-    "This signs out every app, other people's too, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script."
+    "This signs out every app, so sign in again with the new token on the devices you keep. Other people sign in again with their own secrets, which stay the same. It is also the only way to stop an app that sends the token itself, such as a script."
   const NEW_TOKEN =
     "Use at least 32 new random letters and digits, which a password manager can make."
   const DIR_NOTE = "If you gave init another folder, add --dir with that folder."
@@ -798,7 +837,7 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "the CLI",
       installMethod: "cli",
-      add: `${COMMAND_PLACE} with the name at the end: npx vault-cortex@latest member add Copy It makes the secret, restarts the server and shows the address and the secret to send. Put a name with a space in quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
+      add: `${COMMAND_PLACE} with the name at the end: npx vault-cortex@latest member add Copy It makes the secret, restarts the server and shows the address and the secret to send. Put the name in double quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
       remove: `${COMMAND_PLACE}: npx vault-cortex@latest member remove sam Copy It deletes the entry, restarts the server and signs out their apps. ${DIR_NOTE}`,
       changeToken: `Change MCP_AUTH_TOKEN in the .env file in your vault-cortex folder, or in the folder you gave init, on the computer that runs the server. ${NEW_TOKEN} On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
     },
@@ -868,6 +907,14 @@ describe("the parts of the list page that depend on the install", () => {
     )
   })
 
+  it("says that other people sign in again only when there are some", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "compose" })
+
+    expect(readFoldWords(html, "Change your MCP token")).toMatch(
+      /^This signs out every app, so sign in again with the new token on the devices you keep\. It is also the only way/,
+    )
+  })
+
   const readCommands = (html: string): string[] => {
     return [...html.matchAll(COPY_BUTTON_PATTERN)].map(([, value = ""]) => value)
   }
@@ -894,8 +941,39 @@ describe("the parts of the list page that depend on the install", () => {
   it("shows where the name goes in the command for adding, outside the text to copy", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "cli" })
 
-    expect(html).toContain('<code data-then="name">npx vault-cortex@latest member add </code>')
-    expect(html).toContain(".copy code[data-then]::after{content:attr(data-then);")
+    expect(html).toContain(
+      '<code data-typed-next="&quot;name&quot;">npx vault-cortex@latest member add </code>',
+    )
+    expect(html).toContain(".copy code[data-typed-next]::after{content:attr(data-typed-next);")
+  })
+
+  it("shows where the name goes only after a command that ends without one", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["sam", "$(reboot)"],
+      installMethod: "cli",
+    })
+
+    const commands = [
+      ...html.matchAll(/<code(?: data-typed-next="([^"]*)")?>([^<]*)<\/code><button/g),
+    ].map(([, typedNext, command]) => ({ command, typedNext }))
+    expect(commands).toEqual([
+      { command: "npx vault-cortex@latest member add ", typedNext: "&quot;name&quot;" },
+      { command: "npx vault-cortex@latest member remove sam", typedNext: undefined },
+      { command: "npx vault-cortex@latest member remove ", typedNext: "&quot;name&quot;" },
+    ])
+  })
+
+  it("keeps the CLI from reading a name that starts with a hyphen as an option", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["-x"],
+      installMethod: "cli",
+    })
+
+    expect(readCommands(html)[1]).toBe("npx vault-cortex@latest member remove -- -x")
   })
 
   // A terminal would run what is in $(…).
@@ -911,8 +989,8 @@ describe("the parts of the list page that depend on the install", () => {
       "npx vault-cortex@latest member add ",
       "npx vault-cortex@latest member remove ",
     ])
-    expect(readFoldWords(html, "How to remove $(reboot)")).toContain(
-      "run this with the name at the end: npx vault-cortex@latest member remove Copy",
+    expect(readFoldWords(html, "How to remove $(reboot)")).toBe(
+      `${REMOVE_INTRO} ${COMMAND_PLACE} with the name at the end: npx vault-cortex@latest member remove Copy It deletes the entry, restarts the server and signs out their apps. Put the name in double quotes. ${DIR_NOTE}`,
     )
   })
 
@@ -946,19 +1024,19 @@ describe("the page after an action", () => {
     {
       label: "one app",
       signedOut: [createSignIn({ appName: "Claude" })],
-      text: "Signed out Claude. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out Claude. There is more to do if you lost a device or didn't know an app.",
     },
     {
       label: "an app with no name of its own by its document's host",
       signedOut: [createSignIn({ appName: undefined })],
-      text: "Signed out app.example. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out app.example. There is more to do if you lost a device or didn't know an app.",
     },
     {
       label: "several sign-ins of one app",
       signedOut: ["Claude Code", "Claude", "Claude Code"].map((appName) =>
         createSignIn({ appName }),
       ),
-      text: "Signed out 2 sign-ins of Claude Code and Claude. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out 2 sign-ins of Claude Code and Claude. There is more to do if you lost a device or didn't know an app.",
     },
     {
       label: "every sign-in of a row that holds several",
@@ -966,7 +1044,7 @@ describe("the page after an action", () => {
         createSignIn({ appName: "Claude", signInCount: 3 }),
         createSignIn({ appName: "Claude" }),
       ],
-      text: "Signed out 4 sign-ins of Claude. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out 4 sign-ins of Claude. There is more to do if you lost a device or didn't know an app.",
     },
     {
       label: "whose app it was, and that the person can still approve apps",
@@ -975,14 +1053,14 @@ describe("the page after an action", () => {
         createSignIn({ appName: "ChatGPT", approvedBy: "sam" }),
         createSignIn({ appName: "Cursor", approvedBy: "sam" }),
       ],
-      text: "Signed out ChatGPT, ChatGPT (approved by sam), and Cursor (approved by sam). sam can still approve apps, until you remove sam. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out ChatGPT, ChatGPT (approved by sam), and Cursor (approved by sam). sam can still approve apps, until you remove sam. There is more to do if you lost a device or didn't know an app.",
     },
     {
       label: "each person who approved one",
       signedOut: ["sam", "maya"].map((approvedBy) =>
         createSignIn({ appName: "Claude", approvedBy }),
       ),
-      text: "Signed out Claude (approved by sam) and Claude (approved by maya). sam and maya can still approve apps, until you remove sam and remove maya. If you lost a device or didn't know an app, see what else to do.",
+      text: "Signed out Claude (approved by sam) and Claude (approved by maya). sam and maya can still approve apps, until you remove sam and remove maya. There is more to do if you lost a device or didn't know an app.",
     },
     { label: "none, because they had ended", signedOut: [], text: "Already signed out." },
   ])("names $label", ({ signedOut, text }) => {
@@ -1031,10 +1109,37 @@ describe("the page after an action", () => {
     expect(openParts.map(({ summary }) => summary)).toEqual(opened)
   })
 
+  it("opens the help after a sign-out while nobody is added", () => {
+    const html = renderAfter({ kind: "signed_out", signedOut: [createSignIn()] }, [])
+
+    const openParts = readFolds(html).filter(({ isOpen }) => isOpen)
+    expect(openParts.map(({ summary }) => summary)).toEqual([
+      "Lost a device?",
+      "Don't know an app?",
+    ])
+  })
+
   it("opens nothing when the apps had ended before", () => {
     const html = renderAfter({ kind: "signed_out", signedOut: [] })
 
     expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
+  })
+
+  it("has one target for every link within the page", () => {
+    const memberNames = ["sam lee", "maya", "प्रिया", "a&b"]
+    const signedOut = [...memberNames, undefined].map((approvedBy) => createSignIn({ approvedBy }))
+    const opened = renderSignInsPage({ ...LIST, memberNames, signIns: [createSignIn()] })
+    const afterSignOut = renderAfter({ kind: "signed_out", signedOut }, memberNames)
+
+    const targetCounts = [opened, afterSignOut].map((html) => {
+      const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id)
+      const linkedIds = [...html.matchAll(/ href="#([^"]+)"/g)].map(([, id]) => id)
+      return linkedIds.map((linkedId) => ids.filter((id) => id === linkedId).length)
+    })
+    expect(targetCounts).toEqual([
+      [1, 1, 1, 1],
+      [1, 1, 1, 1, 1, 1],
+    ])
   })
 
   it("links to the person's group and to the help", () => {
@@ -1042,22 +1147,49 @@ describe("the page after an action", () => {
 
     const html = renderAfter({ kind: "signed_out", signedOut }, ["maya", "sam"])
 
-    expect(html).toContain('until you <a href="#person-2">remove sam</a>.')
-    expect(html).toContain('<h2 id="person-2">Approved by sam</h2>')
-    expect(html).toContain('<a href="#help">see what else to do</a>.')
-    expect(html).toContain('<h2 id="help">Something wrong?</h2>')
+    expect(html).toContain('until you <a href="#person-sam">remove sam</a>.')
+    expect(html).toContain('<h2 id="person-sam">Approved by sam</h2>')
+    expect(html).toContain(
+      `if you <a href="#lost-device">lost a device</a> or <a href="#unknown-app">didn't know an app</a>.`,
+    )
+    expect(html).toMatch(/<details id="lost-device" open>\s*<summary>Lost a device\?</)
+    expect(html).toMatch(/<details id="unknown-app" open>\s*<summary>Don't know an app\?</)
   })
 
-  it("shows only the message above the list after a sign-out", () => {
-    const signIns = [createSignIn()]
-    const html = renderSignInsPage({
-      ...LIST,
-      signIns,
-      lastAction: { kind: "signed_out", signedOut: [createSignIn({ id: "sign-in-2" })] },
-    })
+  const LEAD =
+    "These apps have access to your notes. If you lost a device, sign out every app that could be on it."
 
-    expect(readRows(html)).toHaveLength(1)
-    expect(html).not.toContain("These apps have access")
+  it.each<{ label: string; lastAction: LastAction; top: string }>([
+    {
+      label: "only the message after a sign-out",
+      lastAction: { kind: "signed_out", signedOut: [createSignIn({ id: "sign-in-2" })] },
+      top: "Signed out Example App. There is more to do if you lost a device or didn't know an app.",
+    },
+    {
+      label: "the message, then who has access, when the apps had ended before",
+      lastAction: { kind: "signed_out", signedOut: [] },
+      top: `Already signed out. ${LEAD}`,
+    },
+    {
+      label: "the message, then who has access, when nothing was ticked",
+      lastAction: { kind: "nothing_ticked" },
+      top: `Tick the apps to sign out first. ${LEAD}`,
+    },
+    {
+      label: "the message, then who has access, after a new secret",
+      lastAction: { kind: "secret_shown", name: "maya" },
+      top: `maya can connect once you have added the entry and applied the change. ${LEAD}`,
+    },
+    {
+      label: "who has access after a refused name",
+      lastAction: { kind: "name_refused", typedName: "", refusal: { status: "name_missing" } },
+      top: LEAD,
+    },
+  ])("begins with $label", ({ lastAction, top }) => {
+    const html = renderSignInsPage({ ...LIST, signIns: [createSignIn()], lastAction })
+
+    const [, topHtml = ""] = /<h1>Signed-in apps<\/h1>(.*?)<details/s.exec(html) ?? []
+    expect(toWords(topHtml)).toBe(top)
   })
 
   it("says what is left to do after a new secret, and opens nothing", () => {
@@ -1198,7 +1330,7 @@ describe("the page with a new secret", () => {
       "You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. maya can connect once steps 1 and 2 are done.",
     )
     expect(words).toContain(
-      "Send the person this address and this secret, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by maya”. Address https://vault.example/mcp",
+      "Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by maya”. Address https://vault.example/mcp",
     )
   })
 

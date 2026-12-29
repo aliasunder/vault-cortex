@@ -12,7 +12,7 @@ const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
 const ALEX = { name: "alex", secret: "alex".repeat(10) }
 
 const PAGE_PATH = "/oauth/sign-ins"
-const HELP_HINT = "If you lost a device or didn't know an app, see what else to do."
+const HELP_HINT = "There is more to do if you lost a device or didn't know an app."
 const TEN_MINUTES_MS = 10 * 60 * 1000
 const VISITOR_IP = "203.0.113.7"
 
@@ -159,6 +159,18 @@ describe("opening the sign-ins page", () => {
       apps: ["Laptop App", "Phone App"],
       pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
+  })
+
+  it("lists the people the server started with, though they approved no app", async () => {
+    const { post } = await openPage()
+
+    const html = await (await post({ token: LONG_TOKEN })).text()
+
+    const headings = [...html.matchAll(/<h2[^>]*>(Approved [^<]*)<\/h2>/g)]
+    expect(headings.map(([, heading]) => heading)).toEqual([
+      "Approved with your MCP token",
+      "Approved by alex",
+    ])
   })
 
   it("opens with a token that was copied over two lines", async () => {

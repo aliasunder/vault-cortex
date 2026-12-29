@@ -150,6 +150,12 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
     render: (text) => renderSignInsPage({ ...createSignInsList(text), signIns: [] }),
   },
   {
+    label: "signed-in apps, the empty list with an added person",
+    render: (text) => {
+      return renderSignInsPage({ ...createSignInsList(text), signIns: [], memberNames: [text] })
+    },
+  },
+  {
     label: "signed-in apps with nothing ticked, no way to add people",
     render: (text) => {
       return renderSignInsPage({
