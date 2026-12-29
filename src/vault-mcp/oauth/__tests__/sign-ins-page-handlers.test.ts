@@ -37,7 +37,9 @@ const readPage = async (response: Response) => {
   return {
     status: response.status,
     asksForToken: html.includes('name="token"'),
-    message: MESSAGE_PATTERN.exec(html)?.[1]?.replace(/<[^>]*>/g, ""),
+    message: MESSAGE_PATTERN.exec(html)?.[1]
+      ?.split(/<[^>]*>/)
+      .join(""),
     apps: [...html.matchAll(ROW_PATTERN)].map(([, id, name]) => ({ id, name })),
     pageId: PAGE_ID_PATTERN.exec(html)?.[1],
   }

@@ -77,19 +77,33 @@ describe("a secret for a new member", () => {
   })
 
   // The sign-ins page puts a name into a command to paste in a terminal.
-  it.each(["`", "\\", "!", ";", "&", "|", "<", ">", "(", ")", "*", "?", "[", "{", "~", "%", "^"])(
-    "refuses a name with %j, which a terminal can read its own way",
-    (character) => {
-      expect(createSecretFor(`maya${character}sam`)).toEqual({ status: "name_not_allowed" })
-    },
-  )
+  it.each(
+    [..."`\\!;&|<>()*?[{~%^"].map((character) => {
+      return { character }
+    }),
+  )("refuses a name with $character, which a terminal can read its own way", ({ character }) => {
+    expect(createSecretFor(`maya${character}sam`)).toEqual({ status: "name_not_allowed" })
+  })
 
-  it.each(["alex", "alex ", " alex", "Alex", "ALEX"])(
-    "refuses %j, which MEMBER_SECRETS already lists",
-    (typedName) => {
-      expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
-    },
-  )
+  it.each([
+    { typedName: "alex" },
+    { typedName: "alex " },
+    { typedName: " alex" },
+    { typedName: "Alex" },
+    { typedName: "ALEX" },
+  ])("refuses $typedName, which MEMBER_SECRETS already lists", ({ typedName }) => {
+    expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })
+  })
+
+  // Both look the same on the page. Some keyboards type the accent as its own character.
+  it("refuses a listed name whose accent is typed as its own character", () => {
+    const listedName = `Jos${String.fromCodePoint(0xe9)}`
+    const typedName = `Jose${String.fromCodePoint(0x301)}`
+
+    const outcome = createMemberSecret({ typedName, memberNames: [listedName] })
+
+    expect(outcome).toEqual({ status: "name_listed", name: listedName })
+  })
 
   it("refuses a name that is listed with a capital, and gives it as listed", () => {
     const outcome = createMemberSecret({ typedName: "sam", memberNames: ["alex", "Sam"] })

@@ -549,9 +549,9 @@ describe("the list of signed-in apps", () => {
     ])
   })
 
-  it.each(["cli", "compose"] as const)(
-    "explains why no one can be added, in place of the form, on %s",
-    (installMethod) => {
+  it.each([{ installMethod: "cli" }, { installMethod: "compose" }] as const)(
+    "explains why no one can be added, in place of the form, on $installMethod",
+    ({ installMethod }) => {
       const html = renderSignInsPage({
         ...LIST,
         signIns: [],

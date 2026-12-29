@@ -23,11 +23,15 @@ export type MemberSecretOutcome =
   | { status: "created"; name: string; secret: string }
   | { status: "name_missing" }
   | { status: "name_not_allowed" }
-  /** MEMBER_SECRETS already has the name in some letter case, given here as it is listed. */
+  /** MEMBER_SECRETS already has the name, given here as it is listed (nameToComparisonKey). */
   | { status: "name_listed"; name: string }
 
 /** Why no secret was made. */
 export type MemberNameRefusal = Exclude<MemberSecretOutcome, { status: "created" }>
+
+/** The same text for names that a person would read as one: in any letter case, and with an
+ *  accent typed as part of its letter or as its own character. */
+const nameToComparisonKey = (name: string): string => name.normalize("NFC").toLowerCase()
 
 export const createMemberSecret = ({
   typedName,
@@ -44,7 +48,7 @@ export const createMemberSecret = ({
   // The server refuses to start on an exact repeat. It would take "Sam" beside "sam", but
   // the owner could then believe that sam's old secret was replaced, while it still works.
   const listedName = memberNames.find((memberName) => {
-    return memberName.toLowerCase() === name.toLowerCase()
+    return nameToComparisonKey(memberName) === nameToComparisonKey(name)
   })
 
   if (listedName) return { status: "name_listed", name: listedName }
