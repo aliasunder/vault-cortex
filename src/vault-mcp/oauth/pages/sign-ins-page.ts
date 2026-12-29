@@ -74,8 +74,8 @@ const STYLE = `
   details form{margin-bottom:1.25rem}
 `
 
-/** A reload must not send the form that opened the page. It would open the list with a
- *  token typed earlier, or make another secret. */
+/** Every page gets FORGET_FORM_SCRIPT, because a reload that sent the last form again
+ *  would open the list with a token typed earlier, or make another secret. */
 const renderShell = ({
   bodyHtml,
   scripts,
@@ -112,7 +112,8 @@ const OWN_ADDRESS_SCRIPT = `
 `
 
 /** The page before MCP_AUTH_TOKEN opens it. It says nothing about who is signed in.
- *  The server knows its form by the missing page ID. */
+ *  Its form sends no page ID (renderPageIdField), which is how the server tells it from
+ *  an open page's forms. */
 export const renderSignInsTokenPage = ({
   pageAddress,
   error,
@@ -176,6 +177,8 @@ const signInDateToText = ({ event, unixSeconds }: SignInDate): string => {
   }
 }
 
+/** One app's row. A check-in is the page's word for a renewal of the sign-in, which an
+ *  app in use makes when its access token runs out. */
 const renderSignInRow = (signIn: ListedSignIn): string => {
   const detailsHtml = [
     `Last check-in ${renderTime(signIn.lastRenewedAt, "minute")}`,
@@ -262,9 +265,11 @@ type SettingSteps = {
   whereToChange: string
   /** Where the setting is kept, to follow its name in a sentence. */
   placeHtml: string
+  /** The step that puts a changed setting into effect, for inside an `<li>`. It can hold
+   *  a list and a paragraph. */
   applyHtml: string
-  /** For an install that can hide a saved value, so that the owner can't edit
-   *  MEMBER_SECRETS there and has to enter the whole list again. */
+  /** For an install that can hide a saved value. The owner can't edit MEMBER_SECRETS
+   *  there and has to enter the whole list again. */
   listNoteHtml?: string
   /** For an install where changing MCP_AUTH_TOKEN takes other steps than these. */
   tokenStepsHtml?: string
@@ -410,7 +415,8 @@ ${renderCopyField({ value: `npx vault-cortex@latest member ${command} `, label: 
 <p class="hint">${outcome} Put a name with a space in quotes. ${CLI_DIR_NOTE}</p>`
 }
 
-/** The links to renderRemoveMember's part. */
+/** The ID of the part renderRemoveMember makes. The message after a sign-out links to
+ *  it. */
 const REMOVE_MEMBER_ID = "remove-member"
 
 const renderRemoveMember = ({
@@ -478,7 +484,8 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
     return signIn.approvedBy ? `${appName} (approved by ${signIn.approvedBy})` : appName
   })
   const labelsWithCounts = [...signInsByLabel].map(([label, signInsOfLabel]) => {
-    return signInsOfLabel.length > 1 ? `${signInsOfLabel.length} sign-ins of ${label}` : label
+    const endedCount = signInsOfLabel.reduce((sum, { signInCount }) => sum + signInCount, 0)
+    return endedCount > 1 ? `${endedCount} sign-ins of ${label}` : label
   })
   const approverNames = signedOut
     .map(({ approvedBy }) => approvedBy)
@@ -516,7 +523,8 @@ const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | 
 }
 
 /** The page that shows a secret once, right after it was made. Beside the Copy
- *  buttons it has only the way back, because leaving the page loses the secret. */
+ *  buttons it has only the way back, because leaving the page loses the secret. The way
+ *  back sends the name, for the list to say what is still to do. */
 export const renderNewSecretPage = ({
   pageId,
   name,
@@ -688,8 +696,9 @@ type SignInsPageParams = AddMemberParams & {
   lastAction?: LastAction | undefined
 }
 
-/** The open page: the list, with every other job closed until the owner opens it. The
- *  two that people come for are above the list, so a long list doesn't hide them. */
+/** The open page: the list, with every other job closed until the owner opens it.
+ *  “Lost a device?” and “Add a person or device” are above the list, because people come
+ *  for those and a long list would hide them. */
 export const renderSignInsPage = ({
   signIns,
   lastAction,
@@ -702,6 +711,8 @@ export const renderSignInsPage = ({
   const hasMembers = memberNames.length > 0
   const refusedName = lastAction?.kind === "name_refused" ? lastAction : undefined
   const signedOut = lastAction?.kind === "signed_out" ? lastAction.signedOut : []
+  // Signing an app out leaves the token or secret that approved it working, so the page
+  // opens the part about that one.
   const signedOutOwnApp = signedOut.some(({ approvedBy }) => !approvedBy)
   const signedOutMemberApp = signedOut.some(({ approvedBy }) => Boolean(approvedBy))
   const removeMember = hasMembers

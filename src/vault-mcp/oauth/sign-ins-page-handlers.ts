@@ -59,8 +59,8 @@ export const createSignInsPageHandlers = ({
     return oauthProvider.isServerToken(removeTypedTokenWhitespace(typedToken))
   }
 
-  /** Answers a wrong token or the ID of a page that is not open. The limit on wrong
-   *  tokens counts the answers with an error status. */
+  /** Answers a wrong token or the ID of a page that is not open. wrongTokenLimiter
+   *  (oauth-routes.ts) counts the answers with an error status. */
   const refuseToOpen = (res: Response, error: string): void => {
     res.status(403).type("html").send(renderSignInsTokenPage({ pageAddress, error }))
   }
@@ -72,7 +72,7 @@ export const createSignInsPageHandlers = ({
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
       // The server refuses to start when MEMBER_SECRETS has entries and
-      // MCP_AUTH_TOKEN is this short (parseMemberSecrets in config.ts).
+      // MCP_AUTH_TOKEN is short enough to guess (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
       showLocalAddressNote,
       installMethod,
@@ -145,9 +145,9 @@ export const createSignInsPageHandlers = ({
   }
 
   const showTokenForm: RequestHandler = (req, res) => {
-    // refuseOtherSitePages would refuse the form's post under that name, after the
-    // token had crossed the network. Other requests that isOtherSiteRequest flags
-    // still get the form, because it also flags a click on a link in Safari.
+    // refuseOtherSitePages (oauth-routes.ts) would refuse the form's post under another
+    // name, after the token had crossed the network. Only the name is checked here,
+    // because isOtherSiteRequest also flags a click on a link in Safari.
     if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
       res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
       return

@@ -807,6 +807,14 @@ describe("the page after an action", () => {
       text: "Signed out 2 sign-ins of Claude Code and Claude. If you lost a device, “Lost a device?” says what else to do.",
     },
     {
+      label: "every sign-in of a row that holds several",
+      signedOut: [
+        createSignIn({ appName: "Claude", signInCount: 3 }),
+        createSignIn({ appName: "Claude" }),
+      ],
+      text: "Signed out 4 sign-ins of Claude. If you lost a device, “Lost a device?” says what else to do.",
+    },
+    {
       label: "whose app it was, and that the person can still approve apps",
       signedOut: [
         createSignIn({ appName: "ChatGPT" }),

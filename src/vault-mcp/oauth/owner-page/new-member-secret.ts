@@ -19,8 +19,7 @@ export type MemberSecretOutcome =
   | { status: "created"; name: string; secret: string }
   | { status: "name_missing" }
   | { status: "name_not_allowed" }
-  /** MEMBER_SECRETS already has the name in some letter case, given here as it is listed.
-   *  The server refuses to start on an exact repeat. */
+  /** MEMBER_SECRETS already has the name in some letter case, given here as it is listed. */
   | { status: "name_listed"; name: string }
 
 /** Why no secret was made. */
@@ -38,8 +37,8 @@ export const createMemberSecret = ({
 
   if (!name) return { status: "name_missing" }
   if (!ALLOWED_NAME.test(name)) return { status: "name_not_allowed" }
-  // The server would take "Sam" beside "sam". The owner could then believe that sam's old
-  // secret was replaced, while it still works.
+  // The server refuses to start on an exact repeat. It would take "Sam" beside "sam", but
+  // the owner could then believe that sam's old secret was replaced, while it still works.
   const listedName = memberNames.find((memberName) => {
     return memberName.toLowerCase() === name.toLowerCase()
   })
