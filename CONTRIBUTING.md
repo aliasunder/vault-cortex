@@ -96,9 +96,10 @@ docker image rm "vault-cortex:remote-boot-$RUN_ID"
 ```
 
 `npm run test:upgrade` checks that moving a sample vault from the last
-release to your build leaves every vault entry unchanged, a search still
-works, and an earlier sign-in still works. Build both images, then name
-them with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
+release to your build leaves every vault entry unchanged, and that a search by
+keyword, a search by meaning and an earlier sign-in still work. A run downloads
+about 59 MB of search models for each image. Build both images, then name them
+with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
 
 ```bash
 docker build --target local -t vault-cortex:local-ci .

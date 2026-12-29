@@ -54,7 +54,11 @@ const sampleInputs: ReadonlyArray<SampleInput> = [
   // One template name holds user text; the other four template names are deliberately missing.
   { path: "About Me/Me.md", content: "My own memory text must survive.\n" },
   { path: "Notes", type: "directory" },
-  { path: "Notes/known.md", content: "# Orchard\n\nThe amberorchard grows beside a brook.\n" },
+  {
+    path: "Notes/known.md",
+    content:
+      "# Orchard\n\nHoneybees transfer pollen between apple blossoms, so the orchard bears fruit.\n\nvextrolim\n",
+  },
   { path: "delete-me.md", content: "A note deleted by the released server.\n" },
   { path: "windows.md", content: "# Windows\r\n\r\nKeep these line endings.\r\n" },
   { path: "bom.md", content: "\ufeff# Keep the byte order mark\n" },

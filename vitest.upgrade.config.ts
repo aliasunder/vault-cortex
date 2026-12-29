@@ -6,8 +6,8 @@ export default defineConfig({
     globals: false,
     environment: "node",
     globalSetup: ["src/__tests__/upgrade/helpers/upgrade-global-setup.ts"],
-    // Two starts and background settling share one hook per image.
-    hookTimeout: 300_000,
+    // Two 120-second starts, two 120-second meaning polls and a 60-second PDF poll need headroom.
+    hookTimeout: 600_000,
     // Docker removals must finish before Vitest closes the process.
     teardownTimeout: 120_000,
     fileParallelism: false,

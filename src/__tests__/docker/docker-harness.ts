@@ -137,7 +137,6 @@ type RunContainerOptions = {
   volumes: string[]
   /** Publish the MCP port on an OS-assigned loopback port. */
   publishPort: boolean
-  blockedHosts?: ReadonlyArray<string>
 }
 
 export type ContainerHandle = {
@@ -146,7 +145,7 @@ export type ContainerHandle = {
   cleanup: () => Promise<void>
 }
 
-/** Starts the image unchanged; blocked hosts resolve to the container's own loopback.
+/** Starts the image unchanged.
  *
  *  The returned cleanup removes the container together with its anonymous
  *  volumes (`rm -v`); named volumes passed in `volumes` are removed
@@ -159,7 +158,6 @@ export const runImageContainer = async ({
   env,
   volumes,
   publishPort,
-  blockedHosts = [],
 }: RunContainerOptions): Promise<ContainerHandle> => {
   const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
   const volumeArgs = volumes.flatMap((spec) => ["-v", spec])
@@ -187,7 +185,6 @@ export const runImageContainer = async ({
     "--name",
     name,
     ...runLabelArgs(),
-    ...blockedHosts.flatMap((host) => ["--add-host", `${host}:127.0.0.1`]),
     ...envArgs,
     ...volumeArgs,
     ...publishArgs,

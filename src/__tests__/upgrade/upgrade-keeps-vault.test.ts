@@ -1,7 +1,7 @@
 /** Tests that upgrading either image preserves the vault, search and an existing sign-in.
  *  - No vault difference is allowed; the sample starts with a memory folder and fresh trash so startup has nothing to write.
  *  - An intended difference must name the starting release version so the exception expires after the next release.
- *  - The real Sync client and stored search vectors are outside this tier. */
+ *  - Stored search vectors cross the upgrade; the real Sync client stays outside this tier. */
 
 import { randomBytes } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -28,10 +28,19 @@ import { SAMPLE_PATHS, seedSampleVault } from "./helpers/sample-vault.js"
 import { readVaultRecord } from "./helpers/vault-record.js"
 
 const AUTH_TOKEN = "upgrade-test-token-of-generated-length-sixty-four-characters-long"
-// Two starts and deferred PDF extraction must finish inside the hook's five minutes.
+// Each container start has its own readiness deadline.
 const BOOT_DEADLINE_MS = 120_000
 // Deferred PDF work can take twenty seconds; leave room for a loaded runner.
 const PDF_DEADLINE_SECONDS = 60
+// The last release first downloads the search models into its data volume.
+const MEANING_DEADLINE_SECONDS = 120
+// The only text in the sample PDF.
+const PDF_WORD = "quartzfalcon"
+const KNOWN_NOTE = "Notes/known.md"
+// A made-up word that stands in the known note alone, so only the keyword index can find it.
+const KEYWORD = "vextrolim"
+// This question shares no word with the known note, so only stored vectors can find it.
+const MEANING_QUESTION = "Which insects fertilize flowering trees?"
 // Other background passes have no stable wire completion signal across releases.
 const BACKGROUND_SETTLE_MS = 5_000
 
@@ -50,7 +59,8 @@ type UpgradeRun = {
   volume: string
   boot: (options: { image: string; name: string }) => Promise<number>
 }
-type ReleasedState = { paths: string[]; client: RegisteredClient; tokens: IssuedTokens }
+type FirstResult = { path: string | undefined; searchMode: string }
+type SignIn = { client: RegisteredClient; tokens: IssuedTokens }
 /** The HTTP status of each step an app takes to stay signed in. */
 type RenewedSignIn = {
   refreshStatus: number
@@ -62,30 +72,63 @@ type RenewedSignIn = {
 type UpgradeOutcome = {
   before: Record<string, string>
   after: Record<string, string>
-  beforeSearchPaths: string[]
-  afterSearchPaths: PromiseSettledResult<string[]>
-  pdfPaths: PromiseSettledResult<string[]>
+  keywordPath: PromiseSettledResult<string | undefined>
+  meaningResult: PromiseSettledResult<FirstResult>
+  pdfPath: PromiseSettledResult<string | undefined>
   accessStatus: PromiseSettledResult<number>
   renewedSignIn: PromiseSettledResult<RenewedSignIn>
 }
 
-const searchPaths = async ({ port, query }: { port: number; query: string }): Promise<string[]> => {
+const findFirstResult = async ({
+  port,
+  query,
+}: {
+  port: number
+  query: string
+}): Promise<FirstResult> => {
   const client = await createTestClient(port, { bearer: AUTH_TOKEN })
   try {
-    const result = await callTool({ client, name: "vault_search", args: { query } })
+    const result = await callTool({ client, name: "vault_search", args: { query, limit: 1 } })
 
     if (result.isError) throw new Error(textContent(result))
     const answer = z
-      .object({ results: z.array(z.object({ path: z.string() })) })
+      .object({ results: z.array(z.object({ path: z.string() })), search_mode: z.string() })
       .parse(JSON.parse(textContent(result)))
-    return answer.results.map((entry) => entry.path)
+    return { path: answer.results.at(0)?.path, searchMode: answer.search_mode }
   } finally {
     await client.close()
   }
 }
 
-const searchDeleteAndSignIn = async (port: number): Promise<ReleasedState> => {
-  const paths = await searchPaths({ port, query: "amberorchard" })
+const findFirstPath = async (params: {
+  port: number
+  query: string
+}): Promise<string | undefined> => {
+  const { path } = await findFirstResult(params)
+  return path
+}
+
+/** Asks until the known note comes first and vectors took part, or throws with the last answer. */
+const waitForMeaningSearch = async (port: number): Promise<FirstResult> => {
+  const deadline = DateTime.now().plus({ seconds: MEANING_DEADLINE_SECONDS })
+  // Replaced on each try, because the error reports the last answer.
+  let answer = await findFirstResult({ port, query: MEANING_QUESTION })
+
+  while (answer.searchMode !== "hybrid" || answer.path !== KNOWN_NOTE) {
+    if (DateTime.now() > deadline) {
+      throw new Error(`search by meaning never found ${KNOWN_NOTE}: ${JSON.stringify(answer)}`)
+    }
+    await sleep(500)
+    answer = await findFirstResult({ port, query: MEANING_QUESTION })
+  }
+
+  return answer
+}
+
+/** Leaves behind what the upgrade has to keep: stored vectors, a trashed note and a sign-in. */
+const useLastRelease = async (port: number): Promise<SignIn> => {
+  await waitForMeaningSearch(port)
+
   const client = await createTestClient(port, { bearer: AUTH_TOKEN })
   try {
     const result = await callTool({
@@ -101,20 +144,20 @@ const searchDeleteAndSignIn = async (port: number): Promise<ReleasedState> => {
 
   const registered = await registerClient(port)
   const tokens = await authorize({ port, client: registered, authToken: AUTH_TOKEN })
-  return { paths, client: registered, tokens }
+  return { client: registered, tokens }
 }
 
-const waitForPdf = async (port: number): Promise<string[]> => {
+const waitForPdf = async (port: number): Promise<string | undefined> => {
   const deadline = DateTime.now().plus({ seconds: PDF_DEADLINE_SECONDS })
 
   while (DateTime.now() < deadline) {
-    const paths = await searchPaths({ port, query: "quartzfalcon" })
+    const path = await findFirstPath({ port, query: PDF_WORD })
 
-    if (paths.includes("reading.pdf")) return paths
+    if (path === "reading.pdf") return path
     await sleep(500)
   }
 
-  return []
+  return undefined
 }
 
 /** Refreshes, then uses both new tokens: a server that hands out tokens it did
@@ -154,7 +197,7 @@ const runLastRelease = async ({
   volume,
   boot,
 }: UpgradeRun): Promise<{
-  released: ReleasedState
+  signIn: SignIn
   before: Record<string, string>
 }> => {
   const oldName = `${prefix}-released`
@@ -167,12 +210,12 @@ const runLastRelease = async ({
       imageCase.releasedImage,
     ])
   ).trim()
-  const runReleased = async (): Promise<ReleasedState> => {
+  const runReleased = async (): Promise<SignIn> => {
     try {
       const port = await boot({ image: imageCase.releasedImage, name: oldName })
-      const state = await searchDeleteAndSignIn(port)
+      const signIn = await useLastRelease(port)
       await stopAndRemove(oldName)
-      return state
+      return signIn
     } catch (error) {
       throw new Error(
         `Last release ${releaseLabel || inject("releasedVersion")} (${imageCase.releasedImage}) failed`,
@@ -180,32 +223,33 @@ const runLastRelease = async ({
       )
     }
   }
-  const released = await runReleased()
+  const signIn = await runReleased()
   const before = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-before` })
-  return { released, before }
+  return { signIn, before }
 }
 
 const runNewBuild = async ({
   run: { imageCase, prefix, volume, boot },
-  released,
+  signIn,
   before,
 }: {
   run: UpgradeRun
-  released: ReleasedState
+  signIn: SignIn
   before: Record<string, string>
 }): Promise<UpgradeOutcome> => {
   const newName = `${prefix}-new`
   const port = await boot({ image: imageCase.image, name: newName })
-  const [afterSearchPaths, accessStatus] = await Promise.allSettled([
-    searchPaths({ port, query: "amberorchard" }),
-    mcpStatusWithBearer(port, released.tokens.access_token),
+  const [keywordPath, meaningResult, accessStatus] = await Promise.allSettled([
+    findFirstPath({ port, query: KEYWORD }),
+    waitForMeaningSearch(port),
+    mcpStatusWithBearer(port, signIn.tokens.access_token),
   ])
   // The refresh comes after the old access token was tried, so it cannot affect that answer.
-  const [renewedSignIn, pdfPaths] = await Promise.allSettled([
+  const [renewedSignIn, pdfPath] = await Promise.allSettled([
     renewSignIn({
       port,
-      client: released.client,
-      refreshToken: released.tokens.refresh_token,
+      client: signIn.client,
+      refreshToken: signIn.tokens.refresh_token,
     }),
     waitForPdf(port),
   ])
@@ -215,9 +259,9 @@ const runNewBuild = async ({
   return {
     before,
     after,
-    beforeSearchPaths: released.paths,
-    afterSearchPaths,
-    pdfPaths,
+    keywordPath,
+    meaningResult,
+    pdfPath,
     accessStatus,
     renewedSignIn,
   }
@@ -241,7 +285,6 @@ const runUpgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
       env,
       volumes,
       publishPort: true,
-      blockedHosts: ["huggingface.co"],
     })
     const port = await publishedPort(name)
     await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
@@ -249,8 +292,8 @@ const runUpgrade = async (imageCase: ImageCase): Promise<UpgradeOutcome> => {
   }
   await seedSampleVault({ image: imageCase.image, volume, name: `${prefix}-seed` })
   const run = { imageCase, prefix, volume, boot }
-  const { released, before } = await runLastRelease(run)
-  return runNewBuild({ run, released, before })
+  const { signIn, before } = await runLastRelease(run)
+  return runNewBuild({ run, signIn, before })
 }
 
 const remainingPaths = SAMPLE_PATHS.filter((path) => path !== "delete-me.md")
@@ -295,15 +338,17 @@ describe.each<ImageCase>([
     expect(outcome.after).toEqual(outcome.before)
   })
 
-  it("a search finds the known note, as it did before the upgrade", () => {
-    expect({
-      before: outcome.beforeSearchPaths,
-      after: outcome.afterSearchPaths,
-      pdf: outcome.pdfPaths,
-    }).toEqual({
-      before: ["Notes/known.md"],
-      after: { status: "fulfilled", value: ["Notes/known.md"] },
-      pdf: { status: "fulfilled", value: ["reading.pdf"] },
+  it("a search by keyword finds the known note and the text of the PDF", () => {
+    expect({ note: outcome.keywordPath, pdf: outcome.pdfPath }).toEqual({
+      note: { status: "fulfilled", value: KNOWN_NOTE },
+      pdf: { status: "fulfilled", value: "reading.pdf" },
+    })
+  })
+
+  it("a search by meaning finds the known note", () => {
+    expect(outcome.meaningResult).toEqual({
+      status: "fulfilled",
+      value: { path: KNOWN_NOTE, searchMode: "hybrid" },
     })
   })
 

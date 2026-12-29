@@ -1327,9 +1327,9 @@ keywords whatever the vectors do.
 
 `npm run test:upgrade` runs the last release, then the new build, on the
 same sample vault and data volumes for both images. No vault difference
-is allowed. It also checks a search and the app's earlier access and
-refresh tokens. It runs on every pull request and before each server
-release, with a stand-in for Obsidian Sync.
+is allowed. It also checks a search by keyword, a search by meaning, and an
+app's earlier access and refresh tokens. It runs on every pull request and
+before each server release, with a stand-in for Obsidian Sync.
 
 Build both images first; `LOCAL_IMAGE` and `REMOTE_IMAGE` must name them.
 `RELEASED_VERSION` optionally chooses the starting release.
