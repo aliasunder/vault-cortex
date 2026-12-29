@@ -34,9 +34,9 @@ file (including relative `../` paths).
 
 The tree lists the main folders, a few root files, the loose files in `src/`
 and `src/vault-mcp/`, and single-file folders. A folder's comment says what
-belongs in it; run `ls` on the folder for its modules. The comment names a
-module, without the `.ts` extension, only to state something the file name does
-not show, so most new modules add nothing here. Test folders appear only when
+belongs in it; run `ls` on the folder for its modules. A module is named there,
+without `.ts`, or gets its own line only to state something its name does not
+show, so most new modules add nothing here. Test folders appear only when
 their harness needs explaining. Routine files (READMEs and other top-level docs,
 compose files, tool configs such as `package.json`, `tsconfig.json`, and
 `eslint.config.ts`, and the `.github/`, `.devin/`, and `.husky/` folders) are
