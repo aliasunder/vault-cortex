@@ -550,8 +550,9 @@ docker restart vault-cortex
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
 >   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
->   line, add it above `environment:` and `STORAGE_ROOT: ""` below it, or Compose
->   ignores settings the file doesn't name, without a message.
+>   line, Compose ignores settings that file doesn't name, without a message.
+>   Add the line above `environment:`, and add `STORAGE_ROOT: ""` under
+>   `environment:`.
 > - **`docker run`,** with three volumes or one: remove the container
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
 
