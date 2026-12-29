@@ -22,7 +22,7 @@ import {
   parseMemberSecrets,
   readMemberSecretInputs,
   removeMemberFromEnv,
-  showMemberName,
+  toShownMemberName,
 } from "../rules/member-secrets.js"
 import {
   buildLoopbackMemberNote,
@@ -254,7 +254,7 @@ const showMemberHandOff = (
   warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
   // print, not log: log puts clack's "│" border before each line, which a copied value would carry.
   prompts.print(
-    describeMemberHandOff({ shownName: showMemberName(memberName), secret, mcpUrl, targetDir }),
+    describeMemberHandOff({ shownName: toShownMemberName(memberName), secret, mcpUrl, targetDir }),
   )
 }
 
@@ -286,8 +286,8 @@ const showComposeEntry = (
     prompts.error(
       describeComposeSpecialMemberName({
         shownName: memberName,
-        evidence: install.evidence,
-        targetDir: install.targetDir,
+        evidence,
+        targetDir,
       }),
     )
     return 1
@@ -296,8 +296,8 @@ const showComposeEntry = (
     prompts.error(
       describeComposeMemberAlreadyListed({
         shownName: memberName,
-        evidence: install.evidence,
-        targetDir: install.targetDir,
+        evidence,
+        targetDir,
         mode: install.mode,
       }),
     )
@@ -493,22 +493,25 @@ const removeMemberFromCliInstall = async (
 ): Promise<number> => {
   const { memberName, install } = params
   const { prompts } = deps
-  const shownName = showMemberName(memberName)
+  const shownName = toShownMemberName(memberName)
   const removal = removeMemberFromEnv({ envContent: install.envContent, memberName })
 
   switch (removal.kind) {
     case "not-listed": {
       // The member can still be on a line only Docker Compose reads, and "not
       // listed" would then tell the owner that person has no access.
-      const unreadLineRefused =
-        holdsUnreadMemberLine(install.envContent) &&
-        refuseComposeFormProblem({ newEnvContent: install.envContent, install }, prompts)
+      if (holdsUnreadMemberLine(install.envContent)) {
+        const composeFormRefused = refuseComposeFormProblem(
+          { newEnvContent: install.envContent, install },
+          prompts,
+        )
 
-      if (unreadLineRefused) return 1
+        if (composeFormRefused) return 1
+      }
       prompts.error(
         describeMemberNotListed({
           shownName,
-          shownListedNames: removal.listedNames.map(showMemberName),
+          shownListedNames: removal.listedNames.map(toShownMemberName),
           targetDir: install.targetDir,
         }),
       )
@@ -638,7 +641,7 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   }
   prompts.log(`Members saved in ${targetDir}/.env:`)
   // print, not log: log puts clack's "│" border before each line, which a copied name would carry.
-  prompts.print(memberSecrets.map(({ name }) => showMemberName(name)).join("\n"))
+  prompts.print(memberSecrets.map(({ name }) => toShownMemberName(name)).join("\n"))
   prompts.outro(memberSecrets.length === 1 ? "1 member." : `${memberSecrets.length} members.`)
   return 0
 }
@@ -673,7 +676,7 @@ export const runMemberGetSecret = async (
     return 1
   }
   const { memberSecrets } = memberSecretsRead
-  const shownName = showMemberName(memberName)
+  const shownName = toShownMemberName(memberName)
   const member = memberSecrets.find((entry) => entry.name === memberName)
 
   if (!member) {
@@ -681,7 +684,7 @@ export const runMemberGetSecret = async (
     prompts.error(
       describeNoSuchMember({
         shownName,
-        shownListedNames: memberSecrets.map((entry) => showMemberName(entry.name)),
+        shownListedNames: memberSecrets.map((entry) => toShownMemberName(entry.name)),
         targetDir,
       }),
     )
@@ -689,6 +692,10 @@ export const runMemberGetSecret = async (
   }
   const { secret } = member
 
+  if (!flags.copy && hiddenSecretReason) {
+    prompts.error(describeHiddenMemberSecret({ shownName, targetDir, reason: hiddenSecretReason }))
+    return 1
+  }
   if (flags.copy) {
     if (!clipboard.write(secret)) {
       prompts.error(describeMemberCopyFailed({ shownName, targetDir }))
@@ -697,9 +704,6 @@ export const runMemberGetSecret = async (
     const mcpUrl = readMemberMcpUrl(envValues, mode)
     prompts.log(describeMemberSecretCopied({ shownName, mcpUrl, targetDir }))
     warnAboutLoopbackAddress({ mcpUrl, mode }, prompts)
-  } else if (hiddenSecretReason) {
-    prompts.error(describeHiddenMemberSecret({ shownName, targetDir, reason: hiddenSecretReason }))
-    return 1
   } else {
     showMemberHandOff({ memberName, secret, install: initialized }, prompts)
   }

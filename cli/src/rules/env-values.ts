@@ -218,18 +218,14 @@ export const readEnvObsidianToken = (envValues: EnvValues): string | undefined =
 const TRAILING_MCP_PATH = /\/mcp\/*$/i
 
 /**
- * Parses an http(s) URL with the WHATWG `URL` constructor, returning null for
+ * Parses an http(s) URL with the WHATWG `URL.parse`, returning null for
  * anything it can't be: bad syntax, a missing scheme, or a non-http(s)
  * protocol (`ws:`, `file:`, ...). More robust than a `startsWith` check, which
  * would pass malformed inputs like `https://` or `https://a b.com`.
  */
 const parseHttpUrl = (value: string): URL | null => {
-  try {
-    const url = new URL(value)
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null
-  } catch {
-    return null
-  }
+  const url = URL.parse(value)
+  return url?.protocol === "http:" || url?.protocol === "https:" ? url : null
 }
 
 /**

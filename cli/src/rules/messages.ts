@@ -729,10 +729,6 @@ export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: st
   )
 }
 
-const publicUrlToOrigin = (publicUrl: string): string => {
-  return URL.parse(publicUrl)?.origin ?? publicUrl
-}
-
 /**
  * The MCP endpoint clients connect to. A local install uses PUBLIC_URL's
  * origin: sign-in works only at PUBLIC_URL, which a kept .env may point at
@@ -742,7 +738,7 @@ export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => 
   const { mode, publicUrl } = params
 
   if (mode === "remote") return `${publicUrl}/mcp`
-  return `${publicUrlToOrigin(publicUrl)}/mcp`
+  return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
 }
 
 /** What start, restart, upgrade and configure print once the server answers. */
@@ -775,18 +771,18 @@ export type AuthTokenDisplay =
 const chooseConnectLead = (params: {
   mode: Mode
   publicUrl: string
-}): { otherApps: string | undefined; stepsLead: string } => {
+}): { otherAppsNote: string | undefined; stepsLead: string } => {
   const { mode, publicUrl } = params
 
-  if (isHttpsUrl(publicUrl)) return { otherApps: undefined, stepsLead: "Connect an app:" }
+  if (isHttpsUrl(publicUrl)) return { otherAppsNote: undefined, stepsLead: "Connect an app:" }
   if (mode === "remote") {
     return {
-      otherApps: `Apps on other computers can't sign in over http. Set up HTTPS first:\n  ${SETUP_GUIDE_URLS.remote}#https-access`,
+      otherAppsNote: `Apps on other computers can't sign in over http. Set up HTTPS first:\n  ${SETUP_GUIDE_URLS.remote}#https-access`,
       stepsLead: "For an app on this computer:",
     }
   }
   return {
-    otherApps: `For Claude Desktop, claude.ai or a phone, follow the guide:\n  ${SETUP_GUIDE_URLS.local}#connect-your-mcp-client`,
+    otherAppsNote: `For Claude Desktop, claude.ai or a phone, follow the guide:\n  ${SETUP_GUIDE_URLS.local}#connect-your-mcp-client`,
     stepsLead: "For any other app:",
   }
 }
@@ -819,24 +815,24 @@ const claudeCodeSteps = (params: {
  * publicUrl comes from the .env on disk: sign-in works only at PUBLIC_URL,
  * which a kept file may set to another port or a reverse proxy.
  */
-export const buildConnectMessage = (params: {
-  mode: Mode
-  targetDir: string
-  instanceName: string
-  publicUrl: string
-  startStatus: StartOfferStatus
-  hasObsidianToken: boolean
-  authToken: AuthTokenDisplay
-}): string => {
+export const buildConnectMessage = (
+  params: {
+    targetDir: string
+    instanceName: string
+    publicUrl: string
+    startStatus: StartOfferStatus
+    authToken: AuthTokenDisplay
+  } & ({ mode: "local" } | { mode: "remote"; hasObsidianToken: boolean }),
+): string => {
   const { mode, targetDir, publicUrl, authToken } = params
-  const { otherApps, stepsLead } = chooseConnectLead({ mode, publicUrl })
+  const { otherAppsNote, stepsLead } = chooseConnectLead({ mode, publicUrl })
   const appSettings = isHttpsUrl(publicUrl) ? "connector or MCP settings" : "MCP settings"
   const showCommand = vaultCortexCommand("get-auth-token", targetDir)
   const tokenStep =
     authToken.kind === "shown"
       ? `Paste your auth token there:\n       ${paint("cyan", authToken.authToken)}`
       : "It asks for the auth token."
-  const showAgain =
+  const authTokenNote =
     authToken.kind === "shown"
       ? `To see the address and token again:\n  ${showCommand}`
       : describeHiddenSecret({
@@ -854,15 +850,15 @@ export const buildConnectMessage = (params: {
       : undefined
 
   return [
-    mode === "remote" ? remoteStartLine(params) : startStatusLine(params),
-    otherApps,
+    params.mode === "remote" ? remoteStartLine(params) : startStatusLine(params),
+    otherAppsNote,
     `${stepsLead}
   1. Add this address in the app's ${appSettings}:
        ${paint("cyan", mcpUrlFor({ mode, publicUrl }))}
   2. A page opens in your browser. ${tokenStep}`,
     claudeCodeSteps(params),
     addressCheck,
-    showAgain,
+    authTokenNote,
     `To change settings:\n  ${vaultCortexCommand("configure", targetDir)}`,
   ]
     .filter(Boolean)

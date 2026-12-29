@@ -385,9 +385,23 @@ const resolveAuthTokenDisplay = (
   hiddenSecretReason: HiddenSecretReason | undefined,
 ): AuthTokenDisplay => {
   if (hiddenSecretReason) return { kind: "hidden", reason: hiddenSecretReason }
-  const envValues = parseEnvValues(envFile.read(join(targetDir, ".env")) ?? "")
-  const authToken = readEnvAuthToken(envValues) ?? `MCP_AUTH_TOKEN in ${targetDir}/.env`
-  return { kind: "shown", authToken }
+  const envValues = readTargetEnvValues(targetDir)
+  const savedAuthToken = envValues && readEnvAuthToken(envValues)
+  return { kind: "shown", authToken: savedAuthToken ?? `MCP_AUTH_TOKEN in ${targetDir}/.env` }
+}
+
+/**
+ * Why a local init's connect message hides the token, or undefined when it
+ * may show it. The agent comes before --yes, so that an agent doesn't run init
+ * again without the flag.
+ */
+const findLocalHiddenSecretReason = (
+  flags: InitFlags,
+  hiddenSecretReason: HiddenSecretReason | undefined,
+): HiddenSecretReason | undefined => {
+  if (hiddenSecretReason?.kind === "agent") return hiddenSecretReason
+  if (flags.yes) return { kind: "yes-flag" }
+  return hiddenSecretReason
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -475,11 +489,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
-  // The agent comes before --yes, so that an agent doesn't run init again without the flag.
-  const hidesForYes = flags.yes && deps.hiddenSecretReason?.kind !== "agent"
-  const hiddenSecretReason: HiddenSecretReason | undefined = hidesForYes
-    ? { kind: "yes-flag" }
-    : deps.hiddenSecretReason
+  const hiddenSecretReason = findLocalHiddenSecretReason(flags, deps.hiddenSecretReason)
   prompts.print(
     buildConnectMessage({
       mode: "local",
@@ -487,7 +497,6 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
       instanceName,
       publicUrl,
       startStatus,
-      hasObsidianToken: false,
       authToken: resolveAuthTokenDisplay(targetDir, hiddenSecretReason),
     }),
   )

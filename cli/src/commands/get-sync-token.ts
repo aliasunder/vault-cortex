@@ -47,7 +47,7 @@ const isRemoteEnv = (envContent: string | undefined): envContent is string => {
  * Why --dir's .env cannot take the token: it is missing, or it belongs to a
  * local install, which has no OBSIDIAN_AUTH_TOKEN line and never needs one.
  */
-const describeMissingTokenLine = (params: {
+const describeTokenWriteProblem = (params: {
   envFilePath: string
   envContent: string | undefined
 }): string => {
@@ -105,7 +105,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
   const envContentBeforeSignIn = envFile.read(envFilePath)
   const targetDirProblem = isRemoteEnv(envContentBeforeSignIn)
     ? undefined
-    : describeMissingTokenLine({ envFilePath, envContent: envContentBeforeSignIn })
+    : describeTokenWriteProblem({ envFilePath, envContent: envContentBeforeSignIn })
 
   if (targetDirProblem) {
     prompts.error(targetDirProblem)
@@ -120,7 +120,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
   const envContent = envFile.read(envFilePath)
 
   if (!isRemoteEnv(envContent)) {
-    prompts.error(describeMissingTokenLine({ envFilePath, envContent }))
+    prompts.error(describeTokenWriteProblem({ envFilePath, envContent }))
     return 1
   }
   envFile.replace(envFilePath, applyEnvValues(envContent, { OBSIDIAN_AUTH_TOKEN: token }))

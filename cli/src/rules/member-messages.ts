@@ -139,7 +139,7 @@ const describeStartWays = (params: { targetDir: string; mode: Mode }): string =>
 export type ComposeEvidence = "container" | "compose-file"
 
 /** The line a refusal on a Compose install adds when only a Compose file said so. */
-const describeCliStartBeforeMemberChange = (params: {
+const describeCliStartIfOnlyComposeFile = (params: {
   evidence: ComposeEvidence
   targetDir: string
 }): string => {
@@ -156,7 +156,7 @@ export const describeComposeSpecialMemberName = (params: {
   const { shownName, evidence, targetDir } = params
   return (
     `Docker Compose reads a $, a # after a space, or a quote at the start of the list in .env differently from the CLI, so it might not read "${shownName}" as written. Choose a name without them.` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
 }
 
@@ -173,7 +173,7 @@ export const describeComposeMemberAlreadyListed = (params: {
     `  ${memberSecretCommand({ shownName, targetDir })}\n` +
     `To give them a new one, delete their entry where your Compose project reads it, apply that with docker compose up -d, then run member add again, as the setup guide shows:\n` +
     `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
 }
 
@@ -192,7 +192,7 @@ export const describeComposeEntryHidden = (params: {
     "This install is managed by Docker Compose, so member add saves nothing and shows the new entry for the owner to paste. " +
     `It isn't shown here, ${describeHiddenSecretReason(reason)}. A person can run this in a terminal window:\n` +
     `  ${vaultCortexCommand(`member add ${quoteMemberName(shownName)}`, targetDir)}` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
 }
 
@@ -211,7 +211,7 @@ export const describeComposeEntry = (params: {
     "Nothing was saved, because Docker Compose runs this install.\n" +
     `${describeValue("Add this to MEMBER_SECRETS in the .env your Compose project reads, after a comma if others are listed", entry)}\n` +
     `Then apply it, ${WITH_COMPOSE_OPTIONS}:\n  docker compose up -d` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
 }
 
@@ -225,7 +225,7 @@ export const describeComposeMemberRemoval = (params: {
   return (
     "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
     `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
-    describeCliStartBeforeMemberChange({ evidence, targetDir })
+    describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
 }
 
@@ -566,9 +566,9 @@ const describeRemovalLead = (params: { outcome: MemberOutcome; shownName: string
     case "start-failed":
       return `${saved}, but the start did not complete: ${outcome.errorMessage}`
     case "stopped":
-      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${approvedSignInsAtSentenceStart} end when the server next starts`
+      return `${saved}, and removed the stopped container (its docker logs went with it), so Docker can't resume it with the old settings. ${approvedSignInsAtSentenceStart} end when the server next starts:`
     case "no-container":
-      return `${saved}. ${approvedSignInsAtSentenceStart} end when the server next starts`
+      return `${saved}. ${approvedSignInsAtSentenceStart} end when the server next starts:`
   }
 }
 
@@ -598,8 +598,8 @@ export const describeRemovalOutcome = (params: {
       return `${lead}\nFix the problem above, then apply the change with:\n  ${vaultCortexCommand("restart", targetDir)}`
     // Never a Compose container, which member remove refuses first.
     case "stopped":
-      return `${lead}:\n  ${vaultCortexCommand("start", targetDir)}`
+      return `${lead}\n  ${vaultCortexCommand("start", targetDir)}`
     case "no-container":
-      return `${lead}:\n${describeStartWays({ targetDir, mode })}`
+      return `${lead}\n${describeStartWays({ targetDir, mode })}`
   }
 }
