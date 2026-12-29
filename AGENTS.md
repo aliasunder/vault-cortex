@@ -70,7 +70,7 @@ src/
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
-  __tests__/integration/ # Server tests over real HTTP through the SDK Client, booted by test-harness.ts over fixtures/vault/; see "Integration tests — when to add"
+  __tests__/integration/ # Server tests over real HTTP through the SDK Client, booted by test-harness over fixtures/vault/; see "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
