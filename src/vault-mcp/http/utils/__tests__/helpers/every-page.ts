@@ -160,6 +160,15 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
     },
   },
   {
+    label: "signed-in apps after a new secret",
+    render: (text) => {
+      return renderSignInsPage({
+        ...createSignInsList(text),
+        lastAction: { kind: "secret_shown", name: text },
+      })
+    },
+  },
+  {
     label: "signed-in apps after a sign-out",
     render: (text) => {
       const list = createSignInsList(text)

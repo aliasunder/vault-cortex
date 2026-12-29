@@ -76,7 +76,7 @@ describe("a secret for a new member", () => {
     expect(createSecretFor(typedName)).toEqual({ status: "name_not_allowed" })
   })
 
-  it.each(["alex", "alex ", " alex"])(
+  it.each(["alex", "alex ", " alex", "Alex", "ALEX"])(
     "refuses %j, which MEMBER_SECRETS already lists",
     (typedName) => {
       expect(createSecretFor(typedName)).toEqual({ status: "name_listed", name: "alex" })

@@ -133,8 +133,12 @@ export const createSignInsPageHandlers = ({
           { pageId, typedName: typeof typedName === "string" ? typedName : "" },
           requestLogger,
         )
+      // The form on the page with a new secret sends the name the secret is for.
       case "show_list":
-        return renderList(pageId)
+        return renderList(
+          pageId,
+          typeof typedName === "string" ? { kind: "secret_shown", name: typedName } : undefined,
+        )
       default:
         return undefined
     }

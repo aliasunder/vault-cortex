@@ -12,7 +12,7 @@ const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
 const ALEX = { name: "alex", secret: "alex".repeat(10) }
 
 const PAGE_PATH = "/oauth/sign-ins"
-const LOST_DEVICE_HINT = "If you lost a device, see “Lost a device?” below."
+const LOST_DEVICE_HINT = "If you lost a device, “Lost a device?” says what else to do."
 const TEN_MINUTES_MS = 10 * 60 * 1000
 const VISITOR_IP = "203.0.113.7"
 
@@ -505,6 +505,20 @@ describe("making a secret on the page", () => {
       list: listHtml.includes("This server's address works only on its own computer."),
       secretPage: secretHtml.includes("This address works only on the server's own computer."),
     }).toEqual({ list: saysSo, secretPage: saysSo })
+  })
+
+  it("says on the list what is left to do for the new name", async () => {
+    const { post, pageId } = await openPage()
+
+    const page = await readPage(await post({ page_id: pageId, action: "show_list", name: "maya" }))
+
+    expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: "maya can connect once you have added the entry and applied the change.",
+      apps: ["Laptop App", "Phone App"],
+      pageId,
+    })
   })
 
   it("offers none while MCP_AUTH_TOKEN is too short to share the server", async () => {
