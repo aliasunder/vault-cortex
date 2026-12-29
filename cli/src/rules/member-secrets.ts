@@ -216,15 +216,18 @@ export type MemberAddition =
   | { kind: "invalid"; message: string }
 
 /**
- * The listed name that a new member's name repeats, ignoring capitals. If "Sam"
- * could be added beside "sam", an owner might think the secret of "sam" was
- * replaced, while that secret still works.
+ * The listed name that a new member's name repeats, ignoring capitals and how
+ * an accent is encoded ("é" is one character or an "e" with a combining accent).
+ * If "Sam" could be added beside "sam", an owner might think the secret of "sam"
+ * was replaced, while that secret still works.
  */
 export const findRepeatedName = (
   listedNames: ReadonlyArray<string>,
   memberName: string,
 ): string | undefined => {
-  return listedNames.find((name) => name.toLowerCase() === memberName.toLowerCase())
+  const toComparableName = (name: string): string => name.normalize("NFC").toLowerCase()
+  const comparableMemberName = toComparableName(memberName)
+  return listedNames.find((name) => toComparableName(name) === comparableMemberName)
 }
 
 /**
