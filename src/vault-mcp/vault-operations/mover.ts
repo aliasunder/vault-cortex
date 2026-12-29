@@ -110,16 +110,16 @@ const isRedirectedByMove = (
   link: LinkFromSource,
   pathsBeforeAndAfter: PathsBeforeAndAfterMove,
 ): boolean => {
-  const target = { target: link.rawTarget, sourcePath: link.source }
+  const linkToResolve = { target: link.rawTarget, sourcePath: link.source }
   const before = links.resolveNoteOrAsset({
-    ...target,
+    ...linkToResolve,
     allPaths: pathsBeforeAndAfter.allNotePaths,
     allAssetPaths: pathsBeforeAndAfter.allAssetPaths,
   })
 
   if (!before) return false
   const after = links.resolveNoteOrAsset({
-    ...target,
+    ...linkToResolve,
     allPaths: pathsBeforeAndAfter.allNotePathsAfter,
     allAssetPaths: pathsBeforeAndAfter.allAssetPathsAfter,
   })
@@ -401,7 +401,7 @@ const commitLetterCaseRename = async (
 }
 
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
-const REWRITE_CONCURRENCY = 10
+const FILE_CONCURRENCY = 10
 
 /** Max retries when the filesystem scan discovers backlink sources the index
  *  missed — each retry expands the lock set and re-verifies. */
@@ -529,7 +529,7 @@ const discoverBacklinksFromFilesystem = async (
 
   const scanResults = await mapWithConcurrency({
     items: pathsToScan,
-    concurrency: REWRITE_CONCURRENCY,
+    concurrency: FILE_CONCURRENCY,
     mapper: async (candidatePath): Promise<string | null> => {
       try {
         const fullPath = resolveStoredPath(params.vaultPath, candidatePath)
@@ -809,7 +809,7 @@ const prepareWrites = async (
   const movedContent = await prepareMovedContent(params.operation, logger)
   const rewritesOrNull = await mapWithConcurrency({
     items: params.backlinkSources,
-    concurrency: REWRITE_CONCURRENCY,
+    concurrency: FILE_CONCURRENCY,
     mapper: async ({ source, fullPath }): Promise<PreparedRewrite | null> => {
       try {
         const rawContent = await readFile(fullPath, "utf8")
@@ -863,7 +863,7 @@ const saveRewrites = async (
   let sourcesWritten = 0
   const rewritesOrNull = await mapWithConcurrency({
     items: rewrites,
-    concurrency: REWRITE_CONCURRENCY,
+    concurrency: FILE_CONCURRENCY,
     mapper: async (prepared) => {
       try {
         const rewrite = isLetterCaseRename
@@ -1050,6 +1050,8 @@ const attemptMove = (
       return { status: "found-sources", sources: additionalSources }
     }
 
+    // After the scan, which can take seconds in a large vault. Obsidian or its
+    // Sync can remove the source or fill the destination in that time.
     await assertSourceExistsAndDestinationIsFree({
       movedKind,
       paths,
@@ -1064,18 +1066,9 @@ const attemptMove = (
 /** Moves a note or a file and rewrites every link across the vault that
  *  resolves to it or that it would take from another file.
  *
- *  Three phases, all under one exclusive multi-file lock:
- *    1. Verify — filesystem scan confirms the backlink set is complete,
- *       catching sources the search index hasn't indexed yet.
- *    2. Preflight — reads all files and computes rewrites, aborting on any
- *       failure before touching the vault.
- *    3. Commit — writes the destination, updates backlink sources, deletes
- *       the original last (so a failure never loses data). A letter-case
- *       rename takes the original away first (letter-case-renamer.ts).
- *
- *  The lock covers every affected file (moved path, destination, backlink
- *  sources); the move rejects fail-fast when any of them already has a write
- *  in flight. */
+ *  Each attempt runs under one exclusive lock over the moved path, the
+ *  destination and the backlink sources. The move is refused when any of them is
+ *  being written. */
 const moveNoteOrFile = async (
   params: MoveParams & Pick<MoveOperation, "movedKind" | "checkSourceEntry">,
   logger: Logger,
