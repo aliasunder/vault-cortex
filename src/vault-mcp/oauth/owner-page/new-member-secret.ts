@@ -23,6 +23,9 @@ export type NewMemberSecret =
    *  repeated one. */
   | { status: "name_listed"; name: string }
 
+/** Why no secret was made. */
+export type RefusedMemberName = Exclude<NewMemberSecret, { status: "created" }>
+
 export const createMemberSecret = ({
   typedName,
   memberNames,

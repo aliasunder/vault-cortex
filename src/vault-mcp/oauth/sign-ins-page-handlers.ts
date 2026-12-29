@@ -19,8 +19,7 @@ import {
   renderSignInsTokenPage,
   renderWrongAddressPage,
   SIGN_INS_PAGE_PATH,
-  signedOutMessage,
-  type PageMessage,
+  type LastAction,
 } from "./pages/sign-ins-page.js"
 
 const MCP_PATH = "/mcp"
@@ -53,6 +52,7 @@ export const createSignInsPageHandlers = ({
 }): SignInsPageHandlers => {
   const openPages = createOpenPages()
   const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
+  const showLocalAddressNote = isLoopbackHostname(serverUrl.hostname)
 
   const isRightToken = (typedToken: unknown): boolean => {
     if (typeof typedToken !== "string") return false
@@ -66,7 +66,7 @@ export const createSignInsPageHandlers = ({
   }
 
   /** The open page with the sign-ins as they are now. */
-  const renderList = (pageId: string, message?: PageMessage): string => {
+  const renderList = (pageId: string, lastAction?: LastAction): string => {
     return renderSignInsPage({
       pageId,
       signIns: oauthProvider.listSignIns(),
@@ -74,9 +74,9 @@ export const createSignInsPageHandlers = ({
       // The server refuses to start when MEMBER_SECRETS has entries and
       // MCP_AUTH_TOKEN is this short (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
-      showLocalAddressNote: isLoopbackHostname(serverUrl.hostname),
+      showLocalAddressNote,
       installMethod,
-      message,
+      lastAction,
     })
   }
 
@@ -85,10 +85,10 @@ export const createSignInsPageHandlers = ({
     requestLogger: Logger,
   ): string => {
     if (signInIds.length === 0) {
-      return renderList(pageId, { tone: "problem", text: "Tick the apps to sign out first." })
+      return renderList(pageId, { kind: "nothing_ticked" })
     }
     const signedOut = oauthProvider.signOut(signInIds, requestLogger)
-    return renderList(pageId, signedOutMessage(signedOut))
+    return renderList(pageId, { kind: "signed_out", signedOut })
   }
 
   const createSecretAndRenderPage = (
@@ -98,32 +98,20 @@ export const createSignInsPageHandlers = ({
     const { memberNames } = oauthProvider
     const created = createMemberSecret({ typedName, memberNames })
 
-    switch (created.status) {
-      case "created": {
-        const { name, secret } = created
-        requestLogger.info("member_secret_created", { memberName: name })
-        return renderNewSecretPage({
-          pageId,
-          name,
-          secret,
-          mcpUrl: new URL(MCP_PATH, serverUrl),
-          memberNames,
-          installMethod,
-        })
-      }
-      case "name_missing":
-        return renderList(pageId, { tone: "problem", text: "Type a name first." })
-      case "name_not_allowed":
-        return renderList(pageId, {
-          tone: "problem",
-          text: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
-        })
-      case "name_listed":
-        return renderList(pageId, {
-          tone: "problem",
-          text: `${created.name} already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, which signs them out. Then create a new one here.`,
-        })
+    if (created.status !== "created") {
+      return renderList(pageId, { kind: "name_refused", typedName, refusal: created })
     }
+    const { name, secret } = created
+    requestLogger.info("member_secret_created", { memberName: name })
+    return renderNewSecretPage({
+      pageId,
+      name,
+      secret,
+      mcpUrl: new URL(MCP_PATH, serverUrl),
+      showLocalAddressNote,
+      memberNames,
+      installMethod,
+    })
   }
 
   /** Carries out what an open page's form asks for and returns the page to answer

@@ -2,15 +2,12 @@ import { runInNewContext } from "node:vm"
 import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { DateTime, Settings } from "luxon"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import {
-  renderNewSecretPage,
-  renderSignInsPage,
-  renderSignInsTokenPage,
-  signedOutMessage,
-} from "../sign-ins-page.js"
+import { renderNewSecretPage, renderSignInsPage, renderSignInsTokenPage } from "../sign-ins-page.js"
 import { readDeclarations } from "./helpers/read-declarations.js"
 
-type ListedSignIn = Parameters<typeof signedOutMessage>[0][number]
+type SignInsPage = Parameters<typeof renderSignInsPage>[0]
+type ListedSignIn = SignInsPage["signIns"][number]
+type LastAction = NonNullable<SignInsPage["lastAction"]>
 type InstallMethod = NonNullable<Parameters<typeof renderNewSecretPage>[0]["installMethod"]>
 
 const LIST = {
@@ -74,6 +71,57 @@ const readForms = (html: string): Array<{ action: string | undefined; fields: st
   }))
 }
 
+/** Matches a tag that stands inside a sentence, so no space belongs in its place. */
+const INLINE_TAG_PATTERN = /<\/?(?:a|code|strong)\b[^>]*>/g
+
+/** The words of some HTML, without its tags. */
+const toWords = (html: string): string => {
+  const words = html.replace(INLINE_TAG_PATTERN, "").replace(/<[^>]*>/g, " ")
+  return words.trim().split(/\s+/).join(" ")
+}
+
+/** Matches the start of a part that opens and closes, capturing whether the server sent
+ *  it open and the line that opens it, or the end of one. */
+const FOLD_EDGE_PATTERN = /<details( open)?>\s*<summary>([^<]*)<\/summary>|<\/details>/g
+
+type Fold = { summary: string; isOpen: boolean; bodyHtml: string }
+
+/** Every part of a page that opens and closes, in page order. The body of an outer part
+ *  includes the parts inside it. */
+const readFolds = (html: string): Fold[] => {
+  const folds: Array<Fold & { bodyStart: number }> = []
+  const unclosed: Array<Fold & { bodyStart: number }> = []
+
+  // Each end closes the last part still open, so the edges are read in page order.
+  for (const edge of html.matchAll(FOLD_EDGE_PATTERN)) {
+    const [text, open, summary] = edge
+
+    if (summary !== undefined) {
+      const fold = {
+        summary,
+        isOpen: Boolean(open),
+        bodyHtml: "",
+        bodyStart: edge.index + text.length,
+      }
+      folds.push(fold)
+      unclosed.push(fold)
+      continue
+    }
+    const closed = unclosed.pop()
+
+    if (!closed) throw new Error("a part ends that never started")
+    closed.bodyHtml = html.slice(closed.bodyStart, edge.index)
+  }
+  return folds.map(({ summary, isOpen, bodyHtml }) => ({ summary, isOpen, bodyHtml }))
+}
+
+const readFoldWords = (html: string, summary: string): string => {
+  const fold = readFolds(html).find((candidate) => candidate.summary === summary)
+
+  if (!fold) throw new Error(`the page has no part "${summary}"`)
+  return toWords(fold.bodyHtml)
+}
+
 /** Stands in for a page whose form carries the page's address. */
 const createPageDocument = (pageAddress = PAGE_ADDRESS) => {
   return Object.assign(new EventTarget(), {
@@ -103,6 +151,35 @@ const runScripts = (html: string, browserGlobals: object): void => {
     const [script = ""] = htmlFromScript.split("</script>")
     runInNewContext(script, browser)
   }
+}
+
+/** Matches a value with its hidden Copy button, capturing the value. */
+const COPY_BUTTON_PATTERN =
+  /<code>([^<]*)<\/code><button type="button" class="secondary" data-copy hidden/g
+
+/** Loads a page in a browser with the given clipboard and returns its Copy buttons. */
+const loadCopyButtons = ({
+  html,
+  clipboard,
+}: {
+  html: string
+  clipboard: { writeText: (text: string) => unknown } | undefined
+}) => {
+  const buttons = [...html.matchAll(COPY_BUTTON_PATTERN)].map(([, value]) => {
+    return Object.assign(new EventTarget(), {
+      hidden: true,
+      textContent: "Copy",
+      previousElementSibling: { textContent: value },
+    })
+  })
+  runScripts(html, {
+    document: Object.assign(new EventTarget(), {
+      querySelectorAll: (selector: string) => (selector === "[data-copy]" ? buttons : []),
+    }),
+    navigator: { clipboard },
+    setTimeout: vi.fn(),
+  })
+  return buttons
 }
 
 describe("the list of signed-in apps", () => {
@@ -188,7 +265,6 @@ describe("the list of signed-in apps", () => {
           approvedBy: "<i>alex</i>",
         }),
       ],
-      message: { tone: "done", text: "<u>done</u>" },
     })
 
     const [name, , , approver] = readRows(html)[0] ?? []
@@ -196,22 +272,7 @@ describe("the list of signed-in apps", () => {
       "&lt;b&gt;App&lt;/b&gt;",
       "Approved by &lt;i&gt;alex&lt;/i&gt;",
     ])
-    expect(["<b>", "<i>", "<u>", '"><script>'].filter((markup) => html.includes(markup))).toEqual(
-      [],
-    )
-  })
-
-  it.each([
-    { tone: "done", className: "notice" },
-    { tone: "problem", className: "error" },
-  ] as const)("shows a $tone message in the $className style", ({ tone, className }) => {
-    const html = renderSignInsPage({
-      ...LIST,
-      signIns: [],
-      message: { tone, text: "What happened." },
-    })
-
-    expect(html).toContain(`<div class="${className}" role="status">What happened.</div>`)
+    expect(["<b>", "<i>", '"><script>'].filter((markup) => html.includes(markup))).toEqual([])
   })
 
   it("has forms that work without scripts", () => {
@@ -221,6 +282,7 @@ describe("the list of signed-in apps", () => {
     })
 
     expect(readForms(html)).toEqual([
+      { action: "/oauth/sign-ins", fields: ["page_id=page-1", "name", "action=create_secret"] },
       {
         action: "/oauth/sign-ins",
         fields: [
@@ -230,7 +292,6 @@ describe("the list of signed-in apps", () => {
           "action=sign_out",
         ],
       },
-      { action: "/oauth/sign-ins", fields: ["page_id=page-1", "name", "action=create_secret"] },
     ])
   })
 
@@ -260,14 +321,171 @@ describe("the list of signed-in apps", () => {
   it("names the members the server started with", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["alex", "sam", "maya"] })
 
-    expect(html).toContain("Added already: alex, sam, and maya.")
+    expect(readFoldWords(html, "Add a person or device")).toContain(
+      "Added already: alex, sam, and maya.",
+    )
+    expect(readFoldWords(html, "Remove a person or device")).toContain(
+      "Added: alex, sam, and maya.",
+    )
+  })
+
+  it("shows markup in a member's name as text", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["<i>sam</i>"] })
+
+    expect(html).toContain("Added already: &lt;i&gt;sam&lt;/i&gt;.")
+    expect(html).toContain("Added: &lt;i&gt;sam&lt;/i&gt;.")
+    expect(html).not.toContain("<i>")
   })
 
   it("explains why no one can be added, in place of the form", () => {
-    const html = renderSignInsPage({ ...LIST, signIns: [], canAddMembers: false })
+    const installMethods = ["cli", "compose"] as const
 
-    expect(html).toContain("First set an <code>MCP_AUTH_TOKEN</code> of at least 32 characters.")
-    expect(readForms(html)).toEqual([])
+    for (const installMethod of installMethods) {
+      const html = renderSignInsPage({
+        ...LIST,
+        signIns: [],
+        canAddMembers: false,
+        installMethod,
+      })
+
+      expect(readFoldWords(html, "Add a person or device")).toBe(
+        "First set an MCP_AUTH_TOKEN of at least 32 characters. The server doesn't start with a shorter one once other people have secrets.",
+      )
+      expect(readForms(html)).toEqual([])
+    }
+  })
+
+  it.each([
+    { label: "says", showLocalAddressNote: true },
+    { label: "does not say", showLocalAddressNote: false },
+  ])("$label that a local address works only on its own computer", ({ showLocalAddressNote }) => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], showLocalAddressNote })
+
+    const addWords = readFoldWords(html, "Add a person or device")
+    expect(
+      addWords.includes(
+        "This server's address works only on its own computer. To connect another device, give the server an https address first.",
+      ),
+    ).toBe(showLocalAddressNote)
+  })
+})
+
+describe("the parts around the list", () => {
+  const readFoldStates = (html: string): Array<[summary: string, isOpen: boolean]> => {
+    return readFolds(html).map(({ summary, isOpen }) => [summary, isOpen])
+  }
+
+  it("are closed on the page the token opens", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"] })
+
+    expect(readFoldStates(html)).toEqual([
+      ["Add a person or device", false],
+      ["Lost a device?", false],
+      ["Don't know an app?", false],
+      ["Remove a person or device", false],
+      ["Change your MCP token", false],
+    ])
+  })
+
+  it("leave out what needs a member while there is none", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [] })
+
+    expect(readFoldStates(html).map(([summary]) => summary)).toEqual([
+      "Add a person or device",
+      "Lost a device?",
+      "Don't know an app?",
+      "Change your MCP token",
+    ])
+    expect(readFoldWords(html, "Lost a device?")).toBe(
+      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token, below.",
+    )
+    expect(readFoldWords(html, "Don't know an app?")).toBe(
+      "Sign it out. If you never approved it, someone else may have your MCP token. Change the token, below.",
+    )
+    expect(html).not.toContain("Added already")
+  })
+
+  it("say what to do about a member's secret when there are members", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"] })
+
+    expect(readFoldWords(html, "Lost a device?")).toBe(
+      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If someone could read your MCP token on it, in a config file or an unlocked password manager, change the token, below. If it has a secret of its own, or another person's, remove that name, below. Then add it again with a new secret.",
+    )
+    expect(readFoldWords(html, "Don't know an app?")).toBe(
+      "Sign it out. If its line names a person, ask them. If nobody knows it, someone else may have what it was approved with. Change your MCP token or remove that person, below.",
+    )
+  })
+})
+
+describe("the page after a refused name", () => {
+  const renderRefused = ({
+    refusal,
+    typedName = "sam",
+    installMethod,
+  }: {
+    refusal: Extract<LastAction, { kind: "name_refused" }>["refusal"]
+    typedName?: string
+    installMethod?: InstallMethod
+  }): string => {
+    return renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["sam"],
+      installMethod,
+      lastAction: { kind: "name_refused", typedName, refusal },
+    })
+  }
+
+  /** Matches the reason above the name field and the field's own tag. */
+  const REFUSED_FIELD_PATTERN =
+    /<div class="error" id="name-problem">([^<]*)<\/div>\s*(<input type="text"[^>]*>)/
+
+  it.each([
+    { refusal: { status: "name_missing" }, reason: "Type a name first." },
+    {
+      refusal: { status: "name_not_allowed" },
+      reason: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
+    },
+    {
+      refusal: { status: "name_listed", name: "sam" },
+      reason:
+        "sam is added already. For a new secret, remove sam first, as “Remove a person or device” below says. Once the server has restarted, add them again.",
+    },
+  ] as const)("says why beside the field for $refusal.status", ({ refusal, reason }) => {
+    expect(REFUSED_FIELD_PATTERN.exec(renderRefused({ refusal }))?.[1]).toBe(reason)
+  })
+
+  it("keeps what was typed and puts the cursor there", () => {
+    const html = renderRefused({ refusal: { status: "name_not_allowed" }, typedName: "sam,maya" })
+
+    expect(REFUSED_FIELD_PATTERN.exec(html)?.[2]).toBe(
+      '<input type="text" id="name" name="name" value="sam,maya" autofocus aria-invalid="true" aria-describedby="name-problem" placeholder="alex" required autocomplete="off" autocapitalize="off" spellcheck="false">',
+    )
+  })
+
+  it("shows markup in the typed and the listed name as text", () => {
+    const html = renderRefused({
+      refusal: { status: "name_listed", name: '"><i>' },
+      typedName: '"><i>',
+    })
+
+    expect(html).toContain(' value="&quot;&gt;&lt;i&gt;" ')
+    expect(html).toContain('id="name-problem">&quot;&gt;&lt;i&gt; is added already.')
+    expect(html).not.toContain("<i>")
+  })
+
+  it.each([
+    { installMethod: "railway", openParts: ["Add a person or device"] },
+    {
+      installMethod: "cli",
+      openParts: ["Add a person or device", "Make the secret here instead"],
+    },
+  ] as const)("opens only the parts the field is in on $installMethod", (testCase) => {
+    const { installMethod, openParts } = testCase
+    const html = renderRefused({ refusal: { status: "name_missing" }, installMethod })
+
+    const opened = readFolds(html).filter(({ isOpen }) => isOpen)
+    expect(opened.map(({ summary }) => summary)).toEqual(openParts)
   })
 })
 
@@ -369,8 +587,8 @@ describe("a pressed button", () => {
     {
       label: "the open page",
       html: renderSignInsPage({ ...LIST, signIns: [createSignIn()] }),
-      originalTexts: ["Sign out selected", "Create secret"],
-      pressedTexts: ["Signing out…", "Creating…"],
+      originalTexts: ["Create secret", "Sign out selected"],
+      pressedTexts: ["Creating…", "Signing out…"],
     },
   ])(
     "on $label keeps pending feedback through departure",
@@ -412,6 +630,7 @@ describe("a reload", () => {
         name: "maya",
         secret: "s3cret",
         mcpUrl: new URL("https://vault.example/mcp"),
+        showLocalAddressNote: false,
         memberNames: [],
         installMethod: undefined,
       }),
@@ -428,87 +647,185 @@ describe("a reload", () => {
 })
 
 describe("the parts of the list page that depend on the install", () => {
-  /** What the help says about changing a setting. */
-  const readChangeSettingHelp = (installMethod: InstallMethod | undefined): string => {
-    const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
-    const [, fromHelp = ""] = html.split("<summary>How to change a setting</summary>")
-    const [help = ""] = fromHelp.split("</details>")
-    return help.trim().split(/\s+/).join(" ")
-  }
+  const NAME_FORM_WORDS = "Name Create secret"
+  const ADD_INTRO =
+    "Each gets a secret to approve their own apps with, in place of your MCP token, and full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop. Added already: sam."
+  const REMOVE_INTRO =
+    "Added: sam. Signing out their apps isn't enough, because their secret still works."
+  const TOKEN_INTRO =
+    "This signs everyone out, so sign in again on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Those aren't listed here."
+  const NEW_TOKEN =
+    "Use a new random value of at least 32 characters, which a password manager can make."
+  const DIR_NOTE =
+    "If init put its files in a folder other than ./vault-cortex, add --dir with that folder."
+  const COMMAND_PLACE =
+    "On the computer that runs the server, in the folder where you ran init, run this with the name at the end:"
 
-  it("gives the install's steps for changing a setting after a device is lost", () => {
-    expect(readChangeSettingHelp("compose")).toBe(
-      "<ol> <li>Change it in the <code>.env</code> file next to your <code>docker-compose.yml</code>.</li> <li>In that folder, run <code>docker compose up -d</code>.</li> </ol>",
+  it.each<{
+    label: string
+    installMethod?: InstallMethod
+    add: string
+    remove: string
+    changeToken: string
+  }>([
+    {
+      label: "Render",
+      installMethod: "render",
+      add: `You then add its entry to MEMBER_SECRETS yourself, on your service's Environment tab on Render. ${NAME_FORM_WORDS}`,
+      remove:
+        "Delete their entry from MEMBER_SECRETS on your service's Environment tab on Render. Save and deploy the change. That signs out their apps.",
+      changeToken: `Change MCP_AUTH_TOKEN on your service's Environment tab on Render. ${NEW_TOKEN} Save and deploy the change.`,
+    },
+    {
+      label: "Railway",
+      installMethod: "railway",
+      add: `You then add its entry to MEMBER_SECRETS yourself, on your service's Variables tab on Railway. ${NAME_FORM_WORDS}`,
+      remove:
+        "Delete their entry from MEMBER_SECRETS on your service's Variables tab on Railway. Railway doesn't show a sealed variable, so enter its whole list again. If you no longer have someone's secret, leave them out and make them a new one afterwards. Apply the staged change. That signs out their apps.",
+      changeToken: `Change MCP_AUTH_TOKEN on your service's Variables tab on Railway. ${NEW_TOKEN} Apply the staged change.`,
+    },
+    {
+      label: "the AWS deployment",
+      installMethod: "aws",
+      add: `You then add its entry to MEMBER_SECRETS yourself, in your GitHub repository's Actions secrets, or in ~/.config/vault-cortex/.env if you deploy from your computer. ${NAME_FORM_WORDS}`,
+      remove:
+        "Delete their entry from MEMBER_SECRETS in your GitHub repository's Actions secrets, or in ~/.config/vault-cortex/.env if you deploy from your computer. GitHub doesn't show a saved secret, so enter its whole list again. If you no longer have someone's secret, leave them out and make them a new one afterwards. Deploy the change: From GitHub: run the Force Deploy workflow. From your computer: run npm run lightsail:up. If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back. That signs out their apps.",
+      changeToken: "It is kept in several places. Follow Rotating MCP_AUTH_TOKEN.",
+    },
+    {
+      label: "the CLI",
+      installMethod: "cli",
+      add: `${COMMAND_PLACE} npx vault-cortex@latest member add Copy It saves the entry, restarts the server and shows what to send. Put a name with a space in quotes. ${DIR_NOTE} Make the secret here instead You then add its entry to MEMBER_SECRETS yourself, in the .env file that init made, on the computer that runs the server. ${NAME_FORM_WORDS}`,
+      remove: `${COMMAND_PLACE} npx vault-cortex@latest member remove Copy It deletes the entry, restarts the server and signs out their apps. Put a name with a space in quotes. ${DIR_NOTE}`,
+      changeToken: `Change MCP_AUTH_TOKEN in the .env file that init made, on the computer that runs the server. ${NEW_TOKEN} In the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
+    },
+    {
+      label: "Docker Compose",
+      installMethod: "compose",
+      add: `You then add its entry to MEMBER_SECRETS yourself, in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NAME_FORM_WORDS}`,
+      remove:
+        "Delete their entry from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. In that folder, run docker compose up -d. That signs out their apps.",
+      changeToken: `Change MCP_AUTH_TOKEN in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NEW_TOKEN} In that folder, run docker compose up -d.`,
+    },
+    {
+      label: "every Docker way when the install is not known",
+      add: `You then add its entry to MEMBER_SECRETS yourself, where you keep your server's settings, on the computer that runs it. ${NAME_FORM_WORDS}`,
+      remove: `Delete their entry from MEMBER_SECRETS where you keep your server's settings, on the computer that runs it. Apply the change: Docker Compose: run docker compose up -d. The CLI: run npx vault-cortex@latest restart. ${DIR_NOTE} docker run: remove the container and run your command again. That signs out their apps.`,
+      changeToken: `Change MCP_AUTH_TOKEN where you keep your server's settings, on the computer that runs it. ${NEW_TOKEN} Apply the change: Docker Compose: run docker compose up -d. The CLI: run npx vault-cortex@latest restart. ${DIR_NOTE} docker run: remove the container and run your command again.`,
+    },
+  ])("give the steps of $label", ({ installMethod, add, remove, changeToken }) => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"], installMethod })
+
+    expect({
+      add: readFoldWords(html, "Add a person or device"),
+      remove: readFoldWords(html, "Remove a person or device"),
+      changeToken: readFoldWords(html, "Change your MCP token"),
+    }).toEqual({
+      add: `${ADD_INTRO} ${add}`,
+      remove: `${REMOVE_INTRO} ${remove}`,
+      changeToken: `${TOKEN_INTRO} ${changeToken}`,
+    })
+  })
+
+  it("links an AWS owner to the guide for changing the token", () => {
+    const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "aws" })
+
+    expect(html).toContain(
+      '<a href="https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token">Rotating <code>MCP_AUTH_TOKEN</code></a>',
     )
   })
 
-  it("says to enter the whole list again only where the saved one can be hidden", () => {
-    const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
-    const advice = installMethods.map((installMethod) => {
-      const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
-      return html.split("\n").filter((line) => line.includes("replace that entry"))
+  // With an example name in it, a pasted command would add or remove someone else.
+  it("offers the CLI's commands to copy without a name", () => {
+    const html = renderSignInsPage({
+      ...LIST,
+      signIns: [],
+      memberNames: ["sam"],
+      installMethod: "cli",
     })
 
-    const replaceEntry =
-      "    <li>If it may have a secret from <code>MEMBER_SECRETS</code>, its own or another person's, replace that entry. Until then, an app can sign in with that secret again."
-    expect(advice).toEqual([
-      [`${replaceEntry}</li>`],
-      [
-        `${replaceEntry} Railway doesn't show a sealed variable, so enter its whole list again.</li>`,
-      ],
-      [`${replaceEntry} GitHub doesn't show a saved secret, so enter its whole list again.</li>`],
-      [`${replaceEntry}</li>`],
-      [`${replaceEntry}</li>`],
-      [`${replaceEntry}</li>`],
+    const copied = [...html.matchAll(COPY_BUTTON_PATTERN)].map(([, value]) => value)
+    expect(copied).toEqual([
+      "npx vault-cortex@latest member add",
+      "npx vault-cortex@latest member remove",
     ])
-  })
-
-  it("sends the owner of an AWS deployment to the guide for changing the token", () => {
-    const [, tokenNote = ""] = readChangeSettingHelp("aws").split("</ol> ")
-
-    expect(tokenNote).toBe(
-      '<p><code>MCP_AUTH_TOKEN</code> is kept in more places than that. Follow <a href="https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token">Rotating <code>MCP_AUTH_TOKEN</code></a> to change it.</p>',
-    )
-  })
-
-  it("names the CLI's own command only on a CLI install", () => {
-    const installMethods = ["render", "railway", "aws", "cli", "compose", undefined] as const
-    const commandLines = installMethods.map((installMethod) => {
-      const html = renderSignInsPage({ ...LIST, signIns: [], installMethod })
-      const lines = html.split("\n").filter((line) => line.includes("member add"))
-      return { installMethod, lines }
-    })
-
-    const cliLine =
-      '<p class="muted">You can also use the CLI: in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest member add alex-laptop</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder. The command saves the entry, restarts the server and gives you the secret.</p>'
-    expect(commandLines).toEqual([
-      { installMethod: "render", lines: [] },
-      { installMethod: "railway", lines: [] },
-      { installMethod: "aws", lines: [] },
-      { installMethod: "cli", lines: [cliLine] },
-      { installMethod: "compose", lines: [] },
-      { installMethod: undefined, lines: [] },
-    ])
+    const buttons = loadCopyButtons({ html, clipboard: { writeText: vi.fn() } })
+    expect(buttons.map(({ hidden }) => hidden)).toEqual([false, false])
   })
 })
 
-describe("the message after signing apps out", () => {
-  it.each([
+describe("the page after a sign-out", () => {
+  /** Matches the message above the page, capturing its style and its text. */
+  const MESSAGE_PATTERN = /<div class="(notice|error)" role="status">([^<]*)<\/div>/
+
+  const renderAfter = (lastAction: LastAction): string => {
+    return renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"], lastAction })
+  }
+
+  it.each<{ label: string; signedOut: ListedSignIn[]; text: string }>([
     {
       label: "one app",
-      appNames: ["Claude"],
-      text: "Signed out Claude. If you lost a device, the help below says what else to do.",
+      signedOut: [createSignIn({ appName: "Claude" })],
+      text: "Signed out Claude. If you lost a device, see “Lost a device?” below.",
     },
     {
       label: "several sign-ins of one app",
-      appNames: ["Claude Code", "Claude", "Claude Code"],
-      text: "Signed out Claude Code (2) and Claude. If you lost a device, the help below says what else to do.",
+      signedOut: ["Claude Code", "Claude", "Claude Code"].map((appName) =>
+        createSignIn({ appName }),
+      ),
+      text: "Signed out 2 sign-ins of Claude Code and Claude. If you lost a device, see “Lost a device?” below.",
     },
-    { label: "none, because they had ended", appNames: [], text: "Already signed out." },
-  ])("names $label", ({ appNames, text }) => {
-    const signedOut = appNames.map((appName) => createSignIn({ appName }))
+    {
+      label: "whose app it was, and that the person can still approve apps",
+      signedOut: [
+        createSignIn({ appName: "ChatGPT" }),
+        createSignIn({ appName: "ChatGPT", approvedBy: "sam" }),
+        createSignIn({ appName: "Cursor", approvedBy: "sam" }),
+      ],
+      text: "Signed out ChatGPT, ChatGPT (approved by sam), and Cursor (approved by sam). sam can still approve apps, until you remove them below. If you lost a device, see “Lost a device?” below.",
+    },
+    {
+      label: "each person who approved one",
+      signedOut: ["sam", "maya"].map((approvedBy) =>
+        createSignIn({ appName: "Claude", approvedBy }),
+      ),
+      text: "Signed out Claude (approved by sam) and Claude (approved by maya). sam and maya can still approve apps, until you remove them below. If you lost a device, see “Lost a device?” below.",
+    },
+    { label: "none, because they had ended", signedOut: [], text: "Already signed out." },
+  ])("names $label", ({ signedOut, text }) => {
+    const [, className, message] =
+      MESSAGE_PATTERN.exec(renderAfter({ kind: "signed_out", signedOut })) ?? []
 
-    expect(signedOutMessage(signedOut)).toEqual({ tone: "done", text })
+    expect({ className, message }).toEqual({ className: "notice", message: text })
+  })
+
+  it("shows markup in an app's name or an approver as text", () => {
+    const signedOut = [createSignIn({ appName: "<b>App</b>", approvedBy: "<i>sam</i>" })]
+
+    const html = renderAfter({ kind: "signed_out", signedOut })
+
+    expect(html).toContain(
+      "Signed out &lt;b&gt;App&lt;/b&gt; (approved by &lt;i&gt;sam&lt;/i&gt;).",
+    )
+    expect(html).not.toMatch(/<[bi]>/)
+  })
+
+  it("has only the help for a lost device open", () => {
+    const html = renderAfter({ kind: "signed_out", signedOut: [createSignIn()] })
+
+    const opened = readFolds(html).filter(({ isOpen }) => isOpen)
+    expect(opened.map(({ summary }) => summary)).toEqual(["Lost a device?"])
+  })
+
+  it("asks for a tick when none was made, and opens nothing", () => {
+    const html = renderAfter({ kind: "nothing_ticked" })
+
+    const [, className, message] = MESSAGE_PATTERN.exec(html) ?? []
+    expect({ className, message }).toEqual({
+      className: "error",
+      message: "Tick the apps to sign out first.",
+    })
+    expect(readFolds(html).filter(({ isOpen }) => isOpen)).toEqual([])
   })
 })
 
@@ -525,13 +842,16 @@ describe("the page with a new secret", () => {
       name: "maya",
       secret: "s3cret",
       mcpUrl: new URL("https://vault.example/mcp"),
+      showLocalAddressNote: false,
       memberNames,
       installMethod,
     })
   }
 
   const OTHER_ENTRIES_HINT =
-    "If the setting already has entries, keep them, with a comma between entries."
+    "If the setting already has entries, keep them, with a comma between entries. If there is one for maya from an earlier try, replace it."
+  const LOST_SECRETS_HINT =
+    "If you no longer have someone's secret, leave them out and make them a new one afterwards."
 
   it.each<{
     label: string
@@ -551,7 +871,7 @@ describe("the page with a new secret", () => {
       label: "Railway",
       installMethod: "railway",
       place: "on your service's <strong>Variables</strong> tab on Railway",
-      hint: `${OTHER_ENTRIES_HINT} Railway doesn't show a sealed variable, so enter its whole list again.`,
+      hint: `${OTHER_ENTRIES_HINT} Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_HINT}`,
       apply: "Apply the staged change.",
     },
     {
@@ -559,14 +879,15 @@ describe("the page with a new secret", () => {
       installMethod: "aws",
       place:
         "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
-      hint: `${OTHER_ENTRIES_HINT} GitHub doesn't show a saved secret, so enter its whole list again.`,
+      hint: `${OTHER_ENTRIES_HINT} GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_HINT}`,
       apply:
         'Deploy the change: <ul class="plain"> <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li> <li>From your computer: run <code>npm run lightsail:up</code>.</li> </ul> <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>',
     },
     {
       label: "the CLI",
       installMethod: "cli",
-      place: "in the <code>.env</code> file that <code>init</code> made",
+      place:
+        "in the <code>.env</code> file that <code>init</code> made, on the computer that runs the server",
       hint: OTHER_ENTRIES_HINT,
       apply:
         "In the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder.",
@@ -574,13 +895,14 @@ describe("the page with a new secret", () => {
     {
       label: "Docker Compose",
       installMethod: "compose",
-      place: "in the <code>.env</code> file next to your <code>docker-compose.yml</code>",
+      place:
+        "in the <code>.env</code> file next to your <code>docker-compose.yml</code>, on the computer that runs the server",
       hint: OTHER_ENTRIES_HINT,
       apply: "In that folder, run <code>docker compose up -d</code>.",
     },
     {
       label: "every Docker way when the install is not known",
-      place: "in the place where you keep <code>MCP_AUTH_TOKEN</code>",
+      place: "where you keep your server's settings, on the computer that runs it",
       hint: OTHER_ENTRIES_HINT,
       apply:
         'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If <code>init</code> put its files in a folder other than <code>./vault-cortex</code>, add <code>--dir</code> with that folder.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
@@ -589,7 +911,7 @@ describe("the page with a new secret", () => {
     const html = renderFor([], installMethod)
 
     const [, fromSteps = ""] = html.split("<ol>")
-    const [settingSteps = ""] = fromSteps.split("<li>Connect the new app:")
+    const [settingSteps = ""] = fromSteps.split("<li>In the new app's settings,")
     const entryField =
       '<div class="copy"><code>maya:s3cret</code><button type="button" class="secondary" data-copy hidden aria-label="Copy the entry">Copy</button></div>'
     expect(settingSteps.trim().split(/\s+/).join(" ")).toBe(
@@ -610,8 +932,36 @@ describe("the page with a new secret", () => {
   })
 
   it("says to keep other entries when the server started with none", () => {
-    expect(renderFor([])).toContain(
-      '<p class="hint">If the setting already has entries, keep them, with a comma between entries.</p>',
+    expect(renderFor([])).toContain(`<p class="hint">${OTHER_ENTRIES_HINT}</p>`)
+  })
+
+  it("says when the person can connect, and what to do with the address and the secret", () => {
+    const words = toWords(renderFor())
+
+    expect(words).toContain(
+      "You see it only now, because the server doesn't save it. If you lose it, make another. maya can connect once steps 1 and 2 are done.",
+    )
+    expect(words).toContain(
+      "In the new app's settings, add this address as a connector or MCP server. Paste the secret on the approval page that opens. For another person, send them both. Address https://vault.example/mcp",
+    )
+  })
+
+  it.each([
+    { label: "says", showLocalAddressNote: true },
+    { label: "does not say", showLocalAddressNote: false },
+  ])("$label that a local address works only on its own computer", ({ showLocalAddressNote }) => {
+    const html = renderNewSecretPage({
+      pageId: "page-1",
+      name: "maya",
+      secret: "s3cret",
+      mcpUrl: new URL("http://localhost:8000/mcp"),
+      showLocalAddressNote,
+      memberNames: [],
+      installMethod: undefined,
+    })
+
+    expect(html.includes("This address works only on the server's own computer.")).toBe(
+      showLocalAddressNote,
     )
   })
 
@@ -623,33 +973,9 @@ describe("the page with a new secret", () => {
   })
 
   describe("beside each value", () => {
-    /** Matches a value with its hidden Copy button, capturing the value. */
-    const COPY_BUTTON_PATTERN =
-      /<code>([^<]*)<\/code><button type="button" class="secondary" data-copy hidden/g
-
-    /** Loads the page in a browser with the given clipboard. */
-    const loadCopyButtons = (clipboard: { writeText: (text: string) => unknown } | undefined) => {
-      const html = renderFor()
-      const buttons = [...html.matchAll(COPY_BUTTON_PATTERN)].map(([, value]) => {
-        return Object.assign(new EventTarget(), {
-          hidden: true,
-          textContent: "Copy",
-          previousElementSibling: { textContent: value },
-        })
-      })
-      runScripts(html, {
-        document: {
-          querySelectorAll: (selector: string) => (selector === "[data-copy]" ? buttons : []),
-        },
-        navigator: { clipboard },
-        setTimeout: vi.fn(),
-      })
-      return buttons
-    }
-
     it("offers a button that copies that value", async () => {
       const writeText = vi.fn()
-      const buttons = loadCopyButtons({ writeText })
+      const buttons = loadCopyButtons({ html: renderFor(), clipboard: { writeText } })
       const hiddenStates = buttons.map(({ hidden }) => hidden)
 
       for (const button of buttons) button.dispatchEvent(new Event("click"))
@@ -681,7 +1007,9 @@ describe("the page with a new secret", () => {
     })
 
     it("hides the button where the browser offers no clipboard", () => {
-      expect(loadCopyButtons(undefined).map(({ hidden }) => hidden)).toEqual([true, true, true])
+      const buttons = loadCopyButtons({ html: renderFor(), clipboard: undefined })
+
+      expect(buttons.map(({ hidden }) => hidden)).toEqual([true, true, true])
     })
   })
 

@@ -48,7 +48,7 @@ const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0
         signInCount: 3,
       },
     ],
-    message: undefined,
+    lastAction: undefined,
     memberNames: [],
     canAddMembers: true,
     showLocalAddressNote: false,
@@ -150,22 +150,36 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
     render: (text) => renderSignInsPage({ ...createSignInsList(text), signIns: [] }),
   },
   {
-    label: "signed-in apps with a problem, no way to add people",
+    label: "signed-in apps with nothing ticked, no way to add people",
     render: (text) => {
       return renderSignInsPage({
         ...createSignInsList(text),
-        message: { tone: "problem", text },
+        lastAction: { kind: "nothing_ticked" },
         canAddMembers: false,
+      })
+    },
+  },
+  {
+    label: "signed-in apps after a sign-out",
+    render: (text) => {
+      const list = createSignInsList(text)
+      return renderSignInsPage({
+        ...list,
+        lastAction: { kind: "signed_out", signedOut: list.signIns },
       })
     },
   },
   ...INSTALL_METHODS.flatMap((installMethod) => [
     {
-      label: `signed-in apps, installed with ${installMethod ?? "something unknown"}`,
+      label: `signed-in apps after a refused name, installed with ${installMethod ?? "something unknown"}`,
       render: (text: string) => {
         return renderSignInsPage({
           ...createSignInsList(text),
-          message: { tone: "done", text },
+          lastAction: {
+            kind: "name_refused",
+            typedName: text,
+            refusal: { status: "name_listed", name: text },
+          },
           memberNames: [text],
           showLocalAddressNote: true,
           installMethod,
@@ -180,6 +194,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
           name: text,
           secret: text,
           mcpUrl: new URL(text, "https://vault.example"),
+          showLocalAddressNote: true,
           memberNames: [text],
           installMethod,
         })
@@ -194,6 +209,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
         name: text,
         secret: text,
         mcpUrl: new URL(text, "https://vault.example"),
+        showLocalAddressNote: false,
         memberNames: [],
         installMethod: undefined,
       })
