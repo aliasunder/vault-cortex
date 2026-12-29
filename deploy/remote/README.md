@@ -1330,8 +1330,8 @@ works. A missing or extra character is the usual cause, so copy it again:
   colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
   if you set up with the CLI.
 
-An entry you added to `.env` by hand works only after the container is re-created:
-see **Changed `.env`?** under [Restart](#restart).
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

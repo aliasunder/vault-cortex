@@ -72,8 +72,10 @@ export const parseEnvValues = (envContent: string): EnvValues => {
 }
 
 /**
- * Whether `docker run --env-file` refuses a line: the text before its first
- * "=", or the whole line without one, is empty or holds a space or tab.
+ * Whether `docker run --env-file` refuses a line. Docker skips blank lines,
+ * comments and the spaces before a name. It refuses a name that is empty or
+ * holds a space or tab. The name is the text before the first "=", or the
+ * whole line without one.
  */
 const dockerRefusesLine = (line: string): boolean => {
   const lineText = line.trimStart()
@@ -85,8 +87,8 @@ const dockerRefusesLine = (line: string): boolean => {
 
 /**
  * The number of the first line that `docker run --env-file` refuses. Docker's
- * error quotes the text before the "=", or the whole line when nothing stands
- * before it. In "MEMBER_SECRETS: alex:<secret>" the quoted text holds the secret.
+ * error quotes the text before the first "=", or the whole line when it has no
+ * "=" or no name. In "MEMBER_SECRETS: alex:<secret>" it quotes the secret.
  */
 export const findLineDockerRefuses = (envContent: string): number | undefined => {
   const lineIndex = envContent.split(/\r?\n/).findIndex(dockerRefusesLine)

@@ -1878,6 +1878,7 @@ describe("runMemberRemove", () => {
 
   it("lists a broken entry whose name could be a secret by its number, and a valid long name as it is", async () => {
     const longName = "Sam from the Thursday reading group"
+
     // The two parts are swapped, so the secret stands where the name belongs. 32 characters is the shortest secret the server accepts.
     const swappedEntry = `${"a".repeat(32)}:alex`
     const { targetDir } = makeInstall(

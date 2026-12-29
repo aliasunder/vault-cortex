@@ -477,6 +477,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
   const yesFlagReason: HiddenSecretReason | undefined = flags.yes ? { kind: "yes-flag" } : undefined
+
   // deps.hiddenSecretReason wins over --yes, because an agent told about --yes would run init again without it.
   const hiddenSecretReason = deps.hiddenSecretReason ?? yesFlagReason
   prompts.print(

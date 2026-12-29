@@ -143,12 +143,14 @@ npx vault-cortex@latest get-auth-token
    `--scope user` registers it for every project; drop it to scope the server
    to the current directory only.
 
-2. Sign in, and approve the consent page that opens in your browser with your
-   `MCP_AUTH_TOKEN`:
+2. Sign in:
 
    ```bash
    claude mcp login vault-cortex
    ```
+
+   A consent page opens in your browser. Approve it with your
+   `MCP_AUTH_TOKEN`.
 
 3. Done. The client receives auto-refreshing access tokens, so the token
    itself never sits in client config.
@@ -867,8 +869,8 @@ works. A missing or extra character is the usual cause, so copy it again:
   colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
   if you set up with the CLI.
 
-An entry you added to `.env` by hand works only after the container is re-created:
-see **Changed `.env`?** under [Restart](#restart).
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

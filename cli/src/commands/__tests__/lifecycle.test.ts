@@ -788,7 +788,7 @@ describe("runRestart", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `Line 4 of ${targetDir}/.env isn't in the form NAME=value, with no space before the =, so the server can't read it.\n` +
+      `Line 4 of ${targetDir}/.env must be in the form NAME=value, with no space before the =, for the server to read it.\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
         "Fix the line, then start the server with:\n" +
         `  npx vault-cortex@latest restart --dir '${targetDir}'`,
