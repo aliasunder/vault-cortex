@@ -30,13 +30,14 @@ Links are relative to this file on GitHub, so `./deploy/local/README.md` is:
   Obsidian Sync token, the Obsidian password and two-factor code, and the vault's
   encryption password. The user types each one into the page, form or prompt that asks
   for it.
-- **Never run a command that shows you a secret:** `vault-cortex init` (in any form but
-  the one in section 3, step 3), `docker inspect`, `docker compose config`, `printenv`
-  in the container, or anything that lists a Railway or Render service's variables.
+- **Never run a command that can show you a secret:** `vault-cortex init` without
+  `--yes`, `docker inspect`, `docker compose config`, `printenv` in the container, or
+  anything that lists a Railway or Render service's variables.
 - **Never open or print `.env`,** the file with an install's settings and its token. The
   commands in this guide read and change it without showing you the token.
 - **The user runs these in their own terminal,** because each shows or asks for a
-  secret: `vault-cortex init --mode remote`, `get-sync-token`, `member add`, and the
+  secret: `vault-cortex init --mode remote`, `get-sync-token`, `member add`,
+  `get-auth-token` without `--copy`, `member get-secret` without `--copy`, and the
   **Manual setup** of the local or remote guide. The user also runs any other command
   that you can't run. Ask the user whether a command worked, never for its whole output.
 - **An install on this computer can be someone else's.** If it is, connect no app to it
@@ -106,21 +107,22 @@ first.
        `--instance-name <new name> --port <free port>` after `--dir "<install folder>"`.
 2. **Find the vault folder.** Ask the user for it, or offer to look for folders that
    hold `.obsidian`. Go on when the user has confirmed the folder.
-3. **Create the install.**
-   - Pick the `<install folder>`: a folder that doesn't exist yet, outside the vault and
-     outside any code project, such as `vault-cortex` in the user's home folder. Use its
-     full path in every command.
-   - Run the whole command. Its second half hides the token in what `init` prints.
+3. **Create the install.** Pick the `<install folder>`: a folder that doesn't exist yet,
+   outside the vault and outside any code project, such as `vault-cortex` in the user's
+   home folder. Use its full path in every command.
 
    ```bash
-   npx -y vault-cortex@latest init --yes --vault-path "<vault folder>" --dir "<install folder>" 2>&1 | node -e "console.log(require('fs').readFileSync(0,'utf8').replace(/[0-9a-f]{64}/g,'(token hidden)'))"
+   npx -y vault-cortex@latest init --yes --vault-path "<vault folder>" --dir "<install folder>"
    ```
 
-   The output must say `Generated MCP auth token (saved to .env)`.
+   The output must say `Generated MCP auth token (saved to .env)`. `init` doesn't start
+   the server. Its output says how to start the server and connect an app, but go on
+   with step 4 instead.
 
 4. **Apply the user's answers from section 1.** The command below is the settings
-   command, which later steps use again. It writes each `"NAME=value"` at the end of the
-   command into `.env`, then prints the main settings without the token:
+   command. Later steps use it again, with other settings in place of `"TZ=…"`. It
+   writes each `"NAME=value"` at the end of the command into `.env`, then prints the
+   main settings without the token:
 
    ```bash
    node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
@@ -333,6 +335,7 @@ command to the user. Steps 1 to 3 are named after the sections of the
 
    - `init` first asks for a folder. Ask the user for its full path, which is the
      `<install folder>`.
+   - When `init` asks for the public URL, the user enters `<https address>`.
    - In the list of optional settings, the user picks **Timezone**. If the apps only
      read, the user also picks **Read-only mode** and turns it on. For no memory folder,
      the user also picks **Memory layer** and turns it off.
@@ -352,20 +355,29 @@ command to the user. Steps 1 to 3 are named after the sections of the
 
 ## 6. Connect the AI apps
 
-1. **Make sure the user has the token.** They copy it only when they are about to paste
-   it, for example once the consent page is open. Anything they copy afterwards, such as
+1. **Make sure the user has the token when step 2 needs it.** They copy it only when
+   they are about to paste it, because anything they copy afterwards, such as
    `<address>`, replaces it on the clipboard.
    - After Railway or Render, the user has it already.
-   - Otherwise the user opens `<install folder>/.env` themselves and copies what follows
-     `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
-   - For an install on this computer, if the computer has Node.js, you can offer to put
-     the token on the user's clipboard when they are about to paste it. You run the
-     command below, which prints nothing. Its last word is `pbcopy`, for macOS. Put
-     `clip` there on Windows, and `wl-copy` or `xclip -selection clipboard` on Linux.
+   - If the install is on this computer, and the user will paste the token on this
+     computer too, offer to copy it for them. Ask them to tell you when they are ready
+     to paste it, for example when the consent page is open. Then run this command. It
+     must say `Auth token copied`.
 
-   ```bash
-   node -e "const [f,c]=process.argv.slice(1);require('child_process').execSync(c,{input:require('fs').readFileSync(f,'utf8').match(/^MCP_AUTH_TOKEN=(.*)/m)[1].trim(),stdio:['pipe','ignore','ignore']})" "<install folder>/.env" "pbcopy"
-   ```
+     ```bash
+     npx -y vault-cortex@latest get-auth-token --copy --dir "<install folder>"
+     ```
+
+   - Otherwise, or if the token wasn't copied, the user runs this command in a terminal
+     on the computer that has the install. It shows the token under `Auth token:`.
+
+     ```bash
+     npx vault-cortex@latest get-auth-token --dir "<install folder>"
+     ```
+
+   - If that computer doesn't have Node.js 22.12 or newer, neither command works. The
+     user then opens `<install folder>/.env` themselves and copies what follows
+     `MCP_AUTH_TOKEN=`. Most file managers hide a file with this name.
 
 2. **Add the server to each app,** one app after the other. When the user signs in from
    the app, the server's consent page opens in their browser. There they paste the token
@@ -411,8 +423,8 @@ command to the user. Steps 1 to 3 are named after the sections of the
    hides it for good. Before that step, make sure that the user has saved the token.
 3. **Tell the user what they have now:**
    - the setup, its address and the connected apps
-   - for this computer or their own server: the install folder, and that its `.env` file
-     holds the token
+   - for this computer or their own server: the install folder, and how to see the token
+     again, as in section 6, step 1
    - how to update, stop and change the install:
      - for an install made with `npx vault-cortex`: the
        [CLI commands](./cli/README.md#commands), each with `--dir "<install folder>"`

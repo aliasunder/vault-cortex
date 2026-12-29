@@ -8,19 +8,15 @@ import {
   REMOTE_GUIDE_LINE,
 } from "../../__tests__/command-stubs.js"
 import {
-  buildComposeEntryInstructions,
   buildLoopbackMemberNote,
-  describeAdditionOutcome,
-  describeAdditionWithoutDocker,
   describeComposeFormRefusal,
-  describeComposeMemberNeedsTerminal,
+  describeComposeMemberAlreadyListed,
   describeComposeMemberRemoval,
 } from "../member-messages.js"
 import {
+  buildConnectMessage,
   buildDaemonUnavailableMessage,
   buildInUseNameQuestion,
-  buildLocalConnectMessage,
-  buildRemoteConnectMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
   buildUploadLinksAdvice,
@@ -124,25 +120,25 @@ describe("setup guide links", () => {
       .replaceAll(" ", "-")
   }
 
-  // Over http, the remote connect message links both of its guide sections.
-  const remoteHttpConnectMessage = buildRemoteConnectMessage({
-    targetDir: "/srv/vault-cortex",
-    instanceName: "vault-cortex",
-    token: "abc123deadbeef",
-    publicUrl: "http://203.0.113.10:8000",
-    startStatus: "running",
-    obsidianTokenMissing: false,
-    tokenWritten: true,
-  })
+  /** init's ending over http, which links a guide's section in both modes. */
+  const httpConnectMessage = (mode: "local" | "remote"): string => {
+    return buildConnectMessage({
+      mode,
+      targetDir: "/srv/vault-cortex",
+      instanceName: "vault-cortex",
+      publicUrl: "http://localhost:8000",
+      startStatus: "running",
+      hasObsidianToken: true,
+      authToken: { kind: "shown", authToken: "abc123deadbeef" },
+    })
+  }
 
-  /** The member messages that link a guide: the Compose refusal, the loopback note and the start lines. */
+  /** The member messages that link a guide: the Compose refusals and the loopback note. */
   const memberGuideMessages = (mode: "local" | "remote"): ReadonlyArray<string> => {
     const targetDir = "/srv/vault-cortex"
     return [
-      describeComposeMemberNeedsTerminal({ evidence: "container", targetDir, mode }),
-      buildComposeEntryInstructions({
-        entry: "alex:secret",
-        addressShown: true,
+      describeComposeMemberAlreadyListed({
+        shownName: "alex",
         evidence: "container",
         targetDir,
         mode,
@@ -154,30 +150,15 @@ describe("setup guide links", () => {
         targetDir,
         mode,
       }),
-      describeAdditionWithoutDocker({
-        shownName: "alex",
-        targetDir,
-        mode,
-        daemonStatus: "not-running",
-      }),
       buildLoopbackMemberNote({ mcpUrl: "http://localhost:8000/mcp", mode }),
-      describeAdditionOutcome({
-        outcome: { kind: "no-container" },
-        shownName: "alex",
-        targetDir,
-        mode,
-      }),
     ]
   }
 
   const memberAnchors = [
-    "sharing-a-vault-with-several-people",
     "restart",
     "restart",
     "sharing-a-vault-with-several-people",
-    "restart",
     "sharing-a-vault-with-several-people",
-    "restart",
   ]
 
   /** The refusals of an install the CLI does not run that link a guide's section. */
@@ -197,24 +178,30 @@ describe("setup guide links", () => {
       messages: [
         describeComposeManagement(["local"]),
         buildUploadLinksAdvice("local"),
+        httpConnectMessage("local"),
         ...memberGuideMessages("local"),
         ...managerGuideMessages("local"),
       ],
-      expectedAnchors: ["updating", "upload-links", ...memberAnchors, ...managerAnchors],
+      expectedAnchors: [
+        "updating",
+        "upload-links",
+        "connect-your-mcp-client",
+        ...memberAnchors,
+        ...managerAnchors,
+      ],
     },
     {
       mode: "remote" as const,
       messages: [
         describeComposeManagement(["remote"]),
         buildUploadLinksAdvice("remote"),
-        remoteHttpConnectMessage,
+        httpConnectMessage("remote"),
         ...memberGuideMessages("remote"),
         ...managerGuideMessages("remote"),
       ],
       expectedAnchors: [
         "updating",
         "upload-links",
-        "direct-access-testing-only",
         "https-access",
         ...memberAnchors,
         ...managerAnchors,
@@ -344,731 +331,262 @@ describe("vaultCortexCommand", () => {
   })
 })
 
-// ── Expected rules (mirrors the module-private helpers at RULE_WIDTH = 56) ────
-// Tests run in non-TTY, so paint() is a no-op — these are the raw strings.
-
-const RULE_WIDTH = 56
-
-const expectedTopRule = (label: string): string =>
-  `╭── ${label} ${"─".repeat(Math.max(0, RULE_WIDTH - label.length - 6))}╮`
-
-const expectedBottomRule = (): string => `╰${"─".repeat(RULE_WIDTH - 2)}╯`
-
-const expectedSectionRule = (label: string): string =>
-  `── ${label} ${"─".repeat(Math.max(0, RULE_WIDTH - label.length - 4))}`
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-const localDefaults = {
-  targetDir: "/home/user/vault-cortex",
-  instanceName: "vault-cortex",
-  token: "abc123deadbeef",
-  startStatus: "not-started" as const,
-  publicUrl: "http://localhost:8000",
-  tokenWritten: true,
-}
-
-const remoteDefaults = {
-  targetDir: "/home/user/vault-cortex",
-  instanceName: "vault-cortex",
-  token: "abc123deadbeef",
-  publicUrl: "https://vault.example.com",
-  startStatus: "not-started" as const,
-  obsidianTokenMissing: false,
-  tokenWritten: true,
-}
-
-// ── buildLocalConnectMessage ───────────────────────────────────────────────────
-
-describe("buildLocalConnectMessage", () => {
-  it("prints the whole connect message for a server that has not started", () => {
-    const message = buildLocalConnectMessage({
-      targetDir: "/home/user/vault-cortex",
-      instanceName: "vault-cortex",
-      token: "abc123deadbeef",
-      startStatus: "not-started",
-      publicUrl: "http://localhost:8123",
-      tokenWritten: true,
-    })
-
-    expect(message).toBe(`${expectedTopRule("Connect")}
-
-Start the server:
-  npx vault-cortex@latest start --dir '/home/user/vault-cortex'
-
-${expectedSectionRule("MCP client")}
-
-Connect your MCP client:
-  URL:        http://localhost:8123/mcp
-  Auth token:
-  abc123deadbeef
-
-Add the URL above as a remote MCP server (leave Client ID/Secret empty),
-then approve the consent page with the token. For example, Claude Code:
-  1. claude mcp add --scope user --transport http vault-cortex http://localhost:8123/mcp
-  2. approve the browser consent page with the token above
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config
-
-Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost address.
-Claude Desktop only accepts https URLs in its connector dialog, so bridge
-it with mcp-remote:
-  "vault-cortex": {
-    "command": "npx",
-    "args": ["-y", "mcp-remote", "http://localhost:8123/mcp",
-      "--header", "Authorization: Bearer <token above>"]
+describe("buildConnectMessage", () => {
+  const localRunning = {
+    mode: "local" as const,
+    targetDir: "/home/user/vault-cortex",
+    instanceName: "vault-cortex",
+    publicUrl: "http://localhost:8000",
+    startStatus: "running" as const,
+    hasObsidianToken: false,
+    authToken: { kind: "shown" as const, authToken: "abc123deadbeef" },
+  }
+  const remoteRunning = {
+    ...localRunning,
+    mode: "remote" as const,
+    targetDir: "/srv/vault-cortex",
+    publicUrl: "https://vault.example.com",
+    hasObsidianToken: true,
   }
 
-${expectedSectionRule("Non-OAuth")}
+  /** The message from its second paragraph on, for tests about its first lines. */
+  const withoutStartLines = (message: string): string => {
+    return message.slice(message.indexOf("\n\n"))
+  }
 
-Clients without OAuth, scripts, and curl send the token directly:
-  curl -H "Authorization: Bearer <token>" http://localhost:8123/mcp
+  it("shows a person the address, the token and Claude Code's commands on a local install", () => {
+    expect(buildConnectMessage(localRunning)).toBe(`The server is running.
 
-Smoke test:
-  curl http://localhost:8123/healthz
+For Claude Desktop, claude.ai or a phone, follow the guide:
+  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client
 
-${expectedSectionRule("Settings")}
+For any other app:
+  1. Add this address in the app's MCP settings:
+       http://localhost:8000/mcp
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
+       abc123deadbeef
 
-Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, upload links, read-only mode, semantic
-search, port, timezone):
-  npx vault-cortex@latest configure --dir '/home/user/vault-cortex'
+With Claude Code, do step 1 with:
+  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
+Then open the page with:
+  claude mcp login vault-cortex
 
-Or edit /home/user/vault-cortex/.env directly — change a value (uncommenting it
-first if needed), then apply it (plain docker restart does not re-read .env):
-  npx vault-cortex@latest restart --dir '/home/user/vault-cortex'
+Every app uses this token, like a password. To see it again, with the address:
+  npx vault-cortex@latest get-auth-token --dir '/home/user/vault-cortex'
 
-Update to the latest release:
-  npx vault-cortex@latest upgrade --dir '/home/user/vault-cortex'
-
-Full docs: https://github.com/aliasunder/vault-cortex
-
-${expectedBottomRule()}`)
+To change settings:
+  npx vault-cortex@latest configure --dir '/home/user/vault-cortex'`)
   })
 
-  it("wraps the output in top and bottom box-drawing rules", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    const lines = message.split("\n")
-    expect(lines[0]).toBe(expectedTopRule("Connect"))
-    expect(lines.at(-1)).toBe(expectedBottomRule())
-  })
-
-  it("includes MCP client, Non-OAuth, and Settings section dividers", () => {
-    const lines = buildLocalConnectMessage(localDefaults).split("\n")
-
-    expect(lines).toContain(expectedSectionRule("MCP client"))
-    expect(lines).toContain(expectedSectionRule("Non-OAuth"))
-    expect(lines).toContain(expectedSectionRule("Settings"))
-  })
-
-  it("builds URLs from PUBLIC_URL's port", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      publicUrl: "http://localhost:9999",
+  it("says where a hidden token is saved and why, and how a person sees it", () => {
+    const message = buildConnectMessage({
+      ...localRunning,
+      authToken: { kind: "hidden", reason: { kind: "agent", variable: "CLAUDECODE" } },
     })
 
-    expect(message).toContain("http://localhost:9999/mcp")
-    expect(message).toContain("http://localhost:9999/healthz")
+    expect(message).toBe(`The server is running.
+
+For Claude Desktop, claude.ai or a phone, follow the guide:
+  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client
+
+For any other app:
+  1. Add this address in the app's MCP settings:
+       http://localhost:8000/mcp
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. It asks for the auth token.
+
+With Claude Code, do step 1 with:
+  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
+Then open the page with:
+  claude mcp login vault-cortex
+
+The auth token is saved in /home/user/vault-cortex/.env. It isn't shown here, because an AI agent ran this command (CLAUDECODE is set). Opening that file would put it in the agent's chat.
+A person can see it with this command, in a terminal window on the computer where the server runs:
+  npx vault-cortex@latest get-auth-token --dir '/home/user/vault-cortex'
+To copy it without showing it, add --copy.
+
+To change settings:
+  npx vault-cortex@latest configure --dir '/home/user/vault-cortex'`)
   })
 
-  it("builds URLs from an https PUBLIC_URL instead of localhost", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      publicUrl: "https://vault.home.example:8443",
+  it("fits every app over https, and gives a page that checks a remote install's address", () => {
+    expect(buildConnectMessage(remoteRunning)).toBe(`The server is running.
+
+Connect an app:
+  1. Add this address in the app's connector or MCP settings:
+       https://vault.example.com/mcp
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
+       abc123deadbeef
+
+With Claude Code, on your own computer, do step 1 with:
+  claude mcp add --scope user --transport http vault-cortex https://vault.example.com/mcp
+Then open the page with:
+  claude mcp login vault-cortex
+
+To check that other devices can reach the server, open this page on one of them. It says "ok":true:
+  https://vault.example.com/healthz
+
+Every app uses this token, like a password. To see it again, with the address:
+  npx vault-cortex@latest get-auth-token --dir '/srv/vault-cortex'
+
+To change settings:
+  npx vault-cortex@latest configure --dir '/srv/vault-cortex'`)
+  })
+
+  it("fits every app on a local install behind an https address, and drops a path from it", () => {
+    const message = buildConnectMessage({
+      ...localRunning,
+      publicUrl: "https://vault.home.example/notes",
     })
 
-    expect(message).toContain(
-      "claude mcp add --scope user --transport http vault-cortex https://vault.home.example:8443/mcp\n",
-    )
-    expect(message).toContain("curl https://vault.home.example:8443/healthz")
-    expect(message).not.toContain("localhost:8000")
+    expect(message).toBe(`The server is running.
+
+Connect an app:
+  1. Add this address in the app's connector or MCP settings:
+       https://vault.home.example/mcp
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
+       abc123deadbeef
+
+With Claude Code, do step 1 with:
+  claude mcp add --scope user --transport http vault-cortex https://vault.home.example/mcp
+Then open the page with:
+  claude mcp login vault-cortex
+
+Every app uses this token, like a password. To see it again, with the address:
+  npx vault-cortex@latest get-auth-token --dir '/home/user/vault-cortex'
+
+To change settings:
+  npx vault-cortex@latest configure --dir '/home/user/vault-cortex'`)
   })
 
-  it("builds URLs from PUBLIC_URL's origin, dropping any path", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      publicUrl: "https://vault.home.example/base",
-    })
+  it("sends apps on other computers to the HTTPS section on a remote install over http", () => {
+    const message = buildConnectMessage({ ...remoteRunning, publicUrl: "http://localhost:8000" })
 
-    expect(message).toContain("curl https://vault.home.example/healthz")
-    expect(message).not.toContain("/base")
-  })
+    expect(message).toBe(`The server is running.
 
-  it("says claude.ai and Claude Mobile can't reach a local install's address", () => {
-    const message = buildLocalConnectMessage(localDefaults)
+Apps on other computers can't sign in over http. Set up HTTPS first:
+  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access
 
-    expect(message).toContain("claude.ai\nand Claude Mobile can't reach a localhost address.\n")
+For an app on this computer:
+  1. Add this address in the app's MCP settings:
+       http://localhost:8000/mcp
+  2. Sign in from the app, with a button such as "Connect" or "Log in".
+     A page opens in your browser. Paste your auth token there:
+       abc123deadbeef
+
+With Claude Code, do step 1 with:
+  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
+Then open the page with:
+  claude mcp login vault-cortex
+
+Every app uses this token, like a password. To see it again, with the address:
+  npx vault-cortex@latest get-auth-token --dir '/srv/vault-cortex'
+
+To change settings:
+  npx vault-cortex@latest configure --dir '/srv/vault-cortex'`)
   })
 
   it.each([
-    {
-      label: "localhost",
-      publicUrl: "http://localhost:8000",
-      bridgeArgs: '["-y", "mcp-remote", "http://localhost:8000/mcp",\n',
-    },
-    {
-      label: "127.0.0.1",
-      publicUrl: "http://127.0.0.1:8000",
-      bridgeArgs: '["-y", "mcp-remote", "http://127.0.0.1:8000/mcp",\n',
-    },
-    {
-      label: "[::1]",
-      publicUrl: "http://[::1]:8000",
-      bridgeArgs: '["-y", "mcp-remote", "http://[::1]:8000/mcp",\n',
-    },
-  ])("bridges Claude Desktop to $label", ({ publicUrl, bridgeArgs }) => {
-    const message = buildLocalConnectMessage({ ...localDefaults, publicUrl })
-
-    expect(message).toContain(`"args": ${bridgeArgs}`)
-  })
-
-  it("tells every client to connect directly to an https PUBLIC_URL, with no mcp-remote bridge", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      publicUrl: "https://vault.home.example",
+    { label: "the app's steps", startStatus: "running" as const },
+    { label: "the Obsidian sign-in", startStatus: "setup" as const },
+  ])("reads an upper-case HTTPS scheme as https in $label", ({ startStatus }) => {
+    const httpsInstall = { ...remoteRunning, startStatus }
+    const message = buildConnectMessage({
+      ...httpsInstall,
+      publicUrl: "HTTPS://vault.example.com",
     })
 
-    expect(message).toContain(
-      "  3. done — the client holds auto-refreshing access tokens; the token\n" +
-        "     never sits in client config\n" +
-        "\n" +
-        "Reachable over https from any MCP client — Claude Desktop, claude.ai (web\n" +
-        "and mobile), opencode, Cursor — from any device.\n" +
-        "\n" +
-        "── Non-OAuth",
-    )
-    expect(message).not.toContain("mcp-remote")
-    expect(message).not.toContain("can't reach a localhost address")
+    expect(message.replaceAll("HTTPS://", "https://")).toBe(buildConnectMessage(httpsInstall))
   })
 
-  it("routes an upper-case HTTPS PUBLIC_URL to the https guidance", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      publicUrl: "HTTPS://vault.home.example",
-    })
-
-    expect(message).toContain(
-      "Reachable over https from any MCP client — Claude Desktop, claude.ai (web\n",
-    )
-    expect(message).not.toContain("mcp-remote")
-  })
-
-  it("shows 'The server is running.' when startStatus is running", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      startStatus: "running",
-    })
-
-    expect(message).toContain("The server is running.")
-    expect(message).not.toContain("Start the server:")
-  })
-
-  it("shows the start command when startStatus is not-started", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      startStatus: "not-started",
-    })
-
-    // Bound to the start line specifically — the update-guidance block also
-    // prints an npx command, so a bare command match could pass on that.
-    expect(message).toContain(
-      `Start the server:\n  npx vault-cortex@latest start --dir '${localDefaults.targetDir}'`,
-    )
-  })
-
-  it("displays the token on its own line when tokenWritten is true", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      tokenWritten: true,
-    })
-
-    expect(message).toContain("Auth token:")
-    expect(message).toContain(localDefaults.token)
-    expect(message).not.toContain("use the existing MCP_AUTH_TOKEN")
-  })
-
-  it("points at the existing .env token when tokenWritten is false", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      tokenWritten: false,
-    })
-
-    expect(message).toContain(`use the existing MCP_AUTH_TOKEN in ${localDefaults.targetDir}/.env`)
-  })
-
-  it("includes the targetDir in the settings paragraph", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain(`${localDefaults.targetDir}/.env`)
-  })
-
-  it("links Full docs to the repo front page, not a deep blob URL", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain("Full docs: https://github.com/aliasunder/vault-cortex\n")
-    expect(message).not.toContain("blob/main/deploy/local/README.md")
-  })
-
-  it("includes the image update command with the targetDir", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain("Update to the latest release:")
-    expect(message).toContain(`npx vault-cortex@latest upgrade --dir '${localDefaults.targetDir}'`)
-  })
-
-  it("tells a .env editor to restart with the targetDir", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain(
-      `then apply it (plain docker restart does not re-read .env):\n  npx vault-cortex@latest restart --dir '${localDefaults.targetDir}'`,
-    )
-  })
-
-  it("includes the OAuth connect walkthrough", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the browser consent page")
-  })
-
-  it("includes the curl guidance for non-OAuth clients", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain('curl -H "Authorization: Bearer <token>"')
-  })
-
-  it("includes the smoke test command", () => {
-    const message = buildLocalConnectMessage(localDefaults)
-
-    expect(message).toContain("Smoke test:")
-    expect(message).toContain("curl http://localhost:8000/healthz")
-  })
-
-  it("shows 'starting in the background' when startStatus is starting", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      startStatus: "starting",
-    })
-
-    expect(message).toContain("starting in the background")
-    expect(message).toContain("docker logs vault-cortex")
-    expect(message).not.toContain("Start the server:")
-    expect(message).not.toContain("npx vault-cortex@latest start")
-  })
-
-  it("shows the smoke test when startStatus is starting", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      startStatus: "starting",
-    })
-
-    expect(message).toContain("Smoke test:")
-  })
-
-  it("omits the smoke test once the server is running", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
-      startStatus: "running",
-    })
-
-    // The CLI just health-checked this exact URL. The curl auth guidance must
-    // survive (the omission removes one block, not the section), and the
-    // triple-newline check catches a stray blank line from the assembly.
-    expect(message).not.toContain("Smoke test:")
-    expect(message).not.toContain("curl http://localhost:8000/healthz")
-    expect(message).toContain('curl -H "Authorization: Bearer <token>"')
-    expect(message).not.toMatch(/\n\n\n/)
-  })
-
-  it("names a custom instance in the logs command and both connector entries", () => {
-    const message = buildLocalConnectMessage({
-      ...localDefaults,
+  it("names a second install's connector and logs after its instance", () => {
+    const message = buildConnectMessage({
+      ...localRunning,
       instanceName: "work",
       publicUrl: "http://localhost:8001",
       startStatus: "starting",
     })
+    const expectedMessage = buildConnectMessage(localRunning)
+      .replace(
+        "The server is running.",
+        "The server is starting in the background — check progress:\n  docker logs work",
+      )
+      .replaceAll("localhost:8000", "localhost:8001")
+      .replace("--transport http vault-cortex", "--transport http work")
+      .replace("claude mcp login vault-cortex", "claude mcp login work")
 
-    expect(message).toContain("check progress:\n  docker logs work\n")
-    expect(message).toContain(
-      "claude mcp add --scope user --transport http work http://localhost:8001/mcp\n",
+    expect(message).toBe(expectedMessage)
+  })
+
+  const signInSteps =
+    "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+    "syncing. Open the page:\n" +
+    "  https://vault.example.com\n" +
+    "It asks for the auth token (see below) and your Obsidian password,\n" +
+    "and the server restarts itself when you finish.\n" +
+    "Or sign in from this terminal:\n" +
+    "  npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'"
+  const startCommand =
+    "Start the server:\n  npx vault-cortex@latest start --dir '/srv/vault-cortex'"
+
+  it.each([
+    {
+      label: "the start command when the server was not started",
+      status: { startStatus: "not-started" as const, hasObsidianToken: true },
+      expectedStartLines: startCommand,
+    },
+    {
+      label: "the start command and the Obsidian sign-in when .env has no Sync token",
+      status: { startStatus: "not-started" as const, hasObsidianToken: false },
+      expectedStartLines: `${startCommand}\n${signInSteps}`,
+    },
+    {
+      label: "the Obsidian sign-in for a server that waits for it, whatever .env holds",
+      status: { startStatus: "setup" as const, hasObsidianToken: true },
+      expectedStartLines: `The server is running and waiting at its Obsidian Sync sign-in page.\n${signInSteps}`,
+    },
+    {
+      label: "no sign-in once the full server answers, even with no Sync token in .env",
+      status: { startStatus: "running" as const, hasObsidianToken: false },
+      expectedStartLines: "The server is running.",
+    },
+    {
+      label: "the logs command and the Obsidian sign-in when the wait ran out with no Sync token",
+      status: { startStatus: "starting" as const, hasObsidianToken: false },
+      expectedStartLines: `The server is starting in the background — check progress:\n  docker logs vault-cortex\n${signInSteps}`,
+    },
+    {
+      label: "the lines above and no sign-in when the container keeps exiting",
+      status: { startStatus: "restarting" as const, hasObsidianToken: false },
+      expectedStartLines: "The container keeps exiting — the lines above say why.",
+    },
+    {
+      label: "the lines above when start would refuse the install too",
+      status: { startStatus: "refused" as const, hasObsidianToken: true },
+      expectedStartLines: "The server was not started — the lines above say how to go on.",
+    },
+  ])("opens a remote install's message with $label", ({ status, expectedStartLines }) => {
+    const message = buildConnectMessage({ ...remoteRunning, ...status })
+
+    expect(message).toBe(
+      `${expectedStartLines}${withoutStartLines(buildConnectMessage(remoteRunning))}`,
     )
-    expect(message).toContain('  "work": {\n')
-    expect(message).not.toContain("docker logs vault-cortex")
-    expect(message).not.toContain("transport http vault-cortex")
-    expect(message).not.toContain('"vault-cortex": {')
-  })
-})
-
-// ── buildRemoteConnectMessage ──────────────────────────────────────────────────
-
-describe("buildRemoteConnectMessage", () => {
-  it("prints the whole connect message for a server that has not started or signed in", () => {
-    const message = buildRemoteConnectMessage({
-      targetDir: "/srv/vault-cortex",
-      instanceName: "vault-cortex",
-      token: "abc123deadbeef",
-      publicUrl: "https://vault.example.com",
-      startStatus: "not-started",
-      obsidianTokenMissing: true,
-      tokenWritten: true,
-    })
-
-    expect(message).toBe(`${expectedTopRule("Connect")}
-
-Start the server:
-  npx vault-cortex@latest start --dir '/srv/vault-cortex'
-Until it's signed in to Obsidian Sync, it shows a sign-in page instead of
-syncing. Open the page:
-  https://vault.example.com
-It asks for the auth token below and your Obsidian password,
-and the server restarts itself when you finish.
-Or sign in from this terminal:
-  npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'
-
-${expectedSectionRule("MCP client")}
-
-Connect your MCP client:
-  URL:        https://vault.example.com/mcp
-  Auth token:
-  abc123deadbeef
-
-Add the URL above as a remote MCP server (leave Client ID/Secret empty),
-then approve the consent page with the token. For example, Claude Code:
-  1. claude mcp add --scope user --transport http vault-cortex https://vault.example.com/mcp
-  2. approve the browser consent page with the token above
-  3. done — the client holds auto-refreshing access tokens; the token
-     never sits in client config
-
-Reachable over https from any MCP client — Claude Desktop, claude.ai (web
-and mobile), opencode, Cursor — from any device.
-
-${expectedSectionRule("Non-OAuth")}
-
-Clients without OAuth, scripts, and curl send the token directly:
-  curl -H "Authorization: Bearer <token>" https://vault.example.com/mcp
-
-Smoke test:
-  curl https://vault.example.com/healthz
-
-${expectedSectionRule("Settings")}
-
-Adjust optional settings (memory layer and folder, daily notes
-folder and format, file tools, upload links, read-only mode, semantic
-search, port, timezone, sync direction):
-  npx vault-cortex@latest configure --dir '/srv/vault-cortex'
-
-Or edit /srv/vault-cortex/.env directly — change a value (uncommenting it
-first if needed), then apply it (plain docker restart does not re-read .env):
-  npx vault-cortex@latest restart --dir '/srv/vault-cortex'
-
-Update to the latest release:
-  npx vault-cortex@latest upgrade --dir '/srv/vault-cortex'
-
-For HTTPS options (API Gateway, Caddy, Cloudflare Tunnel), see:
-https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#https-access
-
-${expectedBottomRule()}`)
-  })
-
-  it("wraps the output in top and bottom box-drawing rules", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    const lines = message.split("\n")
-    expect(lines[0]).toBe(expectedTopRule("Connect"))
-    expect(lines.at(-1)).toBe(expectedBottomRule())
-  })
-
-  it("includes MCP client, Non-OAuth, and Settings section dividers", () => {
-    const lines = buildRemoteConnectMessage(remoteDefaults).split("\n")
-
-    expect(lines).toContain(expectedSectionRule("MCP client"))
-    expect(lines).toContain(expectedSectionRule("Non-OAuth"))
-    expect(lines).toContain(expectedSectionRule("Settings"))
-  })
-
-  it("builds URLs from the given publicUrl", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://my-vault.example.com",
-    })
-
-    expect(message).toContain("https://my-vault.example.com/mcp")
-    expect(message).toContain("https://my-vault.example.com/healthz")
-  })
-
-  it("shows 'The server is running.' when startStatus is running", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "running",
-    })
-
-    expect(message).toContain("The server is running.\n\n")
-    expect(message).not.toContain("Start the server:")
-    expect(message).not.toContain("sign-in page")
-  })
-
-  it("shows 'starting in the background' when startStatus is starting", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "starting",
-    })
-
-    expect(message).toContain("starting in the background")
-    expect(message).toContain("docker logs vault-cortex")
-    expect(message).not.toContain("Start the server:")
-    expect(message).not.toContain("npx vault-cortex@latest start")
-  })
-
-  it("names a custom instance in the logs command and the connector entry", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      instanceName: "work",
-      startStatus: "starting",
-    })
-
-    expect(message).toContain("check progress:\n  docker logs work\n")
-    expect(message).toContain(
-      "claude mcp add --scope user --transport http work https://vault.example.com/mcp\n",
-    )
-    expect(message).not.toContain("docker logs vault-cortex")
-    expect(message).not.toContain("transport http vault-cortex")
-  })
-
-  it("shows the health check block when startStatus is starting", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "starting",
-    })
-
-    expect(message).toContain("Health check — works from any device")
-    expect(message).not.toContain("Smoke test:")
-  })
-
-  it("follows the start command with the sign-in steps when .env has no Sync token", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://vault.example.com",
-      startStatus: "not-started",
-      obsidianTokenMissing: true,
-    })
-
-    expect(message).toContain(
-      `Start the server:\n  npx vault-cortex@latest start --dir '${remoteDefaults.targetDir}'\n` +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password,\n" +
-        "and the server restarts itself when you finish.\n" +
-        "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
-    )
-  })
-
-  it("follows the setup-mode line with the sign-in steps whatever .env holds, and keeps the any-device health check", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://vault.example.com",
-      startStatus: "setup",
-      obsidianTokenMissing: false,
-    })
-
-    expect(message).toContain(
-      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n",
-    )
-    // The server is up, so the health check is one that works from anywhere,
-    // not the smoke test for a server that may not be running.
-    expect(message).toContain(
-      "Health check — works from any device that can reach the URL:\n" +
-        "  curl https://vault.example.com/healthz",
-    )
-    expect(message).not.toContain("Smoke test:")
-  })
-
-  it("drops the sign-in steps once the full server answers, even with no Sync token in .env", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://vault.example.com",
-      startStatus: "running",
-      obsidianTokenMissing: true,
-    })
-
-    // A container signed in through the page answers as the full server
-    // although .env holds no token.
-    expect(message).toContain("The server is running.\n\n")
-    expect(message).not.toContain("sign-in page")
-  })
-
-  it("points at the lines above and the smoke test when the container keeps exiting", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "restarting",
-      obsidianTokenMissing: false,
-    })
-
-    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
-    expect(message).toContain("Smoke test:\n  curl https://vault.example.com/healthz")
-    expect(message).not.toContain("npx vault-cortex@latest start")
-  })
-
-  it("drops the sign-in steps when the container keeps exiting, even with no Sync token in .env", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://vault.example.com",
-      startStatus: "restarting",
-      obsidianTokenMissing: true,
-    })
-
-    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
-    expect(message).not.toContain("sign-in page")
   })
 
   it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "http://localhost:8000",
-      startStatus: "setup",
-      obsidianTokenMissing: true,
-    })
+    const httpInstall = { ...remoteRunning, publicUrl: "http://localhost:8000" }
 
-    expect(message).toContain(
-      "syncing. Over http your Obsidian password would reach that page\n" +
+    expect(buildConnectMessage({ ...httpInstall, startStatus: "setup" })).toBe(
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Over http your Obsidian password would reach that page\n" +
         "unencrypted, so add a token instead:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'" +
+        withoutStartLines(buildConnectMessage(httpInstall)),
     )
-  })
-
-  it("shows the start command when not started and obsidian token present", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "not-started",
-      obsidianTokenMissing: false,
-    })
-
-    // Bound to the start line specifically — the update-guidance block also
-    // prints an npx command, so a bare command match could pass on that.
-    expect(message).toContain(
-      `Start the server:\n  npx vault-cortex@latest start --dir '${remoteDefaults.targetDir}'`,
-    )
-  })
-
-  it("shows https guidance when publicUrl is https", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "https://vault.example.com",
-    })
-
-    expect(message).toContain("Reachable over https from any MCP client")
-    expect(message).not.toContain("only accept https URLs")
-  })
-
-  it("shows http guidance when publicUrl is http", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "http://localhost:8000",
-    })
-
-    expect(message).toContain(
-      "Over http, these steps work only on the machine the server runs on,\n" +
-        "because MCP clients refuse to sign in over http from another computer.\n" +
-        "To connect from one, use that machine's address and send the token as\n" +
-        "a header:\n" +
-        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only\n" +
-        "claude.ai and Claude Desktop only accept https URLs — set up HTTPS for\n" +
-        "those clients (see the HTTPS section in the remote guide).\n",
-    )
-    expect(message).not.toContain("Reachable over https from any MCP client")
-  })
-
-  it("handles case-insensitive HTTPS scheme", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      publicUrl: "HTTPS://vault.example.com",
-    })
-
-    expect(message).toContain("Reachable over https from any MCP client")
-  })
-
-  it("displays the token on its own line when tokenWritten is true", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      tokenWritten: true,
-    })
-
-    expect(message).toContain("Auth token:")
-    expect(message).toContain(remoteDefaults.token)
-    expect(message).not.toContain("use the existing MCP_AUTH_TOKEN")
-  })
-
-  it("points at the existing .env token when tokenWritten is false", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      tokenWritten: false,
-    })
-
-    expect(message).toContain(`use the existing MCP_AUTH_TOKEN in ${remoteDefaults.targetDir}/.env`)
-  })
-
-  it("includes the image update command with the targetDir", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain("Update to the latest release:")
-    expect(message).toContain(`npx vault-cortex@latest upgrade --dir '${remoteDefaults.targetDir}'`)
-  })
-
-  it("tells a .env editor to restart with the targetDir", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain(
-      `then apply it (plain docker restart does not re-read .env):\n  npx vault-cortex@latest restart --dir '${remoteDefaults.targetDir}'`,
-    )
-  })
-
-  it("includes the remote docs link", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain("deploy/remote/README.md#https-access")
-  })
-
-  it("includes the OAuth connect walkthrough", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain("claude mcp add")
-    expect(message).toContain("approve the browser consent page")
-  })
-
-  it("includes the curl guidance for non-OAuth clients", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain('curl -H "Authorization: Bearer <token>"')
-  })
-
-  it("includes the smoke test command", () => {
-    const message = buildRemoteConnectMessage(remoteDefaults)
-
-    expect(message).toContain("Smoke test:")
-    expect(message).toContain("curl https://vault.example.com/healthz")
-    expect(message).not.toContain("works from any device")
-  })
-
-  it("rewords the health check as the any-device check once running", () => {
-    const message = buildRemoteConnectMessage({
-      ...remoteDefaults,
-      startStatus: "running",
-    })
-
-    // Unlike local, the command survives a confirmed start: the CLI verified
-    // localhost on the VPS, while the public URL exercises ingress — a
-    // genuinely different check, so only the first-time framing goes.
-    expect(message).toContain(
-      "Health check — works from any device that can reach the URL:\n" +
-        "  curl https://vault.example.com/healthz",
-    )
-    expect(message).not.toContain("Smoke test:")
   })
 })
 
@@ -1218,7 +736,7 @@ describe("mcpUrlFor", () => {
 })
 
 describe("buildServerAddressMessage", () => {
-  it("names the MCP address and where the auth token is", () => {
+  it("gives the address and the command that shows the auth token", () => {
     expect(
       buildServerAddressMessage({
         mode: "local",
@@ -1226,8 +744,9 @@ describe("buildServerAddressMessage", () => {
         targetDir: "/srv/vault-cortex",
       }),
     ).toBe(
-      "MCP address: http://localhost:8000/mcp\n" +
-        "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env",
+      "Address: http://localhost:8000/mcp\n" +
+        "To see the auth token:\n" +
+        "  npx vault-cortex@latest get-auth-token --dir '/srv/vault-cortex'",
     )
   })
 })
@@ -1242,10 +761,12 @@ describe("buildSetupModeMessage", () => {
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "It asks for the auth token (see below) and your Obsidian password,\n" +
         "and the server restarts itself when you finish.\n" +
         "Or sign in from this terminal:\n" +
-        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'\n" +
+        "To see the auth token:\n" +
+        "  npx vault-cortex@latest get-auth-token --dir '/srv/vc'",
     )
   })
 
@@ -1258,7 +779,9 @@ describe("buildSetupModeMessage", () => {
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Over http your Obsidian password would reach that page\n" +
         "unencrypted, so add a token instead:\n" +
-        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'\n" +
+        "To see the auth token:\n" +
+        "  npx vault-cortex@latest get-auth-token --dir '/srv/vc'",
     )
   })
 })

@@ -20,6 +20,17 @@ import {
 // Down arrow in terminal escape sequences
 const DOWN = "\x1b[B"
 
+/** Reads a value that the CLI generated from the install's .env. */
+const readSavedSecret = (configDir: string, secretLine: RegExp): string => {
+  const secret = secretLine.exec(readFileSync(join(configDir, ".env"), "utf8"))?.[1]
+
+  if (!secret) throw new Error(`no line in .env matches ${secretLine}`)
+  return secret
+}
+
+const AUTH_TOKEN_LINE = /^MCP_AUTH_TOKEN=([0-9a-f]{64})$/m
+const ALEX_SECRET_LINE = /^MEMBER_SECRETS=alex:([0-9a-f]{64})$/m
+
 /** Matches an active .env line that sets a local install's name, port or URL. */
 const LOCAL_IDENTITY_LINE = /^(PUBLIC_URL|INSTANCE_NAME|PORT)=/
 
@@ -63,7 +74,8 @@ describe("init local", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent.split("\n")).toContain(`VAULT_PATH=${vaultDir}`)
-    expect(envContent).toMatch(/^MCP_AUTH_TOKEN=\S+$/m)
+    const token = readSavedSecret(configDir, AUTH_TOKEN_LINE)
+    expect(result.transcript).toMatch(new RegExp(`Paste your auth token there:\\s+${token}\\s`))
   })
 
   it("starts nothing beside a Compose file when enter answers the start offer", async () => {
@@ -456,6 +468,104 @@ const startObsidianApiServer = (token: string): Promise<{ url: string; server: S
   })
 }
 
+describe("get-auth-token", () => {
+  it("shows a person the address and the token", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    const result = await drivePty({
+      args: ["get-auth-token", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.transcript).toMatch(
+      /Address:\s+http:\/\/localhost:8000\/mcp\s+Auth token:\s+test-token\s/,
+    )
+  })
+
+  // The stand-in xclip is found through DISPLAY, which only Linux reads.
+  it.runIf(process.platform === "linux")(
+    "puts exactly the token on the clipboard with --copy, and shows it nowhere",
+    async () => {
+      const { vaultDir, configDir } = createPtyWorkDir()
+      seedEnv({ configDir, vaultDir })
+      const clipboardFile = join(vaultDir, "clipboard.txt")
+
+      const result = await drivePty({
+        args: ["get-auth-token", "--dir", configDir, "--copy"],
+        workDir: vaultDir,
+        prompts: [],
+        env: { DISPLAY: ":0", XCLIP_SHIM_FILE: clipboardFile },
+      })
+
+      expect(result.exitCode).toBe(0)
+      expect(readFileSync(clipboardFile, "utf8")).toBe("test-token")
+      expect(result.transcript).toContain("Auth token copied.")
+      // The stand-in xclip prints the token too, so this also shows that its output stays hidden.
+      expect(result.transcript).not.toContain("test-token")
+    },
+  )
+})
+
+describe("member add", () => {
+  it("restarts the server, then shows the address and the secret to send", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    const pidFile = join(configDir, "health-server.pid")
+    onTestFinished(() => killHealthServer(pidFile))
+    const port = await findFreePort()
+    seedEnv({ configDir, vaultDir, port, authToken: "f".repeat(64) })
+
+    const result = await drivePty({
+      args: ["member", "add", "alex", "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [],
+      env: {
+        DOCKER_SHIM_PID_FILE: pidFile,
+        DOCKER_SHIM_HEALTH_PORT: String(port),
+        DOCKER_SHIM_PRESENT: "vault-cortex",
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    const secret = readSavedSecret(configDir, ALEX_SECRET_LINE)
+    expect(result.transcript).toMatch(
+      new RegExp(
+        `alex's secret works now\\.[\\s\\S]+Address:\\s+http://localhost:${port}/mcp\\s+Secret:\\s+${secret}\\s`,
+      ),
+    )
+  })
+})
+
+// An agent can run a command in a terminal of its own, so the terminal alone would show it the secret.
+describe("an AI agent in a terminal", () => {
+  const AGENT_ENV = { GEMINI_CLI: "1" }
+  const AGENT_REASON =
+    "It isn't shown here, because an AI agent ran this command (GEMINI_CLI is set)."
+
+  it("sets up a server with init and sees no token", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+
+    const result = await drivePty({
+      args: ["init", "--mode", "local", "--vault-path", vaultDir, "--dir", configDir],
+      workDir: vaultDir,
+      prompts: [
+        { match: "Any optional settings", send: "\r", label: "optional settings → skip" },
+        { match: "Start the server now", send: "n\r", label: "start → no" },
+      ],
+      env: AGENT_ENV,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain(
+      `The auth token is saved in ${configDir}/.env. ${AGENT_REASON}`,
+    )
+    expect(result.transcript).not.toContain(readSavedSecret(configDir, AUTH_TOKEN_LINE))
+  })
+})
+
 describe("get-sync-token", () => {
   it("signs in and prints the token", async () => {
     const { vaultDir } = createPtyWorkDir()
@@ -517,7 +627,7 @@ describe("get-sync-token", () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.promptsAnswered).toBe(result.totalPrompts)
-    expect(result.transcript).toContain("Token written to")
+    expect(result.transcript).toContain("Sync token written to")
     expect(result.transcript).toContain("npx vault-cortex@latest start")
     expect(result.transcript).toContain("Done.")
 
@@ -599,7 +709,7 @@ describe("non-interactive commands", () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.transcript).toContain(`MCP address: http://localhost:${port}/mcp`)
+    expect(result.transcript).toContain(`Address: http://localhost:${port}/mcp`)
     expect(result.transcript).toContain("Restart complete")
   })
 

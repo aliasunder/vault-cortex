@@ -53,7 +53,7 @@ you can pick the vault from your account's list. For an encrypted vault it
 also asks for the password. It then offers the optional settings, including
 the sync direction. The CLI writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server and
-prints the token with the connection details for your MCP client
+prints the token with the steps to connect an app
 ([CLI reference →](../../cli/)).
 
 <details>
@@ -86,17 +86,26 @@ curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/re
 
 Or clone the repo and `cd deploy/remote`.
 
-**3. Generate your Obsidian Sync auth token** (one-time):
-
-If you have Node.js >= 22.12 on this machine, the CLI signs in to your
-Obsidian account and captures the token:
+**3. Create your `.env` file:**
 
 ```bash
-npx vault-cortex@latest get-sync-token
+cp .env.example .env
 ```
 
-Otherwise, run the helper in a throwaway container — it prints the token
-and exits; nothing stays running:
+**4. Generate your Obsidian Sync token** (one-time):
+
+If you have Node.js >= 22.12 on this machine, the CLI signs in to your
+Obsidian account and saves the token as `OBSIDIAN_AUTH_TOKEN` in that `.env`:
+
+```bash
+npx vault-cortex@latest get-sync-token --dir .
+```
+
+If `init` set up your install, give its folder in place of `.`; it is
+`./vault-cortex` by default.
+
+Without Node.js, run the helper in a throwaway container — it prints the token
+for you to paste into `.env` and exits; nothing stays running:
 
 ```bash
 docker run --rm -it --entrypoint get-sync-token \
@@ -110,19 +119,13 @@ to Obsidian and keeps only the Sync token Obsidian returns
 Configure [HTTPS access](#https-access) first, since the sign-in form
 sends your Obsidian password to the server.
 
-**4. Create your `.env` file:**
-
-```bash
-cp .env.example .env
-```
-
 **5. Fill in these values:**
 
 | Variable              | Value                                                                                                                                                                                                    |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                     |
 | `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below) |
-| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or empty to sign in through the `/setup` page after starting                                                                                                                         |
+| `OBSIDIAN_AUTH_TOKEN` | From step 4, or empty to sign in through the `/setup` page after starting                                                                                                                                |
 | `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                          |
 
 **6. Start the server:**
@@ -376,8 +379,8 @@ sign-in page until you connect it to Obsidian Sync. Do this over the
 your Obsidian password to the server.
 
 With [direct access](#direct-access-testing-only), don't use this page, because
-your password would cross the network unencrypted. Get a token as step 3 of
-**Manual setup** under [Setup](#setup) shows instead, set it as
+your password would cross the network unencrypted. Get a token as step 4 of
+**Manual setup** under [Setup](#setup) shows instead, check that it is set as
 `OBSIDIAN_AUTH_TOKEN` in `.env`, and apply the edit as the
 **Changed `.env`?** note under [Restart](#restart) says.
 
@@ -386,8 +389,9 @@ your password would cross the network unencrypted. Get a token as step 3 of
 1. **Open the setup page**: visit your `PUBLIC_URL` in a browser — the
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
-2. **Paste your `MCP_AUTH_TOKEN`** from `.env`, or from the CLI's output, in
-   the token field.
+2. **Paste your `MCP_AUTH_TOKEN`** from `.env` in the token field. If you set up
+   with the CLI, `npx vault-cortex@latest get-auth-token` shows it too: run it
+   on the server, from the folder you ran `init` in.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -415,6 +419,14 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 These steps need an `https` address. With
 [direct access](#direct-access-testing-only), connect as that section shows.
 
+They also need the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up with
+the CLI, this command shows it, with the server's address. Run it on the server,
+from the folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
+
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
 browser; enter your `MCP_AUTH_TOKEN` to approve. The client receives a JWT
@@ -422,13 +434,18 @@ access token (6h) with automatic refresh (60-day sliding window). On
 claude.ai, add the server under Settings → Connectors → **Add custom
 connector**; the connector then works in the Claude mobile app too.
 
-For Claude Code:
+For Claude Code, add the server, then sign in, which opens the consent page:
 
 ```bash
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ```
 
-`--scope user` registers the server for every project; omit it to scope it to the current directory only.
+```bash
+claude mcp login vault-cortex
+```
+
+`--scope user` registers the server for every project; omit it to scope it to the
+current directory only.
 
 ### Static bearer token (CLI tools, curl)
 
@@ -532,7 +549,10 @@ docker restart vault-cortex
 >   [`upgrade`](../../cli/#upgrade) also applies `.env` edits, and pulls the
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
->   configuration changed.
+>   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
+>   line, first add it above `environment:`, and `STORAGE_ROOT: ""` under
+>   `environment:`. Without that line, a setting the file doesn't name never
+>   reaches the container, and no message says so.
 > - **`docker run`,** with three volumes or one: remove the container
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
 
@@ -637,7 +657,8 @@ For each install:
     [Direct access](#direct-access-testing-only) describes.
 - **Connect it as its own server** in your MCP client, under its own name.
   For Claude Code:
-  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`.
+  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`, then
+  `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
@@ -909,7 +930,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` commands set their own with `--name` and the volume names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 4). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `AUTHOR_PROPERTY`           | none                                                        | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1096,8 +1117,8 @@ entries, so with a slow model it can take longer than your MCP client waits.
 
 To see which apps are signed in to your server, open
 `<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last checked
-in (an app in use does so about every 6 hours).
+The page shows who approved each app, when it signed in and when it last renewed
+its sign-in (an app in use does so about every 6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
@@ -1123,15 +1144,21 @@ Give each person their own secret for the consent page, so removing one person
 signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
 everyone out on the [Signed-in apps](#signed-in-apps) page.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
-   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device** and press **Create secret**. With the page off, make a
+   secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
@@ -1166,8 +1193,8 @@ the page again.
 **"could not log in to Obsidian" in `docker logs`, and the container stops.** If
 the lines above it show an "HTTP Error 5xx" or a network error, Obsidian couldn't
 be reached, and the container retries on its own. Otherwise Obsidian rejected
-your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 3 of **Manual setup** under
-[Setup](#setup) shows, set it in `.env`, and re-create the container (see
+your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 4 of **Manual setup** under
+[Setup](#setup) shows, check that it is in `.env`, and re-create the container (see
 **Changed `.env`?** under [Restart](#restart)).
 
 **"ob sync-setup failed" in `docker logs`, and the container stops.** In `.env`,
@@ -1271,15 +1298,13 @@ setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
 **"This sign-in can't continue", and the page says the server doesn't have the
-app's registration.** Your MCP client saved login details the server no
-longer has. That happens when the server's volumes were deleted, or when a
-sign-in was started more than an hour ago and never approved. That page lists
-these steps too. Clear the client's stored authorization for this server and
-reconnect so it registers fresh:
+app's registration.** Your MCP client saved login details the server no longer
+has. That happens when the server's volumes were deleted, or when a sign-in was
+started more than an hour ago and never approved. Clear the client's stored
+authorization for this server and reconnect so it registers fresh:
 
-- **Claude Code:** `claude mcp remove vault-cortex`, then run the
-  `claude mcp add` command under
-  [Connect your MCP client](#connect-your-mcp-client) again.
+- **Claude Code:** `claude mcp remove vault-cortex`, then run both Claude Code
+  commands under [Connect your MCP client](#connect-your-mcp-client) again.
 - **Claude Desktop, Claude Mobile and claude.ai:** remove the connector under
   Settings → Connectors, then add it again.
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
@@ -1303,9 +1328,14 @@ consent form removes every space and line break from what you paste before
 checking it, so a token or secret that wrapped across lines in a terminal still
 works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
 - a person or device with its own `MEMBER_SECRETS` entry: the part after the
-  colon in that entry.
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
+
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

@@ -4,11 +4,12 @@ import { parseMemberSecrets as parseMemberSecretsOnServer } from "../../../../sr
 import { parseEnvValues } from "../env-values.js"
 import {
   describeInvalidMemberName,
+  findRepeatedName,
   formatMemberSecrets,
   imagePredatesMemberSecrets,
   parseMemberSecrets,
   readMemberSecretInputs,
-  showMemberName,
+  toShownMemberName,
   splitMemberSecretEntries,
   type MemberSecretsRead,
 } from "../member-secrets.js"
@@ -339,6 +340,36 @@ describe("describeInvalidMemberName", () => {
   })
 })
 
+describe("findRepeatedName", () => {
+  const composedName = "Jos\u{E9}"
+  const decomposedName = "Jose\u{301}"
+
+  it.each([
+    { label: "other capitals", listedName: "Sam", memberName: "sam" },
+    {
+      label: "a capital with a combining accent whose small letter is one character",
+      listedName: "J\u{30C}an",
+      memberName: "\u{1F0}an",
+    },
+    {
+      label: "a combining accent for a listed single character",
+      listedName: composedName,
+      memberName: decomposedName,
+    },
+    {
+      label: "a single character for a listed combining accent",
+      listedName: decomposedName,
+      memberName: composedName,
+    },
+  ])("finds the listed name, as it is listed, for $label", ({ listedName, memberName }) => {
+    expect(findRepeatedName(["alex", listedName], memberName)).toBe(listedName)
+  })
+
+  it("finds nothing for a name that differs by an accent", () => {
+    expect(findRepeatedName(["alex", "Jose"], composedName)).toBeUndefined()
+  })
+})
+
 describe("formatMemberSecrets", () => {
   it("joins entries as name:secret with commas", () => {
     expect(
@@ -371,14 +402,14 @@ describe("imagePredatesMemberSecrets", () => {
   })
 })
 
-describe("showMemberName", () => {
+describe("toShownMemberName", () => {
   it("shows each invisible character as its code point", () => {
-    expect(showMemberName(`al${String.fromCodePoint(0x200b)}ex${String.fromCodePoint(0x1b)}`)).toBe(
-      "al\\u{200B}ex\\u{1B}",
-    )
+    expect(
+      toShownMemberName(`al${String.fromCodePoint(0x200b)}ex${String.fromCodePoint(0x1b)}`),
+    ).toBe("al\\u{200B}ex\\u{1B}")
   })
 
   it("leaves a visible name as it is", () => {
-    expect(showMemberName("María García")).toBe("María García")
+    expect(toShownMemberName("María García")).toBe("María García")
   })
 })

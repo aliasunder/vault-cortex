@@ -63,11 +63,11 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and prints the token with the connection details for your MCP client ([CLI reference →](./cli/)).
+That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and prints the token with the steps to connect an app ([CLI reference →](./cli/)). To see the token again later, run `npx vault-cortex@latest get-auth-token` from the folder you ran `init` in.
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
-**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member` ([CLI reference →](./cli/)).
+**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `get-auth-token` ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -127,7 +127,7 @@ npx vault-cortex@latest init --mode remote
 
 That's it — the CLI asks its questions and starts the server ([CLI reference →](./cli/)).
 
-**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member` ([CLI reference →](./cli/)).
+**Set up with the CLI?** It manages the server from here on — `configure`, `upgrade`, `start`, `restart`, `logs`, `down`, `list`, `member`, `get-auth-token` ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -168,10 +168,14 @@ The agent asks which apps and devices you want to use, suggests the setup that f
 
 Add the server URL in any MCP client — Claude Code, Claude Desktop, Cursor, OpenCode, or any other. OAuth clients open a consent page in your browser — approve with your `MCP_AUTH_TOKEN`, and the client handles token renewal from then on. Clients without OAuth (MCP Inspector, scripts) send the token directly as an `Authorization: Bearer` header.
 
-**Claude Code:**
+**Claude Code:** add the server, with your setup's URL from the table, then sign in:
 
 ```bash
-claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp   # local (or <PUBLIC_URL>/mcp)
+claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp
+```
+
+```bash
+claude mcp login vault-cortex
 ```
 
 `--scope user` registers the server for every project; omit it to scope it to the current directory only.
@@ -184,8 +188,6 @@ Claude Desktop's "Add custom connector" dialog accepts `https` URLs only. A remo
 </details>
 
 **claude.ai (web and mobile)** connects to the remote setup only — its connectors are fetched server-side and can never reach localhost. On claude.ai, add the server URL under Settings → Connectors → **Add custom connector**; the connector then works in the Claude mobile app too.
-
-> The CLI's connect message and the [local guide](./deploy/local/#other-oauth-clients-cursor-and-most-mcp-clients) say to add the server as a "remote MCP server". "Remote" there names the connection type (HTTP); in the local setup the server still runs entirely on your machine.
 
 ---
 

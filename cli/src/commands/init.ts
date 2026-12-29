@@ -10,19 +10,21 @@ import { buildLocalEnv, buildRemoteEnv } from "../rules/env-templates.js"
 import {
   detectMode,
   parseEnvValues,
+  readEnvAuthToken,
   readEnvObsidianToken,
   validatePublicUrl,
   type EnvValues,
 } from "../rules/env-values.js"
 import {
+  buildConnectMessage,
   buildDaemonUnavailableMessage,
-  buildLocalConnectMessage,
-  buildRemoteConnectMessage,
   describeComposeFileStart,
   describeUncheckedNameStart,
   vaultCortexCommand,
+  type AuthTokenDisplay,
   type StartOfferStatus,
 } from "../rules/messages.js"
+import type { HiddenSecretReason } from "../rules/secret-visibility.js"
 import { containerStart } from "../steps/container-start.js"
 import {
   DEFAULT_TARGET_DIR,
@@ -51,6 +53,8 @@ export type InitDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  /** Why this run may not show a secret, or undefined when it may. */
+  hiddenSecretReason: HiddenSecretReason | undefined
   /** The platform init runs on. Defaults to this process's platform. */
   platform?: NodeJS.Platform
 }
@@ -339,8 +343,9 @@ const offerDockerRun = async (
     )
     return "not-started"
   }
-  // Docker can answer by now, but the question below would then offer to
-  // replace a container init never showed, and enter accepts it.
+  // Docker didn't answer when init checked the name. It can answer by now, but
+  // the question below would then offer to replace a container init never
+  // showed, and enter accepts it.
   if (!nameChecked) {
     prompts.warn(describeUncheckedNameStart({ instanceName, targetDir }))
     return "not-started"
@@ -369,6 +374,21 @@ const offerDockerRun = async (
     },
     deps,
   )
+}
+
+/**
+ * The auth token for the connect message. It comes from the .env on disk,
+ * because a kept file holds another token than the one this run generated, and
+ * the server reads only the file.
+ */
+const resolveAuthTokenDisplay = (
+  targetDir: string,
+  hiddenSecretReason: HiddenSecretReason | undefined,
+): AuthTokenDisplay => {
+  if (hiddenSecretReason) return { kind: "hidden", reason: hiddenSecretReason }
+  const envValues = readTargetEnvValues(targetDir)
+  const savedAuthToken = envValues && readEnvAuthToken(envValues)
+  return { kind: "shown", authToken: savedAuthToken ?? `MCP_AUTH_TOKEN in ${targetDir}/.env` }
 }
 
 // Local flow: resolve vault path → resolve target dir → generate token →
@@ -456,14 +476,18 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   const startStatus: StartOfferStatus = flags.yes
     ? "not-started"
     : await offerDockerRun({ deployment, nameChecked: identityResult.nameChecked }, deps)
+  const yesFlagReason: HiddenSecretReason | undefined = flags.yes ? { kind: "yes-flag" } : undefined
+
+  // deps.hiddenSecretReason wins over --yes, because an agent told about --yes would run init again without it.
+  const hiddenSecretReason = deps.hiddenSecretReason ?? yesFlagReason
   prompts.print(
-    buildLocalConnectMessage({
+    buildConnectMessage({
+      mode: "local",
       targetDir,
       instanceName,
-      token: mcpAuthToken,
-      startStatus,
       publicUrl,
-      tokenWritten: envWritten,
+      startStatus,
+      authToken: resolveAuthTokenDisplay(targetDir, hiddenSecretReason),
     }),
   )
   return 0
@@ -561,16 +585,17 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     { deployment, nameChecked: identityResult.nameChecked },
     deps,
   )
+  // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
+  const hasObsidianToken = Boolean(readTargetObsidianToken(targetDir))
   prompts.print(
-    buildRemoteConnectMessage({
+    buildConnectMessage({
+      mode: "remote",
       targetDir,
       instanceName,
-      token: mcpAuthToken,
       publicUrl: effectivePublicUrl,
       startStatus,
-      // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
-      obsidianTokenMissing: !readTargetObsidianToken(targetDir),
-      tokenWritten: envWritten,
+      hasObsidianToken,
+      authToken: resolveAuthTokenDisplay(targetDir, deps.hiddenSecretReason),
     }),
   )
   return 0

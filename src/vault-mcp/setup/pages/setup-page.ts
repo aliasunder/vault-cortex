@@ -76,6 +76,7 @@ const STYLE = `
   .label{display:block;font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
   .hint{font-size:.8rem;color:#a1a1aa;margin-top:.25rem}
   input{width:100%;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem}
+  input::placeholder{color:#a1a1aa;opacity:1}
   input:focus{outline:none;border-color:#6366f1}
   .token-input{display:flex;gap:.5rem}
   .token-input input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
