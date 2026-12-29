@@ -54,8 +54,7 @@ also asks for the password. It then offers the optional settings, including
 the sync direction. The CLI writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server and
 prints the token with the steps to connect an app
-([CLI reference →](../../cli/)). To see the token again later, run
-`npx vault-cortex@latest get-auth-token` on the server.
+([CLI reference →](../../cli/)).
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
@@ -418,6 +417,14 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 
 These steps need an `https` address. With
 [direct access](#direct-access-testing-only), connect as that section shows.
+
+They also need the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up with
+the CLI, this command shows it, with the server's address. Run it on the server,
+from the folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
 
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your

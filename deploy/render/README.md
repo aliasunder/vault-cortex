@@ -126,7 +126,7 @@ on the Blueprint form — the container skips the setup page and starts
 syncing immediately. The form has no field for `SYNC_EXCLUDED_FOLDERS`, so to
 keep folders off the server, leave the token empty and use the setup page.
 
-To generate a token from the command line:
+To generate a token from the command line on your own computer:
 
 ```bash
 npx vault-cortex@latest get-sync-token

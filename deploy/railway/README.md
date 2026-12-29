@@ -123,7 +123,7 @@ CLI, or from a manual login), paste it into `OBSIDIAN_AUTH_TOKEN` on the
 deploy form — the container skips the setup page and starts syncing
 immediately.
 
-To generate a token from the command line:
+To generate a token from the command line on your own computer:
 
 ```bash
 npx vault-cortex@latest get-sync-token

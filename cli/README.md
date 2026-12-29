@@ -51,10 +51,10 @@ it says where the secret is saved and which command shows it. `get-auth-token` a
 `member get-secret` take `--copy`, which puts the secret on your clipboard without
 showing it.
 
-So the common coding agents can run these commands for you without a secret ending
-up in your chat, as long as they don't open the `.env` that holds them. Run
-`get-sync-token` and `init --mode remote` yourself, because they ask for your
-Obsidian password.
+So an agent such as Claude Code, Codex, Cursor or Gemini CLI can run these commands
+for you without a secret ending up in your chat. Tell it not to open the `.env`,
+which holds them. Run `get-sync-token` and `init --mode remote` yourself, because
+they ask for your Obsidian password.
 
 ## init
 
@@ -324,7 +324,7 @@ npx vault-cortex@latest get-auth-token
 ```
 
 `--copy` puts the token on your clipboard without showing it. Over SSH there is no
-clipboard to copy to. A Linux desktop has one when `xclip` or `xsel` is installed,
+clipboard to copy to, so leave `--copy` out there. A Linux desktop has one when `xclip` or `xsel` is installed,
 or on Wayland `wl-copy` (from the `wl-clipboard` package).
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
@@ -339,8 +339,8 @@ npx vault-cortex@latest get-sync-token
 ```
 
 The command prompts for your Obsidian account email, password, and two-factor code
-(if enabled), signs in via the Obsidian API, and prints the token. Use
-`--dir <path>` to write the token straight into an existing `.env` instead,
+(if enabled), signs in via the Obsidian API, and prints the token without saving
+it. Use `--dir <path>` to write the token straight into an existing `.env` instead,
 without showing it:
 
 ```bash
@@ -359,6 +359,8 @@ When Docker Compose runs an install, the CLI leaves it to Compose:
   [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
   create. When your project gives its container another name, they stop as well,
   and print the same commands.
+- `get-auth-token`, `member list` and `member get-secret` work as usual, because
+  they only read `.env`.
 
 To have the CLI run the install instead:
 
