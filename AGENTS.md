@@ -1152,8 +1152,8 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and keep the live end-to-end run as the final oracle. Obsidian's app
   code is never read; CONTRIBUTING.md's "Upgrading remark-parse" runs it
   as a black box.
-- CI shell snippets are tested under `bash -e` before committing: Actions
-  runs `run:` steps with errexit, so use `if/then/fi` over
+- Test CI shell snippets under `bash -e`, as Actions runs them, but NEVER
+  a line that pushes, publishes or deploys. Use `if/then/fi` over
   `[ test ] && cmd`.
 
 ### Integration tests — when to add
