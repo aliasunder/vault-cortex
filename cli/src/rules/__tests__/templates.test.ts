@@ -341,9 +341,16 @@ describe("settings in .env that the deploy compose files don't name", () => {
     PUBLIC_URL: "https://v.example.com",
   }
 
-  // The container needs its own value for each of these, whatever .env says. PORT and
-  // VAULT_PATH are also the user's settings for the host's side.
-  const containerSettings = {
+  // The container needs these values whatever .env says. PORT and VAULT_PATH are also the
+  // user's settings for the host's side.
+  const fixedValues = {
+    PORT: "8000",
+    HOST: "0.0.0.0",
+    VAULT_PATH: "/vault",
+    INDEX_DB_PATH: "/data/index.db",
+    INSTALL_METHOD: "compose",
+  }
+  const conflictingSettings = {
     PORT: "9100",
     HOST: "127.0.0.1",
     VAULT_PATH: "/home/me/other-notes",
@@ -352,24 +359,26 @@ describe("settings in .env that the deploy compose files don't name", () => {
   }
 
   it.skipIf(!canRenderCompose).each([
-    { mode: "local" as const, fixedSettings: containerSettings },
+    { mode: "local" as const, fixedValues, conflictingSettings },
     // The remote file mounts three volumes, so the one-volume layout has to stay off.
     {
       mode: "remote" as const,
-      fixedSettings: { ...containerSettings, STORAGE_ROOT: "/persist" },
+      fixedValues: { ...fixedValues, STORAGE_ROOT: "" },
+      conflictingSettings: { ...conflictingSettings, STORAGE_ROOT: "/persist" },
     },
   ])(
     "$mode: a later release's setting reaches the container, and .env can't change the values the file fixes",
-    ({ mode, fixedSettings }) => {
+    (deployment) => {
       const laterSetting = { SETTING_OF_A_LATER_RELEASE: "Inbox,Drafts" }
-      const environment = renderContainerEnvironment(mode, {
+      const environment = renderContainerEnvironment(deployment.mode, {
         ...requiredSettings,
-        ...fixedSettings,
+        ...deployment.conflictingSettings,
         ...laterSetting,
       })
 
       expect(environment).toEqual({
-        ...renderContainerEnvironment(mode, requiredSettings),
+        ...renderContainerEnvironment(deployment.mode, requiredSettings),
+        ...deployment.fixedValues,
         ...laterSetting,
       })
     },
