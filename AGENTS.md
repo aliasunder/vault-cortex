@@ -73,6 +73,7 @@ src/
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
+  __tests__/upgrade/ # Upgrade preservation tests; see "Upgrade tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, template-placeholders, vault-paths, name-characters, text-file-syntax
@@ -1321,6 +1322,30 @@ keywords whatever the vectors do.
   none.
 - Chunk shapes — `chunker.test.ts` pins them, including effects too
   small to change ranks at fixture scale.
+
+### Upgrade tests — when to add
+
+`npm run test:upgrade` runs the last release, then the new build, on the
+same sample vault and data volumes for both images. No vault difference
+is allowed. It also checks a search and the app's earlier access and
+refresh tokens. It runs on every pull request and before each server
+release, with a stand-in for Obsidian Sync.
+
+Build both images first; `LOCAL_IMAGE` and `REMOTE_IMAGE` must name them.
+`RELEASED_VERSION` optionally chooses the starting release.
+[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the commands.
+
+**Always add:**
+
+- A new kind of vault write at startup, or a new kind of vault file read
+  in the background → a state in `helpers/sample-vault.ts`.
+- A change to what the data folder stores that a user would notice →
+  a check after the upgrade.
+
+**Never add:**
+
+- Tool behaviour, which the integration tests cover.
+- Real Obsidian Sync.
 
 ## SST conventions
 

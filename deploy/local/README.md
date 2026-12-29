@@ -297,6 +297,9 @@ docker ps
 
 ## Updating
 
+Every release is tested by updating a sample vault from the release before it
+and checking that no note or file changed.
+
 Update with the same method you set up with — each one manages the container
 independently.
 

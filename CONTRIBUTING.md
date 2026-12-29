@@ -63,7 +63,7 @@ to get started.
    npx vitest run src/functions
    ```
 
-`npm test` runs the default suite (the CLI PTY, remote-boot and embedding
+`npm test` runs the default suite (the CLI PTY, remote-boot, upgrade and embedding
 tiers have their own `npm run test:*` commands): unit tests for individual
 modules, and integration tests that boot a real server as a child process and
 call every tool and prompt over real HTTP. The integration tests verify that
@@ -94,6 +94,25 @@ for container in $(docker ps -aq --filter "label=vault-cortex.test-run=$RUN_ID")
 for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_ID"); do docker volume rm -f "$volume"; done
 docker image rm "vault-cortex:remote-boot-$RUN_ID"
 ```
+
+`npm run test:upgrade` checks that moving a sample vault from the last
+release to your build leaves every vault entry unchanged, a search still
+works, and an earlier sign-in still works. Build both images, then name
+them with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
+
+```bash
+docker build --target local -t vault-cortex:local-ci .
+npm run build:remote-image
+LOCAL_IMAGE=vault-cortex:local-ci REMOTE_IMAGE=vault-cortex:remote-ci npm run test:upgrade
+```
+
+`RELEASED_VERSION` optionally chooses the starting release; otherwise the
+run uses `package.json`'s version, falling back to the moving image tags
+when that release cannot be pulled. It labels containers and volumes with
+`vault-cortex.test-run=<run ID>` and removes them at teardown. For a killed
+run, use the label-filtered cleanup commands above; keep the caller-built
+images. [AGENTS.md](./AGENTS.md#upgrade-tests--when-to-add) says when to add
+coverage.
 
 `npm run test:embedding` boots the server with the real embedding model
 and reranker over a synthetic vault and checks that searches rank their
@@ -287,7 +306,8 @@ removed setting also walks [Environment variables](#environment-variables).
      Node 26, catching APIs too new for the CLI's `engines` range;
      `cli-smoke (22)` also asserts the too-old refusal on Node 20
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
-     and boots it on a native runner for each architecture, then boots the
+     and boots it on a native runner for each architecture, runs the upgrade
+     tests (`npm run test:upgrade`), then boots the
      remote image with a stubbed Sync client to run its init chain
      end-to-end (`npm run test:remote-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
@@ -354,9 +374,9 @@ the allowance states why.
 ## Release Process
 
 Releases are cut by the maintainer: Actions tab → "Manual Release" → choose
-`patch`/`minor`/`major`. The workflow runs the embedding tests, bumps the
-version, deploys, and creates the GitHub Release. A failing embedding test
-stops the release before the version bump;
+`patch`/`minor`/`major`. The workflow runs the embedding and upgrade tests, then bumps the
+version, deploys, and creates the GitHub Release. If either gate fails,
+the release stops before the version bump;
 [DEPLOY.md](./DEPLOY.md#cutting-a-release) lists the causes and what to do
 for each.
 
