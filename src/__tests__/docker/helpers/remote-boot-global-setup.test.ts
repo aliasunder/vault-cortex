@@ -151,7 +151,7 @@ describe("removeRunObjects", () => {
       `leftover container /${leftoverName} ${leftoverState.trim()}`,
       // A container that never started has empty logs.
       "",
-      `remote-boot run ${runId}: removed 2 Docker object(s)`,
+      `container test run ${runId}: removed 2 Docker object(s)`,
       ...leftoverIds.map((containerId) => `  leftover container ${containerId}`),
       `  volume ${labelledVolume}`,
     ])
@@ -195,10 +195,10 @@ describe("removeRunObjects", () => {
 
     await expect(removeRunObjects({ runId, ownedImage: undefined })).rejects.toThrow(
       new Error(
-        `remote-boot run ${runId} left Docker objects behind:\nvolume ${heldVolume}: ${premiseRemoval.stderr.trim()}`,
+        `container test run ${runId} left Docker objects behind:\nvolume ${heldVolume}: ${premiseRemoval.stderr.trim()}`,
       ),
     )
-    expect(printedLines).toEqual([`remote-boot run ${runId}: removed 0 Docker object(s)`])
+    expect(printedLines).toEqual([`container test run ${runId}: removed 0 Docker object(s)`])
   })
 
   it("removes the image the run built, leaving the image it was tagged from", async () => {
@@ -217,7 +217,7 @@ describe("removeRunObjects", () => {
     await removeRunObjects({ runId, ownedImage })
 
     expect(printedLines).toEqual([
-      `remote-boot run ${runId}: removed 1 Docker object(s)`,
+      `container test run ${runId}: removed 1 Docker object(s)`,
       `  image ${ownedImage}`,
     ])
     expect(await dockerOrThrow(["image", "ls", "-q", ownedImage])).toBe("")
@@ -239,9 +239,9 @@ describe("removeRunObjects", () => {
 
     await expect(removeRunObjects({ runId, ownedImage })).rejects.toThrow(
       new Error(
-        `remote-boot run ${runId} left Docker objects behind:\nimage ${ownedImage}: ${premiseRemoval.stderr.trim()}`,
+        `container test run ${runId} left Docker objects behind:\nimage ${ownedImage}: ${premiseRemoval.stderr.trim()}`,
       ),
     )
-    expect(printedLines).toEqual([`remote-boot run ${runId}: removed 0 Docker object(s)`])
+    expect(printedLines).toEqual([`container test run ${runId}: removed 0 Docker object(s)`])
   })
 })

@@ -151,11 +151,13 @@ export const removeRunObjects = async ({
     else failures.push(`image ${ownedImage}: ${removal.stderr.trim()}`)
   }
 
-  printLine(`remote-boot run ${runId}: removed ${removed.length} Docker object(s)`)
+  printLine(`container test run ${runId}: removed ${removed.length} Docker object(s)`)
   for (const removedObject of removed) printLine(`  ${removedObject}`)
 
   if (failures.length > 0) {
-    throw new Error(`remote-boot run ${runId} left Docker objects behind:\n${failures.join("\n")}`)
+    throw new Error(
+      `container test run ${runId} left Docker objects behind:\n${failures.join("\n")}`,
+    )
   }
 }
 
@@ -166,7 +168,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const image = suppliedImage || `vault-cortex:remote-boot-${runId}`
 
   printLine(
-    `remote-boot run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
+    `container test run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
   )
 
   if (buildsOwnImage) await buildRunImage({ image, repositoryRoot: project.config.root })

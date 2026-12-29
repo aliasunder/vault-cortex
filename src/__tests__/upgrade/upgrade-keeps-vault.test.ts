@@ -16,7 +16,12 @@ import {
   waitForHealthz,
 } from "../docker/docker-harness.js"
 import { callTool, createTestClient, textContent } from "../integration/test-harness.js"
-import { authorize, refresh, registerClient } from "../integration/helpers/sign-in.js"
+import {
+  authorize,
+  isIssuedTokens,
+  refresh,
+  registerClient,
+} from "../integration/helpers/sign-in.js"
 import type { IssuedTokens, RegisteredClient } from "../integration/helpers/sign-in.js"
 import { mcpStatusWithBearer } from "../integration/helpers/mcp-opening.js"
 import { SAMPLE_PATHS, seedSampleVault } from "./helpers/sample-vault.js"
@@ -46,16 +51,18 @@ type UpgradeRun = {
   boot: (options: { image: string; name: string }) => Promise<number>
 }
 type ReleasedState = { paths: string[]; client: RegisteredClient; tokens: IssuedTokens }
+/** The HTTP status of each step an app takes to stay signed in. */
+type RenewedSignIn = { refresh: number; newAccessToken: number; nextRefresh: number }
+/** Requests to the new build are kept as settled results, so one that fails
+ *  never hides the vault comparison. */
 type UpgradeOutcome = {
   before: Record<string, string>
   after: Record<string, string>
   beforeSearchPaths: string[]
-  afterSearchPaths: string[]
-  pdfPaths: string[]
-  accessStatus: number
-  refreshStatus: number
-  refreshTokens: unknown
-  previousRefreshToken: string
+  afterSearchPaths: PromiseSettledResult<string[]>
+  pdfPaths: PromiseSettledResult<string[]>
+  accessStatus: PromiseSettledResult<number>
+  renewedSignIn: PromiseSettledResult<RenewedSignIn>
 }
 
 const searchPaths = async ({ port, query }: { port: number; query: string }): Promise<string[]> => {
@@ -104,6 +111,28 @@ const waitForPdf = async (port: number): Promise<string[]> => {
   }
 
   return []
+}
+
+/** Refreshes, then uses both new tokens: a server that hands out tokens it did
+ *  not store would sign the app out at its next refresh. */
+const renewSignIn = async ({
+  port,
+  client,
+  refreshToken,
+}: {
+  port: number
+  client: RegisteredClient
+  refreshToken: string
+}): Promise<RenewedSignIn> => {
+  const response = await refresh({ port, client, refreshToken })
+  const answer: unknown = await response.json()
+
+  if (!isIssuedTokens(answer)) {
+    throw new Error(`refresh answered ${response.status}: ${JSON.stringify(answer)}`)
+  }
+  const newAccessToken = await mcpStatusWithBearer(port, answer.access_token)
+  const nextResponse = await refresh({ port, client, refreshToken: answer.refresh_token })
+  return { refresh: response.status, newAccessToken, nextRefresh: nextResponse.status }
 }
 
 const stopAndRemove = async (name: string): Promise<void> => {
@@ -159,15 +188,19 @@ const runNewBuild = async ({
 }): Promise<UpgradeOutcome> => {
   const newName = `${prefix}-new`
   const port = await boot({ image: imageCase.image, name: newName })
-  const afterSearchPaths = await searchPaths({ port, query: "amberorchard" })
-  const accessStatus = await mcpStatusWithBearer(port, released.tokens.access_token)
-  const response = await refresh({
-    port,
-    client: released.client,
-    refreshToken: released.tokens.refresh_token,
-  })
-  const refreshTokens: unknown = await response.json()
-  const pdfPaths = await waitForPdf(port)
+  const [afterSearchPaths, accessStatus] = await Promise.allSettled([
+    searchPaths({ port, query: "amberorchard" }),
+    mcpStatusWithBearer(port, released.tokens.access_token),
+  ])
+  // The refresh comes after the old access token was tried, so it cannot affect that answer.
+  const [renewedSignIn, pdfPaths] = await Promise.allSettled([
+    renewSignIn({
+      port,
+      client: released.client,
+      refreshToken: released.tokens.refresh_token,
+    }),
+    waitForPdf(port),
+  ])
   await sleep(BACKGROUND_SETTLE_MS)
   await stopAndRemove(newName)
   const after = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-after` })
@@ -178,9 +211,7 @@ const runNewBuild = async ({
     afterSearchPaths,
     pdfPaths,
     accessStatus,
-    refreshStatus: response.status,
-    refreshTokens,
-    previousRefreshToken: released.tokens.refresh_token,
+    renewedSignIn,
   }
 }
 
@@ -263,24 +294,19 @@ describe.each<ImageCase>([
       pdf: outcome.pdfPaths,
     }).toEqual({
       before: ["Notes/known.md"],
-      after: ["Notes/known.md"],
-      pdf: ["reading.pdf"],
+      after: { status: "fulfilled", value: ["Notes/known.md"] },
+      pdf: { status: "fulfilled", value: ["reading.pdf"] },
     })
   })
 
   it("the app's access token still opens a session", () => {
-    expect(outcome.accessStatus).toBe(200)
+    expect(outcome.accessStatus).toEqual({ status: "fulfilled", value: 200 })
   })
 
-  it("the app's refresh token still brings new tokens", () => {
-    expect(outcome.refreshStatus).toBe(200)
-    const tokens = z
-      .object({
-        access_token: z.string().min(1),
-        refresh_token: z.string().min(1),
-        scope: z.literal("vault"),
-      })
-      .parse(outcome.refreshTokens)
-    expect(tokens.refresh_token).not.toBe(outcome.previousRefreshToken)
+  it("the app's refresh token still brings new tokens that work", () => {
+    expect(outcome.renewedSignIn).toEqual({
+      status: "fulfilled",
+      value: { refresh: 200, newAccessToken: 200, nextRefresh: 200 },
+    })
   })
 })

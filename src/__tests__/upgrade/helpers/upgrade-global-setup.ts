@@ -56,6 +56,7 @@ const pullImage = async (image: string): Promise<void> => {
       return
     } catch (error) {
       if (attempt === PULL_ATTEMPTS) throw error
+      printLine(`Pull ${attempt} of ${PULL_ATTEMPTS} of ${image} failed. ${String(error)}`)
       await sleep(PULL_RETRY_DELAY_MS)
     }
   }
@@ -115,12 +116,12 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   })
   const releaseVersion = process.env.RELEASED_VERSION ?? version
   printLine(`upgrade run ${runId}: ${runLabel(runId)}; starting from release ${releaseVersion}`)
-  const releasedLocal = await releasedImage({ releaseVersion, suffix: "", fallbackTag: "latest" })
-  const releasedRemote = await releasedImage({
-    releaseVersion,
-    suffix: "-remote",
-    fallbackTag: "remote",
-  })
+  // Pulled at the same time, so a registry that hangs on every attempt still
+  // ends in Docker's own error before upgrade_tests.yml's job limit.
+  const [releasedLocal, releasedRemote] = await Promise.all([
+    releasedImage({ releaseVersion, suffix: "", fallbackTag: "latest" }),
+    releasedImage({ releaseVersion, suffix: "-remote", fallbackTag: "remote" }),
+  ])
 
   for (const image of [releasedLocal, releasedRemote, localImage, remoteImage]) {
     await printImage(image)
