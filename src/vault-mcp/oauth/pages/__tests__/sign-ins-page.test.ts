@@ -671,7 +671,7 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "Render",
       installMethod: "render",
-      add: `You then add its entry to MEMBER_SECRETS yourself, on your service's Environment tab on Render, and apply the change. ${NAME_FORM_WORDS}`,
+      add: `You then add the new entry to MEMBER_SECRETS yourself, on your service's Environment tab on Render, and apply the change. ${NAME_FORM_WORDS}`,
       remove:
         "Delete their name and the secret after it from MEMBER_SECRETS on your service's Environment tab on Render. If it is the only entry, delete the whole setting. Save and deploy the change. That signs out their apps.",
       changeToken: `Change MCP_AUTH_TOKEN on your service's Environment tab on Render. ${NEW_TOKEN} Save and deploy the change.`,
@@ -679,7 +679,7 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "Railway",
       installMethod: "railway",
-      add: `You then add its entry to MEMBER_SECRETS yourself, on your service's Variables tab on Railway, and apply the change. ${NAME_FORM_WORDS}`,
+      add: `You then add the new entry to MEMBER_SECRETS yourself, on your service's Variables tab on Railway, and apply the change. ${NAME_FORM_WORDS}`,
       remove:
         "Delete their name and the secret after it from MEMBER_SECRETS on your service's Variables tab on Railway. If it is the only entry, delete the whole setting. Apply the staged change: press Details, then Deploy. That signs out their apps.",
       changeToken: `Change MCP_AUTH_TOKEN on your service's Variables tab on Railway. ${NEW_TOKEN} Apply the staged change: press Details, then Deploy.`,
@@ -687,7 +687,7 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "the AWS deployment",
       installMethod: "aws",
-      add: `You then add its entry to MEMBER_SECRETS yourself, in your GitHub repository's Actions secrets, or in ~/.config/vault-cortex/.env if you deploy from your computer, and apply the change. ${NAME_FORM_WORDS}`,
+      add: `You then add the new entry to MEMBER_SECRETS yourself, in your GitHub repository's Actions secrets, or in ~/.config/vault-cortex/.env if you deploy from your computer, and apply the change. ${NAME_FORM_WORDS}`,
       remove:
         "Delete their name and the secret after it from MEMBER_SECRETS in your GitHub repository's Actions secrets, or in ~/.config/vault-cortex/.env if you deploy from your computer. If it is the only entry, delete the whole setting. Deploy the change: From GitHub: run the Force Deploy workflow. From your computer: run npm run lightsail:up. If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back. That signs out their apps.",
       changeToken: "It is kept in several places. Follow Rotating MCP_AUTH_TOKEN.",
@@ -695,21 +695,21 @@ describe("the parts of the list page that depend on the install", () => {
     {
       label: "the CLI",
       installMethod: "cli",
-      add: `${COMMAND_PLACE} npx vault-cortex@latest member add Copy It saves the entry, restarts the server and shows what to send. Put a name with a space in quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add its entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
+      add: `${COMMAND_PLACE} npx vault-cortex@latest member add Copy It saves the entry, restarts the server and shows what to send. Put a name with a space in quotes. ${DIR_NOTE} Make the secret here instead (more steps) You then add the new entry to the .env file and restart the server yourself, on the computer that runs the server. ${NAME_FORM_WORDS}`,
       remove: `${COMMAND_PLACE} npx vault-cortex@latest member remove Copy It deletes the entry, restarts the server and signs out their apps. Put a name with a space in quotes. ${DIR_NOTE}`,
       changeToken: `Change MCP_AUTH_TOKEN in the .env file in the vault-cortex folder that init made, on the computer that runs the server. ${NEW_TOKEN} On that computer, in the folder where you ran init, run npx vault-cortex@latest restart. ${DIR_NOTE}`,
     },
     {
       label: "Docker Compose",
       installMethod: "compose",
-      add: `You then add its entry to MEMBER_SECRETS yourself, in the .env file next to your docker-compose.yml, on the computer that runs the server, and apply the change. ${NAME_FORM_WORDS}`,
+      add: `You then add the new entry to MEMBER_SECRETS yourself, in the .env file next to your docker-compose.yml, on the computer that runs the server, and apply the change. ${NAME_FORM_WORDS}`,
       remove:
         "Delete their name and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. If it is the only entry, delete the whole setting. In that folder, run docker compose up -d. That signs out their apps.",
       changeToken: `Change MCP_AUTH_TOKEN in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NEW_TOKEN} In that folder, run docker compose up -d.`,
     },
     {
       label: "every Docker way when the install is not known",
-      add: `You then add its entry to MEMBER_SECRETS yourself, where you keep your server's settings, on the computer that runs it, and apply the change. ${NAME_FORM_WORDS}`,
+      add: `You then add the new entry to MEMBER_SECRETS yourself, where you keep your server's settings, on the computer that runs it, and apply the change. ${NAME_FORM_WORDS}`,
       remove: `Delete their name and the secret after it from MEMBER_SECRETS where you keep your server's settings, on the computer that runs it. If it is the only entry, delete the whole setting. Apply the change: Docker Compose: run docker compose up -d. The CLI: run npx vault-cortex@latest restart. ${DIR_NOTE} docker run: remove the container and run your command again. That signs out their apps.`,
       changeToken: `Change MCP_AUTH_TOKEN where you keep your server's settings, on the computer that runs it. ${NEW_TOKEN} Apply the change: Docker Compose: run docker compose up -d. The CLI: run npx vault-cortex@latest restart. ${DIR_NOTE} docker run: remove the container and run your command again.`,
     },

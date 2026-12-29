@@ -31,7 +31,6 @@ const STYLE = `
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:1rem}
   .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%;overflow-wrap:anywhere}
   h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
-  h2{font-size:1.05rem;margin:2rem 0 .75rem;color:#fafafa}
   p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
   p{margin-bottom:1rem}
   .muted{color:#a1a1aa;font-size:.875rem}
@@ -639,7 +638,7 @@ const renderAddMember = ({
   const isOpen = Boolean(refusedName)
   const nameForm = renderNameForm({ pageId, refusedName })
   const { placeHtml } = installMethodToSettingSteps(installMethod)
-  const formSteps = `<p>You then add its entry to <code>MEMBER_SECRETS</code> yourself, ${placeHtml}, and apply the change.</p>
+  const formSteps = `<p>You then add the new entry to <code>MEMBER_SECRETS</code> yourself, ${placeHtml}, and apply the change.</p>
 ${nameForm}`
   const commandThenForm = [
     renderMemberCommand({
@@ -649,7 +648,7 @@ ${nameForm}`
     renderFold({
       summary: "Make the secret here instead (more steps)",
       isOpen,
-      bodyHtml: `<p>You then add its entry to the <code>.env</code> file and restart the server yourself, ${ON_THE_SERVER}.</p>
+      bodyHtml: `<p>You then add the new entry to the <code>.env</code> file and restart the server yourself, ${ON_THE_SERVER}.</p>
 ${nameForm}`,
     }),
   ].join("\n")

@@ -1130,8 +1130,9 @@ running server; see [`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
-   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device** and press **Create secret**. With the page off, make a
+   secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).

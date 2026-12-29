@@ -19,8 +19,8 @@ export type NewMemberSecret =
   | { status: "created"; name: string; secret: string }
   | { status: "name_missing" }
   | { status: "name_not_allowed" }
-  /** MEMBER_SECRETS already has the name, given here as it is listed. The server refuses
-   *  to start on a repeated one. */
+  /** MEMBER_SECRETS already has the name in some letter case, given here as it is listed.
+   *  The server refuses to start on an exact repeat. */
   | { status: "name_listed"; name: string }
 
 /** Why no secret was made. */
