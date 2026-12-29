@@ -14,8 +14,9 @@ top of an Obsidian vault they own. A vault holds years of accumulated
 knowledge — knowledge that should be reachable from
 wherever the person works, in a shape AI tools can navigate, and
 findable by meaning as well as by exact keywords. The planned work
-clusters around those goals: making setup accessible, matching what
-Obsidian itself can do, and hardening the project for long-term use.
+clusters around those goals: making setup accessible, giving people
+control over what an agent changes, matching what Obsidian itself can
+do, and hardening the project for long-term use.
 
 ## Delivered
 
