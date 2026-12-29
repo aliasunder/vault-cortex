@@ -1,5 +1,30 @@
 # Security Policy
 
+## Reporting a Vulnerability
+
+If you discover a security issue, please report it through
+[GitHub's private vulnerability reporting](https://github.com/aliasunder/vault-cortex/security/advisories/new)
+rather than opening a public issue.
+
+Please include:
+
+- A description of the vulnerability
+- Steps to reproduce or a proof of concept
+- The potential impact
+
+You should receive an acknowledgment within **48 hours**. I'll work with you to
+understand the issue and coordinate a fix before any public disclosure.
+
+## Supported Versions
+
+Only the latest release is actively maintained. If you're using an older
+version, please upgrade before reporting.
+
+| Version | Supported |
+| ------- | --------- |
+| Latest  | Yes       |
+| Older   | No        |
+
 ## Scope
 
 Vault Cortex is a remote MCP server that exposes an Obsidian vault over HTTPS.
@@ -15,9 +40,11 @@ notes below describe what the maintainer uses.
   tokens (HS256), static bearer token fallback, all checked by Express
   middleware on every protected request. Only the maintainer's reference
   deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
-- **Express server** — handles MCP protocol messages, OAuth flows, and the
-  consent page. On the `:remote` image it also serves the `/setup` sign-in
-  page in setup mode (see [Setup mode](#setup-mode-remote-image))
+- **Express server** — handles MCP protocol messages, OAuth flows, the
+  consent page, and the page where the owner signs apps out (see
+  [Sign-ins page](#sign-ins-page)). On the `:remote` image it also serves the
+  `/setup` sign-in page in setup mode (see
+  [Setup mode](#setup-mode-remote-image))
 - **Upload links** — off by default. With `UPLOAD_LINKS_ENABLED=true`,
   `PUT /upload` writes one file for whoever holds a one-time code the
   `vault_get_upload_link` tool handed a signed-in client (see
@@ -127,7 +154,10 @@ mechanism-level detail.
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
-  secret, never the secret itself.
+  secret, never the secret itself. When `MCP_AUTH_TOKEN` has 32 characters or
+  more, the database also holds an HMAC of a fixed label under that token. It
+  holds none for a shorter token, because a copied database could be used to
+  test guesses of it.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -157,12 +187,14 @@ These effects are by design:
 - `vault_write_file` lets any signed-in client create or replace a visible
   non-markdown file, as `vault_write_note` does a note. That includes an
   image or PDF whose bytes the client chooses, and a script a plugin runs
-  (Templater's user scripts, Dataview's `dv.view()`), just as a note's
-  `dataviewjs` block runs. A write checks only that an image's or PDF's
-  bytes match the extension's format. `vault_move_file` can rename a file to
-  any non-markdown extension with no format check; while
-  [upload links](#upload-links) are on, a large image or PDF keeps an image
-  or PDF extension.
+  ([Templater](https://community.obsidian.md/plugins/templater-obsidian)'s
+  user scripts,
+  [Dataview](https://blacksmithgu.github.io/obsidian-dataview/)'s
+  `dv.view()`), just as a note's `dataviewjs` block runs. A write checks only
+  that an image's or PDF's bytes match the extension's format.
+  `vault_move_file` can rename a file to any non-markdown extension with no
+  format check; while [upload links](#upload-links) are on, a large image or
+  PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
@@ -231,26 +263,58 @@ These effects are by design:
   vault content from breaking out of the `<vault-content>` data boundary
   in assembled prompts — relevant in shared/synced vaults where
   untrusted content could reach an LLM context
-- **XSS:** `escapeHtml()` on the OAuth consent page and the setup pages
-  escapes `&`, `<`, `>`, `"` in every interpolated value (client name,
-  client ID, the redirect address, error messages, request IDs, the
-  Obsidian account name, vault names, API error text)
+- **XSS:** `escapeHtml()` on the OAuth consent page, the sign-ins page and the
+  setup pages escapes `&`, `<`, `>`, `"` in every interpolated value (client
+  name, client ID, the redirect address, member names, error messages, request
+  IDs, the Obsidian account name, vault names, API error text)
 
 ### Response headers
 
-The server, and the `:remote` image's setup mode, set these headers:
+The server, and the `:remote` image's setup mode, set these headers, and each
+page adds a content policy in its HTML:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
-  `Content-Security-Policy: frame-ancestors 'none'`, so no other site can
-  frame the consent or setup pages. The server's 404 for a request no route
-  answers is Express's built-in page, which replaces that content policy
-  with its own; `X-Frame-Options` still applies there
+  `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
+  can frame the consent, sign-ins or setup pages
+- **Injected markup** — every response also carries `base-uri 'none'` in its
+  `Content-Security-Policy`, so an injected `<base>` element can't send a page's
+  forms to another site. The sign-ins and setup pages add `form-action 'self'`,
+  so no form on them posts to another site. Both back up the escaping under
+  [Injection](#injection)
+- **Injected code** — every page also carries a content policy of its own, in a
+  `<meta>` tag rather than a header. It names the page's one script and one
+  style by their SHA-256 hash and refuses every other script and style, and
+  every frame and image, so a script that got past the escaping can't read a
+  typed token
+- **Opener** — the sign-ins and setup pages carry
+  `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
+  a new tab can't later load a look-alike of its own in that tab. Browsers apply
+  the header only over `https` and on `localhost`
+- **Top of the page** — every response carries
+  `Document-Policy: force-load-at-top`, so the consent page opens at its top,
+  where the app's name is. Safari ignores the header
+- **Search engines** — every response carries `X-Robots-Tag: noindex`
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
-- **Caching** — every answer from `/authorize`, `/token`, `/register`,
-  `/revoke` and the consent form's `/oauth/decide`, the server's `/setup`
-  page and every setup-mode response send `Cache-Control: no-store`
+- **Caching and rewriting** — every answer from `/authorize`, `/token`,
+  `/register`, `/revoke`, the consent form's `/oauth/decide` and the sign-ins
+  page, the server's `/setup` page and every setup-mode response send
+  `Cache-Control: no-store, no-transform`, which asks caches not to keep these
+  answers and proxies not to rewrite them
+
+These gaps are by design:
+
+- **The server sends no `Strict-Transport-Security`.** The header covers every port
+  of the host name, so the owner decides whether to
+  [set it at their proxy](./deploy/remote/README.md#hardening-recommended).
+- **The consent page carries neither `form-action` nor
+  `Cross-Origin-Opener-Policy`.** With either one, browsers would stop apps from
+  signing in. Without `form-action`, only the escaping stops an injected form
+  there, because the page's own content policy refuses scripts, not forms.
+- **The 404 for an address no route answers has Express's content policy,
+  `default-src 'none'`, in place of the server's.** It is Express's built-in page,
+  and the other headers still apply there.
 
 ### Data corruption prevention
 
@@ -423,9 +487,9 @@ other client with 503. The page has these protections:
   by its /56), the same limit as each OAuth endpoint
 - **Credentials are never stored or logged** — the Obsidian email and
   password go to Obsidian's API once; for a two-factor account they wait
-  in memory for the code (5-minute expiry, single use) and are never
-  rendered into a page. Log lines carry the error class and the API's
-  error text only
+  in memory for the code (5-minute expiry, single use). No page contains
+  the password, and the email appears only in the answer to a successful
+  sign-in. Log lines carry the error class and the API's error text only
 - **`VAULT_PASSWORD` leaves the server only as a key hash** — the page
   checks the password by sending Obsidian the same derived hash the Sync
   client sends (scrypt + HKDF over the vault's salt); the password, salt,
@@ -434,11 +498,10 @@ other client with 503. The page has these protections:
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
 - **No re-entry while the full server runs** — the full server answers
-  `/setup` with a static page. The form returns only on a later boot that
-  meets the conditions above, whether Obsidian rejected the saved token or
-  could not be reached. With
-  `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
-  form is served; changing accounts goes through the same setting
+  `/setup` with a page that is the same on every install, and never reads
+  a form sent there. The sign-in form returns only on a later boot that
+  meets the conditions above. With `OBSIDIAN_AUTH_TOKEN` set, a failed
+  login stops the container and no form is served
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 
@@ -454,6 +517,10 @@ redirects on an error:
   owner approves a named destination, never a bare client ID. For a client with
   a metadata document it also names the document's host, and says when access
   goes to an app on the owner's own computer
+- **Approval buttons** — wait a moment after the page appears, and again after a
+  press that came too early. Where the browser does not run the page's script, it
+  sends Approve only after the person types a number that the page shows. The
+  server never gets the number
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — a request that would take over 8 KB of JSON to hold is
@@ -466,10 +533,10 @@ redirects on an error:
   sign-in. The person whose request was dropped starts again from their app
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
-  server, parameters over the cap) is answered with a 400 on the server,
-  and a denied consent or an unusable metadata document with a page, never
-  with a redirect to the address the client gave, so a link or form on this
-  server's domain cannot send a visitor to a site a client chose
+  server, parameters over the cap), a denied consent and an unusable metadata
+  document are each answered by this server, never with a redirect to the
+  address the client gave, so a link or form on this server's domain cannot
+  send a visitor to a site a client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
@@ -501,6 +568,35 @@ client by its /56):
   - when the browser does not report the owner's click to sign in (Safari never
     does)
   - over plain http, except `localhost`
+
+### Sign-ins page
+
+`/oauth/sign-ins` lists the signed-in apps, signs them out, and makes
+`MEMBER_SECRETS` entries. `SIGN_INS_PAGE_ENABLED=false` removes it, and its
+address answers 404. Its protections:
+
+- **Opened by `MCP_AUTH_TOKEN`, not a member secret** — compared in constant time
+- **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
+  reload asks for the token again, except in Safari
+- **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
+  characters or more is never refused
+- **A new secret is shown once** — neither saved nor logged
+
+By design, `MCP_AUTH_TOKEN` can sign out every app on the list, those approved
+with a member secret included.
+
+Signing an app out refuses its access and refresh tokens at once. By design it
+does not reach:
+
+- a tool call that is already running
+- an upload link handed out in the 3 minutes before (see
+  [Upload links](#upload-links))
+- an approval from the 10 minutes before, if the app has not used it yet. Using
+  it starts a new sign-in
+
+The list holds every sign-in whose refresh token still works. An app that sends
+`MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
+only changing the token stops it.
 
 ### MCP endpoint
 
@@ -700,6 +796,10 @@ server's own auth tokens) are handled:
 
   Windows has no Unix owners or mode bits, so none of these apply there.
 
+- **The CLI's output** — the CLI shows a secret only at a terminal where no AI
+  agent's environment variable is set, and never with `init --yes`. This stops a
+  secret from landing in a chat or a log by accident. It is not access control:
+  whoever can run the CLI can also read `.env`.
 - **Enforcement** — Gitleaks scans every PR and push to main for
   committed secrets (see [Automated Scanning](#automated-scanning)).
 
@@ -733,28 +833,3 @@ docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/aliasunder/vault-cort
 # Compare the sha256:... with the digests.txt line for the same tag:
 # :v0.38.0 is the local target, :v0.38.0-remote the remote target
 ```
-
-## Reporting a Vulnerability
-
-If you discover a security issue, please report it through
-[GitHub's private vulnerability reporting](https://github.com/aliasunder/vault-cortex/security/advisories/new)
-rather than opening a public issue.
-
-Please include:
-
-- A description of the vulnerability
-- Steps to reproduce or a proof of concept
-- The potential impact
-
-You should receive an acknowledgment within **48 hours**. I'll work with you to
-understand the issue and coordinate a fix before any public disclosure.
-
-## Supported Versions
-
-Only the latest release is actively maintained. If you're using an older
-version, please upgrade before reporting.
-
-| Version | Supported |
-| ------- | --------- |
-| Latest  | Yes       |
-| Older   | No        |

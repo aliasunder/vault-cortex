@@ -22,6 +22,7 @@ import { assetOperations } from "../../vault-operations/asset-operations.js"
 import { folderMover } from "../../vault-operations/folder-mover.js"
 import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
+import { noteTemplates } from "../../vault-operations/note-templates.js"
 import { logger, type Logger } from "../../../logger.js"
 import { linkAdvisory } from "../../../__tests__/helpers/new-name-messages.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
@@ -473,7 +474,9 @@ describe("registerTools", () => {
       toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
       linePrefix: "- note already exists",
     })
-    expect(alreadyExistsEntry).toBe("- note already exists — set overwrite: true to replace it")
+    expect(alreadyExistsEntry).toBe(
+      "- note already exists — set overwrite: true to replace it; with template, add to the existing note instead",
+    )
   })
 
   it("vault_write_note exposes an optional overwrite boolean in its schema", () => {
@@ -4067,6 +4070,58 @@ describe("file tool handlers", () => {
     },
   )
 
+  it("vault_write_note hands a template to the template writer, without overwrite", async () => {
+    const createSpy = vi.spyOn(noteTemplates, "createNote").mockResolvedValueOnce({
+      advisories: ["The template's commands stay."],
+    })
+    onTestFinished(() => createSpy.mockRestore())
+    const writeSpy = vi.spyOn(vaultFs, "writeNote")
+    onTestFinished(() => writeSpy.mockRestore())
+    const writeCall = registerWithConfig(
+      {
+        DAILY_NOTES_FOLDER: "Journal",
+        DAILY_NOTES_FORMAT: "DD-MM-YYYY",
+        AUTHOR_PROPERTY: "author",
+      },
+      { vaultPath: "/test-vault", approvedBy: "alice" },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE)
+
+    if (!writeCall) throw new Error("vault_write_note was not registered")
+    const [, , writeHandler] = writeCall
+
+    const result = await writeHandler(
+      {
+        path: "Kickoff.md",
+        body: "Agenda",
+        properties: { status: "new" },
+        template: "Templates/Meeting.md",
+        overwrite: true,
+      },
+      requestContext,
+    )
+
+    expect(result).toEqual({
+      content: [{ type: "text", text: "Wrote Kickoff.md. The template's commands stay." }],
+    })
+    expect(writeSpy).not.toHaveBeenCalled()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    expect(createSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: "/test-vault",
+        path: "Kickoff.md",
+        body: "Agenda",
+        properties: { status: "new" },
+        newNoteProperties: { author: "alice" },
+        windowsBindMount: false,
+        templatePath: "Templates/Meeting.md",
+        dailyNotesFolder: "Journal",
+      },
+      // The handler builds its request logger inside the call, so the test
+      // cannot hold that object to compare
+      expect.anything(),
+    )
+  })
+
   it.each([
     {
       label: "the trash setting and the sweep hooks when the server does not sync",
@@ -4723,6 +4778,23 @@ describe("DISABLED_TOOLS", () => {
     expect(notFoundEntry("")).toBe("- note not found — verify path with vault_list_notes")
     expect(notFoundEntry("vault_list_notes")).toBe(
       `- note not found — check the path's spelling and letter case`,
+    )
+  })
+
+  it("vault_write_note's missing-template entry keeps a remedy when vault_list_notes is disabled", () => {
+    const templateNotFoundEntry = (disabledTools: string): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+        toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+        linePrefix: "- template not found",
+      })
+    }
+
+    expect(templateNotFoundEntry("")).toBe(
+      "- template not found — find its path with vault_list_notes, in the folder the message names, if any",
+    )
+    expect(templateNotFoundEntry("vault_list_notes")).toBe(
+      "- template not found — check the path's spelling and letter case, and the folder the message names, if any",
     )
   })
 
@@ -6060,7 +6132,8 @@ describe("vault_write_note author property", () => {
 
   const BEHAVIOR_WITHOUT_AUTHOR = `Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
-- A new note leaves out keys set to null.`
+- A new note leaves out keys set to null.
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.`
 
   it("describes no author default when AUTHOR_PROPERTY is unset", () => {
     expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)

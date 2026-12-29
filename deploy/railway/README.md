@@ -19,7 +19,14 @@ Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
 [ARCHITECTURE.md →](../../ARCHITECTURE.md#container-startup).
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on Railway. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -50,7 +57,7 @@ The button opens the template's page. Click **Deploy Now**, then
 | `VAULT_PASSWORD`        | Only if your vault uses end-to-end encryption; otherwise leave empty                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `SYNC_FILE_TYPES`       | Attachment types to sync, comma-separated. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Leave empty for the default:** `image,audio,video,pdf,unsupported`; a value you enter replaces the whole list. Text files such as CSV, JSON, TXT, HTML and scripts fall under `unsupported`, Obsidian's **Sync all other types**. The server uploads the ones an agent writes, and other devices send and receive them only with that option turned on in their own Sync settings. To keep them off the server, enter `image,audio,video,pdf` |
 | `OBSIDIAN_AUTH_TOKEN`   | Leave empty — you sign in through the setup page after deploy (see [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync)). Or paste a token from `npx vault-cortex@latest get-sync-token` to skip the setup page                                                                                                                                                                                                                                                                                                                                              |
-| `SYNC_EXCLUDED_FOLDERS` | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Leave empty to sync everything                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS` | Folders to leave out of sync, comma-separated and named exactly as in Obsidian — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](../remote/README.md#keep-folders-off-the-server)). Leave empty to sync everything                                                                                                                                                                                                                                                                                                     |
 
 Fill in at least the vault name **before** the first deploy. Click
 **Deploy**. Railway creates the service and volume, pulls the image, and
@@ -94,9 +101,13 @@ Obsidian Sync through the setup page:
 
 5. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   A vault of a few thousand notes takes two to three minutes; a large vault
-   can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
+
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `https://<host>/setup` later: it says "Already set up" once the
+   server is ready.
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
@@ -112,7 +123,7 @@ CLI, or from a manual login), paste it into `OBSIDIAN_AUTH_TOKEN` on the
 deploy form — the container skips the setup page and starts syncing
 immediately.
 
-To generate a token from the command line:
+To generate a token from the command line on your own computer:
 
 ```bash
 npx vault-cortex@latest get-sync-token
@@ -158,7 +169,7 @@ and the volume. Four steps close that, all from the dashboard:
    - `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD`, if you filled them in on the
      deploy form
    - `MEMBER_SECRETS`, if you
-     [share the vault](../remote/README.md#sharing-a-vault-with-several-people).
+     [share the vault](#sharing-a-vault-with-several-people).
      Keep your own copy first: adding a person means entering the whole list
      again.
 
@@ -186,7 +197,9 @@ moves (see the remote guide's
 
 Changing `MCP_AUTH_TOKEN` ends every session: access tokens issued under
 the old value stop working, stored refresh tokens become unusable, and each
-client goes back through the consent page on its next request.
+client goes back through the consent page on its next request. To sign out
+one app and keep the others connected, use the
+[Signed-in apps](#signed-in-apps) page instead.
 [SECURITY.md](../../SECURITY.md) describes what the server exposes and how
 each part is hardened.
 
@@ -218,11 +231,15 @@ The same three steps in every app:
 
 **Other clients:**
 
-- **Claude Code** — one command instead of a settings screen; the same
-  consent page opens:
+- **Claude Code** — two commands instead of a settings screen; the second
+  opens the same consent page:
 
   ```bash
   claude mcp add --scope user --transport http vault-cortex https://<host>/mcp
+  ```
+
+  ```bash
+  claude mcp login vault-cortex
   ```
 
 - **Scripts and MCP Inspector** — send `MCP_AUTH_TOKEN` as an
@@ -298,7 +315,7 @@ The template sets these; change them under the service's **Variables** tab
 | `UPLOAD_LINKS_ENABLED`            | `false`         | Set `true` to let an agent that can run `curl` save a large image, PDF or text file through a one-time link, without sending it through the conversation. This setting adds the `vault_get_upload_link` tool and the `/upload` route (see the remote quickstart's [Upload links](../remote/README.md#upload-links)). The tool is hidden while `FILE_TOOLS_ENABLED` is `false`, the server is read-only, or `DISABLED_TOOLS` lists `vault_write_file`. Railway closes an upload that has not finished [within 5 minutes](https://docs.railway.com/networking/public-networking/specs-and-limits).                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `SYNC_MODE`                       | `bidirectional` | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `CONFLICT_STRATEGY`               | `merge`         | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS`           | _(empty)_       | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS`           | _(empty)_       | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](../remote/README.md#keep-folders-off-the-server)). Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SYNC_FILE_TYPES`                 | _(empty)_       | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync. |
 | `LOG_DIR`                         | derived         | Log files, kept 90 days on the volume — the platform's own log viewer keeps only the last 7 days on Hobby plans. Set `none` to keep logs in the platform viewer only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -322,6 +339,51 @@ are billed for it, whether the toggle is on or off.
 
 Volume size is changed from the volume's settings on the project canvas
 (Railway can grow a volume, never shrink it).
+
+## Signed-in apps
+
+To see which apps are signed in to your server, open
+`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
+The page shows who approved each app, when it signed in and when it last renewed
+its sign-in (an app in use does so about every 6 hours).
+
+- **To sign an app out,** tick it and press **Sign out selected**. It loses
+  access at once, and the others stay connected. The connectors in claude.ai,
+  Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
+- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
+  on the page. A token or secret saved on the device still lets an app in until
+  you change it under **Variables** and apply the staged change.
+- **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
+  [Sharing a vault with several people](#sharing-a-vault-with-several-people)
+  has the steps.
+- **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
+  Only changing the token stops it.
+- **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
+  **Variables** and apply the staged change. Turn it on again to add a person,
+  or if you lose a device, because nothing else lists the signed-in apps or
+  signs one out.
+
+## Sharing a vault with several people
+
+Give each person their own secret for the consent page, so removing one person
+signs out only them. Every person has full access to the vault. Keep
+`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
+[Signed-in apps](#signed-in-apps) page.
+
+To add a person, type a name under **Add a person or device** on the
+[Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
+steps it shows.
+
+To remove a person, delete their entry from `MEMBER_SECRETS` under **Variables**
+and apply the staged change. If you sealed the variable, enter the whole list
+again without them. Signing their apps out isn't enough, because their secret
+still works.
+
+The remote guide's
+[section on sharing](../remote/#sharing-a-vault-with-several-people) says what
+to send each person and what their names do.
 
 ## Troubleshooting
 

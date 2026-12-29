@@ -24,6 +24,11 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-${INSTANCE_NAME:-vault-cortex}}
     hostname: ${DEVICE_NAME:-vault-cortex}
     restart: unless-stopped
+    # Passes every line of .env to the container, so a setting that a later
+    # release adds works without an edit to this file. The values under
+    # environment win over .env. If you run Compose with --env-file, put that
+    # file's name here too.
+    env_file: .env
     environment:
       # --- Obsidian Sync (s6 init chain + sync service) ---
       OBSIDIAN_AUTH_TOKEN: ${OBSIDIAN_AUTH_TOKEN:-}
@@ -37,15 +42,21 @@ services:
       SYNC_EXCLUDED_FOLDERS: ${SYNC_EXCLUDED_FOLDERS:-}
       SYNC_FILE_TYPES: ${SYNC_FILE_TYPES:-}
       # Obsidian config-category sync (default: core and community plugin data
-      # plus app, so the vault's daily-notes settings and new-note location
-      # reach the server). "none" disables; the category values are listed in
-      # .env.example.
+      # plus app, so the vault's daily-notes and templates settings and new-note
+      # location reach the server). "none" disables; the category values are
+      # listed in .env.example.
       SYNC_CONFIGS: ${SYNC_CONFIGS:-core-plugin-data,community-plugin-data,app}
       # --- MCP server ---
       PORT: "8000"
       HOST: "0.0.0.0"
       VAULT_PATH: /vault
       INDEX_DB_PATH: /data/index.db
+      # Stays empty whatever .env says. STORAGE_ROOT is for hosts that allow one
+      # volume. Here it would move Obsidian Sync's sign-in and state off the
+      # obsidian_config volume, and re-creating the container would lose them.
+      STORAGE_ROOT: ""
+      # Tells the server's pages which steps to show for changing a setting.
+      INSTALL_METHOD: compose
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
       PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL to your server's public URL}"
       # Consent-page secrets for other people who share this vault, and the property
@@ -55,6 +66,8 @@ services:
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
+      # The page that lists the signed-in apps (see .env.example). "false" turns it off.
+      SIGN_INS_PAGE_ENABLED: ${SIGN_INS_PAGE_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1
       # when a proxy or tunnel that writes X-Forwarded-For sits in front;

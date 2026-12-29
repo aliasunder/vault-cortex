@@ -207,7 +207,7 @@ Two more rules hold around the predicate chain:
 | Tool                      | Input                                                                                                              | Annotation       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?`                                                                              | destructiveHint  |
+| `vault_write_note`        | `path, body, properties?, overwrite?, template?`                                                                   | destructiveHint  |
 | `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
 | `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
 | `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
@@ -256,6 +256,17 @@ Every tool handles a note's properties block by the same rules, so a write never
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
+`vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
+
+- **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
+- **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
+- **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
+- **Templater commands** stay as text, because the server never runs vault content, and the result says so.
+- **Refused:**
+  - an existing note, even with `overwrite`
+  - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
+  - a template with over 1,000 placeholders, and a template or a new note over 5 MB
+
 `vault_delete_note`, `vault_delete_file` and the three move tools refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts`. `vault_move_folder` (see [Files](#files)) shares the link rewriter, `obsidian-markdown/link-rewriter.ts`, and the checks in `move-guards.ts`. All three follow these rules:
@@ -303,7 +314,7 @@ Tag inputs share these rules:
 
 **Promoted properties:** Five frontmatter keys — `title`, `tags` (the first key so spelled in any letter case), `type`, `created`, `related` — get dedicated columns in the `notes` table for direct `WHERE`-clause filtering. The discovery tools return these as top-level fields, except that `vault_search` omits `related`. The others also return the remaining frontmatter keys under `additional_properties`, with any `title`, `type`, `created` or `tags` value that its column cannot fully hold. A `tags` value there is returned as written, so that a caller that writes it back keeps every entry.
 
-- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form Templater writes by default and Obsidian reads as a date.
+- **Title, type and created columns:** `title` and `type` hold text only; with any other value the title is the file name and the type is null. `created` takes an ISO date, with or without a time. A space may stand in for the `T` (`2024-03-02 10:00`), the form [Templater](https://community.obsidian.md/plugins/templater-obsidian) writes by default and Obsidian reads as a date.
 - **Tags column:** holds the tags Obsidian's Tags view shows for the note, read by `obsidian-markdown/tags.ts` from the first key spelled `tags` in any letter case. A text value is one tag, so `tags: a, b` gives no tags, because a tag name cannot contain `,`. A list keeps its text entries. Each entry loses a leading `#` and a trailing `/`, and only names Obsidian accepts as tags are kept (no spaces, none of the punctuation Obsidian rejects such as `,`, `:` or `+`, and not digits only).
 - **Body tags column:** not a property, but stored beside them. `body_tags` holds every `#tag` written in the body, one entry per occurrence, as Obsidian's Tags view shows it (one trailing `/` removed, then the tags column's name test). Results return it as `body_tags` beside `tags`, each spelling once and absent when there are none, so a caller can tell the property, which `vault_update_properties` edits, from tags written in the text.
   - **Parser:** `obsidian-markdown/body-tags.ts` walks the tree that `obsidian-remark-parser.ts` builds: [remark-parse 8.0.3](https://github.com/remarkjs/remark/tree/remark-parse%408.0.3/packages/remark-parse), the parser Obsidian's metadata cache forked, with Obsidian's syntax (tags, wikilinks, highlights, `%%` comments, math, footnotes, callouts, block IDs) added as tokenizers. So a `#` inside code, a wikilink, a link destination, a URL or math is not a tag, while one in a Markdown link's text or right after another inline token is. remark-parse is pinned to that version; CONTRIBUTING.md → "Upgrading remark-parse" re-checks the parser against Obsidian's own.
@@ -328,10 +339,11 @@ Property queries count and match values by these rules:
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
+- **Template:** for a day with no note, the result names the daily template `daily-notes.json` sets, and a `vault_write_note` call creates the note from it. The read never creates the note, so this tool stays read-only
 
 Three further rules follow from the resolved folder and format:
 
-- **Month and weekday names:** a format with `MMMM` or `dddd` writes and matches them in English, whatever Obsidian's app language is
+- **Date formats:** [Moment.js](https://momentjs.com/docs/#/displaying/format/), the library Obsidian uses, writes each daily note's name, so every format token works. It writes in English whatever Obsidian's app language is, so month and weekday names are English and the weeks of `ww` and `gggg` start on Sunday
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
   - **Bare date:** the target has no folder, and its name, less a trailing `.md`, is a date written exactly as the format's file-name part writes it, ignoring letter case; that part must hold a year plus a month and day, or a day of the year
@@ -1064,7 +1076,9 @@ token and every refresh carry the same authority as the static token.
 - **A registration** holds a client's ID, secret and redirect addresses.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
-  this row is what lets one sign-in end while the others stay connected.
+  this row is what lets one sign-in end while the others stay connected. It also
+  keeps the client's name and the time of the approval, which the sign-ins page
+  shows.
 
 **Tokens and codes:**
 
@@ -1082,14 +1096,30 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**Ending a sign-in** happens when its client signs out, a used refresh token is
-replayed, or the member who approved it is removed:
+**The sign-ins page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
+the sign-ins, ends the ones the owner picks, and makes a member secret.
+`SIGN_INS_PAGE_ENABLED=false` leaves it out.
+
+- **It is under `/oauth/`** because the reference deployment's API Gateway lets a
+  browser reach only those paths without a bearer token. The page asks for
+  `MCP_AUTH_TOKEN` itself
+  ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
+- **The list is read from the refresh tokens,** because a sign-in's row stays after
+  it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
+  more stores a fingerprint of that value. The list leaves out tokens with an
+  earlier value's fingerprint, because they can never renew.
+- **Its steps for changing a setting fit the install.** Render and Railway set
+  variables of their own, and the compose files and the CLI set `INSTALL_METHOD`.
+
+**Ending a sign-in** happens when its client signs out or asks for a wider scope,
+the owner ends it, a used refresh token is replayed, or the member who approved it
+is removed:
 
 - Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
   access token issued for it.
 - At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
-  whole sign-in, even a used one, because someone else may have used it first.
-  An access token is revoked by itself.
+  whole sign-in, even a used one, because someone else may have used it first. An
+  access token is revoked by itself.
 - Revoked tokens and cutoffs are deleted once they are older than an access
   token can live, at boot and before each new one.
 
@@ -1103,10 +1133,15 @@ Expired rows are removed two ways:
   issued, so rows left by dormant clients or by an `MCP_AUTH_TOKEN`
   rotation never accumulate.
 
-**Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) each allow 5 requests a minute per client IP, an
-IPv6 client keyed by its /56; the setup page's own 5-per-minute limiter keys the
-same way.
+**Rate limiting:** every limit is kept per client IP, an IPv6 client keyed by its
+/56:
+
+- **The OAuth endpoints** (`/token`, `/register`, `/authorize`, `/revoke`,
+  `/oauth/decide`) each allow 5 requests a minute.
+- **The setup page** has a limiter of its own, also 5 a minute.
+- **The sign-ins page** counts wrong tokens and posts from a page that has
+  closed, 5 a minute, and lets the owner past the limit unless `MCP_AUTH_TOKEN`
+  is under 32 characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
@@ -1114,9 +1149,10 @@ has it open, so it gets only a share of that person's limit:
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
   the 5. A limiter of their own counts them, so the ones it refuses use up none
   of the person's limit.
-- `/oauth/decide` refuses them, because only the server's own page posts there.
-- `http/utils/is-other-site-request.ts` tells them from the person's own by the
-  headers browsers add. [SECURITY.md → OAuth rate
+- `/oauth/decide` and `/oauth/sign-ins` refuse posts from such a page, because
+  only the server's own pages post there.
+- `http/utils/is-other-site-request.ts` tells such a page's requests from the
+  person's own by the headers browsers add. [SECURITY.md → OAuth rate
   limits](./SECURITY.md#oauth-rate-limits) says when such a page can still block
   a sign-in.
 
@@ -1155,7 +1191,8 @@ limit that was reached before returning the 429.
 **Authorization errors:** an error never redirects to the address the client
 gave, because anyone can register or publish one:
 
-- **A malformed request** gets a 400 from `/authorize` itself.
+- **A request with a missing or wrong parameter** gets a 400 from `/authorize`
+  itself, as a page when a browser asks and as JSON otherwise.
 - **A denied consent** gets a page. The denial needs no token, so a link to
   `/authorize` and a click on Deny would otherwise send a visitor to any address.
 - **An unusable metadata document** gets a page that names its host. The reason
@@ -1355,7 +1392,7 @@ piece of the boot has one job in it:
 - **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
   anything else, so only the owner can sign the server in to an Obsidian
   account, then makes the same account API request `ob login` makes.
-- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+- **`vault-preflight.ts`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
   the account before the token is written, so the owner fixes a wrong value
   from the page rather than from a crash-looping container's log. A check
   that cannot reach Obsidian does not block the sign-in.
@@ -1365,6 +1402,9 @@ piece of the boot has one job in it:
   runs a normal boot with the token on the volume. The exit code is 1,
   because Railway's default policy treats 0 as finished and leaves the
   container down.
+- **The last page** (`setup-page.ts`) waits in the browser through the
+  restart. It asks `/healthz` until the full server answers, and offers the
+  sign-in again when the server comes back in setup mode.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
 times over about 75 seconds, so a short Obsidian outage does not fail the
@@ -1376,11 +1416,13 @@ token, so the script retries both. After the fifth failure:
   var overrides.
 - **Token from the file** — the script keeps the file and publishes
   `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
-  tells the owner their saved login stopped working. The owner signs in
-  again, which overwrites the file, or restarts the container to retry
-  the kept token.
+  tells the owner that the server could not log in with the saved token.
+  The owner signs in again, which overwrites the file, or restarts the
+  container to retry the kept token.
 
-The full server answers `/setup` with a static "already set up" page.
+The full server answers `/setup` with a static "already set up" page. When a
+reload of the last page sends the sign-in form again, the server redirects the
+browser to `/setup`.
 Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
 wins over the file.
 
@@ -1635,9 +1677,9 @@ Docker hardening, and durability seatbelts above.
     file watcher, and index rebuild, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `trash-config.ts`) read fixed paths the server
-    composes itself, never a caller's path, so they call `readFile` directly
-    without this guard.
+    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read
+    fixed paths the server composes itself, never a caller's path, so they
+    call `readFile` directly without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
   backlink scans and sources, a move's source in its listed spelling, folder
@@ -1714,7 +1756,7 @@ Docker hardening, and durability seatbelts above.
     cannot fire.
   - The canonical vault-relative path is compared against folder settings
     that are canonical as well (`vaultFolderName` for the environment
-    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    settings, `normalizePathSetting` in `vault-paths.ts` for
     `daily-notes.json`), so a folder configured as `./About Me` protects
     `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem

@@ -15,8 +15,8 @@ export const findDocumentApp = async (documentUrl: string, serverUrl: URL): Prom
   const result = await loadClientMetadataDocument({ documentUrl, serverUrl })
 
   switch (result.status) {
-    // Only an app whose developer built the address wrongly gets here, so the
-    // answer is for that developer.
+    // Only an app whose developer built the address wrongly gets here, so this
+    // refusal has no page of its own.
     case "url_refused":
       throw new OAuthError(
         "invalid_request",

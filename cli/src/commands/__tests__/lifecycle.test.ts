@@ -16,6 +16,7 @@ import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 import {
+  allOutput,
   cliContainer,
   createRecordingDocker,
   createRecordingDockerHolding,
@@ -423,7 +424,7 @@ describe("runStart", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      `Address: http://localhost:8000/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Started with the settings from .env.",
     ])
     expect(scripted.outros).toEqual(["Start complete."])
@@ -687,7 +688,7 @@ describe("runRestart", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      `Address: http://localhost:8000/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Applied the current .env settings.",
     ])
     expect(scripted.outros).toEqual(["Restart complete."])
@@ -771,6 +772,31 @@ describe("runRestart", () => {
     expect(removeCalls).toEqual([])
   })
 
+  it("keeps the running container when .env has a line Docker can't read, and doesn't print the line", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\nMEMBER_SECRETS: alex:made-up-secret\n`,
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `Line 4 of ${targetDir}/.env must be in the form NAME=value, with no space before the =, for the server to read it.\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix the line, then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(allOutput(scripted)).not.toContain("made-up-secret")
+    expect(recording.calls).toEqual(["inspect:vault-cortex"])
+  })
+
   it("re-creates a remote container without a vault path", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeRemoteEnv(targetDir)
@@ -819,7 +845,7 @@ describe("runRestart", () => {
     expect(exitCode).toBe(0)
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: https://vault.example.com/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      `Address: https://vault.example.com/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Applied the current .env settings.",
     ])
   })
@@ -842,10 +868,12 @@ describe("runRestart", () => {
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "It asks for the auth token (see below) and your Obsidian password,\n" +
         "and the server restarts itself when you finish.\n" +
         "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n` +
+        "To see the auth token:\n" +
+        `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
     ])
     expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
     expect(scripted.logs).toEqual(["Starting container..."])

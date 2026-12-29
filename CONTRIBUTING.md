@@ -76,6 +76,10 @@ ignores file permissions, so those tests skip when you run the suite as
 root (inside a container, for example). To run them from a root shell,
 use `npm run test:as-nobody`, which runs the suite as the `nobody` user.
 
+The tests that render the deploy Compose files need the `docker compose`
+command, but Docker doesn't have to be running. Without the command they skip
+on your machine; CI always runs them.
+
 `npm run test:coverage` runs the same suite with a statement-coverage
 report (V8 provider); the `coverage/` output directory is gitignored.
 
@@ -635,8 +639,12 @@ When adding, removing, or changing an env var that the server or a `:remote`
 init script reads, update every downstream surface, with existing entries as a
 pattern. Not every var goes in every file:
 
-- Container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and
-  skip `.env.example` and the guides' Configuration tables.
+- Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
+  hardcoded in compose and skip `.env.example` and the guides' Configuration
+  tables.
+- A var that `.env` must not change gets a hardcoded line in the deploy compose
+  files, even an empty one (`STORAGE_ROOT: ""`), because they pass every line of
+  `.env` to the container.
 - A value one deployment's platform fixes is hardcoded in that deployment's
   compose file and skips its `.env.example` and workflows: the root
   `docker-compose.yml` sets `PROXY_MAX_BODY_BYTES` to API Gateway's limit, while

@@ -18,6 +18,7 @@ import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/des
 import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
+import { UnusableTemplateError } from "../../vault-operations/note-templates.js"
 import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
@@ -185,7 +186,8 @@ type SafeHandlers = {
    *  cause and stack never reach the client. The text is:
    *  - `[ErrorName]: message`, with a Node error's paths made vault-relative;
    *  - then how to fix it, for a raw filesystem or index error, a
-   *    properties-block refusal or a refused section patch.
+   *    properties-block refusal, a refused section patch or a template that
+   *    cannot start a note.
    *
    *  The format callback produces the full content-block array — text, image,
    *  or mixed (the SDK union) — for tools whose results aren't a single text
@@ -270,6 +272,11 @@ const describeOverwriteRepair = (isToolEnabled: (name: ToolName) => boolean): st
 const OPENING_BLOCK_REMEDY =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
+/** The way round a template that cannot start a note. It says to leave the
+ *  template alone, because the user keeps it for Obsidian, where it can work. */
+const UNUSABLE_TEMPLATE_REMEDY =
+  "Write the note with body and properties instead, and leave the template as it is."
+
 /** The tools a refused section patch points to. `vault_insert_at_anchor` adds
  *  lines and `vault_replace_in_note` changes text. Neither tool checks the
  *  headings below the edit. */
@@ -314,6 +321,7 @@ export const createSafeHandlers = (params: {
    *  - a way around `---` lines a write would leave at the top of the note;
    *  - the repair steps for a properties block already in the vault;
    *  - how to write content that keeps the note's headings;
+   *  - how to write a note whose template cannot start it;
    *  - the remedy for a raw filesystem or index error. The errors above carry no
    *    code, so at most one of these applies. */
   const describeToolErrorRemedy = (error: unknown): string | undefined => {
@@ -333,6 +341,7 @@ export const createSafeHandlers = (params: {
       return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
     }
     if (error instanceof SectionEndLostError) return describeSectionEndRemedy(isToolEnabled)
+    if (error instanceof UnusableTemplateError) return UNUSABLE_TEMPLATE_REMEDY
     return remedyForCodedError(error)
   }
 

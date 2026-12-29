@@ -22,7 +22,7 @@
 > This is an abbreviated version for Docker Hub. See the full README for quick-start guides, authentication details, and development instructions.
 
 
-**Vault Cortex** is a standalone MCP server that gives any AI agent **hybrid search, task management, structured memory, and read/write access** to your [Obsidian](https://obsidian.md) vault, from your laptop or your phone. No plugins, no running Obsidian, no separate bridge. One Docker container, your vault folder, a full tool suite + guided prompts. Run it on a remote server with Obsidian Sync, and the same vault is accessible from your phone, claude.ai, or any remote MCP client, secured with OAuth 2.1. Deploy it with one click or self-host it; either way, the vault is always yours.
+**Vault Cortex** is a standalone MCP server that gives any AI agent **hybrid search, task management, structured memory, and read/write access** to your [Obsidian](https://obsidian.md) vault, from your laptop or your phone. Your vault becomes a persistent workspace where agents search your notes, reason over them, and write back what they learn. No plugins, no running Obsidian, no separate bridge. Run it on a remote server with Obsidian Sync, and the same vault is accessible from your phone, claude.ai, or any remote MCP client, secured with OAuth 2.1. Deploy it with one click or self-host it; either way, the vault is always yours.
 
 
 ## What you get
@@ -44,12 +44,12 @@
 
 - **[Remote access](https://github.com/aliasunder/vault-cortex#remote-access-from-anywhere)** — works from your phone, a remote server, or any MCP client via OAuth 2.1. One click on Render or Railway gets you there with no server to manage; a VPS works too.
 - **[Plugin-free](https://github.com/aliasunder/vault-cortex#how-it-works)** — Obsidian doesn't need to be running. The server works directly with `.md` files on disk. Headless sync keeps the vault current.
-- **[Hybrid search](https://github.com/aliasunder/vault-cortex#hybrid-search)** — FTS5 keyword matching + vector semantic similarity via RRF fusion, refined by cross-encoder reranking for intent-heavy queries. Keywords stay precise on exact terms and jargon; vectors find notes even when your words differ from the vault's.
+- **[Hybrid search](https://github.com/aliasunder/vault-cortex#hybrid-search)** — FTS5 keyword matching + vector semantic similarity via RRF fusion, refined by cross-encoder reranking for intent-heavy queries. Keywords stay precise on exact terms and jargon; vectors find notes, tasks, and tags even when your words differ from the vault's. Every model runs inside the server, with no external API.
 - **[Structured memory](https://github.com/aliasunder/vault-cortex#memory)** — dated, append-only entries accumulate into a personal knowledge layer, auto-initialized for AI personalization. Topic recall answers "what do I think about X?" with the current take and the dated history behind it — evolution included.
-- **[Tasks](https://github.com/aliasunder/vault-cortex#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
-- **[Link graph](https://github.com/aliasunder/vault-cortex#tools)** — backlinks, outgoing links, and orphan detection across the vault.
+- **[Tasks](https://github.com/aliasunder/vault-cortex#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by topic, status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
+- **[Obsidian-native](https://github.com/aliasunder/vault-cortex#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](https://github.com/aliasunder/vault-cortex#daily-notes). The agent can [read just one section](https://github.com/aliasunder/vault-cortex#tools) of a long note, edit a single line or property in place, and move notes and files without breaking the links to them, even while Obsidian is closed. The link graph is there too: backlinks, outgoing links, and orphan detection across the vault.
 - **[Files](https://github.com/aliasunder/vault-cortex#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and small images and PDFs can be saved; with upload links on, an agent that can run `curl` saves larger ones. Any non-markdown file can be deleted or moved.
-- **[Obsidian-native](https://github.com/aliasunder/vault-cortex#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](https://github.com/aliasunder/vault-cortex#daily-notes).
+- **[On your terms](https://github.com/aliasunder/vault-cortex#configuration)** — make the whole server read-only, [give the agent only part of your vault](https://github.com/aliasunder/vault-cortex#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](https://github.com/aliasunder/vault-cortex#search-in-another-language).
 - **[Guided workflows](https://github.com/aliasunder/vault-cortex#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
 **Tested across a 15-day trip through Europe.** 30+ sessions from a phone, 216 tool calls, zero laptop access needed. Writes in one session were immediately available in the next, across cities and days.
@@ -68,7 +68,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | Category | Tool | Description |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
-|  | `vault_write_note` | Create a note (fails if it already exists; set `overwrite` to replace) |
+|  | `vault_write_note` | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it) |
 |  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |  | `vault_replace_in_note` | Find-and-replace text in a note (first match or `replace_all_occurrences`) |
 |  | `vault_delete_span` | Delete a block of lines by short anchors, no full re-quote |
@@ -94,8 +94,8 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_list_property_values` | Distinct values for a property key |
 |  | `vault_search_by_property` | Find notes by property key-value |
 |  | `vault_update_properties` | Add, update, or replace properties without touching the body |
-| **Links** | `vault_get_backlinks` | Notes linking to a given path |
-|  | `vault_get_outgoing_links` | Links from a given note |
+| **Links** | `vault_get_backlinks` | Notes and canvases that link to a given note or file |
+|  | `vault_get_outgoing_links` | Links from a given note or canvas |
 |  | `vault_find_orphans` | Notes with no incoming links |
 | **Files** | `vault_read_file` | Read a non-markdown file — images delivered as images, canvases as readable outlines |
 |  | `vault_write_file` | Create or replace a canvas, Base or other text file (JSON and YAML checked first), or a small image or PDF |
@@ -104,7 +104,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_move_folder` | Move or rename a folder with everything in it, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
-| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note |
+| **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---
 
@@ -131,9 +131,9 @@ Prompts work for any vault out of the box. `max_chars` caps the daily-note or me
 Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+formatting/Properties) in your notes, but five get **promoted** treatment — they filter faster than the rest and appear as top-level fields in every search and discovery result:
 
 | Property | What you can do |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `title` | Display name in search results; falls back to the filename when missing |
-| `tags` | Search and filter by tag, in the property or written as `#tag` in a note (`project` matches `project/a`) |
+| `tags` | Search and filter by tag, in the property or written as `#tag` in a note (`project` matches `project/a`), or find a tag by meaning ("job hunting" finds `job-search`) |
 | `type` | Filter by note type — `meeting`, `person`, `session-log`, or any value your vault uses |
 | `created` | Sort by creation date and see when each note was created alongside every search result |
 | `related` | Filter for notes that cross-reference a specific link — surfaces connections invisible without a graph query |
@@ -155,7 +155,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `READONLY_MODE` | — | `false` | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit. |
 | `DISABLED_TOOLS` | — | — | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup. |
 | `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
-| `TZ` | — | `UTC` | IANA timezone for timestamps and daily note resolution |
+| `TZ` | — | `UTC` | IANA timezone for timestamps, daily note resolution and template dates |
 | `TRASH_RETENTION_DAYS` | — | `30` | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
 
 

@@ -1,6 +1,6 @@
 {
   "name": "vault-cortex",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "private": true,
   "description": "Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1",
   "license": "MIT",
@@ -116,6 +116,7 @@
     "gray-matter": "4.0.3",
     "htmlparser2": "12.0.0",
     "luxon": "3.7.2",
+    "moment": "2.31.0",
     "parse-entities": "2.0.0",
     "pdfjs-dist": "6.5.438",
     "picomatch": "4.0.7",

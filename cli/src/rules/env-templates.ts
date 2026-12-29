@@ -68,6 +68,12 @@ PUBLIC_URL=http://localhost:8000
 # register the client.
 CIMD_ENABLED=true
 
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
+
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only. An upload link takes an image or PDF up to
@@ -96,7 +102,8 @@ MAX_PDF_RENDER_PAGES=5
 # empty .trash by hand to remove them.
 TRASH_RETENTION_DAYS=30
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
@@ -351,7 +358,14 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # register the client.
 CIMD_ENABLED=true
 
-# Your IANA timezone — affects daily note resolution and memory timestamps.
+# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
+# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
+# true). Set to false to turn it off. Nothing else lists the signed-in apps or
+# signs one out.
+SIGN_INS_PAGE_ENABLED=true
+
+# Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
+# {{time}} of a note made from a template.
 # TZ=America/New_York
 
 # Enable or disable the embedding pipeline (default: true).
@@ -624,8 +638,9 @@ SYNC_EXCLUDED_FOLDERS=
 SYNC_FILE_TYPES=
 
 # Obsidian settings categories to sync into the server's .obsidian/ folder
-# (default: daily notes settings, community plugin settings such as the
-# Tasks plugin's format, and app for the new-note location; "none" disables).
+# (default: daily notes and templates settings, community plugin settings such
+# as the Tasks plugin's format, and app for the new-note location; "none"
+# disables).
 # A category only syncs after your desktop pushes it: Obsidian Settings →
 # Sync → "Vault configuration sync" (per device). Some community plugins
 # keep API keys in their settings — server tools never read .obsidian/,

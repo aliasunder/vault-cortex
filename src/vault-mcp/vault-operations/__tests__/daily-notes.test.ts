@@ -1,5 +1,4 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { DateTime } from "luxon"
 import { writeFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { logger } from "../../../logger.js"
@@ -27,6 +26,7 @@ const FALLBACK_CONFIG = {
   folder: "Daily Notes",
   format: "YYYY-MM-DD",
   dedicatedFolder: "Daily Notes",
+  templatePath: null,
 }
 
 // ── readDailyNotesConfig ─────────────────────────────────────────
@@ -42,6 +42,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "YYYY-MM-DD-dddd",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
   })
 
@@ -96,7 +97,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+    expect(config).toEqual({
+      folder: "",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: null,
+      templatePath: null,
+    })
   })
 
   it.each([
@@ -112,7 +118,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: expected, format: "YYYY-MM-DD", dedicatedFolder: expected })
+    expect(config).toEqual({
+      folder: expected,
+      format: "YYYY-MM-DD",
+      dedicatedFolder: expected,
+      templatePath: null,
+    })
   })
 
   it.each([
@@ -125,7 +136,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: expected, format: "YYYY-MM-DD", dedicatedFolder: expected })
+    expect(config).toEqual({
+      folder: expected,
+      format: "YYYY-MM-DD",
+      dedicatedFolder: expected,
+      templatePath: null,
+    })
   })
 
   describe("blank folder in daily-notes.json", () => {
@@ -141,7 +157,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       // The unreadable-app.json fallback also gives the root, but with a warn
       expect(warnSpy).not.toHaveBeenCalled()
     })
@@ -153,7 +174,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "Inbox", format: "DD-MM-YYYY", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "Inbox",
+        format: "DD-MM-YYYY",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
     })
 
     it("uses the vault root when new notes go next to the current file", async () => {
@@ -165,7 +191,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -187,7 +218,12 @@ describe("readDailyNotesConfig", () => {
 
         const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-        expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+        expect(config).toEqual({
+          folder: "",
+          format: "YYYY-MM-DD",
+          dedicatedFolder: null,
+          templatePath: null,
+        })
         expect(warnSpy).not.toHaveBeenCalled()
       },
     )
@@ -201,7 +237,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -214,7 +255,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-      expect(config).toEqual({ folder: "Inbox", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "Inbox",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(warnSpy).not.toHaveBeenCalled()
     })
 
@@ -228,7 +274,12 @@ describe("readDailyNotesConfig", () => {
 
       const config = await readDailyNotesConfig({ vaultPath: vaultDir }, requestLogger)
 
-      expect(config).toEqual({ folder: "", format: "YYYY-MM-DD", dedicatedFolder: null })
+      expect(config).toEqual({
+        folder: "",
+        format: "YYYY-MM-DD",
+        dedicatedFolder: null,
+        templatePath: null,
+      })
       expect(requestWarnSpy).toHaveBeenCalledTimes(1)
       expect(requestWarnSpy).toHaveBeenCalledWith(
         "cannot read new note location, using the vault root",
@@ -252,6 +303,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "DD-MM-YYYY",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
       expect(warnSpy).not.toHaveBeenCalled()
     })
@@ -263,7 +315,12 @@ describe("readDailyNotesConfig", () => {
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
-    expect(config).toEqual({ folder: "Journal", format: "YYYY-MM-DD", dedicatedFolder: "Journal" })
+    expect(config).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
   })
 
   it("follows a folder and format change between two reads", async () => {
@@ -271,11 +328,21 @@ describe("readDailyNotesConfig", () => {
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
 
     const first = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
-    expect(first).toEqual({ folder: "Journal", format: "YYYY-MM-DD", dedicatedFolder: "Journal" })
+    expect(first).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
 
     await writeDailyNotesConfig(vaultDir, { folder: "Changed", format: "DD-MM-YYYY" })
     const second = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
-    expect(second).toEqual({ folder: "Changed", format: "DD-MM-YYYY", dedicatedFolder: "Changed" })
+    expect(second).toEqual({
+      folder: "Changed",
+      format: "DD-MM-YYYY",
+      dedicatedFolder: "Changed",
+      templatePath: null,
+    })
   })
 
   it("picks up a config file that appears after an earlier read", async () => {
@@ -290,6 +357,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "DD-MM-YYYY",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
   })
 
@@ -309,6 +377,7 @@ describe("readDailyNotesConfig", () => {
       folder: "Journal",
       format: "DD-MM-YYYY",
       dedicatedFolder: "Journal",
+      templatePath: null,
     })
     expect(warnSpy).toHaveBeenCalledTimes(1)
   })
@@ -327,6 +396,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "DD-MM-YYYY",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
@@ -343,6 +413,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Journal",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Journal",
+        templatePath: null,
       })
     })
 
@@ -359,10 +430,11 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
-    it("both overrides skip the file, so a malformed one is never read", async () => {
+    it("both overrides win over a file that cannot be read, which is logged once", async () => {
       const vaultDir = await createVault()
       await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "not valid json{{{", "utf8")
       const warnSpy = vi.spyOn(logger, "warn")
@@ -377,8 +449,12 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
-      expect(warnSpy).not.toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledWith("cannot read daily notes config, using defaults", {
+        error: `[SyntaxError]: ${jsonParseFailureMessage("not valid json{{{")}`,
+      })
     })
 
     it("both overrides apply without a config file", async () => {
@@ -393,6 +469,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY_MM_DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
 
@@ -408,7 +485,12 @@ describe("readDailyNotesConfig", () => {
 
         const config = await readDailyNotesConfig({ vaultPath: vaultDir, envSettings }, logger)
 
-        expect(config).toEqual({ folder: "", format: "DD-MM-YYYY", dedicatedFolder: null })
+        expect(config).toEqual({
+          folder: "",
+          format: "DD-MM-YYYY",
+          dedicatedFolder: null,
+          templatePath: null,
+        })
       },
     )
 
@@ -424,6 +506,7 @@ describe("readDailyNotesConfig", () => {
         folder: "Override Folder",
         format: "YYYY-MM-DD",
         dedicatedFolder: "Override Folder",
+        templatePath: null,
       })
     })
   })
@@ -537,197 +620,69 @@ describe("readProtectedDailyNotesFolder", () => {
 // ── getDailyNotePath ─────────────────────────────────────────────
 
 describe("getDailyNotePath", () => {
-  it("resolves a specific date with default config", async () => {
-    const vaultDir = await createVault()
+  const JOURNAL_CONFIG = {
+    folder: "Journal",
+    format: "YYYY-MM-DD",
+    dedicatedFolder: "Journal",
+    templatePath: null,
+  }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+  it("puts the date in the config's format in its folder", () => {
+    const config = { ...JOURNAL_CONFIG, format: "DD-MM-YYYY" }
 
-    expect(path).toBe("Daily Notes/2026-05-13.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("Journal/13-05-2026.md")
   })
 
-  it("resolves with custom folder and format", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "DD-MM-YYYY" })
+  it("builds a path at the vault root when daily notes live there", () => {
+    const config = { ...JOURNAL_CONFIG, folder: "", dedicatedFolder: null }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("Journal/13-05-2026.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("2026-05-13.md")
   })
 
-  it("resolves a path at the vault root when daily notes live there", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "/", format: "DD-MM-YYYY" })
+  it("trims spaces the format leaves at either end of the filename, as Obsidian does", () => {
+    const config = { ...JOURNAL_CONFIG, format: " YYYY-MM-DD " }
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("13-05-2026.md")
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe("Journal/2026-05-13.md")
   })
 
-  it("trims spaces the format leaves at either end of the filename, as Obsidian does", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: " YYYY-MM-DD " })
+  it("defaults to today when no date provided", () => {
+    // 11:30 PM in New York, when the UTC date is already May 14
+    vi.stubEnv("TZ", "America/New_York")
+    vi.useFakeTimers({ now: new Date("2026-05-14T03:30:00Z") })
+    onTestFinished(() => {
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    })
 
-    const path = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-
-    expect(path).toBe("Journal/2026-05-13.md")
+    expect(getDailyNotePath({ config: JOURNAL_CONFIG })).toBe("Journal/2026-05-13.md")
   })
 
-  it("uses a resolved config as is, reading no config file", async () => {
-    const vaultDir = await createVault()
-    // A different folder and format on disk, so a file read would change the path
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
-
-    const path = await getDailyNotePath(
-      {
-        vaultPath: vaultDir,
-        date: "2026-05-13",
-        settings: {
-          source: "resolved",
-          config: { folder: "", format: "DD-MM-YYYY", dedicatedFolder: null },
-        },
-      },
-      logger,
-    )
-
-    expect(path).toBe("13-05-2026.md")
-  })
-
-  it("resolves with env overrides winning over the config file", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
-
-    const path = await getDailyNotePath(
-      {
-        vaultPath: vaultDir,
-        date: "2026-05-13",
-        settings: {
-          source: "env",
-          envSettings: { folder: "Override Folder", format: "DD-MM-YYYY" },
-        },
-      },
-      logger,
-    )
-
-    expect(path).toBe("Override Folder/13-05-2026.md")
-  })
-
-  it("follows a folder change between two calls", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal" })
-
-    const first = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-    expect(first).toBe("Journal/2026-05-13.md")
-
-    await writeDailyNotesConfig(vaultDir, { folder: "Diary" })
-    const second = await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
-    expect(second).toBe("Diary/2026-05-13.md")
-  })
-
-  it("defaults to today when no date provided", async () => {
-    const vaultDir = await createVault()
-
-    const path = await getDailyNotePath({ vaultPath: vaultDir }, logger)
-
-    // Use Luxon's local-timezone today (same as the code under test) to
-    // avoid UTC/local date mismatch near midnight
-    const todayLocal = DateTime.now().toFormat("yyyy-MM-dd")
-    expect(path).toBe(`Daily Notes/${todayLocal}.md`)
-  })
-
-  it("throws on invalid date format", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "not-a-date" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "not-a-date" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
+  it.each([
+    { label: "text that is no date", date: "not-a-date" },
+    { label: "a year only", date: "2026" },
+    { label: "a year and month only", date: "2026-05" },
+    { label: "a full ISO timestamp", date: "2026-05-13T14:30:00Z" },
+  ])("rejects $label", ({ date }) => {
+    expect(() => getDailyNotePath({ config: JOURNAL_CONFIG, date })).toThrow(
+      new Error(`invalid date "${date}" — use YYYY-MM-DD format (e.g. "2026-05-13")`),
     )
   })
 
-  it("rejects a well-formed date that is not on the calendar as not a calendar date", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-02-30" }, logger),
-    ).rejects.toThrow(
+  it("rejects a well-formed date that is not on the calendar as not a calendar date", () => {
+    expect(() => getDailyNotePath({ config: JOURNAL_CONFIG, date: "2026-02-30" })).toThrow(
       new Error('"2026-02-30" is not a calendar date. Pass a real date in YYYY-MM-DD format.'),
     )
   })
 
-  it("rejects partial ISO dates (year only)", async () => {
-    const vaultDir = await createVault()
+  it.each([
+    { format: "MMMM Do, YYYY", expected: "Journal/May 13th, 2026.md" },
+    { format: "YYYY-MM-DD dd", expected: "Journal/2026-05-13 We.md" },
+    { format: "gggg/[W]ww/YYYY-MM-DD", expected: "Journal/2026/W20/2026-05-13.md" },
+    { format: "YYYY/[W]WW/YYYY-MM-DD", expected: "Journal/2026/W20/2026-05-13.md" },
+  ])("builds the path of the format $format", ({ format, expected }) => {
+    const config = { ...JOURNAL_CONFIG, format }
 
-    await expect(getDailyNotePath({ vaultPath: vaultDir, date: "2026" }, logger)).rejects.toThrow(
-      new Error('invalid date "2026" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
-    )
-  })
-
-  it("rejects partial ISO dates (year-month only)", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "2026-05" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
-    )
-  })
-
-  it("rejects full ISO timestamps", async () => {
-    const vaultDir = await createVault()
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13T14:30:00Z" }, logger),
-    ).rejects.toThrow(
-      new Error('invalid date "2026-05-13T14:30:00Z" — use YYYY-MM-DD format (e.g. "2026-05-13")'),
-    )
-  })
-
-  it("rejects a format containing unsupported tokens (Do)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "MMMM Do, YYYY" })
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): Do — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
-    )
-  })
-
-  it("rejects a format containing unsupported tokens (dd)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD dd" })
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): dd — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
-    )
-  })
-
-  it("rejects a format with week tokens in its folder part (gggg, ww)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "gggg/[W]ww/YYYY-MM-DD" })
-
-    await expect(
-      getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger),
-    ).rejects.toThrow(
-      new Error(
-        "daily note format contains unsupported token(s): ww, gggg — the server cannot reproduce the filenames Obsidian creates with these tokens; change the format in Obsidian or set DAILY_NOTES_FORMAT to a supported format",
-      ),
-    )
-  })
-
-  it("builds the path of a format with an ISO week folder (WW)", async () => {
-    const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY/[W]WW/YYYY-MM-DD" })
-
-    expect(await getDailyNotePath({ vaultPath: vaultDir, date: "2026-05-13" }, logger)).toBe(
-      "Journal/2026/W20/2026-05-13.md",
-    )
+    expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe(expected)
   })
 })
 
@@ -759,6 +714,135 @@ describe("getDailyNote", () => {
     const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
 
     expect(result).toEqual({ path: "Daily Notes/2026-01-01.md", content: null, exists: false })
+  })
+
+  it.each([
+    { label: "without .md", template: "Templates/Daily" },
+    { label: "with .md", template: "Templates/Daily.md" },
+    { label: "with a leading slash", template: "/Templates/Daily" },
+  ])("names the daily template for a missing note, saved $label", async ({ template }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template })
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({
+      path: "Journal/2026-01-01.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+  })
+
+  it("names the daily template when both the folder and the format come from the settings", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: { source: "env", envSettings: { folder: "Diary", format: "DD-MM-YYYY" } },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      path: "Diary/01-01-2026.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+  })
+
+  it.each([
+    { label: "empty", template: "" },
+    { label: "a lone slash", template: "/" },
+    { label: "not text", template: 7 },
+  ])("names no template when the setting is $label", async ({ template }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template })
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({ path: "Journal/2026-01-01.md", content: null, exists: false })
+  })
+
+  it("still finds the path, and warns, when only the template needs a daily-notes.json it cannot read", async () => {
+    const vaultDir = await createVault()
+    await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "{ broken", "utf8")
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: { source: "env", envSettings: { folder: "Diary", format: "DD-MM-YYYY" } },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ path: "Diary/01-01-2026.md", content: null, exists: false })
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read daily notes config, using defaults", {
+      error: `[SyntaxError]: ${jsonParseFailureMessage("{ broken")}`,
+    })
+  })
+
+  it("takes the path and the template from a resolved config, reading no config file", async () => {
+    const vaultDir = await createVault()
+    // Reading this file would log a warning
+    await writeFile(join(vaultDir, ".obsidian", "daily-notes.json"), "{ broken", "utf8")
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await getDailyNote(
+      {
+        vaultPath: vaultDir,
+        date: "2026-01-01",
+        settings: {
+          source: "resolved",
+          config: {
+            folder: "Diary",
+            format: "DD-MM-YYYY",
+            dedicatedFolder: "Diary",
+            templatePath: "Templates/Daily.md",
+          },
+        },
+      },
+      logger,
+    )
+
+    expect(result).toEqual({
+      path: "Diary/01-01-2026.md",
+      content: null,
+      exists: false,
+      template: "Templates/Daily.md",
+    })
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it("leaves the template out for a note that exists", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal", template: "Templates/Daily" })
+    await mkdir(join(vaultDir, "Journal"))
+    await writeFile(join(vaultDir, "Journal", "2026-01-01.md"), "written\n", "utf8")
+
+    const result = await getDailyNote({ vaultPath: vaultDir, date: "2026-01-01" }, logger)
+
+    expect(result).toEqual({ path: "Journal/2026-01-01.md", content: "written\n", exists: true })
+  })
+
+  it("follows a folder change in Obsidian between two calls", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "Journal" })
+
+    const first = await getDailyNote({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+    await writeDailyNotesConfig(vaultDir, { folder: "Diary" })
+    const second = await getDailyNote({ vaultPath: vaultDir, date: "2026-05-13" }, logger)
+
+    expect([first.path, second.path]).toEqual(["Journal/2026-05-13.md", "Diary/2026-05-13.md"])
   })
 
   it("rethrows non-ENOENT errors (e.g. path traversal)", async () => {

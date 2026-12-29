@@ -292,26 +292,12 @@ describe("loadConfig", () => {
       )
     })
 
-    it("accepts a Do format and warns about unsupported token", () => {
+    it("accepts a format with ordinal and week tokens without a warning", () => {
       const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
       onTestFinished(() => warnSpy.mockRestore())
-      const config = loadConfig({ DAILY_NOTES_FORMAT: "MMMM Do, YYYY" })
-      expect(config.dailyNotesFormat).toBe("MMMM Do, YYYY")
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(
-        "DAILY_NOTES_FORMAT contains unsupported token(s): Do — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
-      )
-    })
-
-    it("accepts a dd format and warns about unsupported token", () => {
-      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
-      onTestFinished(() => warnSpy.mockRestore())
-      const config = loadConfig({ DAILY_NOTES_FORMAT: "YYYY-MM-DD dd" })
-      expect(config.dailyNotesFormat).toBe("YYYY-MM-DD dd")
-      expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(
-        "DAILY_NOTES_FORMAT contains unsupported token(s): dd — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
-      )
+      const config = loadConfig({ DAILY_NOTES_FORMAT: "gggg/[W]ww/MMMM Do, YYYY" })
+      expect(config.dailyNotesFormat).toBe("gggg/[W]ww/MMMM Do, YYYY")
+      expect(warnSpy).not.toHaveBeenCalled()
     })
   })
 
@@ -739,6 +725,58 @@ describe("loadConfig", () => {
       })
       expect(config.fileToolsEnabled).toBe(false)
       expect(config.maxImageOutputBytes).toBe(65_536)
+    })
+  })
+
+  describe("SIGN_INS_PAGE_ENABLED", () => {
+    it("defaults to true", () => {
+      expect(loadConfig({}).signInsPageEnabled).toBe(true)
+    })
+
+    it("turns the sign-ins page off with false", () => {
+      expect(loadConfig({ SIGN_INS_PAGE_ENABLED: "false" }).signInsPageEnabled).toBe(false)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ SIGN_INS_PAGE_ENABLED: "none" })).toThrow(
+        new EnvVarError(`"SIGN_INS_PAGE_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
+  describe("how the server was installed", () => {
+    const RENDER = { RENDER_EXTERNAL_URL: "https://vault.onrender.com" }
+    const RAILWAY = { RAILWAY_PUBLIC_DOMAIN: "vault.up.railway.app" }
+
+    it.each([
+      { label: "Render", env: RENDER, installMethod: "render" },
+      { label: "Railway", env: RAILWAY, installMethod: "railway" },
+      {
+        label: "Render when both platforms' variables are set",
+        env: { ...RENDER, ...RAILWAY },
+        installMethod: "render",
+      },
+      {
+        label: "the platform over the starter",
+        env: { ...RAILWAY, INSTALL_METHOD: "compose" },
+        installMethod: "railway",
+      },
+      { label: "the AWS deployment", env: { INSTALL_METHOD: "aws" }, installMethod: "aws" },
+      { label: "the CLI", env: { INSTALL_METHOD: "cli" }, installMethod: "cli" },
+      { label: "Docker Compose", env: { INSTALL_METHOD: "compose" }, installMethod: "compose" },
+      { label: "no install when nothing names one", env: {}, installMethod: undefined },
+      {
+        label: "no install for a blank platform variable",
+        env: { RENDER_EXTERNAL_URL: " ", RAILWAY_PUBLIC_DOMAIN: " " },
+        installMethod: undefined,
+      },
+      {
+        label: "no install for a starter this version does not know",
+        env: { INSTALL_METHOD: "helm" },
+        installMethod: undefined,
+      },
+    ])("reads $label", ({ env, installMethod }) => {
+      expect(loadConfig(env).installMethod).toBe(installMethod)
     })
   })
 

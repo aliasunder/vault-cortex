@@ -1,6 +1,7 @@
 /** The /setup routes: sign the server in to Obsidian Sync from the browser
  *  and write the token where the Sync client reads it. Served only while
- *  the container has no working token (setup mode). */
+ *  the container has no working token (setup mode), by setup-server.ts,
+ *  which forbids caching for every response. */
 
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
@@ -12,21 +13,20 @@ import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {
-  ObsidianApiError,
   describeApiFailure,
   isMfaCodeError,
   isMfaRequiredError,
   obsidianApi,
 } from "./clients/obsidian-api.js"
-import type { RemoteVault, SignInResult, VaultKeyStatus } from "./clients/obsidian-api.js"
-import { deriveVaultKeyHash } from "./utils/vault-key.js"
+import type { SignInResult } from "./clients/obsidian-api.js"
 import { renderSetupPage, settingsLocation } from "./pages/setup-page.js"
-import type { HostingPlatform, PreflightProblem } from "./pages/setup-page.js"
+import type { HostingPlatform } from "./pages/setup-page.js"
 import { syncTokenStore } from "./sync-token-store.js"
+import { vaultPreflight } from "./vault-preflight.js"
 
 type SetupRoutesOptions = {
   authToken: string
-  /** Where MCP clients connect once the server is up; undefined when
+  /** The server's own address, which the last page shows; undefined when
    *  PUBLIC_URL is not set (a plain `docker run` without it). */
   publicUrl: URL | undefined
   vaultName: string | undefined
@@ -41,7 +41,7 @@ type SetupRoutesOptions = {
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
   resolveClientIp: ClientIpResolver
-  /** Runs once the completion page has been delivered — the wiring exits
+  /** Runs once the last page has been delivered — the wiring exits
    *  the process so the container can restart into a normal boot. */
   onSetupComplete: () => void
   logger: Logger
@@ -49,8 +49,6 @@ type SetupRoutesOptions = {
 
 /** How long a sign-in that is waiting for its 2FA code stays valid. */
 const PENDING_SIGN_IN_TTL_MINUTES = 5
-
-type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
 
 type PendingSignIn = {
   email: string
@@ -104,6 +102,7 @@ export const createSetupRoutes = ({
     // submission shows the expired-sign-in page.
     if (remainingMs <= 0) return pendingSignInId
     pendingSignIns.set(pendingSignInId, { email, password, expiresAt })
+
     // Drop the credentials at the expiry even when no further request arrives;
     // `expiresAt` stays the check for a code that comes in late. unref so an
     // abandoned sign-in cannot hold the process open.
@@ -138,12 +137,15 @@ export const createSetupRoutes = ({
       req: Request,
       res: Response,
       _next: NextFunction,
-      options: { statusCode: number; message: unknown },
+      options: { statusCode: number },
     ) => {
       routeLogger.warn("setup_rate_limited", {
         clientIp: resolveClientIp(req),
       })
-      res.status(options.statusCode).send(options.message)
+      res
+        .status(options.statusCode)
+        .type("html")
+        .send(renderSetupPage({ kind: "rate-limited" }))
     },
   })
 
@@ -171,145 +173,15 @@ export const createSetupRoutes = ({
       )
   }
 
-  // The listing is advisory: if it cannot be fetched the token is still
-  // valid, so sign-in proceeds and the boot chain reports any problem.
-  const listAccountVaults = async (
-    token: string,
-    requestLogger: Logger,
-  ): Promise<RemoteVault[] | undefined> => {
-    try {
-      return await obsidianApi.listVaults({
-        apiBaseUrl: obsidianApiBaseUrl,
-        token,
-      })
-    } catch (error) {
-      requestLogger.warn("setup_vault_check_skipped", {
-        error: describeApiFailure(error),
-      })
-      return undefined
-    }
-  }
-
-  /** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. */
-  const checkDerivableVaultKey = async (
-    {
-      token,
-      password,
-      key,
-      encryptedVaultName,
-    }: {
-      token: string
-      password: string
-      key: DerivableVaultKey
-      encryptedVaultName: string
-    },
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    const keyMaterial = key.material
-    const keyHash = await deriveVaultKeyHash({
-      password,
-      salt: keyMaterial.salt,
-      encryptionVersion: keyMaterial.encryptionVersion,
-    })
-    try {
-      await obsidianApi.validateVaultKey({
-        apiBaseUrl: obsidianApiBaseUrl,
-        token,
-        keyMaterial,
-        keyHash,
-      })
-      return undefined
-    } catch (error) {
-      if (error instanceof ObsidianApiError) {
-        return {
-          kind: "vault-access-rejected",
-          vaultName: encryptedVaultName,
-          apiMessage: error.message,
-        }
-      }
-      requestLogger.warn("setup_vault_key_check_skipped", {
-        reason: describeApiFailure(error),
-      })
-      return undefined
-    }
-  }
-
-  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
-   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
-   *  boot cannot derive it either. Only a check that cannot reach Obsidian
-   *  is advisory, like the listing. */
-  const checkVaultKey = async (
-    {
-      token,
-      password,
-      key,
-      encryptedVaultName,
-    }: {
-      token: string
-      password: string
-      key: VaultKeyStatus
-      encryptedVaultName: string
-    },
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    switch (key.kind) {
-      case "unsupported-version":
-        return {
-          kind: "vault-key-underivable",
-          vaultName: encryptedVaultName,
-          encryptionVersion: key.encryptionVersion,
-        }
-      case "incomplete-listing":
-        return {
-          kind: "vault-key-underivable",
-          vaultName: encryptedVaultName,
-          encryptionVersion: undefined,
-        }
-      case "derivable":
-        return checkDerivableVaultKey({ token, password, key, encryptedVaultName }, requestLogger)
-    }
-  }
-
-  /** The deployment settings the next boot would fail on — checked before
-   *  the token is written, so the user fixes them from this page instead
-   *  of from a crash-looping container's logs. */
-  const runVaultPreflight = async (
-    token: string,
-    requestLogger: Logger,
-  ): Promise<PreflightProblem | undefined> => {
-    if (!vaultName) return { kind: "vault-name-unset" }
-    const vaults = await listAccountVaults(token, requestLogger)
-
-    if (!vaults) return undefined
-    const [vault, secondMatch] = vaults.filter((listedVault) => listedVault.name === vaultName)
-
-    if (!vault) {
-      return {
-        kind: "vault-not-found",
-        vaultName,
-        vaultNames: vaults.map((listedVault) => listedVault.name),
-      }
-    }
-    if (secondMatch) return { kind: "vault-name-ambiguous", vaultName }
-    if (!vault.encrypted) return undefined
-    if (!vaultPassword) return { kind: "password-missing", vaultName }
-    return checkVaultKey(
-      {
-        token,
-        password: vaultPassword,
-        key: vault.key,
-        encryptedVaultName: vaultName,
-      },
-      requestLogger,
-    )
-  }
-
   const completeSetup = async (
     { token, accountEmail }: SignInResult,
     res: Response,
     requestLogger: Logger,
   ): Promise<void> => {
-    const problem = await runVaultPreflight(token, requestLogger)
+    const problem = await vaultPreflight.findProblem(
+      { apiBaseUrl: obsidianApiBaseUrl, token, vaultName, vaultPassword },
+      requestLogger,
+    )
 
     if (problem) {
       requestLogger.warn("setup_blocked", { problem: problem.kind })
@@ -325,11 +197,13 @@ export const createSetupRoutes = ({
     }
     await syncTokenStore.writeSyncToken({ tokenFilePath, token }, requestLogger)
     requestLogger.info("setup_complete")
-    // Wait for the response to reach the browser before exiting, so the
-    // completion page, whose script polls /healthz until the full server is
-    // back, arrives before the server dies. If the browser
-    // disconnected during the token write, `close` already fired and a
-    // listener would never trigger — `res.destroyed` catches that case.
+
+    // The process exits once the browser has the last page, and
+    // svc-vault-mcp/finish then restarts the container.
+    // - `close` fires after the page is sent, and also when the browser
+    //   goes away first, where `finish` never fires.
+    // - A browser that went away during the token write has already fired
+    //   `close`, so `res.destroyed` covers that case.
     if (res.destroyed) {
       onSetupComplete()
       return
@@ -337,9 +211,10 @@ export const createSetupRoutes = ({
     res.once("close", onSetupComplete)
     res.type("html").send(
       renderSetupPage({
-        kind: "complete",
+        kind: "restarting",
         accountEmail,
-        mcpUrl: publicUrl ? new URL("/mcp", publicUrl).href : undefined,
+        publicUrl,
+        hostingPlatform,
       }),
     )
   }
@@ -375,6 +250,7 @@ export const createSetupRoutes = ({
       })
       return
     }
+
     // The try/catch covers the API call only — a filesystem error from
     // completeSetup must not be formatted as an API failure.
     let result: SignInResult
@@ -401,19 +277,22 @@ export const createSetupRoutes = ({
   }
 
   /** Skips the MCP token check, because only a token-checked sign-in
-   *  receives a request_id, and each one is single use. */
+   *  receives a `pendingSignInId`. Each one works once, and the page after a
+   *  wrong code carries a new one. */
   const handleMfaForm = async ({
     req,
     res,
     body,
+    pendingSignInId,
     requestLogger,
   }: {
     req: Request
     res: Response
     body: Record<string, unknown>
+    pendingSignInId: string
     requestLogger: Logger
   }): Promise<void> => {
-    const pending = consumePendingSignIn(formField(body, "request_id"))
+    const pending = consumePendingSignIn(pendingSignInId)
 
     if (!pending) {
       sendSignInPage(req, res, {
@@ -421,7 +300,10 @@ export const createSetupRoutes = ({
       })
       return
     }
-    const mfa = formField(body, "mfa").trim()
+
+    // An authenticator app shows its code in two halves, as in 123 456.
+    const mfa = removeTypedTokenWhitespace(formField(body, "mfa"))
+
     // Scoped to the API call — same reason as handleSignInForm.
     let result: SignInResult
     try {
@@ -436,10 +318,11 @@ export const createSetupRoutes = ({
         error: describeApiFailure(error),
         mfaAttempt: true,
       })
+
       // A wrong or missing code keeps the sign-in alive for another try;
       // anything else (a timeout, a rejected password) starts over.
       if (isMfaCodeError(error)) {
-        const pendingSignInId = storePendingSignIn({
+        const nextPendingSignInId = storePendingSignIn({
           email: pending.email,
           password: pending.password,
           inheritedExpiresAt: pending.expiresAt,
@@ -447,7 +330,7 @@ export const createSetupRoutes = ({
         res.type("html").send(
           renderSetupPage({
             kind: "mfa",
-            pendingSignInId,
+            pendingSignInId: nextPendingSignInId,
             error: describeApiFailure(error),
           }),
         )
@@ -482,10 +365,11 @@ export const createSetupRoutes = ({
         clientIp: resolveClientIp(req),
       })
 
-      const isMfaCodeForm = Boolean(formField(body, "request_id"))
+      const pendingSignInId = formField(body, "request_id")
 
-      if (isMfaCodeForm) {
-        await handleMfaForm({ req, res, body, requestLogger })
+      // Only the two-factor form carries an ID.
+      if (pendingSignInId) {
+        await handleMfaForm({ req, res, body, pendingSignInId, requestLogger })
         return
       }
       await handleSignInForm({ req, res, body, requestLogger })

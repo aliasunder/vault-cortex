@@ -11,7 +11,9 @@ import { recordingLogger, type LogCall } from "../../../__tests__/helpers/record
 import { UUID_PATTERN } from "../../../__tests__/helpers/uuid-pattern.js"
 import { createClientIpResolver } from "../../http/client-ip.js"
 import { createSetupRoutes } from "../setup-routes.js"
+import { renderSetupPage } from "../pages/setup-page.js"
 import type { HostingPlatform } from "../pages/setup-page.js"
+import type { PreflightProblem } from "../vault-preflight.js"
 import { syncTokenStore } from "../sync-token-store.js"
 import { startFakeObsidianApi } from "./fake-obsidian-api.js"
 import type { FakeApiRequest, FakeApiResponse } from "./fake-obsidian-api.js"
@@ -176,6 +178,39 @@ const CREDENTIALS = {
 
 const REQUEST_ID_PATTERN = /name="request_id" value="([^"]+)"/
 
+// The page's own test reads its words. The tests here compare what a request gets with
+// the page for one set of values.
+const SIGN_IN = {
+  kind: "sign-in" as const,
+  savedLoginFailed: false,
+  insecureTransport: false,
+}
+
+const LAST_PAGE = renderSetupPage({
+  kind: "restarting",
+  accountEmail: CREDENTIALS.email,
+  publicUrl: new URL("https://vault.example.com"),
+})
+
+const renderBlockedPage = (
+  problem: PreflightProblem,
+  hostingPlatform?: HostingPlatform,
+): string => {
+  return renderSetupPage({
+    kind: "blocked",
+    accountEmail: CREDENTIALS.email,
+    problem,
+    hostingPlatform,
+  })
+}
+
+/** The two-factor code of each sign-in that reached Obsidian, in order. */
+const readSentCodes = (apiRequests: ReadonlyArray<FakeApiRequest>): unknown[] => {
+  return apiRequests
+    .filter((request) => request.path === "/user/signin")
+    .map((request) => request.body.mfa)
+}
+
 describe("GET /setup", () => {
   it("serves the sign-in form", async () => {
     const harness = await startHarness()
@@ -184,9 +219,8 @@ describe("GET /setup", () => {
     const html = await response.text()
 
     expect(response.status).toBe(200)
-    expect(response.headers.get("content-type")).toContain("text/html")
-    expect(html).toContain('<input type="password" id="token" name="token"')
-    expect(html).not.toContain("saved Obsidian login stopped working")
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8")
+    expect(html).toBe(renderSetupPage(SIGN_IN))
   })
 
   it("mentions the failed saved login when the boot chain reported one", async () => {
@@ -194,9 +228,7 @@ describe("GET /setup", () => {
 
     const html = await (await fetch(`${harness.baseUrl}/setup`)).text()
 
-    expect(html).toContain(
-      `<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>`,
-    )
+    expect(html).toBe(renderSetupPage({ ...SIGN_IN, savedLoginFailed: true }))
   })
 
   it("names the platform's settings tab in the token hint when the platform is known", async () => {
@@ -204,9 +236,7 @@ describe("GET /setup", () => {
 
     const html = await (await fetch(`${harness.baseUrl}/setup`)).text()
 
-    expect(html).toContain(
-      `<div class="hint">The <code>MCP_AUTH_TOKEN</code> value from the service's Variables tab on Railway — it proves this is your server.</div>`,
-    )
+    expect(html).toBe(renderSetupPage({ ...SIGN_IN, hostingPlatform: "railway" }))
   })
 
   it("warns about plain HTTP for a non-local host but not for any loopback form", async () => {
@@ -233,12 +263,13 @@ describe("GET /setup", () => {
     const ipv6 = await pageForHost("[::1]:8000")
     const named = await pageForHost("localhost:8000")
 
-    expect(remote).toContain(
-      '<div class="notice">This page is not using HTTPS, so your password would travel unencrypted. Set up HTTPS before signing in.</div>',
-    )
-    expect(ipv4).not.toContain("This page is not using HTTPS")
-    expect(ipv6).not.toContain("This page is not using HTTPS")
-    expect(named).not.toContain("This page is not using HTTPS")
+    const pageWithoutWarning = renderSetupPage(SIGN_IN)
+    expect({ remote, ipv4, ipv6, named }).toEqual({
+      remote: renderSetupPage({ ...SIGN_IN, insecureTransport: true }),
+      ipv4: pageWithoutWarning,
+      ipv6: pageWithoutWarning,
+      named: pageWithoutWarning,
+    })
   })
 })
 
@@ -255,13 +286,25 @@ describe("POST /setup — MCP token gate", () => {
     const html = await response.text()
 
     expect(response.status).toBe(401)
-    expect(html).toContain(
-      `<div class="error">That MCP token does not match this server. Check the MCP_AUTH_TOKEN value in your deployment's settings.</div>`,
+    expect(html).toBe(
+      renderSetupPage({
+        ...SIGN_IN,
+        error:
+          "That MCP token does not match this server. Check the MCP_AUTH_TOKEN value in your deployment's settings.",
+      }),
     )
     expect(harness.apiRequests).toEqual([])
     expect(existsSync(harness.tokenFilePath)).toBe(false)
-    expect(harness.logs.map((call) => [call.level, call.message])).toEqual([
-      ["warn", "setup_bad_token"],
+    expect(harness.logs).toEqual([
+      {
+        level: "warn",
+        message: "setup_bad_token",
+        data: {
+          component: "setup-routes",
+          requestId: expect.stringMatching(UUID_PATTERN),
+          clientIp: "127.0.0.1",
+        },
+      },
     ])
   })
 
@@ -270,8 +313,13 @@ describe("POST /setup — MCP token gate", () => {
 
     const html = await (await harness.postForm({ ...CREDENTIALS, token: "not-the-token" })).text()
 
-    expect(html).toContain(
-      `<div class="error">That MCP token does not match this server. Check the MCP_AUTH_TOKEN value in the service's Environment tab on Render.</div>`,
+    expect(html).toBe(
+      renderSetupPage({
+        ...SIGN_IN,
+        hostingPlatform: "render",
+        error:
+          "That MCP token does not match this server. Check the MCP_AUTH_TOKEN value in the service's Environment tab on Render.",
+      }),
     )
   })
 
@@ -289,7 +337,7 @@ describe("POST /setup — MCP token gate", () => {
     })
 
     expect(response.status).toBe(200)
-    expect(await response.text()).toContain("<h1>Setup complete</h1>")
+    expect(await response.text()).toBe(LAST_PAGE)
   })
 
   it("answers a JSON body with the missing-fields page before checking the token", async () => {
@@ -302,7 +350,9 @@ describe("POST /setup — MCP token gate", () => {
     const html = await response.text()
 
     expect(response.status).toBe(400)
-    expect(html).toContain("Enter your Obsidian account email and password.")
+    expect(html).toBe(
+      renderSetupPage({ ...SIGN_IN, error: "Enter your Obsidian account email and password." }),
+    )
     expect(harness.apiRequests).toEqual([])
     expect(harness.logs).toEqual([])
   })
@@ -313,25 +363,31 @@ describe("POST /setup — MCP token gate", () => {
     const response = await harness.postForm({ token: AUTH_TOKEN, email: "" })
 
     expect(response.status).toBe(400)
-    expect(await response.text()).toContain("Enter your Obsidian account email and password.")
+    expect(await response.text()).toBe(
+      renderSetupPage({ ...SIGN_IN, error: "Enter your Obsidian account email and password." }),
+    )
     expect(harness.apiRequests).toEqual([])
   })
 
-  it("answers 429 on the sixth attempt within a minute", async () => {
+  it("answers the sixth attempt within a minute with a 429 page that names the next step", async () => {
     const harness = await startHarness()
 
     const statuses: number[] = []
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const response = await harness.postForm({
-        ...CREDENTIALS,
-        token: "wrong",
-      })
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await harness.postForm({ ...CREDENTIALS, token: "wrong" })
       await response.text()
       statuses.push(response.status)
     }
+    const sixth = await harness.postForm({ ...CREDENTIALS, token: "wrong" })
 
-    expect(statuses).toEqual([401, 401, 401, 401, 401, 429])
-    expect(harness.logs.at(-1)?.message).toBe("setup_rate_limited")
+    expect([...statuses, sixth.status]).toEqual([401, 401, 401, 401, 401, 429])
+    expect(sixth.headers.get("content-type")).toBe("text/html; charset=utf-8")
+    expect(await sixth.text()).toBe(renderSetupPage({ kind: "rate-limited" }))
+    expect(harness.logs.at(-1)).toEqual({
+      level: "warn",
+      message: "setup_rate_limited",
+      data: { component: "setup-routes", clientIp: "127.0.0.1" },
+    })
   })
 
   it("logs the forwarded client IP in sign-in and rate-limit logs", async () => {
@@ -425,7 +481,7 @@ describe("POST /setup — MCP token gate", () => {
 })
 
 describe("POST /setup — sign-in outcomes", () => {
-  it("writes the token 0600, shows the completion page, then signals completion", async () => {
+  it("writes the token 0600, shows the last page, then signals completion", async () => {
     const harness = await startHarness({
       api: {
         signIn: () => ({ body: SIGNED_IN }),
@@ -437,22 +493,14 @@ describe("POST /setup — sign-in outcomes", () => {
     const html = await response.text()
 
     expect(response.status).toBe(200)
-    expect(html).toContain("Signed in as <strong>user@example.com</strong>.")
-    expect(html).toContain(
-      'Connect your MCP client to <a href="https://vault.example.com/mcp"><code>https://vault.example.com/mcp</code></a>',
-    )
+    expect(html).toBe(LAST_PAGE)
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect((await stat(harness.tokenFilePath)).mode & 0o777).toBe(0o600)
     await vi.waitFor(() => expect(harness.onSetupComplete).toHaveBeenCalledTimes(1))
-    expect(harness.apiRequests.map((request) => request.path)).toEqual([
-      "/user/signin",
-      "/vault/list",
+    expect(harness.apiRequests.map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: "/user/signin", body: { email: "user@example.com", password: "pw", mfa: "" } },
+      { path: "/vault/list", body: { token: "sync-tok", supported_encryption_version: 3 } },
     ])
-    expect(harness.apiRequests[0]?.body).toEqual({
-      email: "user@example.com",
-      password: "pw",
-      mfa: "",
-    })
   })
 
   it("signals completion even when the browser disconnects while the token is written", async () => {
@@ -467,7 +515,7 @@ describe("POST /setup — sign-in outcomes", () => {
     // a fetch does not promise to close the connection.
     let clientRequest: ReturnType<typeof httpRequest> | undefined
     // Hold the token write until the browser's connection is gone, so the
-    // completion page can only ever be sent to a closed connection.
+    // last page can only ever be sent to a closed connection.
     const writeSpy = vi
       .spyOn(syncTokenStore, "writeSyncToken")
       .mockImplementation(async (params, logger) => {
@@ -515,7 +563,7 @@ describe("POST /setup — sign-in outcomes", () => {
     const html = await response.text()
 
     expect(response.status).toBe(200)
-    expect(html).toContain('<div class="error">Invalid email or password</div>')
+    expect(html).toBe(renderSetupPage({ ...SIGN_IN, error: "Invalid email or password" }))
     expect(existsSync(harness.tokenFilePath)).toBe(false)
     expect(harness.onSetupComplete).not.toHaveBeenCalled()
     expect(harness.logs.at(-1)).toEqual({
@@ -558,8 +606,11 @@ describe("POST /setup — sign-in outcomes", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain(
-      `<div class="error">Could not reach Obsidian's servers (Obsidian API answered HTTP 502).</div>`,
+    expect(html).toBe(
+      renderSetupPage({
+        ...SIGN_IN,
+        error: "Could not reach Obsidian's servers (Obsidian API answered HTTP 502).",
+      }),
     )
   })
 })
@@ -594,13 +645,39 @@ describe("POST /setup — two-factor round trip", () => {
     const completeHtml = await secondResponse.text()
 
     expect(secondResponse.status).toBe(200)
-    expect(completeHtml).toContain("<h1>Setup complete</h1>")
+    expect(completeHtml).toBe(LAST_PAGE)
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
-    expect(
-      harness.apiRequests
-        .filter((request) => request.path === "/user/signin")
-        .map((request) => request.body.mfa),
-    ).toEqual(["", "123456"])
+    expect(readSentCodes(harness.apiRequests)).toEqual(["", "123456"])
+  })
+
+  it("sends a code typed with a space, as an authenticator app shows it, without the space", async () => {
+    const harness = await startHarness({ api: mfaApi() })
+    const mfaHtml = await (await harness.postForm(CREDENTIALS)).text()
+    const requestId = REQUEST_ID_PATTERN.exec(mfaHtml)?.[1]
+
+    if (!requestId) throw new Error("no request_id in the MFA page")
+
+    const html = await (await harness.postForm({ request_id: requestId, mfa: " 123 456 " })).text()
+
+    expect(html).toBe(LAST_PAGE)
+    expect(readSentCodes(harness.apiRequests)).toEqual(["", "123456"])
+  })
+
+  it("asks for the code again when only spaces were typed, and the next code completes", async () => {
+    const harness = await startHarness({ api: mfaApi() })
+    const firstId = REQUEST_ID_PATTERN.exec(await (await harness.postForm(CREDENTIALS)).text())?.[1]
+
+    if (!firstId) throw new Error("no request_id in the MFA page")
+
+    const retryHtml = await (await harness.postForm({ request_id: firstId, mfa: "  " })).text()
+    const secondId = REQUEST_ID_PATTERN.exec(retryHtml)?.[1]
+
+    if (!secondId) throw new Error("no request_id in the retry page")
+    expect(retryHtml).toBe(
+      renderSetupPage({ kind: "mfa", pendingSignInId: secondId, error: "2FA code required" }),
+    )
+    await (await harness.postForm({ request_id: secondId, mfa: "123456" })).text()
+    expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
   })
 
   it("re-asks for the code with a fresh id when it is wrong, retiring the old id", async () => {
@@ -612,12 +689,16 @@ describe("POST /setup — two-factor round trip", () => {
     const retryHtml = await (await harness.postForm({ request_id: firstId, mfa: "000000" })).text()
     const secondId = REQUEST_ID_PATTERN.exec(retryHtml)?.[1]
 
-    expect(retryHtml).toContain('<div class="error">2FA code is incorrect</div>')
     if (!secondId) throw new Error("no request_id in the retry page")
+    expect(retryHtml).toBe(
+      renderSetupPage({ kind: "mfa", pendingSignInId: secondId, error: "2FA code is incorrect" }),
+    )
     expect(secondId).not.toBe(firstId)
     // The retired id no longer holds a sign-in.
     const reusedHtml = await (await harness.postForm({ request_id: firstId, mfa: "123456" })).text()
-    expect(reusedHtml).toContain("That sign-in expired — start again.")
+    expect(reusedHtml).toBe(
+      renderSetupPage({ ...SIGN_IN, error: "That sign-in expired — start again." }),
+    )
     expect(existsSync(harness.tokenFilePath)).toBe(false)
   })
 
@@ -646,8 +727,10 @@ describe("POST /setup — two-factor round trip", () => {
       await harness.postForm({ request_id: secondId, mfa: "123456" })
     ).text()
 
-    expect(expiredHtml).toContain('<div class="error">That sign-in expired — start again.</div>')
-    expect(harness.apiRequests.filter((request) => request.path === "/user/signin")).toHaveLength(2)
+    expect(expiredHtml).toBe(
+      renderSetupPage({ ...SIGN_IN, error: "That sign-in expired — start again." }),
+    )
+    expect(readSentCodes(harness.apiRequests)).toEqual(["", "000000"])
   })
 
   it("expires a pending sign-in after five minutes", async () => {
@@ -665,8 +748,8 @@ describe("POST /setup — two-factor round trip", () => {
     vi.setSystemTime(DateTime.now().plus({ minutes: 5, seconds: 1 }).toJSDate())
     const html = await (await harness.postForm({ request_id: requestId, mfa: "123456" })).text()
 
-    expect(html).toContain("That sign-in expired — start again.")
-    expect(harness.apiRequests.filter((request) => request.path === "/user/signin")).toHaveLength(1)
+    expect(html).toBe(renderSetupPage({ ...SIGN_IN, error: "That sign-in expired — start again." }))
+    expect(readSentCodes(harness.apiRequests)).toEqual([""])
   })
 })
 
@@ -683,8 +766,13 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("There is no vault named <code>Notes</code>")
-    expect(html).toContain("<li><code>Work</code></li><li><code>Team</code></li>")
+    expect(html).toBe(
+      renderBlockedPage({
+        kind: "vault-not-found",
+        vaultName: "Notes",
+        vaultNames: ["Work", "Team"],
+      }),
+    )
     expect(existsSync(harness.tokenFilePath)).toBe(false)
     expect(harness.onSetupComplete).not.toHaveBeenCalled()
     expect(harness.logs.at(-1)).toEqual({
@@ -710,7 +798,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<code>VAULT_PASSWORD</code> is not set")
+    expect(html).toBe(renderBlockedPage({ kind: "password-missing", vaultName: "Notes" }))
     expect(existsSync(harness.tokenFilePath)).toBe(false)
   })
 
@@ -726,20 +814,22 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toBe(LAST_PAGE)
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
-    expect(harness.apiRequests.map((request) => request.path)).toEqual([
-      "/user/signin",
-      "/vault/list",
-      "/vault/access",
+    expect(harness.apiRequests.map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: "/user/signin", body: { email: "user@example.com", password: "pw", mfa: "" } },
+      { path: "/vault/list", body: { token: "sync-tok", supported_encryption_version: 3 } },
+      {
+        path: "/vault/access",
+        body: {
+          token: "sync-tok",
+          vault_uid: "Notes-id",
+          keyhash: VAULT_KEY_HASH,
+          host: "sync-1.example.com",
+          encryption_version: 3,
+        },
+      },
     ])
-    expect(harness.apiRequests[2]?.body).toEqual({
-      token: "sync-tok",
-      vault_uid: "Notes-id",
-      keyhash: VAULT_KEY_HASH,
-      host: "sync-1.example.com",
-      encryption_version: 3,
-    })
   })
 
   it("blocks with Obsidian's own text when the vault rejects the key derived from VAULT_PASSWORD", async () => {
@@ -755,8 +845,12 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain(
-      "Obsidian did not accept <code>VAULT_PASSWORD</code> for the vault <code>Notes</code>: Wrong vault key, please try again.",
+    expect(html).toBe(
+      renderBlockedPage({
+        kind: "vault-access-rejected",
+        vaultName: "Notes",
+        apiMessage: "Wrong vault key, please try again.",
+      }),
     )
     expect(existsSync(harness.tokenFilePath)).toBe(false)
     expect(harness.onSetupComplete).not.toHaveBeenCalled()
@@ -789,7 +883,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toBe(LAST_PAGE)
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
     expect(harness.logs.filter((call) => call.message === "setup_vault_key_check_skipped")).toEqual(
       [
@@ -823,8 +917,12 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain(
-      "The vault <code>Notes</code> uses encryption version 4, which the Obsidian Sync client this server ships does not support",
+    expect(html).toBe(
+      renderBlockedPage({
+        kind: "vault-key-underivable",
+        vaultName: "Notes",
+        encryptionVersion: 4,
+      }),
     )
     expect(existsSync(harness.tokenFilePath)).toBe(false)
     expect(harness.apiRequests.map((request) => request.path)).toEqual([
@@ -856,8 +954,12 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain(
-      "Obsidian's vault listing did not include what this server needs to check the password for <code>Notes</code>",
+    expect(html).toBe(
+      renderBlockedPage({
+        kind: "vault-key-underivable",
+        vaultName: "Notes",
+        encryptionVersion: undefined,
+      }),
     )
     expect(existsSync(harness.tokenFilePath)).toBe(false)
     expect(harness.apiRequests.map((request) => request.path)).toEqual([
@@ -878,7 +980,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("more than one vault named <code>Notes</code>")
+    expect(html).toBe(renderBlockedPage({ kind: "vault-name-ambiguous", vaultName: "Notes" }))
     expect(existsSync(harness.tokenFilePath)).toBe(false)
   })
 
@@ -890,7 +992,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<code>VAULT_NAME</code> is not set")
+    expect(html).toBe(renderBlockedPage({ kind: "vault-name-unset" }))
     expect(harness.apiRequests.map((request) => request.path)).toEqual(["/user/signin"])
     expect(existsSync(harness.tokenFilePath)).toBe(false)
   })
@@ -904,9 +1006,7 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain(
-      "Add <code>VAULT_NAME</code> to the service's Variables tab on Railway — your vault's name, the same as it is in Obsidian — then redeploy and sign in here again.",
-    )
+    expect(html).toBe(renderBlockedPage({ kind: "vault-name-unset" }, "railway"))
   })
 
   it("completes anyway when the vault listing cannot be fetched", async () => {
@@ -919,14 +1019,26 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("<h1>Setup complete</h1>")
+    expect(html).toBe(LAST_PAGE)
     expect(await readFile(harness.tokenFilePath, "utf8")).toBe("sync-tok")
-    expect(harness.logs.map((call) => call.message)).toContain("setup_vault_check_skipped")
+    expect(harness.logs.filter((call) => call.message === "setup_vault_check_skipped")).toEqual([
+      {
+        level: "warn",
+        message: "setup_vault_check_skipped",
+        data: {
+          component: "setup-routes",
+          requestId: expect.stringMatching(UUID_PATTERN),
+          clientIp: "127.0.0.1",
+          error: "Could not reach Obsidian's servers (Obsidian API answered HTTP 500).",
+        },
+      },
+    ])
   })
 
-  it("omits the MCP URL from the completion page without a public URL", async () => {
+  it("sends a last page that fits a server on Railway without PUBLIC_URL", async () => {
     const harness = await startHarness({
       publicUrlUnset: true,
+      hostingPlatform: "railway",
       api: {
         signIn: () => ({ body: SIGNED_IN }),
         listVaults: () => ({ body: { vaults: [plainVault("Notes")] } }),
@@ -935,6 +1047,13 @@ describe("POST /setup — vault pre-flight", () => {
 
     const html = await (await harness.postForm(CREDENTIALS)).text()
 
-    expect(html).toContain("Connect your MCP client to this server's <code>/mcp</code> address")
+    expect(html).toBe(
+      renderSetupPage({
+        kind: "restarting",
+        accountEmail: CREDENTIALS.email,
+        publicUrl: undefined,
+        hostingPlatform: "railway",
+      }),
+    )
   })
 })
