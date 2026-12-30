@@ -261,10 +261,6 @@ curl https://<host>/healthz
 
 ## Updating
 
-Before a release ships, a test updates a server from the previous release and
-fails if any note or file in its sample vault changed. It runs the `:remote`
-image without connecting to Obsidian Sync.
-
 Services deployed from a Docker-image template don't update on their own
 unless you turn that on. Either way, your vault and search index stay on the
 volume, so an update takes a minute or two: the new image is pulled, then
