@@ -821,7 +821,16 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await writeFile(notePath, "older amber text")
     await utimes(notePath, timeBeforeRead, timeBeforeRead)
     const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    const recordSourceStep = vi.fn<(step: "stat" | "read") => void>()
+    vi.mocked(stat).mockImplementation(async (path, options) => {
+      const fileStat = await actualFs.stat(path, options)
+
+      if (path === notePath) recordSourceStep("stat")
+      return fileStat
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
     vi.mocked(readFile).mockImplementation(async (path, options) => {
+      if (path === notePath) recordSourceStep("read")
       const content = await actualFs.readFile(path, options)
 
       if (path === notePath) {
@@ -836,6 +845,9 @@ describe("file watcher — obsolete events and embedding queues", () => {
 
     await fire("add", "note.md")
 
+    expect(recordSourceStep).toHaveBeenCalledTimes(2)
+    expect(recordSourceStep).toHaveBeenNthCalledWith(1, "stat")
+    expect(recordSourceStep).toHaveBeenNthCalledWith(2, "read")
     expect(database.prepare("SELECT content, mtime FROM notes").all()).toEqual([
       { content: "older amber text", mtime: timeBeforeRead.getTime() },
     ])

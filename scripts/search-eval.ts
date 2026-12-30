@@ -271,8 +271,8 @@ const main = async (): Promise<void> => {
           logger,
         )
 
-      // Closing the parser settles every pending and later parse as "closed", so this body-tag pass
-      // and the re-read pass's end without parsing the remaining notes. Tag filters therefore match frontmatter tags only.
+      // Closing the parser stops body-tag parsing in the startup and re-read passes.
+      // Tag filters then match frontmatter tags only.
       await bodyTagParser.close()
       await bodyTags
 
