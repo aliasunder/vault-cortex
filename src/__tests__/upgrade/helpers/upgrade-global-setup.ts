@@ -32,7 +32,7 @@ declare module "vitest" {
   }
 }
 
-const suppliedImage = ({
+export const suppliedImage = ({
   variableName,
   buildCommand,
 }: {
@@ -58,7 +58,7 @@ const pullImage = async (image: string): Promise<void> => {
   }
 }
 
-const releasedImage = async ({
+export const releasedImage = async ({
   releaseVersion,
   suffix,
   fallbackTag,
