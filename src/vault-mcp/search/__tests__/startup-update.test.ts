@@ -237,13 +237,30 @@ describe("a start on a stored index", () => {
   it("keeps the stored rows when the vault cannot be listed", async () => {
     const vault = await createVault({ "note.md": "keptamber" })
     await startAndFinish(vault)
+    const healthyRows = readAllRows(vault.dbPath)
+    const database = openDatabase(vault.dbPath)
+    const orphanVector = Buffer.from(embedText("orphan").buffer)
+    database
+      .prepare("INSERT INTO note_vectors(chunk_id, embedding) VALUES (9999, ?)")
+      .run(orphanVector)
+    database
+      .prepare("INSERT INTO file_content_vectors(chunk_id, embedding) VALUES (9999, ?)")
+      .run(orphanVector)
+    database
+      .prepare("INSERT INTO memory_entry_vectors(entry_id, embedding) VALUES (9999, ?)")
+      .run(orphanVector)
     const storedRows = readAllRows(vault.dbPath)
+    expect(storedRows.vectorCounts).toEqual([{ notes: 2, files: 1, entries: 1 }])
 
     await expect(
       startServer({ vaultPath: join(vault.directory, "missing"), dbPath: vault.dbPath }),
     ).rejects.toThrow(new Error(`vault folder not found: ${join(vault.directory, "missing")}`))
 
     expect(readAllRows(vault.dbPath)).toEqual(storedRows)
+
+    await startAndFinish(vault)
+
+    expect(readAllRows(vault.dbPath)).toEqual(healthyRows)
   })
 
   const failReadsOf = async (failingPath: string): Promise<void> => {
@@ -644,6 +661,79 @@ describe("a start on a stored index", () => {
     expect(linkSources()).toEqual([])
   })
 
+  it.each([
+    { extension: "canvas", grownBytes: 5 * 1024 * 1024 + 1 },
+    { extension: "html", grownBytes: 16 * 1024 * 1024 + 1 },
+    { extension: "py", grownBytes: 16 * 1024 * 1024 + 1 },
+  ])(
+    "skips the whole read of a .$extension file that grew past its limit after listing",
+    async ({ extension, grownBytes }) => {
+      const growingPath = `growing.${extension}`
+      const keptContent = "<p>keptamber</p>"
+      const vault = await createVault({ [growingPath]: "{}", "kept.html": keptContent })
+      const growingFullPath = join(vault.vaultPath, growingPath)
+      const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+      const grownPaths = new Set<string>()
+      vi.mocked(stat).mockImplementation(async (path, options) => {
+        const fileStat = await actualFs.stat(path, options)
+        const shouldGrow = path === growingFullPath && !grownPaths.has(growingFullPath)
+
+        if (shouldGrow) {
+          grownPaths.add(growingFullPath)
+          // The listing keeps this old stat; the read must observe the replacement's size.
+          await writeFile(growingFullPath, Buffer.alloc(grownBytes, 32))
+        }
+        return fileStat
+      })
+      onTestFinished(() => vi.mocked(stat).mockRestore())
+      vi.mocked(readFile).mockClear()
+
+      await startAndFinish(vault, { embedder: "off" })
+
+      expect(vi.mocked(readFile)).toHaveBeenCalledExactlyOnceWith(
+        join(vault.vaultPath, "kept.html"),
+      )
+      expect(
+        openDatabase(vault.dbPath)
+          .prepare("SELECT path, content, bytes FROM file_content ORDER BY path")
+          .all(),
+      ).toEqual([
+        { path: growingPath, content: "", bytes: 2 },
+        { path: "kept.html", content: "keptamber", bytes: Buffer.byteLength(keptContent) },
+      ])
+    },
+  )
+
+  it("contains a failed read-time stat without reading the file", async () => {
+    const vault = await createVault({ "page.html": "<p>keptamber</p>" })
+    const pagePath = join(vault.vaultPath, "page.html")
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    const listedPaths = new Set<string>()
+    const failure = Object.assign(new Error("controlled read-time stat failure"), { code: "EIO" })
+    vi.mocked(stat).mockImplementation(async (path, options) => {
+      if (path === pagePath) {
+        if (listedPaths.has(pagePath)) throw failure
+        listedPaths.add(pagePath)
+      }
+      return actualFs.stat(path, options)
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+    vi.mocked(readFile).mockClear()
+
+    await startAndFinish(vault, { embedder: "off" })
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+      path: "page.html",
+      error: "[Error]: controlled read-time stat failure",
+    })
+    expect(vi.mocked(readFile)).not.toHaveBeenCalled()
+    const database = openDatabase(vault.dbPath)
+    expect(database.prepare("SELECT path FROM file_content").all()).toEqual([])
+    expect(database.prepare("SELECT path FROM non_md_files").all()).toEqual([{ path: "page.html" }])
+  })
+
   it("writes one group of files before it reads the next", async () => {
     // A group holds at most 256 files
     const notes = Array.from({ length: 257 }, (_unused, noteIndex) => [`${noteIndex}.md`, "text"])
@@ -814,6 +904,19 @@ describe("the re-read pass", () => {
     expect(vi.mocked(stat)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(stat)).toHaveBeenNthCalledWith(1, join(vault.vaultPath, "log.txt"))
     expect(vi.mocked(stat)).toHaveBeenNthCalledWith(2, join(vault.vaultPath, "kept.md"))
+  })
+
+  it("rereads kept notes before kept non-markdown files", async () => {
+    const vault = await createVault({ "z-kept.md": "keptamber", "a-kept.txt": "keptopal" })
+    await startAndFinish(vault)
+    const { update } = await startServer(vault)
+    vi.mocked(stat).mockClear()
+
+    await update.rereadStoredFiles()
+
+    expect(vi.mocked(stat)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(stat)).toHaveBeenNthCalledWith(1, join(vault.vaultPath, "z-kept.md"))
+    expect(vi.mocked(stat)).toHaveBeenNthCalledWith(2, join(vault.vaultPath, "a-kept.txt"))
   })
 
   it.each([

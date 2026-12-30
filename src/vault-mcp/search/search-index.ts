@@ -1,6 +1,6 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
-import { readFile } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import { basename, posix } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Logger } from "../../logger.js"
@@ -3061,9 +3061,15 @@ export const createSearchIndex = (
         // Decoding throws on text longer than V8's string limit, so it shares the read's try, and
         // one such file is skipped rather than failing the start
         try {
+          // A queued read can reach a file long after listing. Check its current size before
+          // allocating whole-file text, while keeping the listing's conservative metadata.
+          const readsWholeFile = searchRowReader === "canvas" || searchRowReader === "htmlOrScript"
+          const fileBytes = readsWholeFile
+            ? Math.max(file.sizeBytes, (await stat(file.absolutePath)).size)
+            : file.sizeBytes
           const searchText = await readFileSearchText({
             absolutePath: file.absolutePath,
-            fileBytes: file.sizeBytes,
+            fileBytes,
             searchRowReader,
             maxTextFileBytes,
           })
@@ -3804,15 +3810,16 @@ export const createSearchIndex = (
   ): Promise<UpdateResult> => {
     const { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes } = params
 
+    // A failed listing throws here, before anything stored changes
+    const vaultFiles = await listVaultFiles(vaultPath, logger)
+
     // Embedding work that outlived its source can leave vectors whose chunk or
     // memory entry is gone. They would take nearest-neighbour slots from live
-    // vectors, so they are dropped before anything else.
+    // vectors, so they are dropped before indexing.
     const orphanNoteVectorsRemoved = deleteOrphanNoteVectorsStmt?.run().changes ?? 0
     const orphanFileVectorsRemoved = deleteOrphanFileVectorsStmt?.run().changes ?? 0
     const orphanMemoryVectorsRemoved = deleteOrphanMemoryVectorsStmt?.run().changes ?? 0
 
-    // A failed listing throws here, before anything stored changes
-    const vaultFiles = await listVaultFiles(vaultPath, logger)
     const vaultPaths = new Set(vaultFiles.map((file) => file.relativePath))
     const { keptFiles, filesToRead, addedPaths, removedPaths } = compareVaultWithIndex({
       vaultFiles,
