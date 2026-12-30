@@ -1,6 +1,6 @@
 {
   "name": "vault-cortex",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "private": true,
   "description": "Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1",
   "license": "MIT",
@@ -81,6 +81,7 @@
     "test:cli-pty": "vitest run --config vitest.cli-pty.config.ts",
     "build:remote-image": "docker build --target remote -t vault-cortex:remote-ci .",
     "test:remote-boot": "vitest run --config vitest.remote-boot.config.ts",
+    "test:upgrade": "vitest run --config vitest.upgrade.config.ts",
     "test:embedding": "vitest run --config vitest.embedding.config.ts",
     "prepare": "husky",
     "render:social-preview": "puppeteer browsers install chrome && tsx scripts/render-social-preview.ts",

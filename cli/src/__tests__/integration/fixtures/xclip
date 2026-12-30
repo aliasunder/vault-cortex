@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for xclip in the PTY tests. It saves the text it is given in
+# XCLIP_SHIM_FILE and also prints it, as some clipboard programs do, so a CLI
+# that lets the program's output through fails the test.
+set -eu
+exec tee "$XCLIP_SHIM_FILE"

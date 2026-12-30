@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  describeAdditionWithoutDocker,
+  describeAdditionNotReady,
   describeComposeFormRefusal,
   describeComposeMemberRemoval,
   describeMemberAlreadyListed,
@@ -16,7 +16,9 @@ describe("describeMemberAlreadyListed", () => {
         platform: "linux",
       }),
     ).toBe(
-      '"María García" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
+      '"María García" already has a member secret in /home/me/vault-cortex/.env. To see it:\n' +
+        "  npx vault-cortex@latest member get-secret 'María García' --dir '/home/me/vault-cortex'\n" +
+        "To give them a new one:\n" +
         "  npx vault-cortex@latest member remove 'María García' --dir '/home/me/vault-cortex'\n" +
         "  npx vault-cortex@latest member add 'María García' --dir '/home/me/vault-cortex'",
     )
@@ -30,7 +32,9 @@ describe("describeMemberAlreadyListed", () => {
         platform: "linux",
       }),
     ).toBe(
-      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
+      `"O'Brien" already has a member secret in /home/me/vault-cortex/.env. To see it:\n` +
+        "  npx vault-cortex@latest member get-secret <name> --dir '/home/me/vault-cortex'\n" +
+        "To give them a new one:\n" +
         "  npx vault-cortex@latest member remove <name> --dir '/home/me/vault-cortex'\n" +
         "  npx vault-cortex@latest member add <name> --dir '/home/me/vault-cortex'",
     )
@@ -44,7 +48,9 @@ describe("describeMemberAlreadyListed", () => {
         platform: "win32",
       }),
     ).toBe(
-      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n' +
+      '"María García" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To see it:\n' +
+        '  npx vault-cortex@latest member get-secret "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
+        "To give them a new one:\n" +
         '  npx vault-cortex@latest member remove "María García" --dir "C:\\Users\\me\\vault-cortex"\n' +
         '  npx vault-cortex@latest member add "María García" --dir "C:\\Users\\me\\vault-cortex"',
     )
@@ -55,7 +61,9 @@ describe("describeMemberAlreadyListed", () => {
         platform: "win32",
       }),
     ).toBe(
-      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To give them a new one, remove them, then add them again:\n` +
+      `"O'Brien" already has a member secret in C:\\Users\\me\\vault-cortex/.env. To see it:\n` +
+        `  npx vault-cortex@latest member get-secret "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
+        "To give them a new one:\n" +
         `  npx vault-cortex@latest member remove "O'Brien" --dir "C:\\Users\\me\\vault-cortex"\n` +
         `  npx vault-cortex@latest member add "O'Brien" --dir "C:\\Users\\me\\vault-cortex"`,
     )
@@ -108,7 +116,7 @@ describe("describeComposeFormRefusal", () => {
   })
 })
 
-describe("describeAdditionWithoutDocker", () => {
+describe("describeAdditionNotReady", () => {
   it.each([
     {
       label: "a runtime refusing this user",
@@ -122,17 +130,16 @@ describe("describeAdditionWithoutDocker", () => {
     },
   ])("names $label as what kept the CLI from checking the server", ({ daemonStatus, status }) => {
     expect(
-      describeAdditionWithoutDocker({
+      describeAdditionNotReady({
+        cause: { kind: "docker-unavailable", daemonStatus },
         shownName: "alex",
         targetDir: "/srv/vault-cortex",
-        mode: "remote",
-        daemonStatus,
       }),
     ).toBe(
-      `Added alex to /srv/vault-cortex/.env, but ${status}, so the CLI couldn't check the server. It takes effect when the server is next re-created from .env; a container Docker resumes keeps the old settings, without alex. Once Docker answers, apply it:\n` +
-        "  CLI install:     npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
-        "                   (or upgrade, when its server is older than 1.5.0)\n" +
-        "  Compose install: docker compose up -d in its folder, as its setup guide shows: https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#restart",
+      `alex is saved, but ${status}.\n` +
+        "Once Docker answers, restart the server (upgrade one older than 1.5.0; with Docker Compose, docker compose up -d):\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/vault-cortex'\n" +
+        "alex's secret works after that.",
     )
   })
 })

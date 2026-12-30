@@ -72,6 +72,30 @@ export const parseEnvValues = (envContent: string): EnvValues => {
 }
 
 /**
+ * Whether `docker run --env-file` refuses a line. Docker skips blank lines,
+ * comments and the spaces before a name. It refuses a name that is empty or
+ * holds a space or tab. The name is the text before the first "=", or the
+ * whole line without one.
+ */
+const dockerRefusesLine = (line: string): boolean => {
+  const lineText = line.trimStart()
+
+  if (!lineText || lineText.startsWith("#")) return false
+  const [name] = lineText.split("=")
+  return !name || /[ \t]/.test(name)
+}
+
+/**
+ * The number of the first line that `docker run --env-file` refuses. Docker's
+ * error quotes the text before the first "=", or the whole line when it has no
+ * "=" or no name. In "MEMBER_SECRETS: alex:<secret>" it quotes the secret.
+ */
+export const findLineDockerRefuses = (envContent: string): number | undefined => {
+  const lineIndex = envContent.split(/\r?\n/).findIndex(dockerRefusesLine)
+  return lineIndex === -1 ? undefined : lineIndex + 1
+}
+
+/**
  * Strips matching surrounding quotes from a value — `"foo"` → `foo`,
  * `'bar'` → `bar`, `unquoted` → `unquoted`. Only strips when the
  * opening and closing quote characters match.
@@ -163,6 +187,11 @@ export const readEnvInstanceName = (envValues: EnvValues): InstanceNameRead => {
   return { kind: "ok", instanceName }
 }
 
+/** Reads MCP_AUTH_TOKEN, trimmed inside its quotes too, as the server trims it; undefined when the line is missing or empty. */
+export const readEnvAuthToken = (envValues: EnvValues): string | undefined => {
+  return readEnvValue(envValues, "MCP_AUTH_TOKEN")?.trim() || undefined
+}
+
 /** Reads the host vault path; undefined when the line is missing or empty. */
 export const readEnvVaultPath = (envValues: EnvValues): string | undefined => {
   // parseEnvValues trims outside the quotes and this trims inside them, so a
@@ -213,18 +242,14 @@ export const readEnvObsidianToken = (envValues: EnvValues): string | undefined =
 const TRAILING_MCP_PATH = /\/mcp\/*$/i
 
 /**
- * Parses an http(s) URL with the WHATWG `URL` constructor, returning null for
+ * Parses an http(s) URL with the WHATWG `URL.parse`, returning null for
  * anything it can't be: bad syntax, a missing scheme, or a non-http(s)
  * protocol (`ws:`, `file:`, ...). More robust than a `startsWith` check, which
  * would pass malformed inputs like `https://` or `https://a b.com`.
  */
 const parseHttpUrl = (value: string): URL | null => {
-  try {
-    const url = new URL(value)
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null
-  } catch {
-    return null
-  }
+  const url = URL.parse(value)
+  return url?.protocol === "http:" || url?.protocol === "https:" ? url : null
 }
 
 /**

@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest"
 
 import { buildProgram } from "../program.js"
 import type { ConfigureFlags } from "../commands/configure.js"
+import type { GetAuthTokenFlags } from "../commands/get-auth-token.js"
 import type { GetSyncTokenFlags } from "../commands/get-sync-token.js"
 import type { InitFlags } from "../commands/init.js"
 import type { DownFlags, LogsFlags, RecreateFlags } from "../commands/lifecycle.js"
-import type { MemberFlags } from "../commands/member.js"
+import type { MemberFlags, MemberGetSecretFlags } from "../commands/member.js"
 import type { UpgradeFlags } from "../commands/upgrade.js"
 
 const buildCapturingProgram = () => {
@@ -18,6 +19,7 @@ const buildCapturingProgram = () => {
   const logsCalls: LogsFlags[] = []
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
+  const getAuthTokenCalls: GetAuthTokenFlags[] = []
   const listCallCount = { value: 0 }
   const memberCalls: string[] = []
   const program = buildProgram({
@@ -58,8 +60,16 @@ const buildCapturingProgram = () => {
       getSyncTokenCalls.push(flags)
       return 0
     },
+    runGetAuthToken: async (flags) => {
+      getAuthTokenCalls.push(flags)
+      return 0
+    },
     runMemberAdd: async (name: string, flags: MemberFlags) => {
       memberCalls.push(`add ${JSON.stringify({ name, flags })}`)
+      return 0
+    },
+    runMemberGetSecret: async (name: string, flags: MemberGetSecretFlags) => {
+      memberCalls.push(`get-secret ${JSON.stringify({ name, flags })}`)
       return 0
     },
     runMemberRemove: async (name: string, flags: MemberFlags) => {
@@ -91,10 +101,93 @@ const buildCapturingProgram = () => {
     logsCalls,
     downCalls,
     getSyncTokenCalls,
+    getAuthTokenCalls,
     listCallCount,
     memberCalls,
   }
 }
+
+const START_HELP = `Usage: npx vault-cortex@latest start [options]
+
+Start the server with the saved settings and verify health (same cycle as
+restart)
+
+Options:
+  --dir <path>  directory containing .env (default: ./vault-cortex)
+  -h, --help    display help for command
+`
+
+/** Runs the program with these arguments and returns what it prints to stdout before the help ends the run. */
+const captureHelp = async (cliArguments: ReadonlyArray<string>): Promise<string> => {
+  const { program } = buildCapturingProgram()
+  const printedTexts: string[] = []
+
+  for (const command of [program, ...program.commands]) {
+    command.configureOutput({
+      writeOut: (text) => printedTexts.push(text),
+      getOutHelpWidth: () => 80,
+    })
+  }
+  await expect(program.parseAsync(cliArguments, { from: "user" })).rejects.toMatchObject({
+    exitCode: 0,
+  })
+  return printedTexts.join("")
+}
+
+describe("buildProgram help", () => {
+  it("opens with a usage line and a first command that work when pasted into a terminal", async () => {
+    const help = await captureHelp(["--help"])
+
+    expect(help.split("\n").slice(0, 4)).toEqual([
+      "Usage: npx vault-cortex@latest [options] [command]",
+      "",
+      "Set up a Vault Cortex MCP server for your Obsidian vault.",
+      "Run `npx vault-cortex@latest init` to get started.",
+    ])
+  })
+
+  it("prints the same help for help as for --help", async () => {
+    const commandHelp = await captureHelp(["help"])
+    const flagHelp = await captureHelp(["--help"])
+
+    expect(commandHelp).toBe(flagHelp)
+  })
+
+  it.each([
+    { label: "help start", cliArguments: ["help", "start"] },
+    { label: "start --help", cliArguments: ["start", "--help"] },
+  ])("prints the flags of start for $label", async ({ cliArguments }) => {
+    const help = await captureHelp(cliArguments)
+
+    expect(help).toBe(START_HELP)
+  })
+})
+
+describe("buildProgram unknown command", () => {
+  it.each([
+    {
+      label: "a mistyped command, with the nearest one",
+      cliArguments: ["strat"],
+      message: "error: unknown command 'strat'\n(Did you mean start?)",
+    },
+    {
+      label: "a mistyped member command, with the nearest one",
+      cliArguments: ["member", "ad"],
+      message: "error: unknown command 'ad'\n(Did you mean add?)",
+    },
+    {
+      label: "a word near no command, with no suggestion",
+      cliArguments: ["frobnicate"],
+      message: "error: unknown command 'frobnicate'",
+    },
+  ])("refuses $label", async ({ cliArguments, message }) => {
+    const { program } = buildCapturingProgram()
+
+    await expect(program.parseAsync(cliArguments, { from: "user" })).rejects.toThrow(
+      new CommanderError(1, "commander.unknownCommand", message),
+    )
+  })
+})
 
 describe("buildProgram member", () => {
   it("runs member add with the name and --dir", async () => {
@@ -104,6 +197,18 @@ describe("buildProgram member", () => {
 
     expect(memberCalls).toEqual([
       `add ${JSON.stringify({ name: "Sam Lee", flags: { dir: "/opt/work" } })}`,
+    ])
+  })
+
+  it("runs member get-secret with the name and its flags", async () => {
+    const { program, memberCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["member", "get-secret", "alex", "--dir", "/opt/work", "--copy"], {
+      from: "user",
+    })
+
+    expect(memberCalls).toEqual([
+      `get-secret ${JSON.stringify({ name: "alex", flags: { dir: "/opt/work", copy: true } })}`,
     ])
   })
 
@@ -169,6 +274,16 @@ describe("buildProgram list", () => {
   })
 })
 
+describe("buildProgram get-auth-token", () => {
+  it("passes --dir and --copy through to runGetAuthToken", async () => {
+    const { program, getAuthTokenCalls } = buildCapturingProgram()
+
+    await program.parseAsync(["get-auth-token", "--dir", "/opt/work", "--copy"], { from: "user" })
+
+    expect(getAuthTokenCalls).toEqual([{ dir: "/opt/work", copy: true }])
+  })
+})
+
 describe("buildProgram --dir help", () => {
   it("describes --dir on every command that takes it", () => {
     const { program } = buildCapturingProgram()
@@ -196,9 +311,11 @@ describe("buildProgram --dir help", () => {
       logs: installDirDescription,
       down: installDirDescription,
       "member add": installDirDescription,
+      "member get-secret": installDirDescription,
       "member remove": installDirDescription,
       "member list": installDirDescription,
       "get-sync-token": "directory containing .env to update with the token",
+      "get-auth-token": installDirDescription,
     })
   })
 })

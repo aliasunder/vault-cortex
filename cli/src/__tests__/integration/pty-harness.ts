@@ -17,6 +17,8 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { onTestFinished } from "vitest"
 
+import { AGENT_VARIABLES } from "../helpers/agent-variables.js"
+
 const require = createRequire(import.meta.url)
 
 const pty: typeof import("node-pty") = require("node-pty")
@@ -110,8 +112,11 @@ const drivePty = (options: PtyOptions): Promise<PtyResult> => {
     let settled = false
     let exited = false
 
+    // The CLI hides secrets from an AI agent, and an agent that runs these tests
+    // has its own variables set. A test that plays an agent sets one in extraEnv.
     const envEntries = Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !AGENT_VARIABLES.includes(entry[0]),
     )
     const childEnv: Record<string, string> = {
       ...Object.fromEntries(envEntries),
@@ -201,12 +206,18 @@ const createPtyWorkDir = (): { vaultDir: string; configDir: string } => {
  * Simulate an already-initialized deployment for lifecycle commands. The
  * vault folder must exist, because start refuses a VAULT_PATH that names none.
  */
-const seedEnv = (params: { configDir: string; vaultDir: string; port?: number }): void => {
-  const { configDir, vaultDir, port = 8000 } = params
+const seedEnv = (params: {
+  configDir: string
+  vaultDir: string
+  port?: number
+  /** A member's secret needs one of 32 characters or more. */
+  authToken?: string
+}): void => {
+  const { configDir, vaultDir, port = 8000, authToken = "test-token" } = params
   mkdirSync(configDir, { recursive: true })
   writeFileSync(
     join(configDir, ".env"),
-    `MCP_AUTH_TOKEN=test-token\nVAULT_PATH=${vaultDir}\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
+    `MCP_AUTH_TOKEN=${authToken}\nVAULT_PATH=${vaultDir}\nPORT=${port}\nPUBLIC_URL=http://localhost:${port}\n`,
   )
 }
 

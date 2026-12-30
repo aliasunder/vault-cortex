@@ -92,6 +92,7 @@ const STYLE = `
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:#e4e4e7}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
   .token-input input,.number-field input{flex:1;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:1rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  input::placeholder{color:#a1a1aa;opacity:1;font-family:system-ui,-apple-system,sans-serif}
   .token-input input:focus,.number-field input:focus{outline:none;border-color:#6366f1}
   .number-field input{width:100%;margin-top:.25rem}
   .reveal{flex:0 0 auto;padding:0 .75rem;background:#27272a;border:1px solid #2e2e38;border-radius:6px;color:#a1a1aa;font-size:.8rem;cursor:pointer}

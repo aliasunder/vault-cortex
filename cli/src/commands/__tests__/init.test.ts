@@ -20,6 +20,7 @@ import {
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 import {
+  allOutput,
   COMPOSE_MANAGEMENT_LEAD,
   cliContainer,
   createRecordingDocker,
@@ -37,6 +38,7 @@ import {
   notRunningGuidance,
   OTHER_FOLDER_HINT_TEXT,
   runOnFakeTimers,
+  type ScriptedAnswer,
 } from "../../__tests__/command-stubs.js"
 
 // The port check listens on the host; these tests treat every port as free.
@@ -50,6 +52,14 @@ const makeTempDir = (prefix: string): string => {
     rmSync(tempDir, { recursive: true, force: true })
   })
   return tempDir
+}
+
+const readSavedToken = (targetDir: string): string => {
+  const envContent = readFileSync(join(targetDir, ".env"), "utf8")
+  const token = /^MCP_AUTH_TOKEN=([0-9a-f]{64})$/m.exec(envContent)?.[1]
+
+  if (!token) throw new Error("no generated MCP_AUTH_TOKEN in .env")
+  return token
 }
 
 const makeVault = (): string => {
@@ -103,6 +113,103 @@ const createObsidianAccountFetch = (
   return { fetchFn, fetchedUrls, listingTokens }
 }
 
+/** What the connect message says of the auth token: the text it shows, or why it shows none. */
+type ExpectedAuthToken = { kind: "shown"; text: string } | { kind: "hidden"; reasonText: string }
+
+/** The part of step 2 about the token, and the paragraph about it below the steps. */
+const authTokenText = (
+  targetDir: string,
+  authToken: ExpectedAuthToken,
+): { step: string; note: string } => {
+  const showCommand = `  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`
+
+  if (authToken.kind === "shown") {
+    return {
+      step: `Paste your auth token there:\n       ${authToken.text}`,
+      note: `Every app uses this token, like a password. To see it again, with the address:\n${showCommand}`,
+    }
+  }
+  return {
+    step: "It asks for the auth token.",
+    note:
+      `The auth token is saved in ${targetDir}/.env. It isn't shown here, ${authToken.reasonText}\n` +
+      "A person can see it with this command, in a terminal window on the computer where the server runs:\n" +
+      `${showCommand}\n` +
+      "To copy it without showing it, add --copy.",
+  }
+}
+
+/** The start lines for a server that init did not start. */
+const startServerLines = (targetDir: string): string => {
+  return `Start the server:\n  npx vault-cortex@latest start --dir '${targetDir}'`
+}
+
+/** The ending of a local init, for a server at http://localhost:8000. */
+const localConnectMessage = (params: {
+  targetDir: string
+  startLines: string
+  authToken: ExpectedAuthToken
+}): string => {
+  const { targetDir, startLines, authToken } = params
+  const { step, note } = authTokenText(targetDir, authToken)
+  return (
+    `${startLines}\n\n` +
+    "For Claude Desktop, claude.ai or a phone, follow the guide:\n" +
+    "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#connect-your-mcp-client\n\n" +
+    "For any other app:\n" +
+    "  1. Add this address in the app's MCP settings:\n" +
+    "       http://localhost:8000/mcp\n" +
+    `  2. Sign in from the app, with a button such as "Connect" or "Log in".\n` +
+    `     A page opens in your browser. ${step}\n\n` +
+    "With Claude Code, do step 1 with:\n" +
+    "  claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp\n" +
+    "Then open the page with:\n" +
+    "  claude mcp login vault-cortex\n\n" +
+    `${note}\n\n` +
+    `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`
+  )
+}
+
+/** The Obsidian Sync sign-in steps, for a PUBLIC_URL over https. */
+const syncSignInSteps = (params: { targetDir: string; publicUrl: string }): string => {
+  const { targetDir, publicUrl } = params
+  return (
+    "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+    "syncing. Open the page:\n" +
+    `  ${publicUrl}\n` +
+    "It asks for the auth token (see below) and your Obsidian password,\n" +
+    "and the server restarts itself when you finish.\n" +
+    "Or sign in from this terminal:\n" +
+    `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`
+  )
+}
+
+/** The ending of a remote init whose .env has no Sync token, for a PUBLIC_URL over https. */
+const remoteConnectMessage = (params: {
+  targetDir: string
+  publicUrl?: string
+  startLines: string
+  authToken: ExpectedAuthToken
+}): string => {
+  const { targetDir, publicUrl = "https://vault.example.com", startLines, authToken } = params
+  const { step, note } = authTokenText(targetDir, authToken)
+  return (
+    `${startLines}\n${syncSignInSteps({ targetDir, publicUrl })}\n\n` +
+    "Connect an app:\n" +
+    "  1. Add this address in the app's connector or MCP settings:\n" +
+    `       ${publicUrl}/mcp\n` +
+    `  2. Sign in from the app, with a button such as "Connect" or "Log in".\n` +
+    `     A page opens in your browser. ${step}\n\n` +
+    "With Claude Code, on your own computer, do step 1 with:\n" +
+    `  claude mcp add --scope user --transport http vault-cortex ${publicUrl}/mcp\n` +
+    "Then open the page with:\n" +
+    "  claude mcp login vault-cortex\n\n" +
+    `To check that other devices can reach the server, open this page on one of them. It says "ok":true:\n  ${publicUrl}/healthz\n\n` +
+    `${note}\n\n` +
+    `To change settings:\n  npx vault-cortex@latest configure --dir '${targetDir}'`
+  )
+}
+
 describe("runInit flag validation", () => {
   const invalidFlagScenarios = [
     {
@@ -130,6 +237,7 @@ describe("runInit flag validation", () => {
       prompts: scripted.prompts,
       docker: dockerDown,
       fetchFn: fetchNever,
+      hiddenSecretReason: undefined,
     })
 
     expect(exitCode).toBe(1)
@@ -149,6 +257,7 @@ describe("runInit --yes (non-interactive local)", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -158,9 +267,6 @@ describe("runInit --yes (non-interactive local)", () => {
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=[0-9a-f]{64}$/m)
     expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
-    expect(scripted.prints[0]).toContain(
-      "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, upload links, read-only mode, semantic\nsearch, port, timezone):",
-    )
   })
 
   it("exits 1 when --vault-path does not exist", async () => {
@@ -176,6 +282,7 @@ describe("runInit --yes (non-interactive local)", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -198,6 +305,7 @@ describe("runInit --yes (non-interactive local)", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -217,7 +325,12 @@ describe("runInit .env write report", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -236,7 +349,12 @@ describe("runInit .env write report", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -261,7 +379,12 @@ describe("runInit .env write report", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -293,7 +416,13 @@ describe("runInit pasted vault paths", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "linux" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "linux",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -322,7 +451,13 @@ describe("runInit pasted vault paths", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -340,7 +475,13 @@ describe("runInit pasted vault paths", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: `"${vaultDir}"`, dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "win32",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -362,7 +503,13 @@ describe("runInit pasted vault paths", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "win32",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -378,7 +525,13 @@ describe("runInit pasted vault paths", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: draggedPath, dir: makeTargetDir() },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "win32",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -396,7 +549,13 @@ describe("runInit WINDOWS_MODE", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: makeVault(), dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "win32",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -414,7 +573,13 @@ describe("runInit WINDOWS_MODE", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: makeVault(), dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "linux" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "linux",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -442,7 +607,13 @@ describe("runInit WINDOWS_MODE", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        platform: "win32",
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -455,55 +626,153 @@ describe("runInit WINDOWS_MODE", () => {
   })
 })
 
-describe("local connect message client routing", () => {
-  it("routes Claude Code to claude mcp add and Claude Desktop to the mcp-remote bridge", async () => {
-    const vaultDir = makeVault()
+describe("what init shows of the auth token", () => {
+  const LOCAL_ANSWERS: ReadonlyArray<ScriptedAnswer> = [[]] // no optional settings
+  const REMOTE_ANSWERS: ReadonlyArray<ScriptedAnswer> = [
+    "https://vault.example.com",
+    false, // don't generate the Sync token now
+    "MyVault",
+    false, // no encryption
+    [], // no optional settings
+  ]
+
+  it("shows a person the token of a local install where the page asks for it, alone on its line", async () => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([])
+    const scripted = createScriptedPrompts([...LOCAL_ANSWERS])
 
     const exitCode = await runInit(
-      { yes: true, vaultPath: vaultDir, dir: targetDir },
+      { mode: "local", vaultPath: makeVault(), dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    const connectMessage = scripted.prints[0]
-    expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
-    )
-    expect(connectMessage).toContain('"mcp-remote", "http://localhost:8000/mcp"')
-    expect(connectMessage).toContain("only accepts https URLs")
-    // Claude Desktop must not be grouped with the add-as-remote-server flow —
-    // its connector dialog rejects http URLs.
-    expect(connectMessage).not.toContain("OAuth clients (Claude Desktop")
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
-  it("prints the generated auth token alone on its own line for clean copying", async () => {
-    const vaultDir = makeVault()
+  it("shows a person the token of a remote install, alone on its line", async () => {
     const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([])
+    const scripted = createScriptedPrompts([...REMOTE_ANSWERS])
 
     const exitCode = await runInit(
-      { yes: true, vaultPath: vaultDir, dir: targetDir },
+      { mode: "remote", dir: targetDir },
       {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    const token = /MCP_AUTH_TOKEN=(.+)/.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    const connectMessage = scripted.prints[0]
-    // The token must be on a line by itself (so a line-select grabs only it),
-    // not inline after the "Auth token:" label.
-    expect(connectMessage.split("\n")).toContain(`  ${token}`)
-    expect(connectMessage).not.toContain(`Auth token: ${token}`)
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
+  })
+
+  const agentReason = { kind: "agent", variable: "CLAUDECODE" } as const
+  const agentText =
+    "because an AI agent ran this command (CLAUDECODE is set). Opening that file would put it in the agent's chat."
+
+  it.each([
+    {
+      label: "--yes at a person's terminal",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: undefined,
+      reasonText: "because init ran with --yes.",
+    },
+    {
+      // Naming --yes would tell the agent to run init again without it.
+      label: "--yes from an agent, which the text names before --yes",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: agentReason,
+      reasonText: agentText,
+    },
+    {
+      label: "--yes in a script",
+      flags: { yes: true },
+      answers: [],
+      hiddenSecretReason: { kind: "not-a-terminal" } as const,
+      reasonText: "because the output doesn't go to a terminal window.",
+    },
+    {
+      label: "a local setup that an agent answers",
+      flags: { mode: "local" },
+      answers: LOCAL_ANSWERS,
+      hiddenSecretReason: agentReason,
+      reasonText: agentText,
+    },
+    {
+      label: "output that goes to a file",
+      flags: { mode: "local" },
+      answers: LOCAL_ANSWERS,
+      hiddenSecretReason: { kind: "not-a-terminal" } as const,
+      reasonText: "because the output doesn't go to a terminal window.",
+    },
+  ])("prints no token after $label", async (hiddenCase) => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([...hiddenCase.answers])
+
+    const exitCode = await runInit(
+      { ...hiddenCase.flags, vaultPath: makeVault(), dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: hiddenCase.hiddenSecretReason,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "hidden", reasonText: hiddenCase.reasonText },
+      }),
+    ])
+  })
+
+  it("prints no token after a remote setup that an agent answers", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([...REMOTE_ANSWERS])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: agentReason,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(allOutput(scripted)).not.toContain(readSavedToken(targetDir))
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "hidden", reasonText: agentText },
+      }),
+    ])
   })
 })
 
@@ -524,6 +793,7 @@ describe("target directory tilde expansion", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -534,10 +804,10 @@ describe("target directory tilde expansion", () => {
   })
 })
 
-describe("remote connect message https routing", () => {
-  const runRemoteInit = async (publicUrl: string) => {
+describe("the PUBLIC_URL that a remote init asks for", () => {
+  it("suggests an https address when it asks for PUBLIC_URL", async () => {
     const scripted = createScriptedPrompts([
-      publicUrl,
+      "https://vault.example.com",
       false, // don't generate the token now (declined auto-capture)
       "MyVault",
       false, // no encryption
@@ -550,30 +820,8 @@ describe("remote connect message https routing", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
-    )
-
-    expect(exitCode).toBe(0)
-    const connectMessage = scripted.prints.find((message) =>
-      message.includes("Connect your MCP client"),
-    )
-
-    if (!connectMessage) throw new Error("connect message was not printed")
-    return connectMessage
-  }
-
-  it("suggests an https address when it asks for PUBLIC_URL", async () => {
-    const scripted = createScriptedPrompts([
-      "https://vault.example.com",
-      false, // don't generate the token now (declined auto-capture)
-      "MyVault",
-      false, // no encryption
-      [], // no optional settings
-    ])
-
-    const exitCode = await runInit(
-      { mode: "remote", dir: makeTargetDir() },
-      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
     )
 
     expect(exitCode).toBe(0)
@@ -583,36 +831,6 @@ describe("remote connect message https routing", () => {
       defaultValue: undefined,
       placeholder: "https://vault.example.com",
     })
-  })
-
-  it("warns and offers claude mcp add when PUBLIC_URL is http", async () => {
-    const connectMessage = await runRemoteInit("http://localhost:8000")
-
-    expect(connectMessage).toContain("only accept https URLs")
-    expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
-    )
-  })
-
-  it("omits the http warning when PUBLIC_URL is https", async () => {
-    const connectMessage = await runRemoteInit("https://vault.example.com")
-
-    // The Claude Code walkthrough is shared by every variant, so the command
-    // is present; what https omits is the http-only "set up HTTPS" caveat.
-    expect(connectMessage).toContain("claude mcp add")
-    expect(connectMessage).not.toContain("only accept https URLs")
-    expect(connectMessage).not.toContain("set up HTTPS")
-    expect(connectMessage).toContain("Reachable over https")
-  })
-
-  it("routes an uppercase HTTPS:// scheme to the https guidance", async () => {
-    // PUBLIC_URL is stored as typed, so the https detection must be
-    // case-insensitive — HTTPS:// is valid and must not fall to http guidance.
-    const connectMessage = await runRemoteInit("HTTPS://vault.example.com")
-
-    expect(connectMessage).toContain("Reachable over https")
-    expect(connectMessage).not.toContain("only accept https URLs")
-    expect(connectMessage).not.toContain("set up HTTPS")
   })
 
   it("rejects a trailing /mcp on PUBLIC_URL and re-prompts for the base origin", async () => {
@@ -632,6 +850,7 @@ describe("remote connect message https routing", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -665,6 +884,7 @@ describe("remote connect message https routing", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -675,35 +895,6 @@ describe("remote connect message https routing", () => {
     )
     expect(scripted.prints[0]).toContain("https://vault.example.com/mcp")
     expect(scripted.prints[0]).not.toContain("https://vault.example.com//mcp")
-  })
-
-  it("prints the generated auth token alone on its own line for clean copying", async () => {
-    const targetDir = makeTargetDir()
-    const scripted = createScriptedPrompts([
-      "https://vault.example.com",
-      false, // don't generate the token now (declined auto-capture)
-      "MyVault",
-      false, // no encryption
-      [], // no optional settings
-    ])
-
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerDown,
-        fetchFn: fetchNever,
-      },
-    )
-
-    expect(exitCode).toBe(0)
-    const token = /MCP_AUTH_TOKEN=(.+)/.exec(readFileSync(join(targetDir, ".env"), "utf8"))?.[1]
-    expect(token).toMatch(/^[0-9a-f]{64}$/)
-    const connectMessage = scripted.prints[0]
-    // The token must be on a line by itself (so a line-select grabs only it),
-    // not trailing the "Auth token:" label or buried in the OAuth paragraph.
-    expect(connectMessage.split("\n")).toContain(`  ${token}`)
-    expect(connectMessage).not.toContain(`Auth token: ${token}`)
   })
 })
 
@@ -723,6 +914,7 @@ describe("runInit interactive local flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -764,6 +956,7 @@ describe("runInit interactive local flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -787,6 +980,7 @@ describe("runInit interactive local flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -814,6 +1008,7 @@ describe("runInit interactive local flow", () => {
         prompts: scripted.prompts,
         docker: dockerNotInstalled,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -843,6 +1038,7 @@ describe("runInit interactive local flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -875,6 +1071,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -919,6 +1116,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerNotInstalled,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -952,6 +1150,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1000,6 +1199,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1009,20 +1209,13 @@ describe("runInit remote flow", () => {
       "http://127.0.0.1:8000/healthz",
       "https://vault.example.com/healthz",
     ])
-    const connectMessage = scripted.prints.find((message) => {
-      return message.includes("Connect your MCP client")
-    })
-
-    expect(connectMessage).toContain(
-      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password,\n" +
-        "and the server restarts itself when you finish.\n" +
-        "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
-    )
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        startLines: "The server is running and waiting at its Obsidian Sync sign-in page.",
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   it("keeps a successful start at exit 0 when the public URL does not answer", async () => {
@@ -1051,6 +1244,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1104,6 +1298,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1130,6 +1325,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1165,6 +1361,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1217,6 +1414,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: createObsidianAccountFetch("captured-token").fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1249,7 +1447,12 @@ describe("runInit remote flow", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1273,6 +1476,7 @@ describe("runInit remote flow", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1305,6 +1509,7 @@ describe("runInit re-init guard", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1344,6 +1549,7 @@ describe("runInit re-init guard", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1378,6 +1584,7 @@ describe("runInit re-init guard", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1403,7 +1610,12 @@ describe("runInit re-init guard", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1426,6 +1638,7 @@ describe("runInit re-init guard", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1454,7 +1667,12 @@ describe("runInit re-init guard", () => {
 
     const exitCode = await runInit(
       { ...flags(makeVault()), dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1479,7 +1697,12 @@ describe("runInit re-init guard", () => {
 
       const exitCode = await runInit(
         { ...flags(makeVault()), dir: targetDir },
-        { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReadyEmptyHost,
+          fetchFn: fetchNever,
+          hiddenSecretReason: undefined,
+        },
       )
 
       expect(exitCode).toBe(1)
@@ -1516,7 +1739,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1526,7 +1754,7 @@ describe("runInit with a kept existing .env", () => {
     expect(recording.runParams).toEqual([])
   })
 
-  it("points the connect message at the existing token instead of the unwritten one", async () => {
+  it("shows the kept .env's token, not the one this run generated", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
@@ -1542,15 +1770,55 @@ describe("runInit with a kept existing .env", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.prints).toHaveLength(1)
-    expect(scripted.prints[0]).toContain(`use the existing MCP_AUTH_TOKEN in ${targetDir}/.env`)
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: "existing" },
+      }),
+    ])
     // The freshly generated (never saved) token must not appear anywhere.
-    expect(scripted.prints[0]).not.toMatch(/[0-9a-f]{64}/)
-    expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
+    expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
+    expect(scripted.logs).toEqual([
+      `Found an existing deployment in ${targetDir}.`,
+      `${targetDir}/.env — kept existing file (new content NOT written)`,
+    ])
+  })
+
+  it("names the file when the kept .env has no token to show", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const scripted = createScriptedPrompts(keepEnvAnswers(vaultDir, targetDir))
+
+    const exitCode = await runInit(
+      {},
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: startServerLines(targetDir),
+        authToken: { kind: "shown", text: `MCP_AUTH_TOKEN in ${targetDir}/.env` },
+      }),
+    ])
+    expect(allOutput(scripted)).not.toMatch(/[0-9a-f]{64}/)
   })
 
   it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
@@ -1569,7 +1837,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1602,6 +1875,7 @@ describe("runInit with a kept existing .env", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1620,7 +1894,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1652,7 +1931,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchHealthy },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1680,7 +1964,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchHealthy },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1713,7 +2002,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchRecorder },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchRecorder,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1739,7 +2033,12 @@ describe("runInit with a kept existing .env", () => {
 
     const exitCode = await runInit(
       {},
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchHealthy },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchHealthy,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -1768,6 +2067,7 @@ describe("runInit --vault-path flag in interactive mode", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1796,6 +2096,7 @@ describe("runInit --vault-path flag in interactive mode", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1828,6 +2129,7 @@ describe("runInit remote encryption password", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1877,6 +2179,7 @@ describe("runInit remote with a kept existing .env", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1916,7 +2219,12 @@ describe("runInit remote with a kept existing .env", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -1952,6 +2260,7 @@ describe("runInit remote with a kept existing .env", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: createObsidianAccountFetch("unused-sign-in-token").fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -1994,6 +2303,7 @@ describe("runInit remote with a kept existing .env", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn,
+        hiddenSecretReason: undefined,
       },
     )
     return { exitCode, scripted }
@@ -2017,19 +2327,15 @@ describe("runInit remote with a kept existing .env", () => {
     const { exitCode, scripted } = await runInitCapturingTokenThenKeepingEnv(targetDir)
 
     expect(exitCode).toBe(0)
-    expect(readFileSync(join(targetDir, ".env"), "utf8").split("\n")).toContain(
-      "OBSIDIAN_AUTH_TOKEN=",
-    )
-    expect(scripted.prints[0]).toContain(
-      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://persisted.example.com\n" +
-        "It asks for the auth token below and your Obsidian password,\n" +
-        "and the server restarts itself when you finish.\n" +
-        "Or sign in from this terminal:\n" +
-        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
-    )
+    expect(readActiveLines(targetDir, "OBSIDIAN_AUTH_TOKEN")).toEqual(["OBSIDIAN_AUTH_TOKEN="])
+    expect(scripted.prints).toEqual([
+      remoteConnectMessage({
+        targetDir,
+        publicUrl: "https://persisted.example.com",
+        startLines: "The server is running and waiting at its Obsidian Sync sign-in page.",
+        authToken: { kind: "shown", text: "existing" },
+      }),
+    ])
   })
 })
 
@@ -2057,6 +2363,7 @@ describe("runInit sync-token auto-capture fallback", () => {
         prompts: scripted.prompts,
         docker: dockerReadyEmptyHost,
         fetchFn: fetchSigninError,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2092,6 +2399,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2127,6 +2435,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2153,6 +2462,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2181,6 +2491,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2213,6 +2524,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2253,6 +2565,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2279,7 +2592,12 @@ describe("runInit guided optional settings", () => {
 
     const exitCode = await runInit(
       { mode: "remote", dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -2311,6 +2629,7 @@ describe("runInit guided optional settings", () => {
         prompts: scripted.prompts,
         docker: dockerDown,
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2352,6 +2671,7 @@ describe("runInit health-timeout returns starting status", () => {
           prompts: scripted.prompts,
           docker: dockerReadyEmptyHost,
           fetchFn: fetchNever,
+          hiddenSecretReason: undefined,
         },
       )
     })
@@ -2387,6 +2707,7 @@ describe("runInit health-timeout returns starting status", () => {
           prompts: scripted.prompts,
           docker: dockerReadyEmptyHost,
           fetchFn,
+          hiddenSecretReason: undefined,
         },
       )
     })
@@ -2489,6 +2810,7 @@ describe("runInit when the instance name is already in use", () => {
           publishedPorts: [[8000, "vault-cortex"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2541,6 +2863,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2576,6 +2899,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2620,6 +2944,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2663,6 +2988,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2690,6 +3016,7 @@ describe("runInit when the instance name is already in use", () => {
           publishedPorts: [[8000, "other-app"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2728,6 +3055,7 @@ describe("runInit when the instance name is already in use", () => {
           ],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2762,6 +3090,7 @@ describe("runInit when the instance name is already in use", () => {
           publishedPorts: [[9000, "other-app"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2788,6 +3117,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[9000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2820,6 +3150,7 @@ describe("runInit when the instance name is already in use", () => {
           publishedPorts: [[8001, "vault-cortex"]],
         }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2846,6 +3177,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2874,6 +3206,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2895,6 +3228,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -2919,7 +3253,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+      {
+        prompts: scripted.prompts,
+        docker: recording.docker,
+        fetchFn: fetchOk,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -2941,7 +3280,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -2971,7 +3315,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -3006,7 +3355,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir, yes: true, instanceName: "work" },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -3041,7 +3395,12 @@ describe("runInit when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: vaultDir, dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)
@@ -3072,6 +3431,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex_vault_data"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3107,6 +3467,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "out-taken"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3138,6 +3499,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3160,6 +3522,7 @@ describe("runInit when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: { ...dockerWithExisting(["vault-cortex"]), daemonStatus: () => "not-running" },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3180,6 +3543,7 @@ describe("runInit when another container publishes the new install's port", () =
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[9000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3201,6 +3565,7 @@ describe("runInit when another container publishes the new install's port", () =
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[8000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3222,6 +3587,7 @@ describe("runInit when another container publishes the new install's port", () =
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: everyPortFromDefaultTaken() }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3243,6 +3609,7 @@ describe("runInit when another container publishes the new install's port", () =
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: everyPortFromDefaultTaken() }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3268,6 +3635,7 @@ describe("runInit when another container publishes the new install's port", () =
         prompts: scripted.prompts,
         docker: dockerWithPorts({ existingNames: [], publishedPorts: [[8000, "other-app"]] }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3298,6 +3666,7 @@ describe("runInit --yes when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3322,6 +3691,7 @@ describe("runInit --yes when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3351,6 +3721,7 @@ describe("runInit --yes when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting([instanceName]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3382,6 +3753,7 @@ describe("runInit --yes when the instance name is already in use", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3431,7 +3803,12 @@ describe("runInit --yes when the instance name is already in use", () => {
 
     const exitCode = await runInit(
       { yes: true, vaultPath: makeVault(), dir: makeTargetDir(), ...flags },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(1)
@@ -3465,6 +3842,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3499,6 +3877,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3526,6 +3905,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3559,6 +3939,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3596,6 +3977,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3631,6 +4013,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3661,6 +4044,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3688,6 +4072,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3711,6 +4096,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3739,6 +4125,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3762,6 +4149,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3788,6 +4176,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3815,6 +4204,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3844,6 +4234,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3875,6 +4266,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting([]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3899,6 +4291,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3930,6 +4323,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -3964,6 +4358,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex", "work"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4001,6 +4396,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: dockerWithExisting(["vault-cortex"]),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4025,6 +4421,7 @@ describe("runInit re-run keeps the instance identity", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4078,6 +4475,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4098,6 +4496,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: dockerHoldingDefaultName(undefined),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4114,6 +4513,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: dockerHoldingDefaultName({ managedBy: "compose", path: "/srv/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4151,6 +4551,7 @@ describe("runInit names the installs already on the machine", () => {
           },
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4181,6 +4582,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: dockerHoldingDefaultName({ managedBy: "cli", path: "/home/jane/vault-cortex" }),
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4206,6 +4608,7 @@ describe("runInit names the installs already on the machine", () => {
           listContainers: listingOneInstall({ managedBy: "compose", path: "/srv/vault-cortex" }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4226,7 +4629,12 @@ describe("runInit names the installs already on the machine", () => {
 
     await runInit(
       { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(scripted.logs).toEqual([
@@ -4254,6 +4662,7 @@ describe("runInit names the installs already on the machine", () => {
           listContainers,
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4278,6 +4687,7 @@ describe("runInit names the installs already on the machine", () => {
         prompts: scripted.prompts,
         docker: { ...dockerDown, listContainers },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4315,6 +4725,7 @@ describe("runInit when Docker can't say whether the name is taken", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, dockerRun, stopAndRemoveContainer, ...unread },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4346,6 +4757,7 @@ describe("runInit when Docker can't say whether the name is taken", () => {
         prompts: scripted.prompts,
         docker: { ...recording.docker, lookUpInstallContainer },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4372,6 +4784,7 @@ describe("runInit when Docker can't say whether the name is taken", () => {
         prompts: scripted.prompts,
         docker: { ...dockerReadyEmptyHost, lookUpInstallContainer },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4418,6 +4831,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
         prompts: scripted.prompts,
         docker: { ...recording.docker, publishedHostPorts: () => undefined },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4451,6 +4865,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
           }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4487,6 +4902,7 @@ describe("runInit's start offer on an install the CLI does not run", () => {
           }),
         },
         fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
       },
     )
 
@@ -4499,9 +4915,13 @@ describe("runInit's start offer on an install the CLI does not run", () => {
         `To start or restart it as it is, use docker start or docker restart. To change a setting or a member, edit ${targetDir}/.env yourself; to apply that or a new image, remove the container and create it again with the command you first used.\n` +
         "Setup guide: https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md",
     ])
-    expect(scripted.prints[0]).toContain(
-      "\nThe server was not started — the lines above say how to go on.\n",
-    )
+    expect(scripted.prints).toEqual([
+      localConnectMessage({
+        targetDir,
+        startLines: "The server was not started — the lines above say how to go on.",
+        authToken: { kind: "shown", text: readSavedToken(targetDir) },
+      }),
+    ])
   })
 
   it("warns beside a Compose file, and its question defaults to no", async () => {
@@ -4512,7 +4932,12 @@ describe("runInit's start offer on an install the CLI does not run", () => {
 
     const exitCode = await runInit(
       { mode: "local", vaultPath: makeVault(), dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+      {
+        prompts: scripted.prompts,
+        docker: dockerReadyEmptyHost,
+        fetchFn: fetchNever,
+        hiddenSecretReason: undefined,
+      },
     )
 
     expect(exitCode).toBe(0)

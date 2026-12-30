@@ -123,7 +123,7 @@ CLI, or from a manual login), paste it into `OBSIDIAN_AUTH_TOKEN` on the
 deploy form — the container skips the setup page and starts syncing
 immediately.
 
-To generate a token from the command line:
+To generate a token from the command line on your own computer:
 
 ```bash
 npx vault-cortex@latest get-sync-token
@@ -230,11 +230,15 @@ The same three steps in every app:
 
 **Other clients:**
 
-- **Claude Code** — one command instead of a settings screen; the same
-  consent page opens:
+- **Claude Code** — two commands instead of a settings screen; the second
+  opens the same consent page:
 
   ```bash
   claude mcp add --scope user --transport http vault-cortex https://<host>/mcp
+  ```
+
+  ```bash
+  claude mcp login vault-cortex
   ```
 
 - **Scripts and MCP Inspector** — send `MCP_AUTH_TOKEN` as an
@@ -339,8 +343,8 @@ Volume size is changed from the volume's settings on the project canvas
 
 To see which apps are signed in to your server, open
 `https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last checked
-in (an app in use does so about every 6 hours).
+The page shows who approved each app, when it signed in and when it last renewed
+its sign-in (an app in use does so about every 6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
