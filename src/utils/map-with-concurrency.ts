@@ -9,8 +9,8 @@
  *  per-item latency varies widely and throughput matters.
  *
  *  Rejection propagates: if any mapper call rejects, the returned promise rejects.
- *  The other already-started calls in the same batch still settle, but no further
- *  batch is started. */
+ *  Rejection waits for every already-started call in that batch to settle, and
+ *  no further batch is started. */
 export const mapWithConcurrency = async <Item, Result>(params: {
   items: readonly Item[]
   concurrency: number
@@ -33,7 +33,19 @@ export const mapWithConcurrency = async <Item, Result>(params: {
   const results: Result[] = []
   for (const start of batchStarts) {
     const batch = items.slice(start, start + concurrency)
-    results.push(...(await Promise.all(batch.map(mapper))))
+    const pendingResults = batch.map(async (item) => mapper(item))
+
+    try {
+      const batchResults = await Promise.all(pendingResults)
+      for (const result of batchResults) {
+        results.push(result)
+      }
+    } catch (error) {
+      // Callers may release resources when this promise rejects. Keep those
+      // resources until every operation that uses them has finished.
+      await Promise.allSettled(pendingResults)
+      throw error
+    }
   }
   return results
 }

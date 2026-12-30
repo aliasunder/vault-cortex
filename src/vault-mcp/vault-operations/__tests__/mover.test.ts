@@ -4019,6 +4019,72 @@ describe("moveNote — guards", () => {
     expect(await readNote("Bar.md")).toBe("content\n")
   })
 
+  it("keeps backlink locks until every started save finishes after a save fails", async () => {
+    const { vault, logger, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "content\n")
+    await writeFixture("Failed.md", "Links [[Foo]].\n")
+    await writeFixture("Delayed.md", "Links [[Foo]].\n")
+    const delayedSave = Promise.withResolvers<undefined>()
+    const failedSaveStarted = Promise.withResolvers<undefined>()
+    const delayedSaveStarted = Promise.withResolvers<undefined>()
+    const actualVaultFilesystem =
+      await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
+    vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
+      if (writeParams.filePath === join(vault, "Failed.md")) {
+        await delayedSaveStarted.promise
+        failedSaveStarted.resolve(undefined)
+        throw new Error("ENOSPC: no space left")
+      }
+      const isDelayedRewrite =
+        writeParams.filePath === join(vault, "Delayed.md") &&
+        writeParams.content === "Links [[Bar]].\n"
+
+      if (isDelayedRewrite) {
+        delayedSaveStarted.resolve(undefined)
+        await delayedSave.promise
+      }
+      return actualVaultFilesystem.atomicWriteFile(writeParams, writeLogger)
+    })
+    onTestFinished(() => vi.mocked(atomicWriteFile).mockRestore())
+    const rejection = captureRejection(
+      moveNote({
+        oldPath: "Foo.md",
+        newPath: "Bar.md",
+        backlinkSources: ["Failed.md", "Delayed.md"],
+      }),
+    )
+    onTestFinished(async () => {
+      delayedSave.resolve(undefined)
+      await rejection
+    })
+
+    await failedSaveStarted.promise
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await expect(
+      vaultPatcher.patchNote(
+        { vaultPath: vault, path: "Delayed.md", operation: "append", content: "Racing edit." },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("concurrent write in progress"))
+
+    delayedSave.resolve(undefined)
+    expect(await rejection).toEqual(
+      new Error(
+        'move incomplete: failed updating "Failed.md" (0/2 sources written). ' +
+          'Original not deleted — delete "Bar.md", then re-run to finish.',
+      ),
+    )
+    expect(await readNote("Foo.md")).toBe("content\n")
+    expect(await readNote("Bar.md")).toBe("content\n")
+    expect(await readNote("Failed.md")).toBe("Links [[Foo]].\n")
+    expect(await readNote("Delayed.md")).toBe("Links [[Bar]].\n")
+    await vaultPatcher.patchNote(
+      { vaultPath: vault, path: "Delayed.md", operation: "append", content: "After the move." },
+      logger,
+    )
+    expect(await readNote("Delayed.md")).toBe("Links [[Bar]].\nAfter the move.\n")
+  })
+
   it("tells the caller to delete the original when deleting it fails in an ordinary move", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")
