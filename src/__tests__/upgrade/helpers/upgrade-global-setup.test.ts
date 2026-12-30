@@ -37,9 +37,12 @@ describe("suppliedImage", () => {
   ])("refuses an $label image name with the build command", ({ value }) => {
     vi.stubEnv("LOCAL_IMAGE", value)
 
-    expect(() =>
-      suppliedImage({ variableName: "LOCAL_IMAGE", buildCommand: "docker build --target local ." }),
-    ).toThrow(new Error("LOCAL_IMAGE is required. Build it with docker build --target local ."))
+    expect(() => {
+      return suppliedImage({
+        variableName: "LOCAL_IMAGE",
+        buildCommand: "docker build --target local .",
+      })
+    }).toThrow(new Error("LOCAL_IMAGE is required. Build it with docker build --target local ."))
   })
 
   it("returns the caller's image name", () => {
