@@ -733,13 +733,13 @@ better-sqlite3 queries are synchronous, so on the main thread a search over a la
 
 ### Indexing
 
-**Indexing at startup:** the index survives a restart, so a start reads only the files that differ before the server listens. `updateFromVault` (`search/search-index.ts`) indexes every new or changed file and removes what is stored for files that are gone; a pass that runs once the server listens reads the other files again.
+**Indexing at startup:** the index survives a restart. Before the server listens, `updateFromVault` (`search/search-index.ts`) reads every new or changed file and every memory file, and removes what is stored for files that are gone. A background pass reads the other files again.
 
 Before the server listens:
 
 1. **Compare** — list the vault and compare each file's modified time and size with the stored ones. A failed listing stops the start with the index untouched.
 2. **Remove** — delete everything stored for files that are gone.
-3. **Read what differs** — read the new and changed files and write their rows, with every link resolved against the vault's listing. A PDF gets its file-name row now and its text in the PDF pass.
+3. **Read** — read the new and changed files and every memory file, then write their rows, with every link resolved against the vault's listing. A PDF gets its file-name row now and its text in the PDF pass.
 
 In the background:
 
@@ -868,7 +868,7 @@ flowchart TD
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                                        | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `updateFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for startup and the file watcher alike                                                                                                                   |
-| `vault-comparison.ts`                                    | Lists the vault and compares it with the stored paths, times and sizes, so a start reads only the files that differ before the server listens                                                                                                                         |
+| `vault-comparison.ts`                                    | Lists the vault and compares it with stored paths, times and sizes; selects new, changed and memory files to read before listening                                                                                                                                    |
 | `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for startup and the file watcher alike                                                                                                                                    |
 | `search-queries.ts`                                      | The read queries for keyword search, tags, properties, links, orphans and vault stats, the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                           |
 | `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                               |
