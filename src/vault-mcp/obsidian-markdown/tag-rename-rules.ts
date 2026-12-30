@@ -98,7 +98,7 @@ export const getNewTagNameIfChanged = (tag: string, rename: TagRename): string |
 /** An entry of a `tags` value with its tag renamed, or undefined when it is not
  *  text, not a tag, or another tag. A `#` before the name and a `/` after it
  *  stay. Spaces around the entry are dropped. */
-const getRenamedEntry = (entry: unknown, rename: TagRename): string | undefined => {
+const getRenamedTagEntry = (entry: unknown, rename: TagRename): string | undefined => {
   if (typeof entry !== "string") return undefined
   const name = extractTagName(entry)
 
@@ -123,13 +123,13 @@ const foldTagEntry = (entry: string): string => foldTag(removeLeadingHash(entry.
 const renameTagsInList = (entries: ReadonlyArray<unknown>, rename: TagRename): unknown[] => {
   const textEntriesOfOtherTags = entries
     .filter((entry) => typeof entry === "string")
-    .filter((entry) => !getRenamedEntry(entry, rename))
+    .filter((entry) => !getRenamedTagEntry(entry, rename))
   // Grows with each renamed entry the new list takes
   const tagsInNewList = new Set(textEntriesOfOtherTags.map(foldTagEntry))
 
   const newList: unknown[] = []
   for (const entry of entries) {
-    const renamedEntry = getRenamedEntry(entry, rename)
+    const renamedEntry = getRenamedTagEntry(entry, rename)
 
     if (!renamedEntry) {
       newList.push(entry)
@@ -151,7 +151,7 @@ const renameTagsValue = (
   rename: TagRename,
 ): { value: unknown; occurrences: number } => {
   const isChanged = (entry: unknown): boolean => {
-    const renamedEntry = getRenamedEntry(entry, rename)
+    const renamedEntry = getRenamedTagEntry(entry, rename)
 
     if (typeof entry !== "string" || !renamedEntry) return false
     // Spaces around an entry are no reason to write a note that has the new name
@@ -162,7 +162,7 @@ const renameTagsValue = (
 
   if (occurrences === 0) return { value, occurrences }
   if (Array.isArray(value)) return { value: renameTagsInList(value, rename), occurrences }
-  return { value: getRenamedEntry(value, rename), occurrences }
+  return { value: getRenamedTagEntry(value, rename), occurrences }
 }
 
 // ── A whole note ────────────────────────────────────────────────
