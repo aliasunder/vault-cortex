@@ -3,6 +3,7 @@ import { DateTime } from "luxon"
 import { parseDocument, stringify as stringifyYaml } from "yaml"
 import { describe, it, expect, vi } from "vitest"
 import { readParserComplexityReport } from "./helpers/frontmatter-canvas-adversary.js"
+import { createRandomSource, generatePropertiesBlock } from "./helpers/random-properties-blocks.js"
 import {
   findBodyStartLine,
   findJoinedBodyStartLine,
@@ -22,6 +23,9 @@ import {
 /** Written as code points so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)
 const NO_BREAK_SPACE = String.fromCharCode(0xa0)
+
+/** Matches the opening line accepted before invoking the reference library. */
+const REFERENCE_FRONTMATTER_OPENER = /^\uFEFF?---(?:\r?\n|$)/
 
 // Spied, not replaced, so one test can make the YAML parser fail in a way that
 // is not an unreadable block
@@ -477,6 +481,54 @@ describe("splitPropertiesBlock", () => {
       blockText: null,
       body: "---\ntitle: x\nbody\n",
     },
+    {
+      label: "two leading BOMs, which leave no opening fence",
+      note: BOM + BOM + "---\ntitle: x\n---\nbody",
+      blockText: null,
+      body: BOM + "---\ntitle: x\n---\nbody",
+    },
+    {
+      label: "mixed line endings",
+      note: "---\r\ntitle: x\nstatus: active\r\n---\r\nbody\n",
+      blockText: "\r\ntitle: x\nstatus: active",
+      body: "body\n",
+    },
+    {
+      label: "the first of several closers",
+      note: "---\ntitle: x\n---\nbody\n---\ntail",
+      blockText: "\ntitle: x",
+      body: "body\n---\ntail",
+    },
+    {
+      label: "a closer followed by a lone CR",
+      note: "---\ntitle: x\n---\r",
+      blockText: "\ntitle: x",
+      body: "",
+    },
+    {
+      label: "two CRs after the closer, keeping the second",
+      note: "---\ntitle: x\n---\r\r\nbody",
+      blockText: "\ntitle: x",
+      body: "\r\nbody",
+    },
+    {
+      label: "an LF followed by CR after the closer",
+      note: "---\ntitle: x\n---\n\rbody",
+      blockText: "\ntitle: x",
+      body: "\rbody",
+    },
+    {
+      label: "two CRs before the closer, keeping the first",
+      note: "---\ntitle: x\r\r\n---\nbody",
+      blockText: "\ntitle: x\r",
+      body: "body",
+    },
+    {
+      label: "an earlier CRLF blank line before the closing LF",
+      note: "---\ntitle: x\r\n\n---\nbody",
+      blockText: "\ntitle: x\r\n",
+      body: "body",
+    },
   ])("splits $label without parsing the YAML", ({ note, blockText, body }) => {
     expect(splitPropertiesBlock(note)).toEqual({ blockText, body })
   })
@@ -486,6 +538,39 @@ describe("splitPropertiesBlock", () => {
       blockText: "\ntitle: [unclosed",
       body: "body\n",
     })
+  })
+
+  it("matches gray-matter's raw boundaries on bounded fixed-seed notes", () => {
+    const random = createRandomSource(0xb183af01)
+    const splitOptions = {
+      engines: { yaml: { parse: (): Record<string, unknown> => ({}) } },
+    }
+
+    for (let sampleIndex = 0; sampleIndex < 2_000; sampleIndex++) {
+      const { textBeforeBody } = generatePropertiesBlock(random)
+      const prefix = random.pick(["", BOM, BOM + BOM])
+      const opener = random.pick(["---", "---", "--- ", "----", "---text"])
+      const closer = random.pick(["---", "----", "---,", "--- ", "---text", ""])
+      const afterCloser = random.pick(["\n", "\r\n", "\r", "\r\r\n", ""])
+      const body = random.pick(["body", "# Body\ntext\n", "---\nbody\n", "é 🎉", ""])
+      const block = textBeforeBody.slice(3, -4)
+      const rawNote = `${prefix}${opener}${block}${closer}${afterCloser}${body}`
+      const note = rawNote.replaceAll("\n", random.pick(["\n", "\r\n"]))
+      const expected = (() => {
+        // The reference applies the server's fence rule before invoking the library.
+        const hasFences = REFERENCE_FRONTMATTER_OPENER.test(note) && note.includes("\n---")
+
+        if (!hasFences)
+          return { blockText: null, body: note.startsWith(BOM) ? note.slice(1) : note }
+
+        const reference = matter(note, splitOptions)
+        const blockText = reference.matter.endsWith("\r")
+          ? reference.matter.slice(0, -1)
+          : reference.matter
+        return { blockText, body: reference.content }
+      })()
+      expect(splitPropertiesBlock(note), JSON.stringify(note)).toEqual(expected)
+    }
   })
 })
 
