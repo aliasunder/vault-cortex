@@ -858,20 +858,28 @@ const createOwnConnectionRetrieve = (
 const createDatabaseFileMatcher = (databasePath: string): ((path: string) => boolean) => {
   if (!databasePath || databasePath === ":memory:") return () => false
 
-  const databaseFolder = realpathSync(dirname(resolve(databasePath)))
-  const databaseName = basename(databasePath)
-  const databaseNames = new Set([
-    databaseName,
-    `${databaseName}-wal`,
-    `${databaseName}-shm`,
-    `${databaseName}-journal`,
+  const configuredDatabasePath = join(
+    realpathSync(dirname(resolve(databasePath))),
+    basename(databasePath),
+  )
+
+  // SQLite puts its journals beside the resolved file when its configured name is a link.
+  const resolvedDatabasePath = realpathSync(databasePath)
+  const databasePaths = new Set([
+    configuredDatabasePath,
+    resolvedDatabasePath,
+    `${resolvedDatabasePath}-wal`,
+    `${resolvedDatabasePath}-shm`,
+    `${resolvedDatabasePath}-journal`,
   ])
+  const databaseNames = new Set([...databasePaths].map((path) => basename(path)))
 
   return (path) => {
     if (!databaseNames.has(basename(path))) return false
 
     try {
-      return realpathSync(dirname(resolve(path))) === databaseFolder
+      const storedPath = join(realpathSync(dirname(resolve(path))), basename(path))
+      return databasePaths.has(storedPath)
     } catch (error) {
       if (isMissingPathError(error)) return false
       throw error

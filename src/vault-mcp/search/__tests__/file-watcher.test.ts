@@ -764,6 +764,88 @@ describe("watching links to server folders", () => {
 describe("file-watcher — file content indexing", () => {
   registerSharedVaultHooks()
 
+  it("excludes the configured database link and SQLite's target-named journals", async () => {
+    await mkdir(join(vault, "configured"))
+    await mkdir(join(vault, "actual"))
+    const actualPath = join(vault, "actual", "state.db")
+    const initialDatabase = new Database(actualPath)
+    initialDatabase.close()
+    const configuredPath = join(vault, "configured", "index.db")
+    await symlink(actualPath, configuredPath)
+    await writeFile(join(vault, "configured", "state.db"), "ordinary decoy")
+    await writeFile(join(vault, "actual", "index.db"), "ordinary decoy")
+    const search = createSearchIndex(configuredPath, undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const inspect = new Database(actualPath, { readonly: true })
+    onTestFinished(() => {
+      inspect.close()
+    })
+
+    expect((await readdir(join(vault, "actual"))).toSorted()).toEqual([
+      "index.db",
+      "state.db",
+      "state.db-shm",
+      "state.db-wal",
+    ])
+    const databasePaths = [
+      configuredPath,
+      actualPath,
+      `${actualPath}-wal`,
+      `${actualPath}-shm`,
+      `${actualPath}-journal`,
+    ]
+    expect(databasePaths.map((path) => search.isDatabaseFile(path))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ])
+    await search.rebuildFromVault(
+      {
+        vaultPath: vault,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_485_760,
+      },
+      logger,
+    )
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
+      { path: "actual/index.db" },
+      { path: "configured/state.db" },
+    ])
+  })
+
+  it("logs database-check errors and keeps the live listener from rejecting", async () => {
+    await mkdir(join(vault, "data"))
+    const search = createSearchIndex(join(vault, "data", "index.db"))
+    const watcher = installIdleChokidar()
+    await startWatcherWithoutRebuild({ vaultPath: vault, search })
+    const badPath = join(vault, "index.db")
+    const matcher = vi.spyOn(search, "isDatabaseFile").mockImplementation(() => {
+      throw new Error("injected database lookup failure")
+    })
+    const warning = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      matcher.mockRestore()
+      warning.mockRestore()
+    })
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    expect(ignored(badPath)).toBe(true)
+    const changeHandler = watcher.listeners("change")[0]
+
+    if (!changeHandler) throw new Error("expected a change handler")
+    await changeHandler(badPath)
+    expect(warning).toHaveBeenCalledTimes(2)
+    expect(warning).toHaveBeenCalledWith("cannot check index database file, skipping", {
+      path: "index.db",
+      error: "[Error]: injected database lookup failure",
+    })
+  })
+
   it(
     "skips its database and journals while rebuilding and watching files beside them",
     { timeout: 15000 },

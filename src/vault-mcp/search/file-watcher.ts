@@ -169,6 +169,18 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
   const { leadsToServerFolder } = params
 
+  const skipsDatabaseFile = (path: string): boolean => {
+    try {
+      return search.isDatabaseFile(path)
+    } catch (error) {
+      logger.warn("cannot check index database file, skipping", {
+        path: relative(vaultPath, path),
+        error: describeError(error),
+      })
+      return true
+    }
+  }
+
   /** A path that cannot be checked is refused too. */
   const refusesServerPath = (path: string): boolean => {
     try {
@@ -593,7 +605,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     relativePath: string
     eventToken: symbol
   }): Promise<ChangeIndexResult> => {
-    if (search.isDatabaseFile(params.filePath)) return Promise.resolve({ status: "failed" })
+    if (skipsDatabaseFile(params.filePath)) return Promise.resolve({ status: "failed" })
     if (refusesServerPath(params.filePath)) {
       logger.warn("file in server folder, skipping", { path: params.relativePath })
       return Promise.resolve({ status: "failed" })
@@ -741,7 +753,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       if (!relativePath) return false
       if (hasHiddenPathSegment(relativePath)) return true
-      if (search.isDatabaseFile(path)) return true
+      if (skipsDatabaseFile(path)) return true
       // chokidar asks again with the link's own stats before it follows one
       if (!stats) return false
       if (stats.isSymbolicLink()) return refusesServerPath(path)
@@ -881,7 +893,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const relativePath = relative(vaultPath, fullPath)
 
       if (hasHiddenPathSegment(relativePath)) continue
-      if (search.isDatabaseFile(fullPath)) continue
+      if (skipsDatabaseFile(fullPath)) continue
       if (entry.isSymbolicLink() && refusesServerPath(fullPath)) {
         logger.debug("rescan skipped, link to a server folder", { path: relativePath })
         continue
