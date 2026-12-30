@@ -6390,7 +6390,7 @@ describe("updateFromVault", () => {
 
     // Two fixture notes from beforeEach plus this one: a skipped note would leave 2
     expect(count).toBe(3)
-    // Pass 2 parses the note again for its links and must not warn a second time
+    // Indexing the note's rows and links emits one warning for its unreadable block.
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
       "indexed note without its unreadable properties block",
       {
@@ -12931,7 +12931,7 @@ describe("canvas file content and links", () => {
 
       // The message alone shows the cap ran, so any payload counts.
       expect(debugSpy).not.toHaveBeenCalledWith(
-        "truncated file content for FTS indexing",
+        "split file content into its search row and deep parts",
         expect.anything(),
       )
     })
