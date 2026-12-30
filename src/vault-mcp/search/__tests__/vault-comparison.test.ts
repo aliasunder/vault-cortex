@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished } from "vitest"
+import { logger } from "../../../logger.js"
 import { createSearchIndex } from "../search-index.js"
 import {
   compareVaultWithIndex,
@@ -174,14 +175,40 @@ describe("readStoredTimesAndSizes", () => {
     const directory = await mkdtemp(join(tmpdir(), "stored-files-"))
     onTestFinished(() => rm(directory, { recursive: true, force: true }))
     const dbPath = join(directory, "index.db")
-    createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
+    const index = createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
+    index.upsertNote(
+      {
+        filePath: "state-note.md",
+        rawContent: "note!",
+        fileStat: { mtimeMs: 1100, size: 5 },
+        bodyTags: [],
+      },
+      logger,
+    )
+    index.upsertNonMdFile("state-image.png", 42)
+    index.upsertNonMdFile("state-data.txt", 7)
+    index.upsertNonMdFile("legacy.bin", 1)
+    index.upsertFileContent(
+      { filePath: "state-data.txt", rawContent: "file123", fileStat: { mtimeMs: 2200, size: 7 } },
+      logger,
+    )
     const executedSql: string[] = []
     const database = new Database(dbPath, { verbose: (sql) => executedSql.push(String(sql)) })
     onTestFinished(() => {
       database.close()
     })
 
-    readStoredTimesAndSizes(database, { fileToolsEnabled: true })
+    database.prepare("UPDATE non_md_files SET bytes = NULL WHERE path = ?").run("legacy.bin")
+    const storedFiles = readStoredTimesAndSizes(database, { fileToolsEnabled: true })
+    expect(storedFiles).toEqual({
+      notes: new Map([["state-note.md", { mtime: 1100, bytes: 5 }]]),
+      assetSizes: new Map<string, number | null>([
+        ["state-image.png", 42],
+        ["state-data.txt", 7],
+        ["legacy.bin", null],
+      ]),
+      fileContent: new Map([["state-data.txt", { mtime: 2200, bytes: 7 }]]),
+    })
 
     const readPlan = (table: string): string[] => {
       const tableQueries = executedSql.filter((sql) => sql.includes(`FROM ${table}`))

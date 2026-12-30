@@ -1121,8 +1121,8 @@ export const createSearchIndex = (
   // - FTS5 cannot index path. Finding the row by path scans the whole table, so
   //   indexing thousands of notes or files would take time quadratic in
   //   their count.
-  // - The rowids stay paired because every write goes through these statements,
-  //   and no code empties one table of a pair.
+  // - Ordinary writes keep both sides of a pair. A migration that drops a keyword table
+  //   calls markEveryFileUnread first, so startup restores the pairing.
   // - The upsert updates a row in place. INSERT OR REPLACE would give it a new
   //   rowid.
   const upsertNotesStmt = db.prepare<unknown[], { rowid: number }>(`
@@ -1166,6 +1166,12 @@ export const createSearchIndex = (
   const selectLinkSourcesStmt = db.prepare<[], { source: string }>(
     `SELECT DISTINCT source FROM links`,
   )
+  // The snapshot includes paths not written yet, so target absence is checked against it.
+  const selectLinksWithUnlistedTargetsStmt = db.prepare<[string], StoredLink>(`
+    SELECT source, target, link_text AS linkText FROM links
+    WHERE link_kind = 'link' AND link_text <> ''
+      AND target NOT IN (SELECT value FROM json_each(?))
+  `)
   // OR IGNORE keeps one row when a source writes the same link twice.
   const insertLinkStmt = db.prepare<{
     source: string
@@ -3859,6 +3865,7 @@ export const createSearchIndex = (
             if (!relativePath.endsWith(".md")) writeNonMdFileRow(relativePath, sizeBytes)
           }
           reResolveLinksNaming(addedPaths)
+          reResolveLinks(selectLinksWithUnlistedTargetsStmt.all(JSON.stringify([...vaultPaths])))
         })()
         return await readAndIndexFiles({ files: filesToRead, maxFileBytes }, logger)
       } finally {

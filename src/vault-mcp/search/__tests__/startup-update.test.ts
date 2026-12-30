@@ -799,26 +799,95 @@ describe("a start on a stored index", () => {
     ])
   })
 
-  it("reads what a stopped start had not reached, and leaves nothing half-written", async () => {
-    const vault = await createVault({ "a.md": "[[b]] firstamber", "b.md": "secondamber" })
+  it.each([
+    {
+      label: "reads the target not reached by a stopped start",
+      linkText: "b",
+      removeTarget: false,
+      fallback: false,
+      expectedTarget: "b.md",
+    },
+    {
+      label: "repairs an interrupted start's target removed while stopped",
+      linkText: "b",
+      removeTarget: true,
+      fallback: false,
+      expectedTarget: "b",
+    },
+    {
+      label: "repairs an interrupted start's equal-text target to a kept fallback",
+      linkText: "b.md",
+      removeTarget: true,
+      fallback: true,
+      expectedTarget: "sub/b.md",
+    },
+  ])("$label", async ({ linkText, removeTarget, fallback, expectedTarget }) => {
+    const sourceContent = `[[${linkText}]] firstamber`
+    const vault = await createVault({
+      "a.md": sourceContent,
+      "b.md": "secondamber",
+      ...(fallback ? { "sub/b.md": "fallbackjade" } : {}),
+    })
     const stoppedIndex = createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)
-    // As a start leaves it that stops after the group holding a.md, with its link resolved already
+
+    if (fallback) {
+      const { mtimeMs, size } = await stat(join(vault.vaultPath, "sub/b.md"))
+      stoppedIndex.upsertNote(
+        withBodyTags({
+          filePath: "sub/b.md",
+          rawContent: "fallbackjade",
+          fileStat: { mtimeMs, size },
+        }),
+        logger,
+      )
+    }
+
+    // The first group resolved against the full listing before the target's row was committed.
     const { mtimeMs, size } = await stat(join(vault.vaultPath, "a.md"))
     stoppedIndex.upsertNote(
-      withBodyTags({
-        filePath: "a.md",
-        rawContent: "[[b]] firstamber",
-        fileStat: { mtimeMs, size },
-      }),
+      withBodyTags({ filePath: "a.md", rawContent: sourceContent, fileStat: { mtimeMs, size } }),
       logger,
     )
-    openDatabase(vault.dbPath).exec("UPDATE links SET target = 'b.md'")
+    const database = openDatabase(vault.dbPath)
+    database.exec("UPDATE links SET target = 'b.md' WHERE source = 'a.md'")
+    if (removeTarget) await rm(join(vault.vaultPath, "b.md"))
 
     await startServer(vault)
 
+    expect(database.prepare("SELECT target FROM links WHERE source = 'a.md'").all()).toEqual([
+      { target: expectedTarget },
+    ])
     const freshDbPath = join(vault.directory, "fresh.db")
     await startServer({ vaultPath: vault.vaultPath, dbPath: freshDbPath })
     expect(readForegroundRows(vault.dbPath)).toEqual(readForegroundRows(freshDbPath))
+  })
+
+  it("keeps exact Canvas targets and unknown legacy link spellings during missing-target repair", async () => {
+    const board = JSON.stringify({
+      nodes: [{ id: "card", type: "file", file: "b.md", x: 0, y: 0, width: 1, height: 1 }],
+      edges: [],
+    })
+    const vault = await createVault({
+      "a.md": "[[b.md]]",
+      "sub/b.md": "fallbackjade",
+      "board.canvas": board,
+    })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    database.exec(
+      "UPDATE links SET target = 'b.md', link_text = '', link_name = '' WHERE source = 'a.md'",
+    )
+
+    await startServer(vault)
+
+    expect(
+      database
+        .prepare("SELECT source, target, link_text, link_kind FROM links ORDER BY source")
+        .all(),
+    ).toEqual([
+      { source: "a.md", target: "b.md", link_text: "", link_kind: "link" },
+      { source: "board.canvas", target: "b.md", link_text: "b.md", link_kind: "exact-path" },
+    ])
   })
 })
 
@@ -1081,9 +1150,17 @@ describe("the re-read pass", () => {
     await startAndFinish(vault)
     const { index, finishPasses } = await startServer(vault)
     await vault.write("note.md", "newer amber text")
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
 
     await finishPasses()
 
+    expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+      files: 1,
+      leftToWatcher: 1,
+      failed: 0,
+      durationMs: expect.any(Number),
+    })
     expect(searchPaths(index, "oldamber")).toEqual(["note.md"])
     expect(searchPaths(index, "newer")).toEqual([])
   })
