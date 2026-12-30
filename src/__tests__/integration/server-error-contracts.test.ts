@@ -42,6 +42,7 @@ import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
 import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
 import { runsAsRoot } from "../runs-as-root.js"
+import { readVaultTree } from "../../vault-mcp/vault-operations/__tests__/helpers/read-vault-tree.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -3392,6 +3393,20 @@ describe("vault_move_folder error contracts", () => {
   const moveFolder = (args: { old_path: string; new_path: string }): Promise<CallToolResult> => {
     return callTool({ client, name: "vault_move_folder", args })
   }
+
+  it("refuses an overlong source path with the filesystem remedy and leaves the vault unchanged", async () => {
+    const { run } = await plantFolder()
+    const before = await readVaultTree(serverVaultPath)
+    const oldPath = "a".repeat(4096)
+    const result = await moveFolder({ old_path: oldPath, new_path: `${run}/New` })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: ENAMETOOLONG: name too long, '${oldPath}'. ${PATH_TOO_LONG_REMEDY}`,
+      ),
+    )
+    expect(await readVaultTree(serverVaultPath)).toEqual(before)
+  })
 
   it.each([
     {
