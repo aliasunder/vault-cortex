@@ -304,7 +304,7 @@ const listDaysThatNameWeek = (params: {
 
   // `gggg` is the year the week belongs to, which can differ from the day's year
   const weekYear = formatObsidianDate({ dateTime: start, momentFormat: "gggg", weekRule })
-  return daysOfWeek.filter((day) => String(day.year) === weekYear)
+  return daysOfWeek.filter((day) => day.year === Number(weekYear))
 }
 
 /** The paths the period's note may have. The first is the one the server gives a
@@ -476,13 +476,15 @@ const listPeriodsHoldingDay = (params: {
 }): PeriodWithSettings[] => {
   const { settingsUsingTemplate, calendarSettings, day } = params
 
-  return settingsUsingTemplate.flatMap((settings) => {
+  const listPeriodsForSettings = (settings: PeriodSettings): PeriodWithSettings[] => {
     const { period, format } = settings
     const weekRules = findPossibleWeekRules({ format, calendarSettings })
     return weekRules.map((weekRule) => {
       return { settings, datedPeriod: findDatedPeriod({ period, date: day, weekRule }) }
     })
-  })
+  }
+
+  return settingsUsingTemplate.flatMap(listPeriodsForSettings)
 }
 
 /** The periods' first days, such as "2027-03-07 (weekly) or 2027-03-08 (weekly)". */

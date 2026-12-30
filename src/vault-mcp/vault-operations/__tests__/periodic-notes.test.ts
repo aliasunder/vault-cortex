@@ -516,6 +516,26 @@ describe("getPeriodicNote", () => {
       ).toEqual({ ...week, content: "January 2027", exists: true })
     })
 
+    it("keeps the year-end week separate from January for a four-digit padded year", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY-[W]ww" }),
+          [CALENDAR_FILE]: calendarSettings({ localeOverride: "en" }),
+          "Work/0001-W01.md": "January of year one",
+        },
+        "0001-12-31",
+      )
+
+      expect(result).toEqual({
+        path: "Work/0002-W01.md",
+        content: null,
+        exists: false,
+        template: "Meta/Week.md",
+        period_start: "0001-12-30",
+        period_end: "0002-01-05",
+      })
+    })
+
     it("names the last week of a year after that year, although it ends in the next", async () => {
       const result = await readWeeklyNote(
         {
