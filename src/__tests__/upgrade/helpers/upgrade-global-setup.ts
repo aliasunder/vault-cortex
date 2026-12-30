@@ -112,7 +112,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
     variableName: "REMOTE_IMAGE",
     buildCommand: remoteBuild,
   })
-  const releaseVersion = process.env.RELEASED_VERSION ?? version
+  const releaseVersion = process.env.RELEASED_VERSION || version
   printLine(`upgrade run ${runId}: ${runLabel(runId)}; starting from release ${releaseVersion}`)
   // Pulled at the same time, so a registry that hangs on every attempt still
   // ends in Docker's own error before upgrade_tests.yml's job limit.
