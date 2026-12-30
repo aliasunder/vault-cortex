@@ -129,7 +129,14 @@ describe("getPeriodicNote", () => {
 
     const result = await getPeriodicNote({ vaultPath, period: "quarterly" }, logger)
 
-    expect(result.path).toBe("Journal/2026-Q2.md")
+    expect(result).toEqual({
+      path: "Journal/2026-Q2.md",
+      content: null,
+      exists: false,
+      template: "Meta/Quarter.md",
+      period_start: "2026-04-01",
+      period_end: "2026-06-30",
+    })
   })
 
   // Every name was recorded from Obsidian 1.16.2 with Periodic Notes 0.0.17, for
@@ -358,7 +365,18 @@ describe("getPeriodicNote", () => {
       requestLogger,
     )
 
-    expect([result.path, result.alternative?.path]).toEqual(["P/2027-W11.md", "P/2027-W10.md"])
+    expect(result).toEqual({
+      path: "P/2027-W11.md",
+      content: null,
+      exists: false,
+      period_start: "2027-03-07",
+      period_end: "2027-03-13",
+      alternative: {
+        path: "P/2027-W10.md",
+        period_start: "2027-03-08",
+        period_end: "2027-03-14",
+      },
+    })
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("cannot read calendar settings, week rule unknown", {
       error: `[SyntaxError]: ${jsonParseFailureMessage("{broken")}`,
@@ -538,6 +556,30 @@ describe("getPeriodicNote", () => {
       })
     })
 
+    it("keeps an alternative when identical week dates have different possible note paths", async () => {
+      const result = await readWeeklyNote(
+        {
+          [PERIODIC_NOTES_FILE]: betaSettings({ weekFormat: "YYYY" }),
+          [CALENDAR_FILE]: calendarSettings({ weekStart: "monday" }),
+        },
+        "2026-12-30",
+      )
+
+      expect(result).toEqual({
+        path: "Work/2027.md",
+        content: null,
+        exists: false,
+        template: "Meta/Week.md",
+        period_start: "2026-12-28",
+        period_end: "2027-01-03",
+        alternative: {
+          path: "Work/2026.md",
+          period_start: "2026-12-28",
+          period_end: "2027-01-03",
+        },
+      })
+    })
+
     it("names a week after its days when it belongs to a year that none of them is in", async () => {
       const result = await readWeeklyNote(
         {
@@ -592,7 +634,19 @@ describe("getPeriodicNote", () => {
         "2026-05-19",
       )
 
-      expect([result.path, result.content]).toEqual(["Work/2026-05-17-w21.md", "Opened on Sunday"])
+      expect(result).toEqual({
+        path: "Work/2026-05-17-w21.md",
+        content: "Opened on Sunday",
+        exists: true,
+        template: "Meta/Week.md",
+        period_start: "2026-05-17",
+        period_end: "2026-05-23",
+        alternative: {
+          path: "Work/2026-05-19-w21.md",
+          period_start: "2026-05-18",
+          period_end: "2026-05-24",
+        },
+      })
     })
 
     it("does not take a daily note for a month's note that is named by its first day", async () => {
@@ -630,7 +684,18 @@ describe("getPeriodicNote", () => {
       "2026-05-22",
     )
 
-    expect([result.path, result.exists]).toEqual(["P/2026-05-17-w21.md", false])
+    expect(result).toEqual({
+      path: "P/2026-05-17-w21.md",
+      content: null,
+      exists: false,
+      period_start: "2026-05-17",
+      period_end: "2026-05-23",
+      alternative: {
+        path: "P/2026-05-18-w21.md",
+        period_start: "2026-05-18",
+        period_end: "2026-05-24",
+      },
+    })
   })
 
   it("does not take next year's note for a year whose last days its format counts to the next", async () => {
@@ -647,7 +712,13 @@ describe("getPeriodicNote", () => {
       logger,
     )
 
-    expect([result.path, result.exists]).toEqual(["2026/2026.md", false])
+    expect(result).toEqual({
+      path: "2026/2026.md",
+      content: null,
+      exists: false,
+      period_start: "2026-01-01",
+      period_end: "2026-12-31",
+    })
   })
 
   it("keeps the spaces around a name, as the plugin does", async () => {
@@ -662,7 +733,13 @@ describe("getPeriodicNote", () => {
       logger,
     )
 
-    expect(result.path).toBe("Months/ 2026-05 .md")
+    expect(result).toEqual({
+      path: "Months/ 2026-05 .md",
+      content: null,
+      exists: false,
+      period_start: "2026-05-01",
+      period_end: "2026-05-31",
+    })
   })
 
   it.each([
@@ -682,7 +759,14 @@ describe("getPeriodicNote", () => {
       logger,
     )
 
-    expect(result.template).toBe(expected)
+    expect(result).toEqual({
+      path: "2026-05.md",
+      content: null,
+      exists: false,
+      period_start: "2026-05-01",
+      period_end: "2026-05-31",
+      ...(expected && { template: expected }),
+    })
   })
 
   it.each([
@@ -751,7 +835,13 @@ describe("getPeriodicNote", () => {
       "2026-05-20",
     )
 
-    expect(result.path).toBe("P/2026-W21.md")
+    expect(result).toEqual({
+      path: "P/2026-W21.md",
+      content: null,
+      exists: false,
+      period_start: "2026-05-17",
+      period_end: "2026-05-23",
+    })
   })
 
   it("refuses settings it cannot parse", async () => {
