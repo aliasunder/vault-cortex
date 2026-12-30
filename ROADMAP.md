@@ -4,7 +4,7 @@ Where vault-cortex is heading over roughly the next year — and what it
 deliberately won't do. Priorities shift with real-world usage, and this
 document is updated when they do.
 
-_Last updated: 2026-12-27._
+_Last updated: 2026-12-29._
 
 ## Direction
 
@@ -14,8 +14,9 @@ top of an Obsidian vault they own. A vault holds years of accumulated
 knowledge — knowledge that should be reachable from
 wherever the person works, in a shape AI tools can navigate, and
 findable by meaning as well as by exact keywords. The planned work
-clusters around those goals: making setup accessible, matching what
-Obsidian itself can do, and hardening the project for long-term use.
+clusters around those goals: making setup accessible, giving people
+control over what an agent changes, matching what Obsidian itself can
+do, and hardening the project for long-term use.
 
 ## Delivered
 
@@ -53,6 +54,14 @@ per-client instructions for Claude Code, Cursor, Perplexity, Copilot, and
 others. Expect the two projects to pair more tightly: a scaffolded vault
 that vault-cortex can use as it is, on day one.
 
+### Trusting an agent with part of the vault
+
+For people who let an agent write to their vault and want to limit or undo
+what it changes:
+
+- Limiting every write to the folders you list
+- Bringing back a note an agent changed or replaced
+
 ### Obsidian parity after 1.0
 
 Features Obsidian users reach for that the server does not offer yet,
@@ -62,15 +71,15 @@ planned for the 1.x releases:
 - Weekly, monthly, quarterly and yearly notes from the
   [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes)
   plugin, beside daily notes
-- Creating today's daily note from the vault's template
 - Vault-wide tag rename
-- Templates on note creation, with the core plugin's date, time and
-  title placeholders
 
 ### Supply-chain hardening
 
 - A software bill of materials (SBOM) published with each release
-- Fuzzing for the markdown parser layer
+
+### Large vaults
+
+- Faster restarts, by indexing only what changed
 
 ## Exploring — not committed
 
@@ -79,8 +88,7 @@ planned for the 1.x releases:
 - Graph queries over the vault's wikilink graph (multi-hop paths,
   neighborhoods)
 - MCP resources as a third primitive alongside tools and prompts
-- Large-vault performance: result pagination, incremental startup
-  indexing
+- Different rights for each person or device you name
 
 ## Not planned
 
