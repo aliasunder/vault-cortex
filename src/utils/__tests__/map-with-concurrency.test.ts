@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, onTestFinished } from "vitest"
 import { mapWithConcurrency } from "../map-with-concurrency.js"
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -116,6 +116,40 @@ describe("mapWithConcurrency", () => {
 
     // "never" is in the batch after "boom", so it must not have started.
     expect(started).toEqual(["ok", "boom"])
+  })
+
+  it("waits for started mappers before rejecting with the first failure", async () => {
+    const delayedResult = Promise.withResolvers<string>()
+    const firstFailure = new Error("first failure")
+    const started: string[] = []
+    const outcome = { settled: false }
+    const mapping = mapWithConcurrency({
+      items: ["failed", "delayed", "never"],
+      concurrency: 2,
+      mapper: async (label) => {
+        started.push(label)
+        if (label === "failed") throw firstFailure
+        return delayedResult.promise
+      },
+    })
+    const rejection = mapping.catch((error: unknown) => {
+      outcome.settled = true
+      return error
+    })
+    onTestFinished(async () => {
+      delayedResult.resolve("finished")
+      await rejection
+    })
+
+    // A full event-loop turn lets an early rejection escape before the second
+    // mapper settles; a microtask alone would miss a longer rejection chain.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(outcome.settled).toBe(false)
+    expect(started).toEqual(["failed", "delayed"])
+
+    delayedResult.reject(new Error("second failure"))
+    expect(await rejection).toBe(firstFailure)
+    expect(started).toEqual(["failed", "delayed"])
   })
 
   it("rejects when concurrency is not a positive integer", async () => {

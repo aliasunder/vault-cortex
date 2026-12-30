@@ -311,8 +311,10 @@ const relativePathStillNamesTarget = (params: {
 /** Returns the replacement target for one link, or null to leave it unchanged.
  *  In order, a link stays as written when:
  *  1. it reaches nothing before the move;
- *  2. a note takes its name, which Obsidian lets it (neitherEndMoves below);
- *  3. it still reaches the right file and writes that file's current name;
+ *  2. neither the source nor the target moves, the link omits its asset
+ *     target's extension, and a note takes it;
+ *  3. it still reaches the right file, needs no name update, and any relative
+ *     path that named the file before the move still names it afterwards;
  *  4. no spelling reaches the right file from the new location.
  *
  *  The right file is the one the link reached before the move, at its new path if
@@ -387,7 +389,7 @@ const chooseNewTarget = (link: LinkToRewrite, context: RewriteContext): string |
   const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
   const keepExtension = grammarWritesExtension && writesResolvedName
 
-  // A link that already resolves correctly from the new location is left alone.
+  // The three checks below decide whether the link can stay as written.
   const staysAsWritten =
     resolveFromNewSource(rawTarget) === desiredTarget &&
     needsNoNameUpdate({
