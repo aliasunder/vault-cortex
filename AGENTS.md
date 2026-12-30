@@ -777,8 +777,10 @@ The rest are the author's responsibility at write time.
 
 ### Pages a person uses
 
-- At 375 × 812 px, prevent horizontal overflow; buttons are ≥44 px high
-  and form text is 16 px.
+- Check pages at 375 × 812 px:
+  - Nothing exceeds the screen width.
+  - Buttons are at least 44 px high.
+  - Form text is 16 px to prevent iPhone Safari zoom.
 - Every state says what happened and what to do next: "The password was
   wrong. Try again.", not "Authentication failed".
 - Enter submits the main action, never Cancel or Deny.
