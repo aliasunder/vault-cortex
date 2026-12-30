@@ -215,11 +215,15 @@ Three rules keep this honest:
 The dependency-direction rule is lint-enforced per folder, type-only imports
 and tests exempt.
 
-**Tool-surface rules are lint-enforced too,** and each error names the fix. In
-`mcp-core/`, lint bans `config.readOnlyMode` outside `tool-definitions.ts`, a
-local `TOOL_NAMES` in `tools/` or `prompts/`, and runtime imports between those
-two folders. A helper both need goes in `src/utils/` when it is generic, and
-otherwise in `mcp-core/utils/`.
+**Tool-surface rules are lint-enforced too,** and each error names the fix.
+In `mcp-core/`, lint bans:
+
+- `config.readOnlyMode` outside `tool-definitions.ts`.
+- A local `TOOL_NAMES` in `tools/` or `prompts/`.
+- Runtime imports between `tools/` and `prompts/`.
+
+A helper both need goes in `src/utils/` when it is generic, and otherwise in
+`mcp-core/utils/`.
 
 Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
