@@ -1272,36 +1272,42 @@ describe("the re-read pass", () => {
     expect([...readsDuringCall, ...readsAfterCall].toSorted()).toEqual(["a.md", "b.md"])
   })
 
+  // Whole-file reads check size again after the pass checks source freshness.
   it.each([
-    { label: "text file", path: "log.txt" },
-    { label: "script", path: "tool.py" },
-    { label: "HTML page", path: "page.html" },
-  ])("lets a running tool call finish before it reads a large $label", async ({ path }) => {
-    const vault = await createVault({ [path]: "filler ".repeat(20_000) })
-    await startAndFinish(vault)
-    const { index, update } = await startServer(vault)
-    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
-    onTestFinished(() => infoSpy.mockRestore())
-    const toolCall = Promise.withResolvers<undefined>()
-    const trackedCall = index.trackForegroundWork(() => toolCall.promise)
-    vi.mocked(stat).mockClear()
+    { label: "text file", path: "log.txt", statCalls: 1 },
+    { label: "script", path: "tool.py", statCalls: 2 },
+    { label: "HTML page", path: "page.html", statCalls: 2 },
+  ])(
+    "lets a running tool call finish before it reads a large $label",
+    async ({ path, statCalls }) => {
+      const vault = await createVault({ [path]: "filler ".repeat(20_000) })
+      await startAndFinish(vault)
+      const { index, update } = await startServer(vault)
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+      onTestFinished(() => infoSpy.mockRestore())
+      const toolCall = Promise.withResolvers<undefined>()
+      const trackedCall = index.trackForegroundWork(() => toolCall.promise)
+      vi.mocked(stat).mockClear()
 
-    const pass = update.rereadStoredFiles()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    // The pass checks a file's size and time just before it reads it
-    expect(vi.mocked(stat)).not.toHaveBeenCalled()
+      const pass = update.rereadStoredFiles()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      // The pass checks a file's size and time just before it reads it
+      expect(vi.mocked(stat)).not.toHaveBeenCalled()
 
-    toolCall.resolve(undefined)
-    await trackedCall
-    await pass
-    expect(vi.mocked(stat)).toHaveBeenCalledExactlyOnceWith(join(vault.vaultPath, path))
-    expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
-      files: 1,
-      leftToWatcher: 0,
-      failed: 0,
-      durationMs: expect.any(Number),
-    })
-  })
+      toolCall.resolve(undefined)
+      await trackedCall
+      await pass
+      expect(vi.mocked(stat)).toHaveBeenCalledTimes(statCalls)
+      expect(vi.mocked(stat)).toHaveBeenNthCalledWith(1, join(vault.vaultPath, path))
+      expect(vi.mocked(stat)).toHaveBeenNthCalledWith(statCalls, join(vault.vaultPath, path))
+      expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+        files: 1,
+        leftToWatcher: 0,
+        failed: 0,
+        durationMs: expect.any(Number),
+      })
+    },
+  )
 })
 
 describe("a kept PDF", () => {
