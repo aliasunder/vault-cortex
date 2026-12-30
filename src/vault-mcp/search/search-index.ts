@@ -1166,7 +1166,7 @@ export const createSearchIndex = (
   const selectLinkSourcesStmt = db.prepare<[], { source: string }>(
     `SELECT DISTINCT source FROM links`,
   )
-  // The snapshot includes paths not written yet, so target absence is checked against it.
+  // Check target absence against the vault listing, which includes files whose index rows are not written yet.
   const selectLinksWithUnlistedTargetsStmt = db.prepare<[string], StoredLink>(`
     SELECT source, target, link_text AS linkText FROM links
     WHERE link_kind = 'link' AND link_text <> ''
@@ -3865,7 +3865,10 @@ export const createSearchIndex = (
             if (!relativePath.endsWith(".md")) writeNonMdFileRow(relativePath, sizeBytes)
           }
           reResolveLinksNaming(addedPaths)
-          reResolveLinks(selectLinksWithUnlistedTargetsStmt.all(JSON.stringify([...vaultPaths])))
+          const linksWithUnlistedTargets = selectLinksWithUnlistedTargetsStmt.all(
+            JSON.stringify([...vaultPaths]),
+          )
+          reResolveLinks(linksWithUnlistedTargets)
         })()
         return await readAndIndexFiles({ files: filesToRead, maxFileBytes }, logger)
       } finally {
