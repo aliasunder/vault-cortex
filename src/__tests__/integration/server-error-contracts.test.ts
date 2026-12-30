@@ -3509,6 +3509,10 @@ describe("vault_move_folder error contracts", () => {
       }
     }
     const arrivals = addFilesUntilAnswered()
+    onTestFinished(async () => {
+      hasAnswered = true
+      await arrivals
+    })
 
     const result = await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/New` })
     hasAnswered = true

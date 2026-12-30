@@ -152,6 +152,49 @@ describe("mapWithConcurrency", () => {
     expect(started).toEqual(["failed", "delayed"])
   })
 
+  it("waits for a started mapper when the next mapper throws synchronously", async () => {
+    const delayedResult = Promise.withResolvers<string>()
+    const failure = new Error("synchronous failure")
+    const started: string[] = []
+    const outcome = { settled: false }
+    const mapping = mapWithConcurrency({
+      items: ["delayed", "failed", "never"],
+      concurrency: 2,
+      mapper: (label) => {
+        started.push(label)
+        if (label === "failed") throw failure
+        return delayedResult.promise
+      },
+    })
+    const rejection = mapping.catch((error: unknown) => {
+      outcome.settled = true
+      return error
+    })
+    onTestFinished(async () => {
+      delayedResult.resolve("finished")
+      await rejection
+    })
+
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(outcome.settled).toBe(false)
+    expect(started).toEqual(["delayed", "failed"])
+
+    delayedResult.resolve("finished")
+    expect(await rejection).toBe(failure)
+    expect(started).toEqual(["delayed", "failed"])
+  })
+
+  it("collects a batch larger than the engine's function argument limit", async () => {
+    const items = Array.from({ length: 200_000 }, (_unused, index) => index)
+    const results = await mapWithConcurrency({
+      items,
+      concurrency: items.length,
+      mapper: async (item) => item,
+    })
+
+    expect(results).toEqual(items)
+  })
+
   it("rejects when concurrency is not a positive integer", async () => {
     const mapper = async (item: number): Promise<number> => item
     await expect(mapWithConcurrency({ items: [1], concurrency: 0, mapper })).rejects.toThrow(

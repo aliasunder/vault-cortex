@@ -313,7 +313,7 @@ const relativePathStillNamesTarget = (params: {
  *  1. it reaches nothing before the move;
  *  2. neither the source nor the target moves, the link omits its asset
  *     target's extension, and a note takes it;
- *  3. it still reaches the right file, needs no name update, and any relative
+ *  3. it still reaches the right file, needs no name update, and any ./ or ../
  *     path that named the file before the move still names it afterwards;
  *  4. no spelling reaches the right file from the new location.
  *

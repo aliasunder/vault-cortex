@@ -33,10 +33,13 @@ export const mapWithConcurrency = async <Item, Result>(params: {
   const results: Result[] = []
   for (const start of batchStarts) {
     const batch = items.slice(start, start + concurrency)
-    const pendingResults = batch.map(mapper)
+    const pendingResults = batch.map(async (item) => mapper(item))
 
     try {
-      results.push(...(await Promise.all(pendingResults)))
+      const batchResults = await Promise.all(pendingResults)
+      for (const result of batchResults) {
+        results.push(result)
+      }
     } catch (error) {
       // Callers may release resources when this promise rejects. Keep those
       // resources until every operation that uses them has finished.
