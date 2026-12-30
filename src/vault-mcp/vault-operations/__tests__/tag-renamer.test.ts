@@ -804,6 +804,32 @@ describe("renameTag", () => {
       ])
       expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": "#work\n" })
     })
+
+    it("keeps an earlier note locked until the last note is written", async () => {
+      const vaultPath = await createVault({ ...firstNotes, "z.md": "#project\n" })
+      const otherCalls: PromiseSettledResult<void>[] = []
+      const writeForReal = await importRealWrite()
+
+      vi.mocked(atomicWriteFile).mockImplementation(async (params, logger) => {
+        if (params.filePath.endsWith("z.md")) {
+          const writeEarlierNote = async (): Promise<void> => {
+            const earlierPath = join(vaultPath, "a0.md")
+            await withExclusiveFileLock(earlierPath, () => {
+              return writeFile(earlierPath, "Other text\n")
+            })
+          }
+          otherCalls.push(...(await Promise.allSettled([writeEarlierNote()])))
+        }
+        return writeForReal(params, logger)
+      })
+
+      await renameTag({ vaultPath })
+
+      expect(otherCalls).toEqual([
+        { status: "rejected", reason: new Error("concurrent write in progress") },
+      ])
+      expect(await readVault(vaultPath)).toEqual({ ...renamedFirstNotes, "z.md": "#work\n" })
+    })
   })
 
   it("names the note a write failed on, and the same call with merge finishes", async () => {
