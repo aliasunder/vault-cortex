@@ -4667,6 +4667,9 @@ const warmPdfChild = async (params: {
   if (extractionRequestId === undefined || !childPid) {
     throw new Error("warm read's dispatch has no request ID or child PID")
   }
+  // Only Linux applies the data limit and reports whether it retires this child.
+  if (process.platform !== "linux") return childPid
+
   const { dataUseKiB, retireAboveKiB } = await waitForExtractionLog({
     stdout: params.stdout,
     matches: (entry) =>

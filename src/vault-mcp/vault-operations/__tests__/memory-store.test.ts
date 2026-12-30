@@ -3193,10 +3193,10 @@ describe("listMemoryFiles", () => {
 
   it("includes byte size per file", async () => {
     const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
-    for (const outline of outlines) {
-      expect(outline.bytes).toBeGreaterThan(0)
-      expect(typeof outline.bytes).toBe("number")
-    }
+    expect(outlines.map(({ file, bytes }) => ({ file, bytes }))).toEqual([
+      { file: "Opinions", bytes: Buffer.byteLength(OPINIONS_MD, "utf8") },
+      { file: "Principles", bytes: Buffer.byteLength(PRINCIPLES_MD, "utf8") },
+    ])
   })
 
   it("uses frontmatter title", async () => {

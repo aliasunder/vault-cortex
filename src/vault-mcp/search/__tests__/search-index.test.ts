@@ -83,6 +83,9 @@ created: 2025-08-12T09:00:00-07:00
 - Avoid burnout by setting boundaries early
 `
 
+const PRINCIPLES_SNIPPET =
+  "\n# Principles\n\n## Decision heuristics\n\n- Prefer reversible decisions when context is thin\n- Avoid burnout by setting boundaries early\n"
+
 const NOTE_MINIMAL = `# Just a note
 
 Some content without frontmatter.
@@ -882,11 +885,16 @@ describe("leading callout", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.leading_callout).toEqual({
-      type: "info",
-      title: "Scope of this file",
-      body: "**Contains:** identity facts.\n**Convention:** append newest first.",
-    })
+    expect(results.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+      },
+    ])
   })
 
   it("returns callout null for a note without a leading callout", () => {
@@ -899,7 +907,9 @@ describe("leading callout", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.leading_callout).toBeNull()
+    expect(results.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      { path: "notes/plain.md", leading_callout: null },
+    ])
   })
 
   it("omits the callout from fullTextSearch by default, includes it on request", () => {
@@ -913,14 +923,27 @@ describe("leading callout", () => {
     )
 
     const withoutFlag = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(withoutFlag.map((result) => result.path)).toEqual(["About Me/Me.md"])
-    expect(withoutFlag[0]?.leading_callout).toBeUndefined()
+    expect(
+      withoutFlag.map((result) => ({
+        path: result.path,
+        hasCallout: Object.hasOwn(result, "leading_callout"),
+      })),
+    ).toEqual([{ path: "About Me/Me.md", hasCallout: false }])
 
     const withFlag = index.fullTextSearch(
       { query: "burnout", include_leading_callout: true },
       logger,
     )
-    expect(withFlag[0]?.leading_callout?.title).toBe("Scope of this file")
+    expect(withFlag.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+      },
+    ])
   })
 
   it("adds the leading_callout column to a pre-existing notes table (warm-DB migration)", async () => {
@@ -956,8 +979,19 @@ describe("leading callout", () => {
       )
     }).not.toThrow()
     const results = warmIndex.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.leading_callout?.title).toBe("Scope of this file")
-    expect(results[0]?.bytes).toBe(100)
+    expect(
+      results.map(({ path, leading_callout, bytes }) => ({ path, leading_callout, bytes })),
+    ).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+        bytes: 100,
+      },
+    ])
   })
 
   it("adds the bytes column to a pre-existing non_md_files table (warm-DB migration)", async () => {
@@ -1014,7 +1048,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.bytes).toBe(42)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "notes/sized.md", bytes: 42 },
+    ])
   })
 
   it("includes bytes in full text search results", () => {
@@ -1027,7 +1063,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.fullTextSearch({ query: "searchable" }, logger)
-    expect(results[0]?.bytes).toBe(256)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "sized.md", bytes: 256 },
+    ])
   })
 
   it("includes bytes in recent notes results", () => {
@@ -1040,7 +1078,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.recentNotes({}, logger)
-    expect(results[0]?.bytes).toBe(128)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "recent.md", bytes: 128 },
+    ])
   })
 
   it("stores and retrieves a bytes value of 0", () => {
@@ -1053,7 +1093,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.bytes).toBe(0)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "notes/zero.md", bytes: 0 },
+    ])
   })
 })
 
@@ -1068,9 +1110,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["About Me/Principles.md"])
-    expect(results[0]?.title).toBe("Principles")
-    expect(results[0]?.tags).toEqual(["principles", "self"])
+    expect(results.map(({ path, title, tags }) => ({ path, title, tags }))).toEqual([
+      { path: "About Me/Principles.md", title: "Principles", tags: ["principles", "self"] },
+    ])
   })
 
   it("extracts title from frontmatter", () => {
@@ -1083,7 +1125,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.title).toBe("Principles")
+    expect(results.map(({ path, title }) => ({ path, title }))).toEqual([
+      { path: "About Me/Principles.md", title: "Principles" },
+    ])
   })
 
   it("falls back to filename for title when no frontmatter title", () => {
@@ -1096,7 +1140,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.title).toBe("random")
+    expect(results.map(({ path, title }) => ({ path, title }))).toEqual([
+      { path: "notes/random.md", title: "random" },
+    ])
   })
 
   it("indexes a note whose block is not valid YAML from its body, with no properties, and warns", () => {
@@ -1330,7 +1376,9 @@ describe("upsertNote", () => {
       logger,
     )
     const recent = index.recentNotes({}, logger)
-    expect(recent[0]?.folder).toBe("")
+    expect(recent.map(({ path, folder }) => ({ path, folder }))).toEqual([
+      { path: "root.md", folder: "" },
+    ])
   })
 
   it("updates existing note on re-index", () => {
@@ -1786,26 +1834,34 @@ describe("fullTextSearch", () => {
 
   it("returns snippets without HTML markup", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results[0]?.snippet).not.toContain("<mark>")
-    expect(results[0]?.snippet).toContain("burnout")
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: PRINCIPLES_SNIPPET },
+    ])
   })
 
   it("includes type in search results", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results[0]?.type).toBe("about-me")
+    expect(results.map(({ path, type }) => ({ path, type }))).toEqual([
+      { path: "About Me/Principles.md", type: "about-me" },
+    ])
   })
 
   it("rounds score to at most 4 significant figures", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    const score = results[0]?.score
-    expect(score).toBeDefined()
-    expect(score).toBe(Number(score?.toPrecision(4)))
+    expect(results.map((result) => result.path)).toEqual(["About Me/Principles.md"])
+    for (const { score } of results) {
+      expect(score).toBe(Number(score.toPrecision(4)))
+    }
   })
 
   it("omits created when null", () => {
     const results = index.fullTextSearch({ query: "content without" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["notes/random.md"])
-    expect(results[0]).not.toHaveProperty("created")
+    expect(
+      results.map((result) => ({
+        path: result.path,
+        hasCreated: Object.hasOwn(result, "created"),
+      })),
+    ).toEqual([{ path: "notes/random.md", hasCreated: false }])
   })
 
   it("includes created when present", () => {
@@ -1817,14 +1873,20 @@ describe("fullTextSearch", () => {
 
   it("returns modified as ISO 8601 string", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(typeof results[0]?.modified).toBe("string")
-    expect(results[0]?.modified).toBe(DateTime.fromMillis(1000).toISO())
+    expect(results.map(({ path, modified }) => ({ path, modified }))).toEqual([
+      { path: "About Me/Principles.md", modified: DateTime.fromMillis(1000).toISO() },
+    ])
   })
 
   it("respects custom snippet_tokens", () => {
     const short = index.fullTextSearch({ query: "burnout", snippet_tokens: 5 }, logger)
     const long = index.fullTextSearch({ query: "burnout", snippet_tokens: 60 }, logger)
-    expect(long[0]?.snippet?.length).toBeGreaterThan(short[0]?.snippet?.length ?? 0)
+    expect(short.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: "...thin\n- Avoid burnout by setting..." },
+    ])
+    expect(long.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: PRINCIPLES_SNIPPET },
+    ])
   })
 
   it("respects folder filter", () => {
@@ -1918,8 +1980,8 @@ describe("fullTextSearch", () => {
       .fullTextSearch({ query: "notes" }, logger)
       .map((result) => result.path)
     const results = index.fullTextSearch({ query: "notes", limit: 1 }, logger)
-    expect(unlimitedPaths.length).toBeGreaterThan(1)
-    expect(results.map((result) => result.path)).toEqual(unlimitedPaths.slice(0, 1))
+    expect(unlimitedPaths).toEqual(["Projects/notes.md", "notes/random.md"])
+    expect(results.map((result) => result.path)).toEqual(["Projects/notes.md"])
   })
 
   it("returns empty for no matches", () => {
@@ -2156,10 +2218,12 @@ describe("metadata search", () => {
 
   it("snippet contains body text, not metadata, for a frontmatter-only match", () => {
     const results = index.fullTextSearch({ query: "overdue" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["garden/fence.md"])
-    expect(results[0]?.snippet).not.toContain("status")
-    expect(results[0]?.snippet).not.toContain("overdue")
-    expect(results[0]?.snippet).toContain("rotted posts")
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      {
+        path: "garden/fence.md",
+        snippet: "\n# Fence Repair\n\nReplace the rotted posts on the north side.\n",
+      },
+    ])
   })
 
   it("does not match notes that lack the queried frontmatter term", () => {
@@ -2288,7 +2352,11 @@ describe("note names in keyword search", () => {
     const scores = results.map((result) => result.score)
     const [exactNameScore, nextScore] = scores
 
-    expect(results[0]?.path).toBe("People/Avery Quinn.md")
+    expect(results.map((result) => result.path)).toEqual([
+      "People/Avery Quinn.md",
+      "Trips/Mom and Daughter Trip.md",
+      "Trips/Session log.md",
+    ])
     expect(exactNameScore).toBeGreaterThan(nextScore ?? Number.POSITIVE_INFINITY)
     expect(scores).toEqual(scores.toSorted((left, right) => right - left))
   })
@@ -7600,12 +7668,12 @@ describe("getBacklinks", () => {
 
   it("includes title in results", () => {
     const backlinks = index.getBacklinks({ path: "spoke-a.md" }, logger)
-    expect(backlinks[0]?.title).toBe("hub")
+    expect(backlinks).toEqual([{ path: "hub.md", title: "hub", bytes: 100 }])
   })
 
   it("includes bytes in results", () => {
     const backlinks = index.getBacklinks({ path: "spoke-a.md" }, logger)
-    expect(backlinks[0]?.bytes).toBe(100)
+    expect(backlinks).toEqual([{ path: "hub.md", title: "hub", bytes: 100 }])
   })
 })
 
@@ -8213,9 +8281,16 @@ describe("frontmatter links in the graph", () => {
       { path: "session.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
       logger,
     )
-    expect(links.map((link) => link.path)).toEqual(["task-board.md"])
-    expect(links[0]?.exists).toBe(true)
-    expect(links[0]?.kind).toBe("note")
+    expect(links).toEqual([
+      {
+        path: "task-board.md",
+        title: "task-board",
+        exists: true,
+        kind: "note",
+        bytes: 100,
+        daily_note_forward_ref: false,
+      },
+    ])
   })
 
   it("surfaces a frontmatter-only source in getBacklinks", () => {
@@ -15634,24 +15709,26 @@ describe("committed embedding source versions", () => {
         vectorTable: "note_vectors",
         parentTable: "note_chunks",
         vectorKey: "chunk_id",
-        expectedParents: 2,
+        expectedParents: [{ id: 1 }, { id: 2 }],
       },
       {
         vectorTable: "file_content_vectors",
         parentTable: "file_content_chunks",
         vectorKey: "chunk_id",
-        expectedParents: 1,
+        expectedParents: [{ id: 1 }],
       },
       {
         vectorTable: "memory_entry_vectors",
         parentTable: "memory_entries",
         vectorKey: "entry_id",
-        expectedParents: 1,
+        expectedParents: [{ id: 1 }],
       },
     ]
     const retainedStores = stores.map((store) => {
-      const parents = inspect.prepare(`SELECT * FROM ${store.parentTable} ORDER BY id`).all()
-      expect(parents).toHaveLength(store.expectedParents)
+      const parents = inspect
+        .prepare<[], { id: number }>(`SELECT * FROM ${store.parentTable} ORDER BY id`)
+        .all()
+      expect(parents.map(({ id }) => ({ id }))).toEqual(store.expectedParents)
       const vectors = inspect
         .prepare(
           `SELECT ${store.vectorKey}, hex(embedding) AS embedding FROM ${store.vectorTable} ORDER BY ${store.vectorKey}`,
@@ -15662,7 +15739,7 @@ describe("committed embedding source versions", () => {
          WHERE vector.embedding MATCH ? AND vector.k = ? ORDER BY vector.distance, parent.id`,
       )
       const expectedHits = nearestParents.all(queryBytes, 2)
-      expect(expectedHits).toHaveLength(store.expectedParents)
+      expect(expectedHits).toEqual(store.expectedParents)
       const insertOrphan = inspect.prepare(
         `INSERT INTO ${store.vectorTable} (${store.vectorKey}, embedding) VALUES (?, ?)`,
       )
@@ -15960,7 +16037,12 @@ describe("embedding a source stored past the chunk count cap", () => {
       sourcePath: "big.md",
       chunkTexts: sectionIndices.map(sectionChunkText),
     })
-    expect(fixture.chunks()).toHaveLength(20_000)
+    expect(fixture.chunks()).toEqual(
+      sectionIndices.map((sectionIndex) => ({
+        chunk_index: sectionIndex,
+        chunk_text: sectionChunkText(sectionIndex),
+      })),
+    )
 
     await fixture.searchIndex.embedNote({ notePath: "big.md", rawContent, sourceVersion }, logger)
 
@@ -15993,7 +16075,12 @@ describe("embedding a source stored past the chunk count cap", () => {
       sourcePath: fixture.path,
       chunkTexts: Array.from({ length: 17_000 }, () => sectionChunkText),
     })
-    expect(fixture.chunks()).toHaveLength(17_000)
+    expect(fixture.chunks()).toEqual(
+      Array.from({ length: 17_000 }, (_, chunkIndex) => ({
+        chunk_index: chunkIndex,
+        chunk_text: sectionChunkText,
+      })),
+    )
 
     await fixture.embed(rawContent, sourceVersion)
 
@@ -16871,7 +16958,15 @@ describe("body tags", () => {
       { path: "property-only.md", tags: ["prop"], body_tags: undefined },
       { path: "both.md", tags: ["prop"], body_tags: ["b", "a", "B"] },
     ])
-    expect(Object.hasOwn(results[0] ?? {}, "body_tags")).toBe(false)
+    expect(
+      results.map((result) => ({
+        path: result.path,
+        hasBodyTags: Object.hasOwn(result, "body_tags"),
+      })),
+    ).toEqual([
+      { path: "property-only.md", hasBodyTags: false },
+      { path: "both.md", hasBodyTags: true },
+    ])
   })
 
   /** A vault folder holding the given notes, removed when the test finishes. */

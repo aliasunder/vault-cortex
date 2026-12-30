@@ -3443,7 +3443,7 @@ const HELD_BATCH_TIMEOUT = { timeout: 15000 }
 
 describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOUT, () => {
   /** A controlled watcher whose startup rebuild waits for finishRebuild, unless
-   *  realRebuild is set. The database lives outside the vault, so its own files
+   *  rebuild: "real" is set. The database lives outside the vault, so its own files
    *  never appear among the held changes. */
   const createControlledStartup = async (setup?: {
     embedder?: Parameters<typeof createSearchIndex>[1]
