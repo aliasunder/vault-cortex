@@ -812,6 +812,7 @@ Adding or removing a person restarts a running server; see
    secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
+   A name can't hold a comma or a colon.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
 To remove a person without the CLI, delete their entry and apply the edit the
