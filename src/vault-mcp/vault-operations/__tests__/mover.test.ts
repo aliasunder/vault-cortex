@@ -4035,7 +4035,11 @@ describe("moveNote — guards", () => {
         failedSaveStarted.resolve(undefined)
         throw new Error("ENOSPC: no space left")
       }
-      if (writeParams.filePath === join(vault, "Delayed.md")) {
+      const isDelayedRewrite =
+        writeParams.filePath === join(vault, "Delayed.md") &&
+        writeParams.content === "Links [[Bar]].\n"
+
+      if (isDelayedRewrite) {
         delayedSaveStarted.resolve(undefined)
         await delayedSave.promise
       }
