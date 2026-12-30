@@ -67,10 +67,11 @@ export class UnkeepableOpeningBlockError extends Error {}
  *   `--- start-multi-column: <name>` syntax).
  */
 const FRONTMATTER_OPENER = /^\uFEFF?---(\r?\n|$)/
+const FRONTMATTER_FENCE = "---"
 
 /** The LF excludes the opener; Obsidian closes on the `---` prefix even
  *  when the line continues with another dash or other text. */
-const FRONTMATTER_CLOSER = "\n---"
+const FRONTMATTER_CLOSER = `\n${FRONTMATTER_FENCE}`
 
 export const stripLeadingBom = (content: string): string => {
   return content.startsWith("\uFEFF") ? content.slice(1) : content
@@ -100,11 +101,11 @@ export const splitPropertiesBlock = (
   if (!FRONTMATTER_OPENER.test(content)) return { blockText: null, body: contentWithoutBom }
 
   // An empty block shares the opener's line break with the closer.
-  const closerIndex = contentWithoutBom.indexOf(FRONTMATTER_CLOSER, 3)
+  const closerIndex = contentWithoutBom.indexOf(FRONTMATTER_CLOSER, FRONTMATTER_FENCE.length)
 
   if (closerIndex === -1) return { blockText: null, body: contentWithoutBom }
 
-  const rawBlock = contentWithoutBom.slice(3, closerIndex)
+  const rawBlock = contentWithoutBom.slice(FRONTMATTER_FENCE.length, closerIndex)
 
   // The LF in the closer leaves half of a CRLF at the end of the block.
   const blockText = rawBlock.endsWith("\r") ? rawBlock.slice(0, -1) : rawBlock
