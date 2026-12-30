@@ -1,11 +1,11 @@
 /**
- * Worker-thread entry that runs `parseBodyTags` off the main thread.
- * `body-tag-parser.ts` starts it and owns its protocol: the worker posts
- * `{ kind: "ready" }` once loaded, then answers each `{ requestId, body }`
- * with the tags or the parser's error message.
+ * Worker-thread entry that runs `locateBodyTags` off the main thread.
+ * `body-tag-parser.ts` starts it through `restartable-worker.ts`, which waits
+ * for the `{ kind: "ready" }` the worker posts once loaded. The worker then
+ * answers each `{ requestId, body }` with the tags or the parser's error message.
  */
 import { parentPort } from "node:worker_threads"
-import { parseBodyTags } from "../obsidian-markdown/body-tags.js"
+import { locateBodyTags } from "../obsidian-markdown/body-tags.js"
 import { describeError } from "../../utils/describe-error.js"
 
 type ParseRequest = { requestId: number; body: string }
@@ -28,7 +28,7 @@ port.on("message", (message: unknown) => {
   // A parser throw (a stack overflow on deep nesting, a defect) is reported
   // back, so the host can log it against the note and keep the worker.
   try {
-    port.postMessage({ kind: "parsed", requestId, tags: parseBodyTags(body) })
+    port.postMessage({ kind: "parsed", requestId, tags: locateBodyTags(body) })
   } catch (error) {
     port.postMessage({ kind: "failed", requestId, reason: describeError(error) })
   }

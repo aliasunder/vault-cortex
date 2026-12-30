@@ -7,6 +7,7 @@ import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { isRecord } from "../../utils/is-record.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import { findAliasesKey } from "../obsidian-markdown/aliases.js"
+import { foldTag, removeLeadingHash } from "../obsidian-markdown/tags.js"
 import type { NoteRow, NoteMetadata, SearchResult, TaskRow, TaskEntry } from "./search-index.js"
 
 // ── Type guards ────────────────────────────────────────────────
@@ -32,10 +33,6 @@ export const coerceToArray = (value: unknown): string[] => {
 
 // ── Tag comparison ─────────────────────────────────────────────
 
-/** Folds stored tags and query inputs by the rule Obsidian's Tags view uses
- *  to group spellings. The `fold_tag` SQL function uses the same rule. */
-export const foldTag = (tag: string): string => tag.toLowerCase()
-
 /**
  * Folds a tag input the way the index compares it: one leading `#` removed,
  * then `foldTag`. Throws when nothing is left, because an empty name is not a
@@ -43,7 +40,7 @@ export const foldTag = (tag: string): string => tag.toLowerCase()
  * empty string first (`.min(1)`), so the input that reaches the throw is "#".
  */
 export const normalizeTagQuery = (input: string): string => {
-  const tagName = input.startsWith("#") ? input.slice(1) : input
+  const tagName = removeLeadingHash(input)
 
   if (tagName === "") throw new Error('tag must not be empty after its leading "#"')
   return foldTag(tagName)

@@ -6,7 +6,10 @@ import {
   serializePropertiesBlock,
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
-import { mergePropertiesIntoBlock } from "../properties-block-edits.js"
+import {
+  mergePropertiesWithoutRewritingBlock,
+  mergePropertiesIntoBlock,
+} from "../properties-block-edits.js"
 import { parseFrontmatterTags } from "../tags.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
 import { noteProperties } from "./helpers/random-properties.js"
@@ -84,6 +87,22 @@ describe("mergePropertiesIntoBlock on random properties", () => {
         expect(readBack).toEqual({ data: expected, content: "" })
         // toEqual ignores the order of an object's keys
         expect(Object.keys(readBack.data)).toEqual(Object.keys(expected))
+      }),
+      fixedRuns(300),
+    )
+  })
+})
+
+describe("mergePropertiesWithoutRewritingBlock on random properties", () => {
+  it("returns the text mergePropertiesIntoBlock returns, wherever it does not decline", async () => {
+    await fc.assert(
+      fc.property(mergeCase, ({ current, updates }) => {
+        const textBeforeBody = serializePropertiesBlock(current)
+        fc.pre(textBeforeBody !== "")
+        const editedText = mergePropertiesWithoutRewritingBlock({ textBeforeBody, updates })
+        fc.pre(editedText !== undefined)
+
+        expect(editedText).toBe(mergePropertiesIntoBlock({ textBeforeBody, updates }))
       }),
       fixedRuns(300),
     )

@@ -13,6 +13,7 @@ import {
   OAuthError as SdkOAuthError,
 } from "@modelcontextprotocol/server"
 import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
+import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { createMcpServerFactory } from "./mcp-server-factory.js"
@@ -27,6 +28,7 @@ type McpRoutesOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
   tokenVerifier: OAuthTokenVerifier
   /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
@@ -58,6 +60,7 @@ export const createMcpRoutes = ({
   vaultPath,
   search,
   pdfExtractor,
+  bodyTagParser,
   uploadLinks,
   tokenVerifier,
   resolveApprovedBy,
@@ -71,6 +74,7 @@ export const createMcpRoutes = ({
     vaultPath,
     search,
     pdfExtractor,
+    bodyTagParser,
     uploadLinks,
     config,
   })
