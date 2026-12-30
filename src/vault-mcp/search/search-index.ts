@@ -720,13 +720,15 @@ const assertNoRefusedLink = (params: { path: string; refusesLink: RefusesLink })
   if (params.refusesLink(params.path)) throw new Error("a link to the server's own files")
 }
 
-/** Stats a file for the rebuild, or returns null for a file that vanished after the listing (a
- *  sync race) or failed to stat. Either way, the file's own watcher event indexes it. */
+/** Reads a file's metadata for the rebuild. A refused, missing or unreadable file is skipped. */
 const readRebuildFileStat = async (
-  file: RebuildFilePaths,
+  params: { file: RebuildFilePaths; refusesLink: RefusesLink },
   logger: Logger,
 ): Promise<RebuildFileStat | null> => {
+  const { file } = params
+
   try {
+    assertNoRefusedLink({ path: file.absolutePath, refusesLink: params.refusesLink })
     const fileStat = await statOrNull(file.absolutePath)
 
     if (!fileStat) return null
@@ -736,7 +738,7 @@ const readRebuildFileStat = async (
       sizeBytes: fileStat.size,
     }
   } catch (error) {
-    logger.warn("skipped unstattable file during rebuild", {
+    logger.warn("skipped file metadata during rebuild", {
       path: file.relativePath,
       error: describeError(error),
     })
@@ -898,9 +900,6 @@ export const createSearchIndex = (
   embedder?: Embedder,
   reranker?: Reranker,
   options?: {
-    /** Whether a link leads to the server's own files, so the rebuild skips
-     *  it. Left out, every link to a file is read. */
-    leadsToServerFolder?: (path: string) => boolean
     /** A nonempty vault-relative folder enables direct-child memory entry indexing.
      *  Undefined skips the tables; an empty string creates tables with no entry operations. */
     memoryDir?: string | undefined
@@ -931,7 +930,6 @@ export const createSearchIndex = (
   const memoryDir = options?.memoryDir
   const fileToolsEnabled = options?.fileToolsEnabled ?? false
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
-  const refusesLink = options?.leadsToServerFolder ?? (() => false)
   const db = new Database(dbPath)
   const isDatabaseFile = createDatabaseFileMatcher(dbPath)
 
@@ -2902,7 +2900,11 @@ export const createSearchIndex = (
    *  - pdfsAwaitingText: each PDF the PDF pass extracts once the server listens;
    *  - nameOnlyFiles: every file search finds by its name only. */
   const readNonMarkdownFilesForRebuild = async (
-    params: { files: ReadonlyArray<RebuildFilePaths>; maxFileBytes: number },
+    params: {
+      files: ReadonlyArray<RebuildFilePaths>
+      maxFileBytes: number
+      refusesLink: RefusesLink
+    },
     logger: Logger,
   ): Promise<{
     nonMarkdownFileStats: RebuildFileStat[]
@@ -2910,12 +2912,12 @@ export const createSearchIndex = (
     pdfsAwaitingText: RebuildFileStat[]
     nameOnlyFiles: RebuildFileStat[]
   }> => {
-    const { files, maxFileBytes } = params
+    const { files, maxFileBytes, refusesLink } = params
 
     const fileStatResults = await mapWithConcurrency({
       items: files,
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: (file) => readRebuildFileStat(file, logger),
+      mapper: (file) => readRebuildFileStat({ file, refusesLink }, logger),
     })
     const nonMarkdownFileStats = fileStatResults.filter((fileStat) => fileStat !== null)
 
@@ -3051,6 +3053,7 @@ export const createSearchIndex = (
       vaultPath: string
       largeTextFiles: ReadonlyArray<RebuildFileStat>
       searchRowVersions: ReadonlyMap<string, symbol>
+      refusesLink: RefusesLink
     },
     logger: Logger,
   ): Promise<void> => {
@@ -3067,7 +3070,7 @@ export const createSearchIndex = (
       if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
 
       const fileText = await readDeepPartFileText(
-        { vaultPath: params.vaultPath, file, refusesLink },
+        { vaultPath: params.vaultPath, file, refusesLink: params.refusesLink },
         logger,
       )
 
@@ -3279,10 +3282,16 @@ export const createSearchIndex = (
       bodyTagParser: BodyTagParser
       pdfExtractor: PdfExtractor
       maxFileBytes: number
+      leadsToServerFolder: RefusesLink
     },
     logger: Logger,
   ): Promise<RebuildResult> => {
     const { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes } = params
+    const { leadsToServerFolder: refusesLink } = params
+
+    if (typeof refusesLink !== "function") {
+      throw new TypeError("leadsToServerFolder must be a function")
+    }
 
     // Embedding work that outlived its source can leave vectors whose chunk or
     // memory entry is gone. They would take nearest-neighbour slots from live
@@ -3377,7 +3386,7 @@ export const createSearchIndex = (
 
     const { nonMarkdownFileStats, fileContents, pdfsAwaitingText, nameOnlyFiles } =
       await readNonMarkdownFilesForRebuild(
-        { files: visibleFilesOfKind("file"), maxFileBytes },
+        { files: visibleFilesOfKind("file"), maxFileBytes, refusesLink },
         logger,
       )
     // The rebuild read only the search row of each text file; the deep-part pass reads the rest
@@ -3870,7 +3879,10 @@ export const createSearchIndex = (
       logger.error("PDF content pass failed", { error: describeError(error) })
     })
 
-    const deepPartPass = fillDeepParts({ vaultPath, largeTextFiles, searchRowVersions }, logger)
+    const deepPartPass = fillDeepParts(
+      { vaultPath, largeTextFiles, searchRowVersions, refusesLink },
+      logger,
+    )
     // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
     deepPartPass.catch((error: unknown) => {
       logger.error("deep part pass failed", { error: describeError(error) })

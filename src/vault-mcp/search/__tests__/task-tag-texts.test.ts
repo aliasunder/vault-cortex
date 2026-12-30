@@ -93,7 +93,13 @@ const startRebuild = (
 ) => {
   const { vaultPath, bodyTagParser = inProcessBodyTagParser } = params
   return index.rebuildFromVault(
-    { vaultPath, bodyTagParser, pdfExtractor: unusedPdfExtractor, maxFileBytes: 1_000_000 },
+    {
+      vaultPath,
+      leadsToServerFolder: () => false,
+      bodyTagParser,
+      pdfExtractor: unusedPdfExtractor,
+      maxFileBytes: 1_000_000,
+    },
     logger,
   )
 }

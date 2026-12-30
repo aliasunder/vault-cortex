@@ -85,8 +85,8 @@ type FileWatcherOptions = Readonly<{
 type WatchVaultParams = Readonly<{
   vaultPath: string
   /** Whether a path goes through a link to the server's own files, so it is
-   *  never followed. Left out, every link is followed. */
-  leadsToServerFolder?: (path: string) => boolean
+   *  never followed. */
+  leadsToServerFolder: (path: string) => boolean
   search: SearchIndex
   /** Finds each note's body tags off the main thread, for the rebuild and for
    *  every changed note. */
@@ -184,7 +184,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   /** A path that cannot be checked is refused too. */
   const refusesServerPath = (path: string): boolean => {
     try {
-      return leadsToServerFolder?.(path) ?? false
+      return leadsToServerFolder(path)
     } catch (error) {
       logger.warn("cannot check server folder, skipping", {
         path: relative(vaultPath, path),
@@ -1266,6 +1266,12 @@ export const watchVaultAndBuildIndex = async (
   logger: Logger,
 ): Promise<RebuildResult> => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
+  const { leadsToServerFolder } = params
+
+  if (typeof leadsToServerFolder !== "function") {
+    throw new TypeError("leadsToServerFolder must be a function")
+  }
+
   const holdingWatcher = startHoldingWatcher(params, logger)
   await holdingWatcher.ready
 
@@ -1274,7 +1280,7 @@ export const watchVaultAndBuildIndex = async (
   const rebuildIndexOrCloseWatcher = async (): Promise<RebuildResult> => {
     try {
       return await search.rebuildFromVault(
-        { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes },
+        { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes, leadsToServerFolder },
         logger,
       )
     } catch (error) {

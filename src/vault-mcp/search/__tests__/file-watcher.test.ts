@@ -55,8 +55,8 @@ vi.mock("../../obsidian-markdown/pdf.js", { spy: true })
 
 type WatcherParams = Parameters<typeof startVaultWatcher>[0]
 const watchVaultAndBuildIndex = (
-  params: Omit<WatcherParams, "pdfExtractor" | "maxFileBytes"> &
-    Partial<Pick<WatcherParams, "pdfExtractor" | "maxFileBytes">>,
+  params: Omit<WatcherParams, "pdfExtractor" | "maxFileBytes" | "leadsToServerFolder"> &
+    Partial<Pick<WatcherParams, "pdfExtractor" | "maxFileBytes" | "leadsToServerFolder">>,
   watcherLogger: Parameters<typeof startVaultWatcher>[1],
 ) =>
   startVaultWatcher(
@@ -64,6 +64,7 @@ const watchVaultAndBuildIndex = (
       ...params,
       pdfExtractor: params.pdfExtractor ?? createInProcessPdfExtractor(params.vaultPath),
       maxFileBytes: params.maxFileBytes ?? 10_485_760,
+      leadsToServerFolder: params.leadsToServerFolder ?? (() => false),
     },
     watcherLogger,
   )
@@ -663,13 +664,26 @@ describe("watching links to server folders", () => {
     const linkPath = join(vaultPath, "linked")
     const newFolder = join(vaultPath, "new")
     await symlink(outside, linkPath)
+    await mkdir(newFolder)
+    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
+    const debug = vi.spyOn(logger, "debug")
+    onTestFinished(() => debug.mockRestore())
+    // Keep the queued rescan pending until the link has changed its target.
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     watcher.emit("addDir", linkPath)
     await unlink(linkPath)
     await symlink(data, linkPath)
-    await mkdir(newFolder)
-    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
     watcher.emit("addDir", newFolder)
+    await vi.advanceTimersByTimeAsync(10)
+    vi.useRealTimers()
+
     await waitFor(() => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0)
+    expect(debug).toHaveBeenCalledWith("rescan skipped, link to a server folder", {
+      path: "linked",
+    })
     expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
     expect(
       search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
@@ -714,15 +728,31 @@ describe("watching links to server folders", () => {
     )
     const linkPath = join(vaultPath, "linked")
     await symlink(outside, linkPath)
-    watcher.emit("addDir", linkPath)
-    await unlink(linkPath)
-    await symlink(join(vaultPath, ".."), linkPath)
     const safe = join(vaultPath, "safe")
     await mkdir(safe)
     await writeFile(join(safe, "note.md"), "safesignal")
+    const debug = vi.spyOn(logger, "debug")
+    onTestFinished(() => debug.mockRestore())
+    // Keep the queued rescan pending until the link has changed its target.
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    watcher.emit("addDir", linkPath)
+    await unlink(linkPath)
+    await symlink(join(vaultPath, ".."), linkPath)
     watcher.emit("addDir", safe)
+    await vi.advanceTimersByTimeAsync(10)
+    vi.useRealTimers()
+
     await waitFor(() => search.fullTextSearch({ query: "safesignal" }, logger).length > 0)
+    expect(debug).toHaveBeenCalledWith("rescan skipped, link to a server folder", {
+      path: "linked",
+    })
     expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
+    expect(
+      search.fullTextSearch({ query: "safesignal" }, logger).map((entry) => entry.path),
+    ).toEqual(["safe/note.md"])
   })
 
   it("refuses a containing link reported as a directory", async () => {
@@ -810,6 +840,7 @@ describe("file-watcher — file content indexing", () => {
     await search.rebuildFromVault(
       {
         vaultPath: vault,
+        leadsToServerFolder: () => false,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
         maxFileBytes: 10_485_760,
@@ -862,6 +893,7 @@ describe("file-watcher — file content indexing", () => {
     await search.rebuildFromVault(
       {
         vaultPath: vault,
+        leadsToServerFolder: () => false,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
         maxFileBytes: 10_485_760,
@@ -4932,6 +4964,27 @@ describe("watchVaultAndBuildIndex — startup through real chokidar", () => {
 
 describe("file watcher — chokidar watch options", () => {
   registerSharedVaultHooks()
+
+  it("rejects a missing server folder policy before creating a watcher", async () => {
+    installIdleChokidar()
+    vi.mocked(watch).mockClear()
+    const rebuild = vi.spyOn(index, "rebuildFromVault")
+    onTestFinished(() => rebuild.mockRestore())
+    const paramsWithoutPolicy = {
+      vaultPath: vault,
+      search: index,
+      bodyTagParser: inProcessBodyTagParser,
+      pdfExtractor: unusedPdfExtractor,
+      maxFileBytes: 10_485_760,
+    }
+
+    const startup = Reflect.apply(startVaultWatcher, undefined, [paramsWithoutPolicy, logger])
+
+    await expect(startup).rejects.toThrow(TypeError)
+    await expect(startup).rejects.toThrow(new TypeError("leadsToServerFolder must be a function"))
+    expect(watch).not.toHaveBeenCalled()
+    expect(rebuild).not.toHaveBeenCalled()
+  })
 
   /** Starts the watcher with the given FileWatcherOptions, with chokidar.watch
    *  stubbed for this one test (see installIdleChokidar). */

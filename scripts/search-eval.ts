@@ -266,7 +266,14 @@ const main = async (): Promise<void> => {
     pdfExtractor.startIndexing()
     try {
       const { count, embedding, bodyTags, pdfPass, deepPartPass } = await search.rebuildFromVault(
-        { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
+        {
+          vaultPath: snapshotDir,
+          bodyTagParser,
+          pdfExtractor,
+          maxFileBytes,
+          // The evaluation measures the snapshot with its links followed as given.
+          leadsToServerFolder: () => false,
+        },
         logger,
       )
 

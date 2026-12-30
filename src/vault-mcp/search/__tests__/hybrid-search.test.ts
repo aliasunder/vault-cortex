@@ -3558,6 +3558,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     const rebuild = () => {
       return index.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: unusedPdfExtractor,

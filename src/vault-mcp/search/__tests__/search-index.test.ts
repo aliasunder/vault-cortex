@@ -21,7 +21,7 @@ import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
 import { links } from "../../obsidian-markdown/links.js"
 import { logger } from "../../../logger.js"
-import { readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
+import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
 import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { extractPdfText, type PdfTextResult } from "../../obsidian-markdown/pdf.js"
 import { buildLongTextPdf, buildPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
@@ -4528,6 +4528,7 @@ describe("rebuildFromVault deferred PDF content", () => {
     const rebuild = (maxFileBytes = 1000) => {
       return search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor,
@@ -5215,6 +5216,7 @@ describe("a long PDF's later pages", () => {
     const rebuild = (pdfExtractor: PdfExtractor) => {
       return search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor,
@@ -5623,6 +5625,7 @@ describe("rebuildFromVault PDF embedding completion", () => {
     }
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5689,6 +5692,7 @@ describe("rebuildFromVault PDF embedding completion", () => {
     const rebuildLogger = { ...logger, error: vi.fn() }
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5811,6 +5815,7 @@ describe("rebuildFromVault bounded I/O", () => {
       openDatabases.push(database)
       const rebuilding = search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -5894,6 +5899,7 @@ describe("rebuildFromVault bounded I/O", () => {
     const pdfExtractor = createHeldPdfExtractor(vaultPath)
     const rebuilding = search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5942,6 +5948,130 @@ describe("rebuildFromVault bounded I/O", () => {
 })
 
 describe("rebuildFromVault filesystem failures", () => {
+  it("rejects a missing link policy before reading disk or changing existing index rows", async () => {
+    const root = await mkdtemp(join(tmpdir(), "rebuild-policy-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const databasePath = join(root, "index.db")
+    const search = createSearchIndex(databasePath)
+    search.upsertNote(
+      withBodyTags({ filePath: "kept.md", rawContent: "keptamber", fileStat: testStat(1000) }),
+      logger,
+    )
+    search.upsertNonMdFile("kept.png", 25)
+    const inspect = new Database(databasePath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const noteRows = inspect.prepare("SELECT * FROM notes ORDER BY path").all()
+    const assetRows = inspect.prepare("SELECT * FROM non_md_files ORDER BY path").all()
+    const prepareSpy = vi.spyOn(Database.prototype, "prepare")
+    const execSpy = vi.spyOn(Database.prototype, "exec")
+    const listingSpy = vi.mocked(readDescendantEntriesOrNull).mockClear()
+    const statSpy = vi.mocked(statOrNull).mockClear()
+    const directStatSpy = vi.mocked(stat).mockClear()
+    const readSpy = vi.mocked(readFile).mockClear()
+    const textReadSpy = vi.mocked(readFileTextPrefix).mockClear()
+    onTestFinished(() => {
+      prepareSpy.mockRestore()
+      execSpy.mockRestore()
+    })
+
+    const rebuilding = Reflect.apply(search.rebuildFromVault, undefined, [
+      {
+        vaultPath: root,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    ])
+
+    await expect(rebuilding).rejects.toThrow(
+      new TypeError("leadsToServerFolder must be a function"),
+    )
+    expect(prepareSpy).not.toHaveBeenCalled()
+    expect(execSpy).not.toHaveBeenCalled()
+    expect(listingSpy).not.toHaveBeenCalled()
+    expect(statSpy).not.toHaveBeenCalled()
+    expect(directStatSpy).not.toHaveBeenCalled()
+    expect(readSpy).not.toHaveBeenCalled()
+    expect(textReadSpy).not.toHaveBeenCalled()
+    expect(inspect.prepare("SELECT * FROM notes ORDER BY path").all()).toEqual(noteRows)
+    expect(inspect.prepare("SELECT * FROM non_md_files ORDER BY path").all()).toEqual(assetRows)
+  })
+
+  it("skips a name-only file replaced by a refused link after listing before reading metadata", async () => {
+    const root = await mkdtemp(join(tmpdir(), "rebuild-metadata-link-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const dataPath = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(dataPath)
+    const filePath = join(vaultPath, "swapped.png")
+    await writeFile(filePath, "ordinary image")
+    await writeFile(join(dataPath, "state.png"), "synthetic server state")
+    await writeFile(join(vaultPath, "healthy.md"), "healthyamber\n![[swapped.png]]")
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(dataPath, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const databasePath = join(root, "index.db")
+    const search = createSearchIndex(databasePath, undefined, undefined, { fileToolsEnabled: true })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const listingSpy = vi
+      .mocked(readDescendantEntriesOrNull)
+      .mockImplementationOnce(async (path) => {
+        const entries = await actualFs.readDescendantEntriesOrNull(path)
+        await rm(filePath)
+        await symlink(join(dataPath, "state.png"), filePath)
+        return entries
+      })
+    const statSpy = vi.mocked(statOrNull).mockClear()
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      listingSpy.mockRestore()
+      warnSpy.mockRestore()
+    })
+
+    const rebuilt = await search.rebuildFromVault(
+      {
+        vaultPath,
+        leadsToServerFolder,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await Promise.all([rebuilt.embedding, rebuilt.bodyTags, rebuilt.pdfPass, rebuilt.deepPartPass])
+
+    expect(listingSpy).toHaveBeenCalledExactlyOnceWith(vaultPath)
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped file metadata during rebuild", {
+      path: "swapped.png",
+      error: "[Error]: a link to the server's own files",
+    })
+    expect(statSpy).not.toHaveBeenCalledWith(filePath)
+    const inspect = new Database(databasePath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([])
+    expect(inspect.prepare("SELECT path FROM file_content ORDER BY path").all()).toEqual([])
+    expect(
+      search
+        .getOutgoingLinks(
+          { path: "healthy.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
+          logger,
+        )
+        .map((link) => ({ path: link.path, exists: link.exists })),
+    ).toEqual([{ path: "swapped.png", exists: false }])
+    expect(
+      search.fullTextSearch({ query: "healthyamber" }, logger).map((note) => note.path),
+    ).toEqual(["healthy.md"])
+  })
+
   it("removes a refused link from a kept database and keeps allowed links indexed", async () => {
     const root = await mkdtemp(join(tmpdir(), "rebuild-server-folders-"))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -5963,6 +6093,7 @@ describe("rebuildFromVault filesystem failures", () => {
     const databasePath = join(root, "kept.db")
     const firstIndex = createSearchIndex(databasePath)
     const rebuildParams = {
+      leadsToServerFolder: () => false,
       vaultPath,
       bodyTagParser: inProcessBodyTagParser,
       pdfExtractor: unusedPdfExtractor,
@@ -5978,10 +6109,10 @@ describe("rebuildFromVault filesystem failures", () => {
     expect(
       firstIndex.fullTextSearch({ query: "serverquartz" }, logger).map((entry) => entry.path),
     ).toEqual(["state.md"])
-    const search = createSearchIndex(databasePath, undefined, undefined, { leadsToServerFolder })
+    const search = createSearchIndex(databasePath)
     const warn = vi.spyOn(logger, "warn")
     onTestFinished(() => warn.mockRestore())
-    const rebuilt = await search.rebuildFromVault(rebuildParams, logger)
+    const rebuilt = await search.rebuildFromVault({ ...rebuildParams, leadsToServerFolder }, logger)
     await Promise.all([rebuilt.embedding, rebuilt.bodyTags, rebuilt.pdfPass, rebuilt.deepPartPass])
     expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
     expect(
@@ -5994,26 +6125,35 @@ describe("rebuildFromVault filesystem failures", () => {
   })
 
   it.each([
-    { fileName: "swapped.md", warning: "skipped unreadable note during rebuild" },
-    { fileName: "swapped.txt", warning: "skipped unreadable file during rebuild" },
+    { fileName: "swapped.md", allowedChecks: 0, warning: "skipped unreadable note during rebuild" },
+    {
+      fileName: "swapped.txt",
+      allowedChecks: 1,
+      warning: "skipped unreadable file during rebuild",
+    },
   ])(
     "does not read $fileName when a link to the server's files replaced it after the listing",
-    async ({ fileName, warning }) => {
+    async ({ fileName, allowedChecks, warning }) => {
       const vaultPath = await mkdtemp(join(tmpdir(), "rebuild-swapped-"))
       onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
       await writeFile(join(vaultPath, "healthy.md"), "healthyamber")
       await writeFile(join(vaultPath, fileName), "swappedquartz")
-      // The listing asks only about links, so the first question about this plain file comes
-      // from its reader, which is where a link that replaced it would be judged.
+      // The text reader must refuse only after metadata has accepted the same path.
+      let targetChecks = 0
+      const filePolicy = (path: string): boolean => {
+        if (path !== join(vaultPath, fileName)) return false
+        targetChecks += 1
+        return targetChecks > allowedChecks
+      }
       const search = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
-        leadsToServerFolder: (path) => path === join(vaultPath, fileName),
       })
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
 
       const rebuilt = await search.rebuildFromVault(
         {
+          leadsToServerFolder: filePolicy,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: unusedPdfExtractor,
@@ -6068,6 +6208,7 @@ describe("rebuildFromVault filesystem failures", () => {
     })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6079,7 +6220,7 @@ describe("rebuildFromVault filesystem failures", () => {
     await rebuilt.pdfPass
 
     expect(rebuilt.count).toBe(1)
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unstattable file during rebuild", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped file metadata during rebuild", {
       path: "image.png",
       error: "[Error]: controlled stat failure",
     })
@@ -6105,6 +6246,7 @@ describe("rebuildFromVault filesystem failures", () => {
     statSpy.mockRestore()
     const recovered = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6140,6 +6282,7 @@ describe("rebuildFromVault filesystem failures", () => {
     await expect(
       search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: missingVaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(missingVaultPath),
@@ -6167,6 +6310,7 @@ describe("rebuildFromVault filesystem failures", () => {
     })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6221,6 +6365,7 @@ describe("rebuildFromVault filesystem failures", () => {
       })
       const rebuilt = await search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6266,6 +6411,7 @@ describe("rebuildFromVault filesystem failures", () => {
     })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6313,6 +6459,7 @@ describe("rebuildFromVault filesystem failures", () => {
     })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6349,6 +6496,7 @@ describe("rebuildFromVault filesystem failures", () => {
     })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6371,6 +6519,7 @@ describe("rebuildFromVault filesystem failures", () => {
     expect((await search.hybridSearch({ query: "recoveredopal" }, logger)).results).toEqual([])
     const recovered = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6409,6 +6558,7 @@ describe("rebuildFromVault", () => {
   it("indexes all visible .md files", async () => {
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6422,6 +6572,7 @@ describe("rebuildFromVault", () => {
   it("skips hidden directories", async () => {
     const { count: indexedCount } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6445,6 +6596,7 @@ describe("rebuildFromVault", () => {
     )
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6459,6 +6611,7 @@ describe("rebuildFromVault", () => {
   it("makes indexed notes searchable", async () => {
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6481,6 +6634,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6520,6 +6674,7 @@ describe("rebuildFromVault", () => {
     taskInsertPoison.arm()
     const { count } = await poisonedIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6554,6 +6709,7 @@ describe("rebuildFromVault", () => {
     taskInsertPoison.arm()
     const { count } = await poisonedIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6587,6 +6743,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await linkFailureIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6651,6 +6808,7 @@ describe("rebuildFromVault", () => {
     )
     const firstBuild = await memoryIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6685,6 +6843,7 @@ describe("rebuildFromVault", () => {
     taskInsertPoison.arm()
     const secondBuild = await memoryIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6715,6 +6874,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6737,6 +6897,7 @@ describe("rebuildFromVault", () => {
     )
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6766,6 +6927,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "linker.md"), "# Linker\n\nSee [[broken]].\n", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6804,6 +6966,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "z-target.md"), "# Z Target\n\nBody.\n", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6824,6 +6987,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "Trip Route.canvas"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6869,6 +7033,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "photo.png"), "png-bytes", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6916,6 +7081,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "canvases/Dashboard.canvas"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6962,6 +7128,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "views/Inventory.base"), "filters: []\n", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7004,6 +7171,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "other/Inventory.canvas"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7028,6 +7196,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "foo/aXb/c.canvas"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7051,6 +7220,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "Route.canvas"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7092,6 +7262,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, ".obsidian/config.json"), "{}", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7114,6 +7285,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "photo.png"), "binary", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7156,6 +7328,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "source.md"), "# Source\n\nSee [[Report]].\n", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7190,6 +7363,7 @@ describe("rebuildFromVault", () => {
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7229,6 +7403,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7251,6 +7426,7 @@ describe("rebuildFromVault", () => {
 
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7285,6 +7461,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7306,6 +7483,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7329,6 +7507,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7349,6 +7528,7 @@ describe("rebuildFromVault", () => {
 
     const { count } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -8410,6 +8590,7 @@ describe("links table schema", () => {
     const reopened = createSearchIndex(dbPath)
     const rebuilt = await reopened.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -8627,6 +8808,7 @@ describe("links after a file is added or removed", () => {
     const rebuiltIndex = createSearchIndex(":memory:")
     const rebuilt = await rebuiltIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -9387,6 +9569,7 @@ describe("links that differ from their file only in letter case", () => {
 
     await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11088,6 +11271,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const { count, embedding } = await embeddingIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11120,6 +11304,7 @@ It has multiple sentences to verify chunking works correctly.
       onTestFinished(() => warnSpy.mockRestore())
       const { count, embedding } = await embeddingIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11163,6 +11348,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const { embedding } = await embeddingIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11206,6 +11392,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const firstRebuild = await embeddingIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11231,6 +11418,7 @@ It has multiple sentences to verify chunking works correctly.
       await rm(join(vaultDir, "ephemeral.txt"))
       const secondRebuild = await embeddingIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11260,6 +11448,7 @@ It has multiple sentences to verify chunking works correctly.
       const rebuild = () => {
         return embeddingIndex.rebuildFromVault(
           {
+            leadsToServerFolder: () => false,
             vaultPath: vaultDir,
             bodyTagParser: inProcessBodyTagParser,
             pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11802,6 +11991,7 @@ describe("canvas note catalog reuse", () => {
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
     const rebuilt = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -11848,6 +12038,7 @@ describe("canvas note catalog reuse", () => {
     await expect(
       search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -11863,6 +12054,7 @@ describe("canvas note catalog reuse", () => {
     expect(outgoingPaths(search)).toEqual(["Target.canvas"])
     const recovered = await search.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -12062,6 +12254,7 @@ describe("path lists links resolve against", () => {
   }
   const rebuildParams = (vaultPath: string) => {
     return {
+      leadsToServerFolder: () => false,
       vaultPath,
       bodyTagParser: inProcessBodyTagParser,
       pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -13259,6 +13452,7 @@ describe("canvas file content and links", () => {
       const search = createSearchIndex(":memory:")
       const rebuilt = await search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -13306,6 +13500,7 @@ describe("canvas file content and links", () => {
       })
       const rebuilt = await search.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -13721,6 +13916,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
     })
     const rebuilt = await fileIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -13822,6 +14018,7 @@ describe("HTML pages", () => {
     })
     const rebuilt = await fileIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -13949,6 +14146,7 @@ describe("SVG files", () => {
     })
     const rebuilt = await fileIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: params.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(params.vaultPath),
@@ -14124,6 +14322,7 @@ describe("scripts", () => {
     })
     const rebuilt = await fileIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -14292,6 +14491,7 @@ describe("files indexed by name only", () => {
     const rebuild = async (): Promise<void> => {
       const rebuilt = await fileIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -14694,6 +14894,7 @@ describe("text formats in a rebuild", () => {
   const rebuildTextVault = async (fileIndex: SearchIndex, vaultDir: string) => {
     return await fileIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -14838,7 +15039,6 @@ describe("text formats in a rebuild", () => {
     await writeFile(join(dataDir, "state.log"), `${filler}servertopaz`)
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
       fileToolsEnabled: true,
-      leadsToServerFolder,
     })
     const actualFs =
       await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
@@ -14860,7 +15060,16 @@ describe("text formats in a rebuild", () => {
       vi.unstubAllEnvs()
     })
 
-    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const rebuilt = await fileIndex.rebuildFromVault(
+      {
+        vaultPath: vaultDir,
+        leadsToServerFolder,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(vaultDir),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
     const firstReadPath = await firstDeepRead.promise
     const [laterFileName = ""] = fileNames.filter(
       (fileName) => join(vaultDir, fileName) !== firstReadPath,
@@ -15234,6 +15443,7 @@ describe("committed embedding source versions", () => {
     fixture.embedder.embedPassage.mockImplementationOnce(() => model.promise)
     const { embedding } = await fixture.searchIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15334,6 +15544,7 @@ describe("committed embedding source versions", () => {
     await expect(
       index.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15357,6 +15568,7 @@ describe("committed embedding source versions", () => {
     poison.disarm()
     const recovered = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15399,6 +15611,7 @@ describe("committed embedding source versions", () => {
     })
     const initial = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15466,6 +15679,7 @@ describe("committed embedding source versions", () => {
 
     const rebuilt = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15501,6 +15715,7 @@ describe("committed embedding source versions", () => {
     infoSpy.mockClear()
     const repeated = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15586,6 +15801,7 @@ describe("embedding job queue", () => {
     fixture.embedder.embedPassage.mockImplementationOnce(() => rebuildModel.promise)
     const { embedding, pdfPass } = await fixture.searchIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -16080,6 +16296,7 @@ describe("file content vector embeddings", () => {
 
     const rebuilt = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -16287,6 +16504,7 @@ describe("trash entries (retention-sweep bookkeeping)", () => {
 
     await trashIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: emptyVault,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(emptyVault),
@@ -16713,6 +16931,7 @@ describe("body tags", () => {
 
     const { bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: stubParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16755,6 +16974,7 @@ describe("body tags", () => {
 
     const { count, bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16776,6 +16996,7 @@ describe("body tags", () => {
     const rebuildIndex = createSearchIndex(":memory:")
     const firstRebuild = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16789,6 +17010,7 @@ describe("body tags", () => {
 
     const secondRebuild = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16811,6 +17033,7 @@ describe("body tags", () => {
     const rebuildIndex = createSearchIndex(":memory:")
     const { bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16852,6 +17075,7 @@ describe("body tags", () => {
     const rebuildIndex = createSearchIndex(":memory:")
     const firstRebuild = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16868,6 +17092,7 @@ describe("body tags", () => {
 
     const secondRebuild = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: unavailableParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16901,6 +17126,7 @@ describe("body tags", () => {
 
     const { bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: closedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16947,6 +17173,7 @@ describe("body tags", () => {
     const rebuildIndex = createSearchIndex(":memory:")
     const { bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: gatedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16986,6 +17213,7 @@ describe("body tags", () => {
 
     const { count, bodyTags } = await rebuildIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: throwingParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -17042,6 +17270,7 @@ describe("body tags", () => {
       const rebuildIndex = createSearchIndex(databasePath)
       const firstRebuild = await rebuildIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -17061,6 +17290,7 @@ describe("body tags", () => {
 
       await rebuildIndex.rebuildFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -17173,6 +17403,7 @@ describe("stored vectors when the embedding settings change", () => {
     const searchIndex = createSearchIndex(paths.dbPath, embedder, undefined, features)
     const rebuilt = await searchIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: paths.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),
@@ -17297,6 +17528,7 @@ describe("stored vectors when the embedding settings change", () => {
     )
     const interrupted = await interruptedIndex.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: paths.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),

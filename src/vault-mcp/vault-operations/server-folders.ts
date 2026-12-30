@@ -1,11 +1,15 @@
-/** Identifies the server folders that vault links and file watching refuse to enter. */
+/** Identifies the server's data folder and the folders its vault-link checks protect. */
 import env from "env-var"
 import { lstatSync, readlinkSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { resolveDataFolder } from "./data-paths.js"
+
+/** An empty database setting uses the container's data volume. */
+export const resolveDataFolder = (indexDbPathSetting: string | undefined): string => {
+  return indexDbPathSetting ? dirname(indexDbPathSetting) : "/data"
+}
 
 /** Linux follows at most 40 links in one path, then fails with ELOOP. */
 const MAX_FOLLOWED_LINKS = 40

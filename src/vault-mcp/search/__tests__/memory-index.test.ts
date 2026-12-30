@@ -687,6 +687,7 @@ title: Agents
     const { dir, index, inspect } = await createRebuiltVault()
     const { embedding } = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -709,6 +710,7 @@ title: Agents
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
     const firstBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -724,6 +726,7 @@ title: Agents
     await unlink(join(memoryDirPath, "Agents.md"))
     const secondBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -746,6 +749,7 @@ title: Agents
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
     const firstBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -776,6 +780,7 @@ title: Agents
 
     const secondBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -797,6 +802,7 @@ title: Agents
     const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
     const firstBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -815,6 +821,7 @@ title: Agents
     )
     const secondBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -863,6 +870,7 @@ title: Agents
     const { dir, index, embedder } = await createRebuiltVault()
     const firstBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -875,6 +883,7 @@ title: Agents
 
     const secondBuild = await index.rebuildFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
