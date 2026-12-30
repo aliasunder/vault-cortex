@@ -332,7 +332,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "ephemeral" }, logger).length === 0)
 
     const results = index.fullTextSearch({ query: "ephemeral" }, logger)
-    expect(results).toHaveLength(0)
+    expect(results).toEqual([])
   })
 
   it("ignores non-.md files", { timeout: 15000 }, async () => {
@@ -344,7 +344,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "check" }, logger).length > 0)
 
     const jsonResults = index.fullTextSearch({ query: "value" }, logger)
-    expect(jsonResults).toHaveLength(0)
+    expect(jsonResults).toEqual([])
   })
 
   it("skips a non-md file that vanishes before its stat", { timeout: 15000 }, async () => {
@@ -393,7 +393,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "visible" }, logger).length > 0)
 
     const hiddenResults = index.fullTextSearch({ query: "hidden" }, logger)
-    expect(hiddenResults).toHaveLength(0)
+    expect(hiddenResults).toEqual([])
   })
 
   it("indexes a symlinked .md file", { timeout: 15000 }, async () => {
@@ -866,7 +866,7 @@ describe("file-watcher — file content indexing", () => {
     await waitFor(() => removeSpy.mock.calls.length > 0)
 
     const { results } = await fileIndex.hybridSearch({ query: "ephemeral-data-row" }, logger)
-    expect(results).toHaveLength(0)
+    expect(results).toEqual([])
   })
 
   it(
@@ -5088,7 +5088,7 @@ describe("file watcher — new-directory rescan", () => {
       // at rescan time (its 60s retry timer never fires within this test).
       await waitFor(() => index.fullTextSearch({ query: "settled" }, logger).length > 0)
       const freshResults = index.fullTextSearch({ query: "fresh" }, logger)
-      expect(freshResults).toHaveLength(0)
+      expect(freshResults).toEqual([])
       // Skipping must not register the fresh file yet — only the settled file
       // is handed to watcher.add() during the rescan pass.
       expect(addedPaths).toEqual([settledPath])
@@ -5130,7 +5130,7 @@ describe("file watcher — new-directory rescan", () => {
 
     await waitFor(() => index.fullTextSearch({ query: "visible" }, logger).length > 0)
     const hiddenResults = index.fullTextSearch({ query: "hidden" }, logger)
-    expect(hiddenResults).toHaveLength(0)
+    expect(hiddenResults).toEqual([])
     // The dot-directory must not be registered with chokidar — only the
     // visible missed file is.
     expect(addedPaths).toEqual([visiblePath])
