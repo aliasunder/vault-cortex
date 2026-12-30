@@ -489,8 +489,7 @@ type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 /** Takes a link's target as Obsidian stores it, with its grammar, and returns
  *  its replacement, or null to leave the link unchanged. readsBack says whether
  *  a spelling, written into the link's own text, reads back as that spelling.
- *  A move binds rewriteTarget to a context; its scan for notes passes one that
- *  records each target and changes nothing (extractLinks). */
+ *  Discovery and preflight use the same callback bound to the move's context. */
 type RewriteLink = (params: RewriteLinkParams) => string | null
 
 type RewriteLinkParams = {
@@ -1191,9 +1190,7 @@ const someSearchableViewHolds = (params: {
  *  next `[[`, so a block of unclosed brackets is read once. */
 const LINK_IN_YAML_SPELLING = /\[\[(?:[^[\]\\\n']|'(?!')|\[(?!\[)|\](?!\]))*(?:''|\\|\n)/
 
-/** Whether a note's properties hold a link whose name someSearchableViewHolds
- *  cannot see. Only a YAML parse reads such a name. */
-const propertiesHideLinkName = (params: { path: string; content: string }): boolean => {
+const propertiesCouldHideLinkName = (params: { path: string; content: string }): boolean => {
   if (isCanvasPath(params.path)) return false
   const propertiesText = splitNoteKeepingBlock(params.content).textBeforeBody
 
@@ -1241,7 +1238,8 @@ const discoverBacklinksFromFilesystem = async (
   })
   // Each spelling is searched for once. A move to another folder keeps the name,
   // and the three spellings of a plain ASCII name are the same text.
-  const foldedNameSpellings = [...new Set(linkableNames.flatMap(listFoldedNameSpellings))]
+  const foldedSpellings = linkableNames.flatMap(listFoldedNameSpellings)
+  const foldedNameSpellings = [...new Set(foldedSpellings)]
   const holdsNameSpelling = (view: string): boolean => {
     const foldedView = links.foldLinkText(view)
     return foldedNameSpellings.some((spelling) => foldedView.includes(spelling))
@@ -1275,7 +1273,7 @@ const discoverBacklinksFromFilesystem = async (
     const candidate = { path: candidatePath, content: rawContent }
     const couldNeedRewrite =
       someSearchableViewHolds({ ...candidate, holdsSpelling: holdsNameSpelling }) ||
-      propertiesHideLinkName(candidate)
+      propertiesCouldHideLinkName(candidate)
 
     if (!couldNeedRewrite) return null
     try {
