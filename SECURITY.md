@@ -446,6 +446,9 @@ These gaps are by design:
 ### Container hardening
 
 - Non-root user (UID 1000 — `node` on `:latest`, `obsidian` on `:remote`)
+- Root owns `/app`; the server's user cannot write the program files
+- Debian programs have no setuid or setgid bits; `:remote` retains
+  `s6-overlay-suexec` so s6-overlay can start its first process as root
 - PID 1 init — `:latest` uses `tini`, `:remote` uses s6-overlay's `/init`;
   both forward SIGTERM for clean SQLite WAL closure
 - Package-manager removal (`npm`/`npx`/`corepack`/`yarn` stripped from

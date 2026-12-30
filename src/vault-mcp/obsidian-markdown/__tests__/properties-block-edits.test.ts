@@ -6,7 +6,11 @@ import {
   splitNoteKeepingBlock,
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
-import { mergePropertiesIntoBlock, rewritePropertyTexts } from "../properties-block-edits.js"
+import {
+  mergePropertiesWithoutRewritingBlock,
+  mergePropertiesIntoBlock,
+  rewritePropertyTexts,
+} from "../properties-block-edits.js"
 import {
   createRandomSource,
   GENERATED_LINK,
@@ -823,6 +827,68 @@ describe("mergePropertiesIntoBlock", () => {
       }
     },
   )
+})
+
+// ── mergePropertiesWithoutRewritingBlock ────────────────────────────
+
+describe("mergePropertiesWithoutRewritingBlock", () => {
+  it("changes the property and keeps the lines of the others", () => {
+    expect(
+      mergePropertiesWithoutRewritingBlock({
+        textBeforeBody: "---\nid: 007 # keep\ntags: [a]\n---\n",
+        updates: { tags: ["b"] },
+      }),
+    ).toBe("---\nid: 007 # keep\ntags:\n  - b\n---\n")
+  })
+
+  it("returns the text as it is when nothing changes", () => {
+    const textBeforeBody = "---\nid: 007 # keep\ntags: [a]\n---\n"
+
+    expect(mergePropertiesWithoutRewritingBlock({ textBeforeBody, updates: { tags: ["a"] } })).toBe(
+      textBeforeBody,
+    )
+  })
+
+  it.each([
+    {
+      label: "another property uses the changed one's anchor",
+      blockLines: "tags: &t [a]\nother: *t\nid: &id 12345678901234567890\ncopy: *id\n",
+    },
+    {
+      label: "the properties are in braces and are not JSON",
+      blockLines: "{id: 007, tags: [a]}\n",
+    },
+  ])("returns undefined when $label", ({ blockLines }) => {
+    expect(
+      mergePropertiesWithoutRewritingBlock({
+        textBeforeBody: `---\n${blockLines}---\n`,
+        updates: { tags: ["b"] },
+      }),
+    ).toBeUndefined()
+  })
+
+  it("returns an empty text, not undefined, when the last property is removed", () => {
+    expect(
+      mergePropertiesWithoutRewritingBlock({
+        textBeforeBody: "---\ntags: [a]\n---\n",
+        updates: { tags: null },
+      }),
+    ).toBe("")
+  })
+
+  it("throws the refusals of a merge", () => {
+    const thrown = catchThrown(() => {
+      return mergePropertiesWithoutRewritingBlock({
+        textBeforeBody: "---\ntags: !!seq [a]\n---\n",
+        updates: { tags: ["b"] },
+      })
+    })
+
+    expect(describeRefusal(thrown)).toEqual({
+      kind: "explicit-tag",
+      message: "properties block uses the YAML tag !!seq, which rewriting the note would drop",
+    })
+  })
 })
 
 // ── rewritePropertyTexts ────────────────────────────────────────

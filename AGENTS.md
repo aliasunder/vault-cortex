@@ -133,7 +133,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
     (emoji) when `.obsidian/` is not synced to the server.
 - **`vault-operations/`** — everything that reads/writes the vault.
   `vault-filesystem.ts` is the base I/O primitive (atomic writes, path-safety,
-  read/list/delete); `vault-patcher`, `mover` and `memory-store` are
+  read/list/delete); `vault-patcher`, `mover`, `tag-renamer` and `memory-store` are
   use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`,

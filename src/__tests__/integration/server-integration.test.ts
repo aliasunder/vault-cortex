@@ -179,6 +179,7 @@ const DEFAULT_TOOL_NAMES = [
   "vault_read_file",
   "vault_read_note",
   "vault_recent_notes",
+  "vault_rename_tag",
   "vault_replace_in_note",
   "vault_replace_span",
   "vault_search",
@@ -226,7 +227,7 @@ const SERVER_INFO_META = {
   },
 }
 
-// ── Default config (36 tools, 3 prompts), on both protocols ───
+// ── Default config (37 tools, 3 prompts), on both protocols ───
 
 describe.each([
   { protocolVersion: "2025-11-25", resultMeta: {} },
@@ -254,7 +255,7 @@ describe.each([
   })
 
   describe("surface", () => {
-    it("lists 36 tools", async () => {
+    it("lists 37 tools", async () => {
       const names = await toolNames(client)
       expect(names).toEqual(DEFAULT_TOOL_NAMES)
     })
@@ -1386,6 +1387,42 @@ describe.each([
         ...resultMeta,
       })
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(body)
+    })
+
+    it("renames a tag in properties and text, as a dry run of the same call says", async () => {
+      const folderPath = join(vaultPath, "Scratch/Tags")
+      onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
+      await mkdir(folderPath, { recursive: true })
+      const plan = "---\nid: 007\ntags: [renametest/a, kept]\n---\n#RenameTest and `#renametest`\n"
+      await writeFile(join(folderPath, "Plan.md"), plan, "utf8")
+      await writeFile(join(folderPath, "Log.md"), "- done #renametest/b\n", "utf8")
+      const args = { from: "#renametest", to: "area/renamed" }
+
+      const dryRun = await callTool({
+        client,
+        name: "vault_rename_tag",
+        args: { ...args, dry_run: true },
+      })
+      const planAfterDryRun = await readFile(join(folderPath, "Plan.md"), "utf8")
+      const renamed = await callTool({ client, name: "vault_rename_tag", args })
+
+      const expectedResult = {
+        notes_changed: 2,
+        occurrences: 3,
+        renamed_tags: [
+          { from: "RenameTest", to: "area/renamed" },
+          { from: "renametest/a", to: "area/renamed/a" },
+          { from: "renametest/b", to: "area/renamed/b" },
+        ],
+        notes: ["Scratch/Tags/Log.md", "Scratch/Tags/Plan.md"],
+      }
+      expect(JSON.parse(textContent(dryRun))).toEqual({ dry_run: true, ...expectedResult })
+      expect(planAfterDryRun).toBe(plan)
+      expect(JSON.parse(textContent(renamed))).toEqual(expectedResult)
+      expect(await readFile(join(folderPath, "Plan.md"), "utf8")).toBe(
+        "---\nid: 007\ntags:\n  - area/renamed/a\n  - kept\n---\n#area/renamed and `#renametest`\n",
+      )
+      expect(await readFile(join(folderPath, "Log.md"), "utf8")).toBe("- done #area/renamed/b\n")
     })
 
     it("tells the caller what the characters in a new name limit, on a write and on a move", async () => {
@@ -2957,7 +2994,7 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
   })
 })
 
-// ── DISABLED_TOOLS (selective, 33 tools) ──────────────────────
+// ── DISABLED_TOOLS (selective, 34 tools) ──────────────────────
 
 describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory", () => {
   let client: Client
@@ -2979,7 +3016,7 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     }
   })
 
-  it("lists 33 tools with expected survivors", async () => {
+  it("lists 34 tools with expected survivors", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout(["vault_delete_note", "vault_move_note", "vault_delete_memory"]),
     )
@@ -3041,7 +3078,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
     }
   })
 
-  it("lists 35 tools", async () => {
+  it("lists 36 tools", async () => {
     expect(await toolNames(client)).toEqual(defaultToolNamesWithout(["vault_update_memory"]))
   })
 
@@ -3051,7 +3088,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
-// ── MEMBER_SECRETS + AUTHOR_PROPERTY (36 tools, no gating) ──
+// ── MEMBER_SECRETS + AUTHOR_PROPERTY (37 tools, no gating) ──
 
 describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   // One server for the combo, booted once and shared by its tests.
@@ -3078,7 +3115,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
     }
   })
 
-  it("lists the default config's 36 tools, since neither setting gates a tool", async () => {
+  it("lists the default config's 37 tools, since neither setting gates a tool", async () => {
     expect(await toolNames(client)).toEqual(DEFAULT_TOOL_NAMES)
   })
 
@@ -3096,7 +3133,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   })
 })
 
-// ── MEMORY_ENABLED=false (31 tools, 2 prompts) ───────────────
+// ── MEMORY_ENABLED=false (32 tools, 2 prompts) ───────────────
 
 describe("MEMORY_ENABLED=false", () => {
   let client: Client
@@ -3118,7 +3155,7 @@ describe("MEMORY_ENABLED=false", () => {
     }
   })
 
-  it("lists 31 tools — no memory group", async () => {
+  it("lists 32 tools — no memory group", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout([
         "vault_get_memory",
@@ -3136,7 +3173,7 @@ describe("MEMORY_ENABLED=false", () => {
   })
 })
 
-// ── FILE_TOOLS_ENABLED=false (31 tools) ──────────────────────
+// ── FILE_TOOLS_ENABLED=false (32 tools) ──────────────────────
 
 describe("FILE_TOOLS_ENABLED=false", () => {
   let client: Client
@@ -3158,7 +3195,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     }
   })
 
-  it("lists 31 tools — no asset tools", async () => {
+  it("lists 32 tools — no asset tools", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout([
         "vault_read_file",

@@ -13,7 +13,8 @@
  *    every path all-or-nothing: if any is busy, rejects without locking the
  *    rest. Used by the mover, whose move writes the moved note or file's new
  *    path, removes its old one and rewrites every backlink source in one
- *    operation.
+ *    operation, and by the tag renamer, which writes every note that has the
+ *    tag.
  *
  *  The lock map is a module-level singleton — all importers in the same
  *  process share it, so a vault_update_memory and a vault_replace_in_note

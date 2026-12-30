@@ -69,7 +69,8 @@ WORKDIR /app
 # builds, so security patches stay current even when the Dockerfile hasn't
 # changed.
 ARG APT_UPGRADE_DATE
-RUN apt-get update -qq && apt-get upgrade -y && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+RUN apt-get update -qq && apt-get upgrade -y && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
 # VAULT_PATH and INDEX_DB_PATH are deliberately NOT set here: the remote
 # target's init-derive-env supplies them at boot (defaults, or paths under
 # STORAGE_ROOT in single-volume mode) and can only tell "unset" from
@@ -86,13 +87,14 @@ LABEL io.modelcontextprotocol.server.name="io.github.aliasunder/vault-cortex" \
       org.opencontainers.image.description="Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1" \
       org.opencontainers.image.source="https://github.com/aliasunder/vault-cortex" \
       org.opencontainers.image.licenses="MIT"
-# Each COPY gives its files to UID 1000 with --chown. A recursive chown in a
-# later RUN would rewrite every file under /app into a new layer, so the
-# image would ship node_modules twice.
-COPY --from=deps  --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/dist/src ./dist/src
-COPY --chown=node:node package.json ./
-RUN mkdir -p /data && chown node:node /data /app
+# Root owns the program so the server's user cannot rewrite it.
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=build /app/dist/src ./dist/src
+COPY package.json ./
+# The bits are removed after the copies, so that a dependency cannot bring a
+# setuid program owned by root into the image.
+RUN mkdir -p /data && chown node:node /data \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 EXPOSE 8000
 
 # ---------------------------------------------------------------------------
@@ -146,6 +148,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends wget ca-cer
 # not cover it. See the README license section.
 COPY obsidian-headless/package.json obsidian-headless/package-lock.json /opt/obsidian-headless/
 RUN npm ci --prefix /opt/obsidian-headless --omit=dev \
+    && find /opt/obsidian-headless -type f -perm /6000 -exec chmod a-s {} + \
     && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
        /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV PATH="/opt/obsidian-headless/node_modules/.bin:$PATH"
@@ -155,7 +158,7 @@ ENV PATH="/opt/obsidian-headless/node_modules/.bin:$PATH"
 # `node` user, so file ownership on existing volumes stays valid across
 # targets and upgrades. usermod/groupmod
 # (used by init-setup-user for runtime PUID/PGID remapping) ship in Debian's
-# essential passwd package. /app and /data were chowned to UID 1000 in base —
+# essential passwd package. /data belongs to UID 1000 in base —
 # numeric ownership carries over to obsidian.
 RUN userdel -r node \
     && groupadd -g 1000 obsidian \

@@ -550,7 +550,17 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
     advancePoint(eat.now(), contentStart),
   )
 
-  return eat(subvalue)({ type: "comment", children })
+  const comment = eat(subvalue)({ type: "comment", children })
+
+  // `this.offset` holds the width of the text cut from the start of each line,
+  // which the tokenizer adds to positions. A quote, list or footnote definition
+  // can start right after the closing `%%`, on its line, and adds the width of
+  // its own marker to that entry. The entry has to count the text before the
+  // marker first, or the positions inside that block come out too early.
+  const commentEnd = eat.now()
+  this.offset[commentEnd.line] = commentEnd.column - 1
+
+  return comment
 }
 
 // ── Tables ─────────────────────────────────────────────────────────────────
@@ -853,6 +863,11 @@ const createInlineTokenizer = (needsInlineParse: InlineParseTest): TokenizeText 
 class ObsidianParser extends RemarkParser {
   constructor(doc: string, file: ParserFile, needsInlineParse: InlineParseTest) {
     super(doc, file)
+
+    // remark reads past a byte-order mark but does not count it as text cut from
+    // line 1, so the positions in a quote, list or footnote definition that opens
+    // that line would come out one character too early
+    if (doc.startsWith("\uFEFF")) this.offset[1] = 1
 
     this.setOptions({ commonmark: true, gfm: true })
     this.tokenizeBlock = createTokenizer("block")
