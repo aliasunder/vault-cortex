@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { hasTagCandidate, parseBodyTags } from "../body-tags.js"
+import { hasTagCandidate, locateBodyTags, parseBodyTags } from "../body-tags.js"
 import { parseNoteSkippingUnreadableBlock } from "../frontmatter.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 import vectorFile from "./fixtures/obsidian-body-tag-vectors.json" with { type: "json" }
@@ -7,6 +7,8 @@ import vectorFile from "./fixtures/obsidian-body-tag-vectors.json" with { type: 
 type BodyTagVector = { label: string; input: string; expected: string[] }
 
 const { vectors }: { vectors: BodyTagVector[] } = vectorFile
+
+const BYTE_ORDER_MARK = "\uFEFF"
 
 /** The body tags of a whole note, split the way the indexer splits it. */
 const parseNoteBodyTags = (noteText: string): string[] => {
@@ -119,6 +121,52 @@ describe("parseBodyTags beside text that cannot hold a tag", () => {
       floorMs: TIMING_FLOOR_MS,
     })
   }, 60_000)
+})
+
+describe("locateBodyTags", () => {
+  it.each([
+    { label: "plain text", body: "see #tag now" },
+    { label: "a quote in a quote", body: "> a\n> > b #tag" },
+    { label: "a nested list item", body: "- a\n    - [ ] b #tag" },
+    { label: "a table cell", body: "| a | b |\n|---|---|\n| x | y #tag |" },
+    { label: "a callout title", body: "> [!note] a #tag\n> b" },
+    { label: "a callout body", body: "> [!note] a\n> b #tag" },
+    { label: "a footnote definition", body: "a[^1]\n\n[^1]: b #tag" },
+    { label: "an inline footnote", body: "a ^[b #tag]" },
+    { label: "a comment block", body: "%%\na #tag\n%%" },
+    { label: "a highlight with a colour marker", body: "a ==🔴#tag==" },
+    { label: "a line after an emoji and a CRLF line break", body: "👩‍💻 a\r\n\r\nb #tag" },
+    { label: "a quote on the line that closes a comment block", body: "%%\na%%> > b #tag" },
+    { label: "a list on the line that closes a comment block", body: "%%\na%%- b #tag" },
+    { label: "a footnote on the line that closes a comment block", body: "%%\na%%[^1]: b #tag" },
+    { label: "a quoted comment block's closing line", body: "> %%\n> a%%> b #tag" },
+    { label: "a paragraph after a byte-order mark", body: `${BYTE_ORDER_MARK}a #tag` },
+    { label: "a quote after a byte-order mark", body: `${BYTE_ORDER_MARK}> a #tag` },
+    { label: "a list after a byte-order mark", body: `${BYTE_ORDER_MARK}- a #tag` },
+    { label: "a footnote after a byte-order mark", body: `${BYTE_ORDER_MARK}[^1]: a #tag` },
+  ])("gives the place of the name in $label", ({ body }) => {
+    expect(locateBodyTags(body)).toEqual([{ name: "tag", nameStart: body.indexOf("tag") }])
+  })
+
+  // The letter just before the tag is the tag's own name, so a place that is
+  // one marker too early would still hold that name
+  it("does not take an equal letter in the text for the tag", () => {
+    expect(locateBodyTags("%%\na%%> > a #a")).toEqual([{ name: "a", nameStart: 13 }])
+  })
+
+  it("leaves a trailing slash out of the name", () => {
+    expect(locateBodyTags("#tag/ #tag//")).toEqual([
+      { name: "tag", nameStart: 1 },
+      { name: "tag/", nameStart: 7 },
+    ])
+  })
+
+  it("lists an inline footnote's tags after every tag outside one", () => {
+    expect(locateBodyTags("^[#in] #out")).toEqual([
+      { name: "out", nameStart: 8 },
+      { name: "in", nameStart: 3 },
+    ])
+  })
 })
 
 describe("hasTagCandidate", () => {

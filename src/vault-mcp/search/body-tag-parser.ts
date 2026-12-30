@@ -1,7 +1,7 @@
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Worker } from "node:worker_threads"
 import type { Logger } from "../../logger.js"
-import { hasTagCandidate } from "../obsidian-markdown/body-tags.js"
+import { hasTagCandidate, type BodyTag } from "../obsidian-markdown/body-tags.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isRecord } from "../../utils/is-record.js"
 import { createRestartableWorker, requestFromWorker } from "../../utils/restartable-worker.js"
@@ -9,14 +9,16 @@ import type { WorkerStop } from "../../utils/restartable-worker.js"
 import { siblingModuleUrl } from "../../utils/sibling-module-url.js"
 
 /** How one note's body-tag parse ended.
- *  - "parsed" carries the tags; "no-candidate", "over-limit" and "failed"
- *    index the note with none.
+ *  - "parsed" carries the tags and where each one is.
+ *  - "no-candidate": the body cannot hold a tag.
+ *  - "over-limit" and "failed": the body could not be parsed. The index stores
+ *    the note with no body tags.
  *  - "unavailable" (the worker could not start) and "closed" (the server is
  *    shutting down) say nothing about the note, so the index keeps its stored tags.
- *  - "dropped" comes only with a newer event for the note, whose own read or
- *    removal replaces it. */
+ *  - "dropped": the caller's `signal` was aborted. Only the index passes one, for
+ *    a newer event for the note, whose own read or removal replaces this one. */
 export type BodyTagParseResult =
-  | { outcome: "parsed"; tags: string[] }
+  | { outcome: "parsed"; tags: BodyTag[] }
   | { outcome: "no-candidate" }
   | { outcome: "over-limit" }
   | { outcome: "failed" }
@@ -32,18 +34,19 @@ export type BodyTagParser = {
   close: () => Promise<void>
 }
 
-/** The server's limit on one note's body-tag parse, before the note is indexed
- *  without body tags. Normal notes parse in about a millisecond, so only a
+/** The server's limit on one note's body-tag parse, which then ends as
+ *  "over-limit". Normal notes parse in about a millisecond, so only a
  *  pathological note reaches it, and each such note delays the notes queued
  *  behind it by at most this. */
 export const BODY_TAG_PARSE_TIMEOUT_MS = 2_000
 
-/** A parse result's tags, which are none unless it parsed. Callers handle
- *  "unavailable" and "closed" before this, because those keep the stored tags. */
-export const bodyTagsFromParseResult = (
+/** The tag names the index stores for a parse result, which are none unless it
+ *  parsed. Callers handle "unavailable" and "closed" before this, because those
+ *  keep the stored tags. */
+export const bodyTagNamesFromParseResult = (
   result: Exclude<BodyTagParseResult, { outcome: "unavailable" | "closed" }>,
 ): string[] => {
-  return result.outcome === "parsed" ? result.tags : []
+  return result.outcome === "parsed" ? result.tags.map(({ name }) => name) : []
 }
 
 type ParseJob = {
@@ -55,24 +58,28 @@ type ParseJob = {
 }
 
 type ParseReply =
-  | { kind: "parsed"; requestId: number; tags: string[] }
+  | { kind: "parsed"; requestId: number; tags: BodyTag[] }
   | { kind: "failed"; requestId: number; reason: string }
 
 /** How a job posted to the worker ended: the worker's reply, or whichever of
  *  the others came before one. */
 type JobEnd = ParseReply | WorkerStop | { kind: "over-limit" }
 
+const isBodyTag = (value: unknown): value is BodyTag => {
+  return isRecord(value) && typeof value.name === "string" && typeof value.nameStart === "number"
+}
+
 const isParseReply = (message: unknown): message is ParseReply => {
   if (!isRecord(message) || typeof message.requestId !== "number") return false
   if (message.kind === "failed") return typeof message.reason === "string"
   if (message.kind !== "parsed" || !Array.isArray(message.tags)) return false
-  return message.tags.every((tag: unknown) => typeof tag === "string")
+  return message.tags.every(isBodyTag)
 }
 
 const WORKER_ENTRY = siblingModuleUrl({ name: "body-tag-worker", besideModule: import.meta.url })
 
 /**
- * Runs `parseBodyTags` in one worker thread, one note at a time, so a note
+ * Runs `locateBodyTags` in one worker thread, one note at a time, so a note
  * that parses slowly never blocks the main thread. remark-parse 8, like
  * Obsidian's own parser, slows quadratically on long paragraphs full of `_`,
  * `[` or `=`, so a limit on a body's size would not bound its time, and
@@ -114,7 +121,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     } catch (error) {
       // close() terminates a starting worker, which is not a failure to log
       if (closed) return null
-      job.logger.error("body-tag worker failed to start; note keeps its stored body tags", {
+      job.logger.error("body-tag worker failed to start; the note's body tags were not read", {
         path: job.notePath,
         error: describeError(error),
       })
@@ -152,7 +159,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
   }
 
   /** The result a finished job gives its note. Logs each end that leaves the
-   *  note without body tags. */
+   *  note's body tags unread. */
   const toParseResult = (job: ParseJob, jobEnd: JobEnd): BodyTagParseResult => {
     const { notePath: path, logger } = job
 
@@ -162,25 +169,31 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
 
     switch (jobEnd.kind) {
       case "failed":
-        logger.error("body-tag parser failed on a note; indexed without body tags", {
+        logger.error("body-tag parser failed on a note; the note's body tags were not read", {
           path,
           error: jobEnd.reason,
         })
         return { outcome: "failed" }
       case "crashed":
-        logger.error("body-tag worker failed while parsing a note; indexed without body tags", {
-          path,
-          error: describeError(jobEnd.error),
-        })
+        logger.error(
+          "body-tag worker failed while parsing a note; the note's body tags were not read",
+          {
+            path,
+            error: describeError(jobEnd.error),
+          },
+        )
         return { outcome: "failed" }
       case "exited":
-        logger.error("body-tag worker exited while parsing a note; indexed without body tags", {
-          path,
-          exitCode: jobEnd.exitCode,
-        })
+        logger.error(
+          "body-tag worker exited while parsing a note; the note's body tags were not read",
+          {
+            path,
+            exitCode: jobEnd.exitCode,
+          },
+        )
         return { outcome: "failed" }
       case "over-limit":
-        logger.error("body-tag parsing passed its time limit; indexed without body tags", {
+        logger.error("body-tag parsing passed its time limit; the note's body tags were not read", {
           path,
           timeoutMs,
         })

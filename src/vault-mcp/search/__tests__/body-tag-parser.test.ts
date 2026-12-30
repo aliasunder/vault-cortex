@@ -53,7 +53,7 @@ const blockMainThread = (milliseconds: number): void => {
  *  request measures parsing, never start-up. */
 const warmUp = async (parser: BodyTagParser): Promise<void> => {
   const result = await parser.parse({ notePath: "warm-up.md", body: "#warm" }, logger)
-  expect(result).toEqual({ outcome: "parsed", tags: ["warm"] })
+  expect(result).toEqual({ outcome: "parsed", tags: [{ name: "warm", nameStart: 1 }] })
 }
 
 describe("createBodyTagParser", () => {
@@ -62,7 +62,13 @@ describe("createBodyTagParser", () => {
 
     const result = await parser.parse({ notePath: "a.md", body: "One #alpha and #beta/x" }, logger)
 
-    expect(result).toEqual({ outcome: "parsed", tags: ["alpha", "beta/x"] })
+    expect(result).toEqual({
+      outcome: "parsed",
+      tags: [
+        { name: "alpha", nameStart: 5 },
+        { name: "beta/x", nameStart: 16 },
+      ],
+    })
   })
 
   it("answers a body with no tag candidate without parsing", async () => {
@@ -85,10 +91,10 @@ describe("createBodyTagParser", () => {
     expect(slowResult).toEqual({ outcome: "over-limit" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag parsing passed its time limit; indexed without body tags",
+      "body-tag parsing passed its time limit; the note's body tags were not read",
       { path: "slow.md", timeoutMs: SHORT_LIMIT_MS },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(slowWorker)
   })
 
@@ -107,7 +113,11 @@ describe("createBodyTagParser", () => {
     vi.mocked(slowWorker.terminate).mockImplementationOnce(() => {
       // A reply that lands once the parser is stopping the worker
       for (const requestId of postedRequestIds) {
-        slowWorker.emit("message", { kind: "parsed", requestId, tags: ["late"] })
+        slowWorker.emit("message", {
+          kind: "parsed",
+          requestId,
+          tags: [{ name: "late", nameStart: 1 }],
+        })
       }
       return slowWorker.terminate()
     })
@@ -150,7 +160,7 @@ describe("createBodyTagParser", () => {
     await setImmediateAsync()
     const result = await parser.parse({ notePath: "small.md", body: "#small" }, requestLogger)
 
-    expect(result).toEqual({ outcome: "parsed", tags: ["small"] })
+    expect(result).toEqual({ outcome: "parsed", tags: [{ name: "small", nameStart: 1 }] })
     expect(requestLogger.error).not.toHaveBeenCalled()
   })
 
@@ -185,8 +195,8 @@ describe("createBodyTagParser", () => {
 
     expect(results).toEqual([
       { outcome: "over-limit" },
-      { outcome: "parsed", tags: ["first"] },
-      { outcome: "parsed", tags: ["second"] },
+      { outcome: "parsed", tags: [{ name: "first", nameStart: 1 }] },
+      { outcome: "parsed", tags: [{ name: "second", nameStart: 1 }] },
     ])
   })
 
@@ -203,7 +213,10 @@ describe("createBodyTagParser", () => {
       parser.parse({ notePath: "queued.md", body: "#queued" }, logger),
     ])
 
-    expect(results).toEqual([{ outcome: "over-limit" }, { outcome: "parsed", tags: ["queued"] }])
+    expect(results).toEqual([
+      { outcome: "over-limit" },
+      { outcome: "parsed", tags: [{ name: "queued", nameStart: 1 }] },
+    ])
     expect(await latestWorkerAtExit).toBe(slowWorker)
     expect(latestWorker()).not.toBe(slowWorker)
   })
@@ -222,10 +235,10 @@ describe("createBodyTagParser", () => {
     expect(throwingResult).toEqual({ outcome: "failed" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag parser failed on a note; indexed without body tags",
+      "body-tag parser failed on a note; the note's body tags were not read",
       { path: "deep.md", error: "[RangeError]: Maximum call stack size exceeded" },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).toBe(throwingWorker)
   })
 
@@ -250,10 +263,10 @@ describe("createBodyTagParser", () => {
     expect(crashResult).toEqual({ outcome: "failed" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag worker failed while parsing a note; indexed without body tags",
+      "body-tag worker failed while parsing a note; the note's body tags were not read",
       { path: "slow.md", error: "[RangeError]: out of memory" },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(crashedWorker)
   })
 
@@ -274,10 +287,10 @@ describe("createBodyTagParser", () => {
     expect(exitResult).toEqual({ outcome: "failed" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag worker exited while parsing a note; indexed without body tags",
+      "body-tag worker exited while parsing a note; the note's body tags were not read",
       { path: "slow.md", exitCode: 1 },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(exitedWorker)
   })
 
@@ -294,7 +307,7 @@ describe("createBodyTagParser", () => {
     idleWorker.emit("error", new RangeError("out of memory"))
     const nextResult = await parser.parse({ notePath: "next.md", body: "#after" }, logger)
 
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(idleWorker)
   })
 
@@ -315,8 +328,8 @@ describe("createBodyTagParser", () => {
 
     expect(exitCode).toBe(1)
     expect([firstResult, secondResult]).toEqual([
-      { outcome: "parsed", tags: ["first"] },
-      { outcome: "parsed", tags: ["second"] },
+      { outcome: "parsed", tags: [{ name: "first", nameStart: 1 }] },
+      { outcome: "parsed", tags: [{ name: "second", nameStart: 1 }] },
     ])
     expect(freshWorker).not.toBe(crashedWorker)
     expect(latestWorker()).toBe(freshWorker)
@@ -336,11 +349,11 @@ describe("createBodyTagParser", () => {
     expect(startResult).toEqual({ outcome: "unavailable" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag worker failed to start; note keeps its stored body tags",
+      "body-tag worker failed to start; the note's body tags were not read",
       { path: "a.md", error: "[Error]: cannot load the worker entry" },
     )
     expect(vi.mocked(failedWorker.postMessage)).not.toHaveBeenCalled()
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(failedWorker)
   })
 
@@ -358,10 +371,10 @@ describe("createBodyTagParser", () => {
     expect(startResult).toEqual({ outcome: "unavailable" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag worker failed to start; note keeps its stored body tags",
+      "body-tag worker failed to start; the note's body tags were not read",
       { path: "a.md", error: `[Error]: worker exited with code ${exitCode} before it was ready` },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
     expect(latestWorker()).not.toBe(exitedWorker)
   })
 
@@ -381,21 +394,33 @@ describe("createBodyTagParser", () => {
     expect(failedResult).toEqual({ outcome: "unavailable" })
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
-      "body-tag worker failed to start; note keeps its stored body tags",
+      "body-tag worker failed to start; the note's body tags were not read",
       { path: "a.md", error: "[Error]: thread creation failed" },
     )
-    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(nextResult).toEqual({ outcome: "parsed", tags: [{ name: "after", nameStart: 1 }] })
   })
 
   // The warm-up was request 0, so the slow note is request 1
   it.each([
     {
       label: "a reply for another request",
-      reply: { kind: "parsed", requestId: 99, tags: ["stale"] },
+      reply: { kind: "parsed", requestId: 99, tags: [{ name: "stale", nameStart: 1 }] },
     },
     {
-      label: "a reply whose tags are not all names",
-      reply: { kind: "parsed", requestId: 1, tags: ["stale", 7] },
+      label: "a reply with a tag that has no place",
+      reply: {
+        kind: "parsed",
+        requestId: 1,
+        tags: [{ name: "stale", nameStart: 1 }, { name: "x" }],
+      },
+    },
+    {
+      label: "a reply with a tag that has no name",
+      reply: {
+        kind: "parsed",
+        requestId: 1,
+        tags: [{ name: "stale", nameStart: 1 }, { nameStart: 8 }],
+      },
     },
   ])("ignores $label and waits for the note's own reply", async ({ reply }) => {
     const parser = createTestParser(SHORT_LIMIT_MS)

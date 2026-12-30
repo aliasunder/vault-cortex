@@ -20,7 +20,7 @@ import {
   type SearchRowTextReader,
 } from "./search-row-text.js"
 import {
-  bodyTagsFromParseResult,
+  bodyTagNamesFromParseResult,
   type BodyTagParser,
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
@@ -532,7 +532,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       // does in the startup pass
       const keepStoredTags =
         parseResult.outcome === "unavailable" || parseResult.outcome === "closed"
-      const bodyTags = keepStoredTags ? "keep-stored" : bodyTagsFromParseResult(parseResult)
+      const bodyTags = keepStoredTags ? "keep-stored" : bodyTagNamesFromParseResult(parseResult)
 
       const sourceVersion = search.upsertNote(
         {

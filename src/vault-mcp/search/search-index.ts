@@ -52,7 +52,7 @@ import {
   splitPropertiesBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import {
-  bodyTagsFromParseResult,
+  bodyTagNamesFromParseResult,
   type BodyTagParser,
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
@@ -3833,7 +3833,7 @@ export const createSearchIndex = (
         }
 
         noteResults.push(parseResult.outcome)
-        const bodyTagsJson = JSON.stringify(bodyTagsFromParseResult(parseResult))
+        const bodyTagsJson = JSON.stringify(bodyTagNamesFromParseResult(parseResult))
         const storedBodyTagsJson = JSON.stringify(storedBodyTags.get(note.relativePath) ?? [])
 
         // Pass 1 wrote the stored tags into this note's row, so only a change

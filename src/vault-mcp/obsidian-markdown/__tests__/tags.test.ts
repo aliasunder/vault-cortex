@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   findTagsKey,
+  foldTag,
   hasRefusedTagEntry,
   isObsidianTagName,
   parseFrontmatterTags,
@@ -17,6 +18,23 @@ describe("findTagsKey", () => {
 
   it("finds the first of two spellings, even when its value is empty", () => {
     expect(findTagsKey({ Tags: null, tags: ["x"] })).toBe("Tags")
+  })
+})
+
+describe("foldTag", () => {
+  it("lowercases ASCII and accented letters", () => {
+    expect(foldTag("Project")).toBe("project")
+    expect(foldTag("Ärger")).toBe("ärger")
+  })
+
+  it("folds a capital sharp s to the small one, so the pair compares equal", () => {
+    expect(foldTag("ẞ")).toBe("ß")
+    expect(foldTag("ß")).toBe("ß")
+  })
+
+  it("keeps sharp s apart from double s, which Obsidian lists apart", () => {
+    expect(foldTag("Straße")).toBe("straße")
+    expect(foldTag("STRASSE")).toBe("strasse")
   })
 })
 

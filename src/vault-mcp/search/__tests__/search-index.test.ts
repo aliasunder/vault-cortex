@@ -16922,7 +16922,7 @@ describe("body tags", () => {
       parse: async ({ notePath }) => {
         if (notePath === "slow.md") return { outcome: "over-limit" }
         if (notePath === "plain.md") return { outcome: "no-candidate" }
-        return { outcome: "parsed", tags: ["kept"] }
+        return { outcome: "parsed", tags: [{ name: "kept", nameStart: 1 }] }
       },
       close: async () => undefined,
     }
@@ -16986,7 +16986,7 @@ describe("body tags", () => {
     expect(count).toBe(1)
     expect(requestedPaths).toEqual(["waiting.md"])
     expect(pathsTaggedIn(rebuildIndex, "held")).toEqual([])
-    answer("waiting.md", { outcome: "parsed", tags: ["held"] })
+    answer("waiting.md", { outcome: "parsed", tags: [{ name: "held", nameStart: 1 }] })
     await bodyTags
     expect(pathsTaggedIn(rebuildIndex, "held")).toEqual(["waiting.md"])
   })
@@ -17020,7 +17020,7 @@ describe("body tags", () => {
     )
 
     expect(pathsTaggedIn(rebuildIndex, "stored")).toEqual(["kept.md"])
-    answer("kept.md", { outcome: "parsed", tags: ["fresh"] })
+    answer("kept.md", { outcome: "parsed", tags: [{ name: "fresh", nameStart: 1 }] })
     await secondRebuild.bodyTags
     expect(pathsTaggedIn(rebuildIndex, "stored")).toEqual([])
     expect(pathsTaggedIn(rebuildIndex, "fresh")).toEqual(["kept.md"])
@@ -17050,7 +17050,7 @@ describe("body tags", () => {
       }),
       logger,
     )
-    answer("edited.md", { outcome: "parsed", tags: ["stale"] })
+    answer("edited.md", { outcome: "parsed", tags: [{ name: "stale", nameStart: 1 }] })
     await bodyTags
 
     expect(pathsTaggedIn(rebuildIndex, "fresh")).toEqual(["edited.md"])
@@ -17165,7 +17165,10 @@ describe("body tags", () => {
       parse: async ({ notePath }) => {
         requestedPaths.push(notePath)
         if (notePath === "first.md") await firstParseGate.promise
-        return { outcome: "parsed", tags: [notePath === "first.md" ? "a" : "b"] }
+        return {
+          outcome: "parsed",
+          tags: [{ name: notePath === "first.md" ? "a" : "b", nameStart: 1 }],
+        }
       },
       close: async () => undefined,
     }

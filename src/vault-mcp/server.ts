@@ -71,7 +71,8 @@ export const createShutdownHandler = ({
   return (): void => {
     logger.info("SIGTERM received, draining")
 
-    // Close extraction before draining HTTP so active reads get a defined error immediately.
+    // Both close before HTTP drains, so a PDF read or a tag rename that waits on one gets its
+    // error at once and does not hold up the drain.
     const extractionClosed = pdfExtractor.close()
     const parserClosed = bodyTagParser.close()
     const drained = new Promise<void>((resolveDrain) => httpServer.close(resolveDrain))
@@ -414,6 +415,7 @@ export const startServer = async (): Promise<void> => {
         vaultPath,
         search,
         pdfExtractor,
+        bodyTagParser,
         uploadLinks,
         serverUrl,
         tokenVerifier: oauthProvider,
