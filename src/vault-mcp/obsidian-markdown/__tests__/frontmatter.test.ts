@@ -542,6 +542,8 @@ describe("splitPropertiesBlock", () => {
 
   it("matches gray-matter's raw boundaries on bounded fixed-seed notes", () => {
     const random = createRandomSource(0xb183af01)
+    const referenceFence = "---"
+    const referenceCloserWithNewline = `${referenceFence}\n`
     const splitOptions = {
       engines: { yaml: { parse: (): Record<string, unknown> => ({}) } },
     }
@@ -553,7 +555,7 @@ describe("splitPropertiesBlock", () => {
       const closer = random.pick(["---", "----", "---,", "--- ", "---text", ""])
       const afterCloser = random.pick(["\n", "\r\n", "\r", "\r\r\n", ""])
       const body = random.pick(["body", "# Body\ntext\n", "---\nbody\n", "é 🎉", ""])
-      const block = textBeforeBody.slice(3, -4)
+      const block = textBeforeBody.slice(referenceFence.length, -referenceCloserWithNewline.length)
       const rawNote = `${prefix}${opener}${block}${closer}${afterCloser}${body}`
       const note = rawNote.replaceAll("\n", random.pick(["\n", "\r\n"]))
       const expected = (() => {
