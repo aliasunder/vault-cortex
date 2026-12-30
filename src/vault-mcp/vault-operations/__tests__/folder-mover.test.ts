@@ -974,10 +974,14 @@ describe("moveFolder — changes while the move prepares", () => {
     })
     onTestFinished(() => listNotesSpy.mockRestore())
 
-    await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
-      new Error("concurrent write in progress"),
-    )
-    letNoteLand(true)
+    try {
+      await expect(moveFolder({ oldPath: "Old", newPath: "New" })).rejects.toThrow(
+        new Error("concurrent write in progress"),
+      )
+    } finally {
+      letNoteLand(true)
+      await Promise.allSettled([noteWrite])
+    }
     await noteWrite
 
     expect(await readTree()).toEqual({
@@ -1087,9 +1091,13 @@ describe("moveFolder — changes while the move prepares", () => {
     const otherMove = { vaultPath, mustRunAlone: false }
 
     const runningMove = moveFolder({ oldPath: "Old", newPath: "New" })
-    await expect(runMoveUnlessConflicting(otherMove, async () => "moved")).rejects.toThrow(
-      new Error("concurrent write in progress"),
-    )
+    try {
+      await expect(runMoveUnlessConflicting(otherMove, async () => "moved")).rejects.toThrow(
+        new Error("concurrent write in progress"),
+      )
+    } finally {
+      await Promise.allSettled([runningMove])
+    }
     await runningMove
 
     expect(await readTree()).toEqual({ "New/a.md": "a\n" })
@@ -1117,7 +1125,11 @@ describe("moveFolder — changes while the move prepares", () => {
       })
       onTestFinished(() => vi.mocked(rename).mockRestore())
 
-      await moveFolder({ oldPath: "Old", newPath: "New" })
+      try {
+        await moveFolder({ oldPath: "Old", newPath: "New" })
+      } finally {
+        await Promise.allSettled([noteWrite])
+      }
 
       expect(await noteWrite).toEqual(
         new Error(
