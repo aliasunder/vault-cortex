@@ -73,6 +73,7 @@ src/
   __tests__/integration/ # Server tests over real HTTP through the SDK Client, booted by test-harness over fixtures/vault/; see "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
+  __tests__/upgrade/ # Upgrade tests; see "Upgrade tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
@@ -1309,6 +1310,26 @@ keywords whatever the vectors do.
   none.
 - Chunk shapes — `chunker.test.ts` pins them, including effects too
   small to change ranks at fixture scale.
+
+### Upgrade tests — when to add
+
+Upgrade tests (`src/__tests__/upgrade/`) start the last release on a sample
+vault, then the new build on the same volumes, for both images. They fail when
+a vault file or folder differs afterwards, or when a search or an earlier
+sign-in stops working. Run via `npm run test:upgrade`;
+[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the image builds it needs.
+
+**Always add:**
+
+- New vault write at startup, or new background read of vault files → a
+  state in `helpers/sample-vault.ts`.
+- User-visible change to what the data folder stores → a check after the
+  upgrade, beside those for search and sign-ins.
+
+**Never add:**
+
+- Tool behaviour — the integration test suite covers it.
+- Anything needing real Obsidian Sync — that stays a manual test deploy.
 
 ## SST conventions
 

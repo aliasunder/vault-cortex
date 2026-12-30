@@ -1,0 +1,67 @@
+name: Upgrade Tests
+
+# This workflow tests an upgrade from the last release on both images using the same vault
+# and data volumes. It runs before tagging a server release, on demand, and on
+# pull requests that change this workflow.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - ".github/workflows/upgrade_tests.yml"
+
+# A ref-based concurrency group could let a dispatch cancel a release's gate.
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade-tests:
+    # One architecture is enough here, because what a start writes to a vault does
+    # not depend on it. arch_smoke.yml runs these tests on both for each pull request.
+    runs-on: ubuntu-latest
+    # This limit bounds builds, registry retries and tests while holding the release queue.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        # This setting avoids downloading CUDA binaries on linux/x64.
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
+      - name: Cache-bust date for apt-get upgrade
+        id: date
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+      # The caches come from arch_smoke.yml runs on main.
+      - name: Build local image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: local
+          load: true
+          tags: vault-cortex:local-ci
+          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          cache-from: type=gha,scope=arch-smoke-amd64-local
+      - name: Build remote image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: remote
+          load: true
+          tags: vault-cortex:remote-ci
+          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          cache-from: |
+            type=gha,scope=arch-smoke-amd64-remote
+            type=gha,scope=arch-smoke-amd64-local
+      - name: Upgrade tests (last release to this build)
+        run: npm run test:upgrade
+        env:
+          LOCAL_IMAGE: vault-cortex:local-ci
+          REMOTE_IMAGE: vault-cortex:remote-ci

@@ -59,7 +59,7 @@ const IMAGE = inject("remoteImage")
 // the name.
 // - The dashes are dropped so the run is one segment of the dash-separated name.
 // - Twelve hex characters keep names short and still tell runs apart.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 /** Deliberately low-entropy fixtures so secret scanners never flag them. The
  *  Sync token only has to be non-empty (init-check-auth) — the stub ignores
