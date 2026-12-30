@@ -764,6 +764,74 @@ describe("watching links to server folders", () => {
 describe("file-watcher — file content indexing", () => {
   registerSharedVaultHooks()
 
+  it(
+    "skips its database and journals while rebuilding and watching files beside them",
+    { timeout: 15000 },
+    async () => {
+      await mkdir(join(vault, "data"))
+      await mkdir(join(vault, "other"))
+      await writeFile(join(vault, "data", "owner.txt"), "ordinary owner text")
+      const databasePath = join(vault, "data", "index.db")
+      const search = createSearchIndex(databasePath, undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      const database = new Database(databasePath, { readonly: true })
+      onTestFinished(() => {
+        database.close()
+      })
+      const indexedPaths = (): unknown[] => {
+        return database.prepare("SELECT path FROM non_md_files ORDER BY path").all()
+      }
+      const upsert = vi.spyOn(search, "upsertNonMdFile")
+      onTestFinished(() => upsert.mockRestore())
+      await watchVaultAndBuildIndex(
+        {
+          vaultPath: vault,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          watcherOptions: REAL_WATCHER_OPTIONS,
+        },
+        logger,
+      )
+
+      expect(indexedPaths()).toEqual([{ path: "data/owner.txt" }])
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+      const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+      if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+      const databaseNames = ["index.db", "index.db-wal", "index.db-shm", "index.db-journal"]
+
+      expect(databaseNames.map((name) => ignored(join(vault, "data", name)))).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ])
+      await symlink(join(vault, "data"), join(vault, "alias"))
+      expect(
+        databaseNames.map((name) => search.isDatabaseFile(join(vault, "alias", name))),
+      ).toEqual([true, true, true, true])
+      expect(search.isDatabaseFile(join(vault, "missing", "index.db"))).toBe(false)
+      const changeHandler = watcher.listeners("change")[0]
+
+      if (!changeHandler) throw new Error("expected a change handler")
+      for (const name of databaseNames) await changeHandler(join(vault, "data", name))
+      await writeFile(join(vault, "other", "index.db-wal"), "ordinary decoy")
+      await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(2), {
+        timeout: 10000,
+      })
+      expect(upsert).toHaveBeenCalledWith("other/index.db-wal", 14)
+      expect(upsert).toHaveBeenCalledWith("alias/owner.txt", 19)
+      expect(indexedPaths()).toEqual([
+        { path: "alias/owner.txt" },
+        { path: "data/owner.txt" },
+        { path: "other/index.db-wal" },
+      ])
+    },
+  )
+
   it("indexes a text file into file content FTS", { timeout: 15000 }, async () => {
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
       fileToolsEnabled: true,

@@ -274,7 +274,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     logger: Logger,
   ): Promise<string> => {
     try {
-      return await readFile(join(params.vaultPath, memoryDir, params.filename), "utf8")
+      const filePath = join(params.vaultPath, memoryDir, params.filename)
+
+      if (leadsToServerFolder(filePath)) {
+        throw new Error("memory file leads to the server's own files")
+      }
+      return await readFile(filePath, "utf8")
     } catch (error) {
       logger.warn("cannot read memory file", { file: params.filename, error: describeError(error) })
       throw memoryReadError({ filename: params.filename, error })

@@ -207,6 +207,35 @@ describe("getMemory", () => {
     )
   })
 
+  it.each([{ operation: "all" }, { operation: "outlines" }])(
+    "rechecks a queued memory link before the $operation read",
+    async ({ operation }) => {
+      const blocked = await createBlockedMemoryReads(vault)
+      const data = await mkdtemp(join(tmpdir(), "queued-memory-data-"))
+      onTestFinished(() => rm(data, { recursive: true, force: true }))
+      vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+      vi.stubEnv("VAULT_PATH", vault)
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
+      await writeFile(join(data, "state.md"), "server state")
+      const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+      const reading =
+        operation === "all"
+          ? blocked.store.getMemory({ vaultPath: vault }, logger)
+          : blocked.store.listMemoryFiles({ vaultPath: vault }, logger)
+      const refused = expect(reading).rejects.toThrow(
+        new Error('cannot read memory file "Bounded/Entry-16.md"'),
+      )
+      await blocked.firstBatchStarted
+      await rm(join(vault, "Bounded", "Entry-16.md"))
+      await symlink(join(data, "state.md"), join(vault, "Bounded", "Entry-16.md"))
+      vi.mocked(readFile).mockImplementation(actualFs.readFile)
+      blocked.releaseReads.resolve(undefined)
+      await refused
+    },
+  )
+
   it("refuses a memory folder that links to the data folder with the memory listing error", async () => {
     const data = await mkdtemp(join(tmpdir(), "memory-folder-data-"))
     onTestFinished(() => rm(data, { recursive: true, force: true }))

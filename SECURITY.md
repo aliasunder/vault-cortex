@@ -433,8 +433,8 @@ These gaps are by design:
   can lose without going down: memory limits, a 20 s deadline per
   request, and a new child for the next request after a crash or a missed
   deadline. From the server's settings, the child receives only `PATH`,
-  `HOME`, `TMPDIR`, `TZ`, `LANG` and those that locate the vault, the data
-  folder and the Sync client's configuration, never a token.
+  `HOME`, `TMPDIR`, `TZ`, `LANG`, `INDEX_DB_PATH`, `OBSIDIAN_SYNC` and
+  `XDG_CONFIG_HOME`, never a token.
   Its limits bound memory and time, not code execution: it runs as the
   server's user
 - Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,

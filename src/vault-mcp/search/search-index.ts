@@ -1,8 +1,8 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { readFile, stat } from "node:fs/promises"
-import type { Dirent } from "node:fs"
-import { join, basename, posix, relative, resolve } from "node:path"
+import { realpathSync, type Dirent } from "node:fs"
+import { join, basename, dirname, posix, relative, resolve } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Logger } from "../../logger.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
@@ -29,7 +29,12 @@ import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-e
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../utils/fs.js"
+import {
+  isMissingPathError,
+  readDescendantEntriesOrNull,
+  readFileTextPrefix,
+  statOrNull,
+} from "../../utils/fs.js"
 import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -849,6 +854,31 @@ const createOwnConnectionRetrieve = (
 
 // ── Factory ─────────────────────────────────────────────────────
 
+/** Indexing the index or its journals writes another change for the watcher to index. */
+const createDatabaseFileMatcher = (databasePath: string): ((path: string) => boolean) => {
+  if (!databasePath || databasePath === ":memory:") return () => false
+
+  const databaseFolder = realpathSync(dirname(resolve(databasePath)))
+  const databaseName = basename(databasePath)
+  const databaseNames = new Set([
+    databaseName,
+    `${databaseName}-wal`,
+    `${databaseName}-shm`,
+    `${databaseName}-journal`,
+  ])
+
+  return (path) => {
+    if (!databaseNames.has(basename(path))) return false
+
+    try {
+      return realpathSync(dirname(resolve(path))) === databaseFolder
+    } catch (error) {
+      if (isMissingPathError(error)) return false
+      throw error
+    }
+  }
+}
+
 /** All of the search index's tables live in one SQLite database file.
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
@@ -895,6 +925,7 @@ export const createSearchIndex = (
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
   const refusesLink = options?.leadsToServerFolder ?? (() => false)
   const db = new Database(dbPath)
+  const isDatabaseFile = createDatabaseFileMatcher(dbPath)
 
   registerSearchExtensions(db)
 
@@ -3319,8 +3350,9 @@ export const createSearchIndex = (
           absolutePath,
         }
       }
-      const isVisiblePath = (file: { relativePath: string }): boolean =>
-        !hasHiddenPathSegment(file.relativePath)
+      const isVisiblePath = (file: RebuildFilePaths): boolean => {
+        return !hasHiddenPathSegment(file.relativePath) && !isDatabaseFile(file.absolutePath)
+      }
 
       return entries.filter(matchesKind).map(toFilePaths).filter(isVisiblePath)
     }
@@ -3931,6 +3963,7 @@ export const createSearchIndex = (
   }
 
   return {
+    isDatabaseFile,
     upsertNote,
     embedNote,
     removeNote,
