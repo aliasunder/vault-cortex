@@ -5056,7 +5056,7 @@ describe("moveNote — concurrent write locking", () => {
     // and await can't leave an unhandled rejection or an in-flight move
     // behind the test.
     onTestFinished(async () => {
-      await movePromise.catch(() => {})
+      await Promise.allSettled([movePromise])
     })
     return movePromise
   }
@@ -7863,7 +7863,7 @@ describe("moveFile — refusals", () => {
       logger,
     )
     onTestFinished(async () => {
-      await movePromise.catch(() => {})
+      await Promise.allSettled([movePromise])
     })
 
     // The lock refuses synchronously, before any operation runs.
