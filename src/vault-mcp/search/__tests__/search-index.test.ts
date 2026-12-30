@@ -16592,7 +16592,7 @@ describe("body tags", () => {
       parse: async ({ notePath }) => {
         if (notePath === "slow.md") return { outcome: "over-limit" }
         if (notePath === "plain.md") return { outcome: "no-candidate" }
-        return { outcome: "parsed", tags: [{ name: "kept", nameStart: 1 }] }
+        return { outcome: "parsed", tags: [{ name: "kept", nameStart: 6 }] }
       },
       close: async () => undefined,
     }
@@ -16656,7 +16656,7 @@ describe("body tags", () => {
     expect(count).toBe(1)
     expect(requestedPaths).toEqual(["waiting.md"])
     expect(pathsTaggedIn(updatedIndex, "held")).toEqual([])
-    answer("waiting.md", { outcome: "parsed", tags: [{ name: "held", nameStart: 1 }] })
+    answer("waiting.md", { outcome: "parsed", tags: [{ name: "held", nameStart: 9 }] })
     await bodyTags
     expect(pathsTaggedIn(updatedIndex, "held")).toEqual(["waiting.md"])
   })
@@ -16688,7 +16688,7 @@ describe("body tags", () => {
     )
 
     expect(pathsTaggedIn(updatedIndex, "stored")).toEqual(["kept.md"])
-    answer("kept.md", { outcome: "parsed", tags: [{ name: "fresh", nameStart: 1 }] })
+    answer("kept.md", { outcome: "parsed", tags: [{ name: "fresh", nameStart: 5 }] })
     await secondUpdate.bodyTags
     expect(pathsTaggedIn(updatedIndex, "stored")).toEqual([])
     expect(pathsTaggedIn(updatedIndex, "fresh")).toEqual(["kept.md"])
@@ -16717,7 +16717,7 @@ describe("body tags", () => {
       }),
       logger,
     )
-    answer("edited.md", { outcome: "parsed", tags: [{ name: "stale", nameStart: 1 }] })
+    answer("edited.md", { outcome: "parsed", tags: [{ name: "stale", nameStart: 8 }] })
     await bodyTags
 
     expect(pathsTaggedIn(updatedIndex, "fresh")).toEqual(["edited.md"])
@@ -16833,7 +16833,7 @@ describe("body tags", () => {
         if (notePath === "first.md") await firstParseGate.promise
         return {
           outcome: "parsed",
-          tags: [{ name: notePath === "first.md" ? "a" : "b", nameStart: 1 }],
+          tags: [{ name: notePath === "first.md" ? "a" : "b", nameStart: 5 }],
         }
       },
       close: async () => undefined,
