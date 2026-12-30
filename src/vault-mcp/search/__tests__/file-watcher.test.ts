@@ -571,6 +571,8 @@ describe("watching links to server folders", () => {
       ).toEqual(["local.md"])
       expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
       const watchedFolders = watcher.getWatched()
+
+      expect(watchedFolders[vaultPath]?.toSorted()).toEqual(["allowed", "local.md"])
       expect(watchedFolders[join(vaultPath, "blocked")]).toBeUndefined()
       expect(watchedFolders[join(vaultPath, "blocked-parent")]).toBeUndefined()
     },
