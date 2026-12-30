@@ -292,7 +292,8 @@ describe("a start on a stored index", () => {
       path: "B.md",
       error: "[Error]: controlled read failure",
     })
-    expect(searchPaths(index, "rootopal OR rootjade")).toEqual([])
+    expect(searchPaths(index, "rootopal")).toEqual([])
+    expect(searchPaths(index, "rootjade")).toEqual([])
     expect(
       openDatabase(vault.dbPath)
         .prepare("SELECT DISTINCT note_path FROM note_chunks ORDER BY note_path")
