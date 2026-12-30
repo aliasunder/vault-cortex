@@ -572,6 +572,21 @@ describe("moveFolder — refusals, each leaving the vault as it was", () => {
     expect(await readTree()).toEqual(treeBefore)
   })
 
+  it("refuses a destination parent spelled differently from its stored name", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "area/b.md": "b\n",
+    })
+    const treeBefore = await readTree()
+    stubLstatAliases(new Map([[join(vaultPath, "Area"), join(vaultPath, "area")]]))
+
+    await expect(moveFolder({ oldPath: "Old", newPath: "Area/New" })).rejects.toThrow(
+      new Error('ENOENT: "Area/New" is stored as "area/New"; use the spelling a listing returns'),
+    )
+
+    expect(await readTree()).toEqual(treeBefore)
+  })
+
   it.each([
     { label: "is a protected folder", protectedPaths: ["Journal alias"] },
     { label: "holds a protected folder", protectedPaths: ["Journal alias/Private"] },
