@@ -335,6 +335,50 @@ describe("a start on a stored index", () => {
     },
   )
 
+  it("removes a memory file's derived entries after a failed stat and restores them at the next start", async () => {
+    const content = "## Facts\n\n- **2026-01-05**: Likes keptamber.\n"
+    const vault = await createVault({ "About Me/Me.md": content })
+    await startAndFinish(vault)
+    const before = readAllRows(vault.dbPath)
+    expect(before.vectorCounts).toEqual([{ notes: 1, files: 0, entries: 1 }])
+    const memoryPath = join(vault.vaultPath, "About Me/Me.md")
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    const failure = Object.assign(new Error("controlled stat failure"), { code: "EIO" })
+    vi.mocked(stat).mockImplementation(async (path, options) => {
+      if (path === memoryPath) throw failure
+      return actualFs.stat(path, options)
+    })
+    onTestFinished(() => vi.mocked(stat).mockRestore())
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const { index } = await startAndFinish(vault)
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a file that could not be statted", {
+      path: "About Me/Me.md",
+      error: "[Error]: controlled stat failure",
+    })
+    expect((await index.memoryRecall({ query: "keptamber" }, logger)).entries).toEqual([])
+    const failed = readAllRows(vault.dbPath)
+    expect(failed.memoryEntries).toEqual([])
+    expect(failed.memoryVectors).toEqual([])
+    expect(failed.vectorCounts).toEqual([{ notes: 0, files: 0, entries: 0 }])
+    expect(await readFile(memoryPath, "utf8")).toBe(content)
+    vi.mocked(stat).mockRestore()
+
+    const restored = await startAndFinish(vault)
+
+    expect(
+      (await restored.index.memoryRecall({ query: "keptamber" }, logger)).entries.map(
+        ({ text }) => text,
+      ),
+    ).toEqual(["- **2026-01-05**: Likes keptamber."])
+    const after = readAllRows(vault.dbPath)
+    expect(after.memoryEntries).toEqual(before.memoryEntries)
+    expect(after.memoryVectors).toEqual(before.memoryVectors)
+    expect(after.vectorCounts).toEqual(before.vectorCounts)
+  })
+
   it("counts a note it cannot read as skipped in its log line", async () => {
     const vault = await createVault({ "kept.md": "keptamber", "broken.md": "brokenopal" })
     await failReadsOf(join(vault.vaultPath, "broken.md"))
@@ -632,6 +676,39 @@ describe("a start on a stored index", () => {
     expect(storedNotesAtRead).toEqual([...Array<number>(256).fill(0), 256])
   })
 
+  it("writes a byte-limited group before it reads the next HTML page", async () => {
+    // Three 12 MiB pages exceed the 32 MiB group limit while each stays below the page limit.
+    const page = `<p>amber</p>${" ".repeat(12 * 1024 * 1024)}`
+    const vault = await createVault({ "first.html": page, "second.html": page, "third.html": page })
+    const index = createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)
+    const database = openDatabase(vault.dbPath)
+    const countStoredFiles = database.prepare("SELECT COUNT(*) FROM file_content").pluck()
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    const storedFilesAtRead: unknown[] = []
+    vi.mocked(readFile).mockImplementation(async (path, options) => {
+      storedFilesAtRead.push(countStoredFiles.get())
+      return actualFs.readFile(path, options)
+    })
+    onTestFinished(() => vi.mocked(readFile).mockRestore())
+
+    await index.updateFromVault(
+      {
+        vaultPath: vault.vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 1_000_000,
+      },
+      logger,
+    )
+
+    expect(storedFilesAtRead).toEqual([0, 0, 2])
+    expect(database.prepare("SELECT path, content FROM file_content ORDER BY path").all()).toEqual([
+      { path: "first.html", content: "amber" },
+      { path: "second.html", content: "amber" },
+      { path: "third.html", content: "amber" },
+    ])
+  })
+
   it("reads what a stopped start had not reached, and leaves nothing half-written", async () => {
     const vault = await createVault({ "a.md": "[[b]] firstamber", "b.md": "secondamber" })
     const stoppedIndex = createSearchIndex(vault.dbPath, undefined, undefined, ALL_FEATURES)
@@ -821,7 +898,12 @@ describe("the re-read pass", () => {
 
       const pass = update.rereadStoredFiles()
       await vi.waitFor(() => {
-        expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", expect.anything())
+        expect(infoSpy).toHaveBeenCalledWith("vault re-read pass complete", {
+          files: earlierFiles ? 2 : 0,
+          leftToWatcher: 0,
+          failed: 0,
+          durationMs: expect.any(Number),
+        })
       })
       await new Promise((resolve) => setTimeout(resolve, 50))
       expect(embeddingSummaries()).toEqual([])
