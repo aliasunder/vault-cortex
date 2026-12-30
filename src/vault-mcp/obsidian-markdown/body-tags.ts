@@ -14,19 +14,31 @@ const TAG_CANDIDATE_RE = new RegExp(`#\\d*(?!\\d)${TAG_NAME_CHARACTER_CLASS}`)
  *  has no tags. */
 export const hasTagCandidate = (text: string): boolean => TAG_CANDIDATE_RE.test(text)
 
-/** The raw tag names in the tree, in the order Obsidian's metadata lists
- *  them: document order, except that an inline footnote's tags come after
- *  every tag outside one. A footnote nested in a footnote keeps its place. */
-const collectRawTagNames = (root: ParsedNode): string[] => {
-  const rawNames: string[] = []
+/** A tag written in a note's body, with the place in the body where its name
+ *  starts, after the `#`. A trailing `/` that belongs to the tag's text
+ *  but not to its name comes right after the name. */
+export type BodyTag = Readonly<{ name: string; nameStart: number }>
+
+/** The name the Tags view lists for a raw tag name: one trailing `/` removed. */
+const stripOneTrailingSlash = (rawName: string): string =>
+  rawName.endsWith("/") ? rawName.slice(0, -1) : rawName
+
+/** The tags in the tree, in the order Obsidian's metadata lists them: document
+ *  order, except that an inline footnote's tags come after every tag outside
+ *  one. A footnote nested in a footnote keeps its place. */
+const collectTags = (root: ParsedNode): BodyTag[] => {
+  const tags: BodyTag[] = []
   const deferredFootnotes: ParsedNode[] = []
 
   // Both walks fill the arrays above in visiting order, so they mutate them
   const walk = (node: ParsedNode, insideFootnote: boolean): void => {
-    // The tag tokenizer always sets a non-empty value; the check narrows the
-    // optional field
-    if (node.type === "tag" && node.value) {
-      rawNames.push(node.value)
+    // The tag tokenizer always sets a non-empty value, and the parser gives every
+    // node a position, so the check only narrows the optional fields
+    if (node.type === "tag" && node.value && node.position) {
+      const name = stripOneTrailingSlash(node.value)
+      const nameStart = node.position.start.offset + 1
+
+      if (isObsidianTagName(name)) tags.push({ name, nameStart })
       return
     }
 
@@ -44,17 +56,13 @@ const collectRawTagNames = (root: ParsedNode): string[] => {
     for (const child of footnote.children ?? []) walk(child, true)
   }
 
-  return rawNames
+  return tags
 }
 
-/** The name the Tags view lists for a raw tag name: one trailing `/` removed. */
-const stripOneTrailingSlash = (rawName: string): string =>
-  rawName.endsWith("/") ? rawName.slice(0, -1) : rawName
-
 /**
- * The tags Obsidian's Tags view lists for a note's body, as bare names, one
- * per occurrence, in the order Obsidian's metadata lists them. Reproduces
- * Obsidian 1.14.4's body-tag parsing followed by `getTags`'s name test:
+ * The tags Obsidian's Tags view lists for a note's body, one per occurrence, in
+ * the order Obsidian's metadata lists them. Reproduces Obsidian 1.14.4's
+ * body-tag parsing followed by `getTags`'s name test:
  * - a `#tag` counts at the start of a block's inline content, after
  *   whitespace or right after another inline token (`**b**#tag`), never
  *   after plain text (`foo#bar`);
@@ -64,11 +72,12 @@ const stripOneTrailingSlash = (rawName: string): string =>
  *   only is dropped.
  * The frontmatter must already be split off; pass the body alone.
  */
-export const parseBodyTags = (body: string): string[] => {
+export const locateBodyTags = (body: string): BodyTag[] => {
   if (!hasTagCandidate(body)) return []
+  return collectTags(parseObsidianMarkdown(body, { needsInlineParse: hasTagCandidate }))
+}
 
-  const tree = parseObsidianMarkdown(body, { needsInlineParse: hasTagCandidate })
-  const rawNames = collectRawTagNames(tree)
-
-  return rawNames.map(stripOneTrailingSlash).filter(isObsidianTagName)
+/** The names of the tags `locateBodyTags` finds, in the same order. */
+export const parseBodyTags = (body: string): string[] => {
+  return locateBodyTags(body).map(({ name }) => name)
 }

@@ -31,6 +31,11 @@ export const isDigitsOnlyName = (name: string): boolean => DIGITS_ONLY_RE.test(n
 export const isObsidianTagName = (name: string): boolean =>
   TAG_NAME_RE.test(name) && !isDigitsOnlyName(name)
 
+/** Folds a tag's letter case by the rule Obsidian's Tags view uses to group
+ *  spellings, so two spellings of one tag give the same text. The `fold_tag` SQL
+ *  function uses the same rule. */
+export const foldTag = (tag: string): string => tag.toLowerCase()
+
 /** The first key spelled `tags` in any letter case, the only one Obsidian
  *  reads: a later `Tags` key is ignored even if the first one is empty. */
 export const findTagsKey = (frontmatter: Record<string, unknown>): string | undefined =>
@@ -47,11 +52,15 @@ const findTagsValue = (frontmatter: Record<string, unknown>): unknown => {
 const listTagEntries = (value: unknown): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value : [value]
 
+/** One leading `#` is how a tag is written, not part of its name. */
+export const removeLeadingHash = (text: string): string => {
+  return text.startsWith("#") ? text.slice(1) : text
+}
+
 /** The tag name an entry carries: trimmed, then one leading `#` and one trailing
  *  `/` removed, as Obsidian removes them before testing the name. */
-const extractTagName = (entry: string): string => {
-  const trimmedEntry = entry.trim()
-  const withoutHash = trimmedEntry.startsWith("#") ? trimmedEntry.slice(1) : trimmedEntry
+export const extractTagName = (entry: string): string => {
+  const withoutHash = removeLeadingHash(entry.trim())
   return withoutHash.endsWith("/") ? withoutHash.slice(0, -1) : withoutHash
 }
 

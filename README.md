@@ -341,6 +341,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_list_notes`           | List notes with optional glob/folder filter                                                                                    |
 |                 | `vault_delete_note`          | Delete a note — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)                |
 |                 | `vault_move_note`            | Move or rename a note, rewriting links across the vault                                                                        |
+|                 | `vault_rename_tag`           | Rename a tag and its nested tags in every note's properties and text (fails if the new tag exists; `merge` joins the two tags) |
 | **Search**      | `vault_search`               | Hybrid search with tag/folder/property/date filters                                                                            |
 |                 | `vault_search_by_tag`        | Find notes by tag, including the tags nested under it                                                                          |
 |                 | `vault_search_by_folder`     | Browse notes in a folder with metadata                                                                                         |
@@ -453,7 +454,7 @@ Vault Cortex writes to personal notes. You decide what the agent may see and cha
 - **Properties survive edits** — an edit leaves every property it isn't asked to change as you wrote it, comments and formatting included, and a move changes only the links. A property update is refused when the note's properties aren't valid `key: value` YAML. The note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its properties left as written. The server log flags it for repair.
 - **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A move, a new note and a new file each reach their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Where hard links aren't available, as under `WINDOWS_MODE=true`, the destination is reserved empty for an instant instead.
-- **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
+- **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit, and a tag rename does the same for every note it changes.
 - **Path traversal blocked** — every path is resolved, then prefix-checked against the vault folder, so `../` can't climb out of it.
 - **Injection prevention** — search queries are parameterized and FTS5-sanitized, and vault content in prompts is wrapped as data with closing-tag escaping to prevent tag-breakout injection.
 - **Container hardening** — a non-root user, a PID 1 init, a digest-pinned base image and no Node.js package managers in the runtime image.
