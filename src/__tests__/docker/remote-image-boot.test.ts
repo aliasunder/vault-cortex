@@ -59,7 +59,7 @@ const IMAGE = inject("remoteImage")
 // the name.
 // - The dashes are dropped so the run is one segment of the dash-separated name.
 // - Twelve hex characters keep names short and still tell runs apart.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 /** Deliberately low-entropy fixtures so secret scanners never flag them. The
  *  Sync token only has to be non-empty (init-check-auth) — the stub ignores
@@ -341,6 +341,37 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
     const pid = pidResult.stdout.trim()
     const owner = await execInContainer(name, ["stat", "-c", "%u", `/proc/${pid}`])
     expect(owner.stdout.trim()).toBe("1000")
+  })
+
+  it("keeps every path under /app unwritable by the server's user", async () => {
+    const result = await dockerOrThrow([
+      "exec",
+      "--user",
+      "1000:1000",
+      name,
+      "find",
+      "/app",
+      "-writable",
+      "-print",
+    ])
+    expect(result).toBe("")
+  })
+
+  it("retains setuid or setgid only on s6-overlay-suexec", async () => {
+    const result = await execInContainer(name, [
+      "find",
+      "/",
+      "-xdev",
+      "-type",
+      "f",
+      "-perm",
+      "/6000",
+      "-print",
+    ])
+    expect(result.code).toBe(0)
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "/package/admin/s6-overlay-helpers-0.1.2.1/command/s6-overlay-suexec",
+    ])
   })
 
   it("serves a note delivered by the first sync over MCP", async () => {

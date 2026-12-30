@@ -37,16 +37,19 @@ permissions:
   contents: read
 
 jobs:
-  # Search ranks over the synthetic vault gate the release.
-  # - This job and bump-and-tag both check out the dispatched commit, so the
+  # Search ranks and preservation across an upgrade gate the release.
+  # - Both gates and bump-and-tag check out the dispatched commit, so the
   #   tests cover the code the tag releases.
-  # - The gate runs before the version commit and tag, so a failed gate leaves
+  # - Both gates run before the version commit and tag, so a failed gate leaves
   #   nothing to undo, and re-running the workflow is safe.
   embedding-tests:
     uses: ./.github/workflows/embedding_tests.yml
 
+  upgrade-tests:
+    uses: ./.github/workflows/upgrade_tests.yml
+
   bump-and-tag:
-    needs: embedding-tests
+    needs: [embedding-tests, upgrade-tests]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.next.outputs.version }}

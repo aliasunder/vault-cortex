@@ -16,7 +16,7 @@ const IMAGE = inject("remoteImage")
 
 // Built like the boot scenarios' names, so a reader of `docker ps` can tell
 // which run left an object behind.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 const uniqueName = (scenario: string): string => {
   return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
@@ -51,7 +51,13 @@ const capturePrintedLines = (): string[] => {
 
 describe("assertSuppliedImagePresent", () => {
   it("resolves for an image Docker can inspect", async () => {
-    await expect(assertSuppliedImagePresent(IMAGE)).resolves.toBeUndefined()
+    await expect(
+      assertSuppliedImagePresent({
+        image: IMAGE,
+        variableName: "REMOTE_IMAGE",
+        buildCommand: "npm run build:remote-image",
+      }),
+    ).resolves.toBeUndefined()
   })
 
   it("throws with Docker's inspect error and the build command for an image Docker cannot inspect", async () => {
@@ -64,9 +70,15 @@ describe("assertSuppliedImagePresent", () => {
     const premiseInspection = await docker(["image", "inspect", missingImage])
     expect(premiseInspection.code).not.toBe(0)
 
-    await expect(assertSuppliedImagePresent(missingImage)).rejects.toThrow(
+    await expect(
+      assertSuppliedImagePresent({
+        image: missingImage,
+        variableName: "REMOTE_IMAGE",
+        buildCommand: "npm run build:remote-image",
+      }),
+    ).rejects.toThrow(
       new Error(
-        `REMOTE_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. npm run build:remote-image builds vault-cortex:remote-ci.`,
+        `REMOTE_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. Build it with: npm run build:remote-image`,
       ),
     )
   })
@@ -139,7 +151,7 @@ describe("removeRunObjects", () => {
       `leftover container /${leftoverName} ${leftoverState.trim()}`,
       // A container that never started has empty logs.
       "",
-      `remote-boot run ${runId}: removed 2 Docker object(s)`,
+      `container test run ${runId}: removed 2 Docker object(s)`,
       ...leftoverIds.map((containerId) => `  leftover container ${containerId}`),
       `  volume ${labelledVolume}`,
     ])
@@ -183,10 +195,10 @@ describe("removeRunObjects", () => {
 
     await expect(removeRunObjects({ runId, ownedImage: undefined })).rejects.toThrow(
       new Error(
-        `remote-boot run ${runId} left Docker objects behind:\nvolume ${heldVolume}: ${premiseRemoval.stderr.trim()}`,
+        `container test run ${runId} left Docker objects behind:\nvolume ${heldVolume}: ${premiseRemoval.stderr.trim()}`,
       ),
     )
-    expect(printedLines).toEqual([`remote-boot run ${runId}: removed 0 Docker object(s)`])
+    expect(printedLines).toEqual([`container test run ${runId}: removed 0 Docker object(s)`])
   })
 
   it("removes the image the run built, leaving the image it was tagged from", async () => {
@@ -205,7 +217,7 @@ describe("removeRunObjects", () => {
     await removeRunObjects({ runId, ownedImage })
 
     expect(printedLines).toEqual([
-      `remote-boot run ${runId}: removed 1 Docker object(s)`,
+      `container test run ${runId}: removed 1 Docker object(s)`,
       `  image ${ownedImage}`,
     ])
     expect(await dockerOrThrow(["image", "ls", "-q", ownedImage])).toBe("")
@@ -227,9 +239,9 @@ describe("removeRunObjects", () => {
 
     await expect(removeRunObjects({ runId, ownedImage })).rejects.toThrow(
       new Error(
-        `remote-boot run ${runId} left Docker objects behind:\nimage ${ownedImage}: ${premiseRemoval.stderr.trim()}`,
+        `container test run ${runId} left Docker objects behind:\nimage ${ownedImage}: ${premiseRemoval.stderr.trim()}`,
       ),
     )
-    expect(printedLines).toEqual([`remote-boot run ${runId}: removed 0 Docker object(s)`])
+    expect(printedLines).toEqual([`container test run ${runId}: removed 0 Docker object(s)`])
   })
 })

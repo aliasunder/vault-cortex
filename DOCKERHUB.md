@@ -77,6 +77,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_list_notes` | List notes with optional glob/folder filter |
 |  | `vault_delete_note` | Delete a note — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
 |  | `vault_move_note` | Move or rename a note, rewriting links across the vault |
+|  | `vault_rename_tag` | Rename a tag and its nested tags in every note's properties and text (fails if the new tag exists; `merge` joins the two tags) |
 | **Search** | `vault_search` | Hybrid search with tag/folder/property/date filters |
 |  | `vault_search_by_tag` | Find notes by tag, including the tags nested under it |
 |  | `vault_search_by_folder` | Browse notes in a folder with metadata |

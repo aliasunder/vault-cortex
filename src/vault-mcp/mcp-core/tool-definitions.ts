@@ -4,6 +4,7 @@
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
+import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
@@ -118,6 +119,7 @@ export const registerTools = (params: {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
   logger: Logger
   config: VaultConfig
@@ -140,6 +142,7 @@ export const registerTools = (params: {
     vaultPath: params.vaultPath,
     search: params.search,
     pdfExtractor: params.pdfExtractor,
+    bodyTagParser: params.bodyTagParser,
     uploadLinks: params.uploadLinks,
     config: params.config,
     approvedBy: params.approvedBy,

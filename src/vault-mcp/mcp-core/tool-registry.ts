@@ -18,6 +18,7 @@ export const TOOL_NAMES = {
   VAULT_DELETE_NOTE: "vault_delete_note",
   VAULT_MOVE_NOTE: "vault_move_note",
   VAULT_UPDATE_PROPERTIES: "vault_update_properties",
+  VAULT_RENAME_TAG: "vault_rename_tag",
   VAULT_SEARCH: "vault_search",
   VAULT_SEARCH_BY_TAG: "vault_search_by_tag",
   VAULT_LIST_TAGS: "vault_list_tags",
@@ -156,6 +157,11 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
       idempotentHint: true,
       openWorldHint: false,
     },
+  },
+  {
+    name: TOOL_NAMES.VAULT_RENAME_TAG,
+    group: "vault-crud",
+    annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_SEARCH,

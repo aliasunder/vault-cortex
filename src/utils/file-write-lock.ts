@@ -14,7 +14,7 @@
  *    rest. Used by the mover, whose move writes the moved note or file's new
  *    path, removes its old one and rewrites every backlink source in one
  *    operation. The folder mover uses it too, for the folder's files and then
- *    for the linking files.
+ *    for the linking files. The tag renamer locks every note that has the tag.
  *
  *  The lock map is a module-level singleton — all importers in the same
  *  process share it, so a vault_update_memory and a vault_replace_in_note

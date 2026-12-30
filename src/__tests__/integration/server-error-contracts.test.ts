@@ -1508,12 +1508,16 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
     })
   })
 
-  it.skipIf(runsAsRoot).each(["vault_list_notes", "vault_list_files"])(
-    "%s on a vault holding a folder it cannot open names the folder",
-    async (name) => {
+  it.skipIf(runsAsRoot).each([
+    { name: "vault_list_notes", args: {} },
+    { name: "vault_list_files", args: {} },
+    { name: "vault_rename_tag", args: { from: "active", to: "renamed" } },
+  ])(
+    "$name on a vault holding a folder it cannot open names the folder",
+    async ({ name, args }) => {
       await plantFolderWithMode({ folderPath: "Sealed Folder", mode: 0o000 })
 
-      const result = await callTool({ client, name, args: {} })
+      const result = await callTool({ client, name, args })
       expect(result).toEqual({
         content: [
           {
@@ -2937,6 +2941,7 @@ describe("concurrent write in progress", () => {
       toolName: "vault_update_properties",
       args: { path: lockedNote, properties: { status: "paused" } },
     },
+    { toolName: "vault_rename_tag", args: { from: "active", to: "renamed" } },
     { toolName: "vault_delete_note", args: { path: lockedNote } },
     {
       toolName: "vault_move_note",
@@ -3068,6 +3073,106 @@ describe("move aborts", () => {
         '[Error]: move aborted: could not write to "Locked/alpha.md". Nothing was written.',
       )
       await expect(readProjectNote("alpha.md")).resolves.toBe(sourceBefore)
+    },
+  )
+})
+
+// ── Tag renames ──────────────────────────────────────────────
+
+describe("vault_rename_tag refusals", () => {
+  const renameTag = (args: Record<string, unknown>): Promise<CallToolResult> => {
+    return callTool({ client, name: "vault_rename_tag", args })
+  }
+
+  it("a tag no note has", async () => {
+    expect(await renameTag({ from: "renamegone", to: "renamed" })).toEqual(
+      toolErrorResult('[Error]: no note has the tag "renamegone"'),
+    )
+  })
+
+  it("a new name that is in use, unless merge is true", async () => {
+    const notePath = await plantNote("rename-in-use.md", "#renameold #renameused/x\n")
+
+    const refused = await renameTag({ from: "renameold", to: "renameused" })
+    const textAfterRefusal = await readFile(notePath, "utf8")
+    const merged = await renameTag({ from: "renameold", to: "renameused", merge: true })
+
+    expect(refused).toEqual(
+      toolErrorResult(
+        '[Error]: new tag name "renameused" is already in use, and a merge cannot be undone; nothing was written. Tags in use: #renameused/x',
+      ),
+    )
+    expect(textAfterRefusal).toBe("#renameold #renameused/x\n")
+    expect(JSON.parse(textContent(merged))).toEqual({
+      notes_changed: 1,
+      occurrences: 1,
+      renamed_tags: [{ from: "renameold", to: "renameused" }],
+      notes: ["rename-in-use.md"],
+    })
+    expect(await readFile(notePath, "utf8")).toBe("#renameused #renameused/x\n")
+  })
+
+  it("an old name that is no tag name", async () => {
+    expect(await renameTag({ from: "two words", to: "renamed" })).toEqual(
+      toolErrorResult(
+        '[Error]: invalid tag name "two words": a tag name has no spaces, no punctuation but _ - and /, and at least one character that is not a digit',
+      ),
+    )
+  })
+
+  it("a new name that is no tag name", async () => {
+    expect(await renameTag({ from: "renameold", to: "2026/" })).toEqual(
+      toolErrorResult(
+        '[Error]: invalid new tag name "2026/": a tag name has no spaces, no punctuation but _ - and /, at least one character that is not a digit, and text on both sides of each /',
+      ),
+    )
+  })
+
+  it("a new name with a control character", async () => {
+    expect(await renameTag({ from: "renameold", to: "new\u0001name" })).toEqual(
+      toolErrorResult(
+        "[Error]: to contains a control character (U+0001 at position 3) — control characters other than tab, LF, and CR are not allowed",
+      ),
+    )
+  })
+
+  it("a new name nested under the old one", async () => {
+    expect(await renameTag({ from: "renameold", to: "renameold/new" })).toEqual(
+      toolErrorResult('[Error]: cannot move tag "renameold" inside itself: "renameold/new"'),
+    )
+  })
+
+  it("a note whose tags cannot be edited safely, with nothing written", async () => {
+    const editablePath = await plantNote("rename-editable.md", "#renametagged\n")
+    await plantNote("rename-tagged.md", "---\ntags: !!seq [renametagged]\n---\n")
+
+    expect(await renameTag({ from: "renametagged", to: "renamed" })).toEqual(
+      toolErrorResult(
+        '[Error]: tag rename aborted, nothing was written. Notes that could not be handled: "rename-tagged.md": properties block uses the YAML tag !!seq, which rewriting the note would drop',
+      ),
+    )
+    expect(await readFile(editablePath, "utf8")).toBe("#renametagged\n")
+  })
+
+  it.skipIf(runsAsRoot)(
+    "a note in a folder it cannot write to, with the rest written",
+    async () => {
+      const writablePath = await plantNote("rename-writable.md", "#renamehalf\n")
+      const lockedFolder = join(serverVaultPath, "Rename Locked")
+      await mkdir(lockedFolder)
+      await writeFile(join(lockedFolder, "note.md"), "#renamehalf\n")
+      await chmod(lockedFolder, 0o555)
+      onTestFinished(async () => {
+        await chmod(lockedFolder, 0o755)
+        await rm(lockedFolder, { recursive: true })
+      })
+
+      expect(await renameTag({ from: "renamehalf", to: "renamed" })).toEqual(
+        toolErrorResult(
+          '[Error]: tag rename incomplete: 1 of 2 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "Rename Locked/note.md": it could not be written (EACCES)',
+        ),
+      )
+      expect(await readFile(writablePath, "utf8")).toBe("#renamed\n")
     },
   )
 })
