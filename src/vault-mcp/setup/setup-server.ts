@@ -15,8 +15,8 @@ import { createClientIpResolver } from "../http/client-ip.js"
 import { KEEP_ALIVE_TIMEOUT_MS } from "../http/keep-alive.js"
 import { createErrorHandler } from "../http/middleware/error-handler.js"
 import { describeError } from "../../utils/describe-error.js"
-import { forbidCaching } from "../http/middleware/forbid-caching.js"
-import { securityHeaders } from "../http/middleware/security-headers.js"
+import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
+import { ownerPageHeaders, securityHeaders } from "../http/middleware/security-headers.js"
 import { createSetupRoutes } from "./setup-routes.js"
 import type { HostingPlatform } from "./pages/setup-page.js"
 
@@ -73,7 +73,10 @@ const startSetupServer = (): void => {
   app.use(securityHeaders)
   app.disable("x-powered-by")
   // Setup mode serves sign-in forms and their results, so no response may be cached.
-  app.use(forbidCaching)
+  app.use(forbidCachingAndRewriting)
+  // These headers would stop apps from signing in, but no app can sign in while setup
+  // mode runs, so every response can carry them.
+  app.use(ownerPageHeaders)
   // Trust one hop per proxy the deployment controls, never Express's blanket
   // `true`, which would let any client claim any IP through an appended header.
   app.set("trust proxy", config.trustProxyHops)
@@ -84,7 +87,7 @@ const startSetupServer = (): void => {
   })
 
   // Healthy on purpose: the platform's health check must pass for the
-  // setup page to be reachable at all. `mode` tells the completion page's
+  // setup page to be reachable at all. `mode` tells the last page's
   // poll — and any curious client — that this is not the full server yet.
   app.get("/healthz", (_req: Request, res: Response) => {
     res.json({ ok: true, mode: "setup" })

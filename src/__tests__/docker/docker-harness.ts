@@ -1,5 +1,4 @@
-/** Remote-boot test harness — drives the built `:remote` image through the
- *  Docker CLI.
+/** Container harness shared by the remote-boot and upgrade tiers.
  *
  *  - Every Docker call goes through `execFile` with an argv array, never a
  *    shell string, so container names, env values, and mount paths are
@@ -25,7 +24,7 @@ export const runLabel = (runId: string): string => `${RUN_LABEL_KEY}=${runId}`
 
 /** This run's ID, read when called because `inject` works only inside a test
  *  worker, and the global setup imports this module too. */
-const currentRunId = (): string => inject("remoteBootRunId")
+const currentRunId = (): string => inject("dockerRunId")
 
 export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
 
@@ -146,18 +145,14 @@ export type ContainerHandle = {
   cleanup: () => Promise<void>
 }
 
-/** Start a detached container from the image under test with exactly one
- *  file swapped: the `ob` stub is bind-mounted read-only over the real Sync
- *  client's `cli.js`, so every `ob` call that the init chain makes hits the
- *  stub while the s6 chain, `init-first-sync`, and the volumes stay real.
- *  That single mount is what lets the tests run without Sync credentials.
+/** Starts the image unchanged.
  *
  *  The returned cleanup removes the container together with its anonymous
  *  volumes (`rm -v`); named volumes passed in `volumes` are removed
  *  explicitly, since `rm -v` leaves those alone. A removal that fails
  *  throws, naming the container or volume, so the scenario that leaked the
  *  object fails. */
-export const runContainer = async ({
+export const runImageContainer = async ({
   name,
   image,
   env,
@@ -190,8 +185,6 @@ export const runContainer = async ({
     "--name",
     name,
     ...runLabelArgs(),
-    "-v",
-    `${OB_STUB_PATH}:${OB_CLI_PATH_IN_IMAGE}:ro`,
     ...envArgs,
     ...volumeArgs,
     ...publishArgs,
@@ -214,6 +207,19 @@ export const runContainer = async ({
   return { name, cleanup }
 }
 
+/** Start a detached container from the image under test with exactly one
+ *  file swapped: the `ob` stub is bind-mounted read-only over the real Sync
+ *  client's `cli.js`, so every `ob` call that the init chain makes hits the
+ *  stub while the s6 chain, `init-first-sync`, and the volumes stay real.
+ *  That single mount is what lets the tests run without Sync credentials. */
+export const runContainer = (options: RunContainerOptions): Promise<ContainerHandle> => {
+  // The upgrade tier mounts this stand-in in the last released image too.
+  return runImageContainer({
+    ...options,
+    volumes: [`${OB_STUB_PATH}:${OB_CLI_PATH_IN_IMAGE}:ro`, ...options.volumes],
+  })
+}
+
 /** Names of the volumes that carry this run's label. */
 const listRunVolumes = async (): Promise<ReadonlySet<string>> => {
   const listing = await dockerOrThrow(["volume", "ls", "-q", ...runLabelFilterArgs()])
@@ -224,7 +230,7 @@ const listRunVolumes = async (): Promise<ReadonlySet<string>> => {
  *  that name exists without it. `docker volume create` returns an existing
  *  volume unchanged, so without the check this run would seed, and its cleanup
  *  delete, a volume another run made. */
-const ensureRunVolume = async (name: string): Promise<void> => {
+export const ensureRunVolume = async (name: string): Promise<void> => {
   await dockerOrThrow(["volume", "create", ...runLabelArgs(), name])
 
   const runVolumes = await listRunVolumes()

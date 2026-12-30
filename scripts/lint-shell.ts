@@ -37,8 +37,9 @@ const SHELL_SCRIPT_GLOBS = [
   "rootfs/usr/local/bin/get-sync-token",
   // Stub of the obsidian-headless `ob` CLI for the remote-boot tests
   "src/__tests__/docker/fixtures/ob",
-  // Stub `docker` CLI for the CLI PTY tests
+  // Stub `docker` CLI and clipboard program for the CLI PTY tests
   "cli/src/__tests__/integration/fixtures/docker",
+  "cli/src/__tests__/integration/fixtures/xclip",
 ]
 
 const SHELLCHECK_VERSION = "0.11.0"

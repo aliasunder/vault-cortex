@@ -17,6 +17,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
+import type { IncomingMessage } from "node:http"
 import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
 import { z } from "zod"
@@ -40,6 +41,7 @@ import {
   callTool,
   textContent,
   readSecurityHeaders,
+  EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
@@ -48,6 +50,7 @@ import { MINIMAL_PDF_TEXT, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-f
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { deviceAdvisory, linkAdvisory } from "../helpers/new-name-messages.js"
 import { buildMinimalPdf } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
+import { renderSetupPage } from "../../vault-mcp/setup/pages/setup-page.js"
 import { SLOW_NOTE, SLOW_SEARCH } from "../../vault-mcp/search/__tests__/helpers/slow-search.js"
 import packageJson from "../../../package.json" with { type: "json" }
 
@@ -2103,23 +2106,58 @@ describe.each([
   })
 
   describe("/setup route", () => {
-    it("serves the already-configured page so setup-guide links do not 404", async () => {
+    // The page's own test reads its text. Here it has to arrive as it is for every
+    // install, because anyone can open it.
+    it("serves the already-configured page, which names nothing of this server", async () => {
       const response = await fetch(`http://127.0.0.1:${port}/setup`)
 
       expect(response.status).toBe(200)
-      expect(response.headers.get("content-type")).toContain("text/html")
-      const html = await response.text()
-      expect(html).toContain("<h1>Already set up</h1>")
-      expect(html).toContain(
-        "This server is set up and running — there is nothing to do on this page.",
-      )
+      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8")
+      expect(await response.text()).toBe(renderSetupPage({ kind: "configured" }))
+    })
+
+    // Safari sends the setup's last form again on a reload, and that form can hold the
+    // Obsidian password. The rest of this form never arrives, so an answer means that
+    // the server does not wait for it.
+    it("leads a sign-in form to that page without reading the form", async () => {
+      const response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const request = httpRequest(`http://127.0.0.1:${port}/setup`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": "1000",
+          },
+        })
+        onTestFinished(() => {
+          request.destroy()
+        })
+        request.on("response", resolve)
+        request.on("error", reject)
+        request.write("password=")
+      })
+
+      expect({
+        status: response.statusCode,
+        location: response.headers.location,
+        cacheControl: response.headers["cache-control"],
+      }).toEqual({ status: 303, location: "/setup", cacheControl: "no-store, no-transform" })
+    })
+
+    it("opens that page in a browser that sends the form again", async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/setup`, {
+        method: "POST",
+        body: new URLSearchParams({ token: "a token", email: "a@example.com", password: "pw" }),
+      })
+
+      expect([response.status, response.url]).toEqual([200, `http://127.0.0.1:${port}/setup`])
+      expect(await response.text()).toBe(renderSetupPage({ kind: "configured" }))
     })
 
     it("marks the already-configured page as not cacheable", async () => {
       const response = await fetch(`http://127.0.0.1:${port}/setup`)
 
       expect(response.status).toBe(200)
-      expect(response.headers.get("cache-control")).toBe("no-store")
+      expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     })
 
     it("does not redirect a browser GET on the root once configured — that behavior belongs to setup mode only", async () => {
@@ -2148,7 +2186,13 @@ describe.each([
     })
 
     it.each([
-      { label: "/healthz", path: "/healthz", init: {}, expectedStatus: 200 },
+      {
+        label: "/healthz",
+        path: "/healthz",
+        init: {},
+        expectedStatus: 200,
+        expectedHeaders: EXPECTED_SECURITY_HEADERS,
+      },
       {
         label: "an unauthenticated /mcp request",
         path: "/mcp",
@@ -2158,14 +2202,36 @@ describe.each([
           body: JSON.stringify({ jsonrpc: "2.0", method: "initialize", id: 1, params: {} }),
         },
         expectedStatus: 401,
+        expectedHeaders: EXPECTED_SECURITY_HEADERS,
       },
-      { label: "/setup", path: "/setup", init: {}, expectedStatus: 200 },
-    ])("sets them on $label, without X-Powered-By", async ({ path, init, expectedStatus }) => {
-      const response = await fetch(`http://127.0.0.1:${port}${path}`, init)
+      {
+        label: "the setup page",
+        path: "/setup",
+        init: {},
+        expectedStatus: 200,
+        expectedHeaders: EXPECTED_OWNER_PAGE_HEADERS,
+      },
+      {
+        label: "the redirect after a setup form",
+        path: "/setup",
+        init: { method: "POST", body: new URLSearchParams({ token: "a token" }) },
+        expectedStatus: 303,
+        expectedHeaders: EXPECTED_OWNER_PAGE_HEADERS,
+      },
+    ])(
+      "sets them on $label, without X-Powered-By",
+      async ({ path, init, expectedStatus, expectedHeaders }) => {
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+          ...init,
+          redirect: "manual",
+        })
 
-      expect(response.status).toBe(expectedStatus)
-      expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
-    })
+        expect({
+          status: response.status,
+          headers: readSecurityHeaders(response),
+        }).toEqual({ status: expectedStatus, headers: expectedHeaders })
+      },
+    )
   })
 
   // Node writes the header from the server's keepAliveTimeout setting.
@@ -3344,9 +3410,9 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
   })
 })
 
-// ── Boot rejection ───────────────────────────────────────────
+// ── Daily-note formats ───────────────────────────────────────
 
-describe("DAILY_NOTES_FORMAT with unsupported token", () => {
+describe("DAILY_NOTES_FORMAT with an ordinal day", () => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
 
@@ -3367,21 +3433,22 @@ describe("DAILY_NOTES_FORMAT with unsupported token", () => {
     }
   })
 
-  it("server starts despite unsupported token in format", async () => {
-    const names = await toolNames(client)
-    expect(names).toContain("vault_get_daily_note")
-  })
-
-  it("vault_get_daily_note returns a tool error for unsupported Do token", async () => {
+  it("vault_get_daily_note finds the path Obsidian gives the day", async () => {
     const result = await callTool({
       client,
       name: "vault_get_daily_note",
       args: { date: "2026-01-15" },
     })
-    expect(result.isError).toBe(true)
-    expect(textContent(result)).toContain("unsupported token(s): Do")
+    expect(result.isError).toBeFalsy()
+    expect(JSON.parse(textContent(result))).toEqual({
+      path: "Daily Notes/January 15th, 2026.md",
+      content: null,
+      exists: false,
+    })
   })
 })
+
+// ── Boot rejection ───────────────────────────────────────────
 
 describe("boot rejection", () => {
   it("unknown DISABLED_TOOLS name exits with error", async () => {
@@ -3714,6 +3781,95 @@ describe("case-only renames", () => {
 /** The startup sweep's completion log, as it appears in the server's
  *  structured stdout stream. */
 const SWEEP_LOG_MARKER = '"message":"trash retention sweep complete"'
+
+// ── Notes from the vault's templates ─────────────────────────
+
+describe("notes from the vault's templates", () => {
+  it("creates a day's daily note from the template the daily-note tool names", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    // The Templates plugin's own format must not reach a daily note
+    const obsidianFiles = {
+      "daily-notes.json": { folder: "Journal", format: "YYYY/MMMM Do", template: "Meta/Daily" },
+      "templates.json": { folder: "Meta", dateFormat: "DD.MM.YYYY" },
+    }
+    for (const [fileName, settings] of Object.entries(obsidianFiles)) {
+      await writeFile(
+        join(server.vaultPath, ".obsidian", fileName),
+        JSON.stringify(settings),
+        "utf8",
+      )
+    }
+    await mkdir(join(server.vaultPath, "Meta"))
+    await writeFile(
+      join(server.vaultPath, "Meta", "Daily.md"),
+      "---\ntags: [daily]\n---\n# {{title}}\nWritten {{date}}",
+      "utf8",
+    )
+    // The server's own clock decides the date in the note, so the test reads the
+    // date once before the write and once after it
+    const dateBeforeWrite = DateTime.now().toISODate()
+    const dailyNoteResult = await callTool({
+      client,
+      name: "vault_get_daily_note",
+      args: { date: "2026-03-05" },
+    })
+    const missingDailyNote = JSON.parse(textContent(dailyNoteResult))
+    expect(missingDailyNote).toEqual({
+      path: "Journal/2026/March 5th.md",
+      content: null,
+      exists: false,
+      template: "Meta/Daily.md",
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: missingDailyNote.path,
+        template: missingDailyNote.template,
+        body: "- first entry\n",
+        properties: { mood: "calm" },
+      },
+    })
+    const dateAfterWrite = DateTime.now().toISODate()
+
+    expect(textContent(written)).toBe("Wrote Journal/2026/March 5th.md")
+    const expectedNotes = [dateBeforeWrite, dateAfterWrite].map((date) => {
+      return `---\ntags: [daily]\nmood: calm\n---\n# 2026/March 5th\nWritten ${date}\n- first entry\n`
+    })
+    expect(expectedNotes).toContain(
+      await readFile(join(server.vaultPath, "Journal/2026/March 5th.md"), "utf8"),
+    )
+  }, 30_000)
+
+  it("says that Templater commands were written as they are", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Templates/Meeting.md", body: "# {{title}}\n<% tp.date.now() %>\n" },
+    })
+
+    const written = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Work/Kickoff.md", template: "Templates/Meeting.md", body: "" },
+    })
+
+    expect(textContent(written)).toBe(
+      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+    )
+    expect(await readFile(join(server.vaultPath, "Work/Kickoff.md"), "utf8")).toBe(
+      "# Kickoff\n<% tp.date.now() %>\n",
+    )
+  }, 30_000)
+})
 
 // ── Settings read on every call ───────────────────────────────
 //

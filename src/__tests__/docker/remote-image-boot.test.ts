@@ -59,7 +59,7 @@ const IMAGE = inject("remoteImage")
 // the name.
 // - The dashes are dropped so the run is one segment of the dash-separated name.
 // - Twelve hex characters keep names short and still tell runs apart.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 /** Deliberately low-entropy fixtures so secret scanners never flag them. The
  *  Sync token only has to be non-empty (init-check-auth) — the stub ignores
@@ -1709,6 +1709,7 @@ const postSetupForm = (port: number, fields: Record<string, string>): Promise<Re
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields),
+    redirect: "manual",
   })
 }
 
@@ -1820,7 +1821,7 @@ describe("remote image boot — setup mode (no Sync token anywhere)", () => {
       })
       const html = await response.text()
 
-      if (!html.includes("<h1>Setup complete</h1>")) {
+      if (!html.includes("<h1>Starting your server</h1>")) {
         throw new Error(`setup did not complete:\n${html}`)
       }
       // The setup server exits, the finish script halts the container.
@@ -1869,7 +1870,7 @@ describe("remote image boot — setup mode (no Sync token anywhere)", () => {
         expect(await readSyncedNoteOverMcp(restartedPort)).toBe(REMOTE_BOOT_NOTE)
       })
 
-      it("answers /setup with the already-configured page and refuses a second sign-in", async () => {
+      it("answers /setup with the already-configured page, and leads a second sign-in there", async () => {
         const page = await fetch(`http://127.0.0.1:${restartedPort}/setup`)
         const post = await postSetupForm(restartedPort, {
           token: FAKE_MCP_TOKEN,
@@ -1878,7 +1879,7 @@ describe("remote image boot — setup mode (no Sync token anywhere)", () => {
         })
         expect(page.status).toBe(200)
         expect(await page.text()).toContain("<h1>Already set up</h1>")
-        expect(post.status).toBe(404)
+        expect([post.status, post.headers.get("location")]).toEqual([303, "/setup"])
       })
     })
   })
@@ -1943,7 +1944,7 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     const html = await (await fetch(`http://127.0.0.1:${port}/setup`)).text()
     expect(token).toBe("fake-stale-sync-token")
     expect(html).toContain(
-      '<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>',
+      '<div class="notice">The server could not log in to Obsidian with your saved login. Sign in again to replace it. If that fails too, Obsidian may not be answering, so wait a few minutes.</div>',
     )
   })
 

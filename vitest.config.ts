@@ -10,6 +10,7 @@ export default defineConfig({
       "cli/src/__tests__/integration/**",
       "src/__tests__/docker/**",
       "src/__tests__/embedding/**",
+      "src/__tests__/upgrade/**",
     ],
     // A worker thread a test starts, such as body-tag-parser.ts's parser
     // worker, loads the TypeScript sources outside vitest's transform, so it

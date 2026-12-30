@@ -23,13 +23,13 @@ declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging needs an interface
   export interface ProvidedContext {
     remoteImage: string
-    remoteBootRunId: string
+    dockerRunId: string
   }
 }
 
 /** Prints a line to the test run's output, which is where a contributor or a
  *  CI log reads the run ID and the teardown's diagnostics. */
-const printLine = (line: string): void => {
+export const printLine = (line: string): void => {
   // eslint-disable-next-line no-console -- this output is the run's report to the person or CI log running it
   console.log(line)
 }
@@ -53,17 +53,23 @@ const buildRunImage = async ({
   if (exitCode !== 0) throw new Error(`docker build of ${image} exited ${exitCode}`)
 }
 
-/** Throws before any test file runs when Docker cannot inspect the image
- *  REMOTE_IMAGE names. Without this check, every scenario fails at its own
- *  start. */
-export const assertSuppliedImagePresent = async (image: string): Promise<void> => {
+/** Fails before the scenarios start when Docker cannot inspect a caller-supplied image. */
+export const assertSuppliedImagePresent = async ({
+  image,
+  variableName,
+  buildCommand,
+}: {
+  image: string
+  variableName: string
+  buildCommand: string
+}): Promise<void> => {
   const inspection = await docker(["image", "inspect", image])
 
   if (inspection.code !== 0) {
     // The message carries Docker's error, which tells a missing image apart
     // from a stopped daemon.
     throw new Error(
-      `REMOTE_IMAGE names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. npm run build:remote-image builds vault-cortex:remote-ci.`,
+      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. Build it with: ${buildCommand}`,
     )
   }
 }
@@ -145,11 +151,13 @@ export const removeRunObjects = async ({
     else failures.push(`image ${ownedImage}: ${removal.stderr.trim()}`)
   }
 
-  printLine(`remote-boot run ${runId}: removed ${removed.length} Docker object(s)`)
+  printLine(`container test run ${runId}: removed ${removed.length} Docker object(s)`)
   for (const removedObject of removed) printLine(`  ${removedObject}`)
 
   if (failures.length > 0) {
-    throw new Error(`remote-boot run ${runId} left Docker objects behind:\n${failures.join("\n")}`)
+    throw new Error(
+      `container test run ${runId} left Docker objects behind:\n${failures.join("\n")}`,
+    )
   }
 }
 
@@ -160,14 +168,19 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const image = suppliedImage || `vault-cortex:remote-boot-${runId}`
 
   printLine(
-    `remote-boot run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
+    `container test run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
   )
 
   if (buildsOwnImage) await buildRunImage({ image, repositoryRoot: project.config.root })
-  else await assertSuppliedImagePresent(image)
+  else
+    await assertSuppliedImagePresent({
+      image,
+      variableName: "REMOTE_IMAGE",
+      buildCommand: "npm run build:remote-image",
+    })
 
   project.provide("remoteImage", image)
-  project.provide("remoteBootRunId", runId)
+  project.provide("dockerRunId", runId)
 
   return () => removeRunObjects({ runId, ownedImage: buildsOwnImage ? image : undefined })
 }

@@ -21,6 +21,10 @@ services:
     # here, and the INSTANCE_NAME fallback covers them.
     container_name: ${COMPOSE_PROJECT_NAME:-${INSTANCE_NAME:-vault-cortex}}
     restart: unless-stopped
+    # Passes every line of .env to the server, so a setting that a later release
+    # adds works without an edit to this file. The values under environment win
+    # over .env. If you run Compose with --env-file, put that file's name here too.
+    env_file: .env
     environment:
       PORT: "8000"
       HOST: "0.0.0.0"

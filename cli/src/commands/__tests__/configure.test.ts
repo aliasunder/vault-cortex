@@ -331,7 +331,7 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.logs).toEqual([
       `Updated PORT, PUBLIC_URL in ${targetDir}/.env.`,
       "Starting container...",
-      `MCP address: http://localhost:9100/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      `Address: http://localhost:9100/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Applied the current .env settings.",
     ])
     expect(scripted.outros).toEqual(["Configure complete."])

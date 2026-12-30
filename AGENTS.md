@@ -33,14 +33,14 @@ file (including relative `../` paths).
 ## Structure
 
 The tree lists the main folders, a few root files, the loose files in `src/`
-and `src/vault-mcp/`, and single-file folders. Where the names help, a
-folder's comment names its main modules, without the `.ts` extension. Inside
-a folder, a file gets its own line only when its comment states a constraint
-the name does not show. Test folders appear only when their harness needs
-explaining. Routine files (READMEs and other top-level docs, compose files,
-tool configs such as `package.json`, `tsconfig.json`, and `eslint.config.ts`,
-and the `.github/`, `.devin/`, and `.husky/` folders) are left out; run `ls`
-on a folder for the full list.
+and `src/vault-mcp/`, and single-file folders. A folder's comment says what
+belongs in it; run `ls` on the folder for its modules. A module is named there,
+without `.ts`, or gets its own line only to state something its name does not
+show, so most new modules add nothing here. Test folders appear only when
+their harness needs explaining. Routine files (READMEs and other top-level docs,
+compose files, tool configs such as `package.json`, `tsconfig.json`, and
+`eslint.config.ts`, and the `.github/`, `.devin/`, and `.husky/` folders) are
+left out.
 
 ```text
 server.json # MCP server registry manifest
@@ -51,18 +51,18 @@ obsidian-headless/ # Lockfile-pinned obsidian-headless Sync CLI for the :remote 
 rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and services in etc/s6-overlay/, and usr/local/bin/get-sync-token, an in-container terminal sign-in to Obsidian that prints the Sync token for .env
 templates/memory/ # About Me/ memory file templates for new vaults
 deploy/ # End-user quickstarts (no clone needed): local/ and remote/ (guide, compose file, .env.example), render/ and railway/ (one-click guides; the Railway template definition lives in CONTRIBUTING.md)
-assets/ # Static assets (not shipped in Docker)
-scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open with a header comment saying what they do
+assets/ # Not shipped in Docker
+scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
-  adapters/ # The outside world: docker, health, host-port, prompts, env-file, compose-file, vault, token, obsidian-api, vault-key
-  rules/ # Decisions and text, no I/O: env-values, env-edits, member-secrets, compose-env-form, ports, bind-address, install-folder, install-list, optional-settings, vault-cortex-image, health-wait, messages, member-messages, env-templates, node-version
-  steps/ # Workflow pieces commands compose: deployment, install-manager, container-start, member-change, port-prompt, instance-identity, optional-settings, obsidian-sign-in, vault-choice
-  commands/ # A module per command: init, configure, member, upgrade, list, get-sync-token; lifecycle holds start, restart, logs, down
-  __tests__/integration/ # Interactive flows in a real PTY: pty-harness, the cli-pty tests, and a fake docker binary in fixtures/
+  adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
+  rules/ # Decisions and text, no I/O
+  steps/ # Workflow pieces that commands compose
+  commands/ # A module per command, except that lifecycle holds start, restart, logs and down
+  __tests__/integration/ # Interactive flows in a real PTY, with fake docker and xclip binaries in fixtures/
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
@@ -70,23 +70,24 @@ src/
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
-  __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
+  __tests__/integration/ # Server tests over real HTTP through the SDK Client, booted by test-harness over fixtures/vault/; see "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
+  __tests__/upgrade/ # Upgrade tests; see "Upgrade tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links + path-lookup, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, name-characters, text-file-syntax
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
-      pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-requests.ts, pdf-extraction-protocol.ts, pdf-page-images.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
-    http/ # HTTP code any route or entry point can use: client-ip, keep-alive; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string, is-other-site-request, page-html (the document and the token field that pages share)
-    mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
-      tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more tool groups share)
-      prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
-      utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy, write-result-text
-    search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, vault-comparison (which files a start reads before the server listens), search-row-text (a file's search row and deep parts), pdf-later-pages, search-queries, task-queries, tag-queries, task-tag-texts (the stored text of tasks and tags, and their ranking), fts-query, hybrid-search, search-retrieval (a hybrid search's database reads) + search-statements, search-retrieval-host + search-retrieval-worker, memory-recall, search-helpers, rrf, embedder, reranker, model-loader, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker
-    oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, owner-page/ the open copies of the owner's sign-ins page and the member secrets it makes, db/ the SQL stores, pages/ the pages a person sees, middleware/ the error handler, utils/ the guarded download, the public-address check, the errors, an app's display name and the pressed-button script
-    setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, sync-token-store; clients/obsidian-api, pages/setup-page, utils/vault-key
-    uploads/ # Upload links: upload-links, upload-routes
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
+    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files)
+      pdf-*.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
+    http/ # HTTP code any route or entry point can use; notably utils/page-html (the document that pages share, with its content policy, and their token field), utils/form-scripts (the browser code their forms share)
+    mcp-core/ # MCP protocol surface; notably mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets)
+      tools/ # One <domain>-tools module per data-layer domain, and what they share
+      prompts/ # One <name>-prompt module per prompt, and what they share
+      utils/ # What tools/, prompts/ and the modules above share
+    search/ # SQLite FTS5, hybrid search, file watching, embedding; notably search-row-text (a file's search row and deep parts), task-tag-texts (the stored text of tasks and tags, and their ranking), search-retrieval (a hybrid search's database reads)
+    oauth/ # OAuth 2.1: the provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, owner-page/ the open copies of the owner's sign-ins page and the member secrets it makes
+    setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token); setup-server is its entry point
+    uploads/ # Upload links
 ```
 
 ### Module layering
@@ -215,19 +216,15 @@ Three rules keep this honest:
 The dependency-direction rule is lint-enforced per folder, type-only imports
 and tests exempt.
 
-**Tool-surface rules are lint-enforced too** — the registry owns tool identity,
-and gating is derived once rather than re-decided per call site:
+**Tool-surface rules are lint-enforced too,** and each error names the fix.
+In `mcp-core/`, lint bans:
 
-- **`config.readOnlyMode` is banned throughout `mcp-core/`** except
-  `tool-definitions.ts`, which is where the predicate lives. Everything
-  downstream keys on the enabled set. The flag knows nothing about
-  `DISABLED_TOOLS` or any axis added later, so branching on it is how a prompt
-  ends up naming a tool the server never registered.
-- **A local `TOOL_NAMES` in `mcp-core/tools/` or `mcp-core/prompts/` is an
-  error** — import it from `tool-registry.ts`.
-- **`prompts/` and `tools/` cannot import each other at runtime.** A helper
-  both need goes in `src/utils/` when it is generic, and otherwise in
-  `mcp-core/utils/`, where `tool-availability.ts` sits.
+- `config.readOnlyMode` outside `tool-definitions.ts`.
+- A local `TOOL_NAMES` in `tools/` or `prompts/`.
+- Runtime imports between `tools/` and `prompts/`.
+
+A helper both need goes in `src/utils/` when it is generic, and otherwise in
+`mcp-core/utils/`.
 
 Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
@@ -291,11 +288,12 @@ goes in `obsidian-markdown/`, never `src/utils/`.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
   `lines`), `utils/`, and the config readers (`daily-notes`,
-  `task-format-config`, `trash-config`) — export **named functions**. The shape tracks whether
-  a module _performs operations_ (→ namespace) or _parses/reads
-  configuration_ (→ named), **not** whether it does I/O: the parsers are pure,
-  while the config readers do light I/O, yet both use named exports because
-  neither is an operation surface.
+  `task-format-config`, `template-config`, `trash-config`) — export
+  **named functions**. The shape tracks whether a module _performs
+  operations_ (→ namespace) or _parses/reads configuration_ (→ named),
+  **not** whether it does I/O: the parsers are pure, while the config
+  readers do light I/O, yet both use named exports because neither is an
+  operation surface.
 - **`links.ts` is the deliberate edge case** — a pure parser that nonetheless
   exports a single `links` namespace to keep link recognition private behind
   position-safe methods.
@@ -342,44 +340,27 @@ exempt.
 
 ## Logging
 
-Root logger at `src/logger.ts`. Structured JSON to stdout/stderr.
+The root logger in `src/logger.ts` writes structured JSON to stdout and stderr.
+[DEPLOY.md → Filtering with jq](./DEPLOY.md#filtering-with-jq) names the main
+fields. Part of a line:
 
-**Log format:**
-
-```json
-{
-  "timestamp": "...",
-  "level": "info",
-  "name": "vault-cortex",
-  "message": "read note",
-  "source": "vault-filesystem.ts:67",
-  "requestId": 1,
-  "sessionId": "abc",
-  "tool": "vault_read_note",
-  "clientIp": "203.0.113.42",
-  "path": "About Me/Principles.md"
-}
+```text
+{"message":"read note","source":"vault-filesystem.ts:67","tool":"vault_read_note","path":"Plan.md"}
 ```
-
-`source` (`filename.ts:line`) comes from V8's `prepareStackTrace` on info,
-warn and error lines; debug lines skip it for speed.
 
 **Logger chain — context flows via `.child()`:**
 
 ```text
 root logger (src/logger.ts)
-  → session logger, 2025 protocol: logger.child({ sessionId, clientIp, approvedBy })
-  → HTTP request logger, protocol 2026-07-28:
+  → session logger, 2025 protocol (mcp-core/session-handler.ts):
+    logger.child({ sessionId, clientIp, approvedBy })
+  → HTTP request logger, protocol 2026-07-28 (mcp-core/sessionless-handler.ts):
     logger.child({ httpRequestId, signInId, clientName, clientIp, approvedBy })
     → under either, request logger: .child({ requestId, tool })
       → passed to data-layer functions as required `logger` param
 ```
 
-- `mcp-core/session-handler.ts` creates a **session logger** when a new MCP
-  session initializes, adding `sessionId` + `clientIp`, and `approvedBy`
-  when a `MEMBER_SECRETS` entry approved the client
-- `mcp-core/sessionless-handler.ts` creates an **HTTP request logger** for each
-  2026-07-28 request
+- `approvedBy` is present only when a `MEMBER_SECRETS` entry approved the client
 - Child props may be **function-valued** — resolved fresh on every emit.
   Use `() => value` for context that doesn't exist at child-creation
   time (the session logger's `sessionId` is generated by the SDK
@@ -466,7 +447,7 @@ Before integrating agent command setup, read [Agent command setup](./CONTRIBUTIN
 
 ## Code style
 
-<!-- distilled from vault Reference/code-standards-* on 2026-12-08; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
+<!-- distilled from vault Reference/code-standards-* on 2026-12-29; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
 
 These rules are authoring guidance, not a review checklist. Apply them
 while writing, not after, and only after the design step they cannot
@@ -519,7 +500,9 @@ The rest are the author's responsibility at write time.
   export style is under "Module layering" above.
 - Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
   `.toISO()`, `.toISODate()`, `.toUnixInteger()`); no manual millisecond
-  arithmetic or `setDate()` mutation.
+  arithmetic or `setDate()` mutation. A date in a format the user set in
+  Obsidian goes through `formatObsidianDate` (`moment-format.ts`), the one
+  module that imports `moment`.
 - Standalone scripts are TypeScript (`.ts`, tsx-compatible), never
   `.mjs`/`.js`; `scripts/` meets the same bar as `src/`.
 - Default-on features get an explicit sentinel off switch
@@ -802,6 +785,18 @@ The rest are the author's responsibility at write time.
   public artifact (committed files, PR descriptions or comments). A PR
   description still links the issue it answers (`Closes #123`).
 
+### Pages a person uses
+
+- Check pages at 375 × 812 px:
+  - Nothing exceeds the screen width.
+  - Buttons are at least 44 px high.
+  - Form text is 16 px to prevent iPhone Safari zoom.
+- Every state says what happened and what to do next: "The password was
+  wrong. Try again.", not "Authentication failed".
+- Enter submits the main action, never Cancel or Deny.
+- A page that opens without a sign-in shows no details of the
+  installation, because anyone who has the address can read it.
+
 ### MCP tool definitions
 
 These rules cover the two parts of a tool's definition that carry prose:
@@ -952,8 +947,8 @@ the description and each parameter's Zod `.describe()` text.
    regenerated `__snapshots__/tool-surface/` files (prompts are part of
    the captured surface).
 6. **Feature-surface docs** — update the prompt tables in `README.md` and
-   `ARCHITECTURE.md`, the "Prompt Reference" page in `.devin/wiki.json` and
-   the prompt list in `llms-install.md`, and regenerate `DOCKERHUB.md`.
+   `ARCHITECTURE.md` and the "Prompt Reference" page in `.devin/wiki.json`, and
+   regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
@@ -1168,8 +1163,8 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and keep the live end-to-end run as the final oracle. Obsidian's app
   code is never read; CONTRIBUTING.md's "Upgrading remark-parse" runs it
   as a black box.
-- CI shell snippets are tested under `bash -e` before committing: Actions
-  runs `run:` steps with errexit, so use `if/then/fi` over
+- Test CI shell snippets under `bash -e`, as Actions runs them, but NEVER
+  a line that pushes, publishes or deploys. Use `if/then/fi` over
   `[ test ] && cmd`.
 
 ### Integration tests — when to add
@@ -1205,17 +1200,14 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - Tool registration/annotation (`tool-definitions.test.ts` covers
   the registration layer via a mock server).
 
-**File structure:**
+**Where a test goes:**
 
-- `server-integration.test.ts` — happy paths + config gating (one
-  server per config combo). The default config runs once for each MCP
-  protocol, so an assertion on a whole tool result there spreads `resultMeta`.
-- `server-error-contracts.test.ts` — error paths, on the default config
+- `server-integration.test.ts` holds happy paths and config gating, with one
+  server per config combo. The default config runs once for each MCP protocol,
+  so an assertion on a whole tool result there spreads `resultMeta`.
+- `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
-- `server-oauth-integration.test.ts` — OAuth flows: token rotation,
-  client sweep, reuse detection, scope widening.
-- `test-harness.ts` — shared server lifecycle + client factory.
-- `fixtures/vault/` — committed fixture vault.
+- `server-oauth-integration.test.ts` holds OAuth flows.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error
@@ -1323,6 +1315,26 @@ keywords whatever the vectors do.
   none.
 - Chunk shapes — `chunker.test.ts` pins them, including effects too
   small to change ranks at fixture scale.
+
+### Upgrade tests — when to add
+
+Upgrade tests (`src/__tests__/upgrade/`) start the last release on a sample
+vault, then the new build on the same volumes, for both images. They fail when
+a vault file or folder differs afterwards, or when a search or an earlier
+sign-in stops working. Run via `npm run test:upgrade`;
+[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the image builds it needs.
+
+**Always add:**
+
+- New vault write at startup, or new background read of vault files → a
+  state in `helpers/sample-vault.ts`.
+- User-visible change to what the data folder stores → a check after the
+  upgrade, beside those for search and sign-ins.
+
+**Never add:**
+
+- Tool behaviour — the integration test suite covers it.
+- Anything needing real Obsidian Sync — that stays a manual test deploy.
 
 ## SST conventions
 
@@ -1539,28 +1551,28 @@ not a mandate to touch every file.
 Common changes:
 
 - A new tool in an existing category updates the tool tables in `README.md`
-  and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), and the tool-surface
-  snapshot. A new file tool also joins each `FILE_TOOLS_ENABLED` tool
-  list (`git grep vault_move_file`).
+  and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), the Tool Reference page
+  in `.devin/wiki.json`, and the tool-surface snapshot. A new file tool also
+  joins each `FILE_TOOLS_ENABLED` tool list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - A new CLI command updates `cli/README.md` (its command list and section), the
   README's two "Set up with the CLI?" lines, and every guide step it replaces.
 
 By file:
 
-- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
+- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). The opening and the "What you get" list take only what would change a reader's decision. Fit it into an existing item, or regroup the items to hold it, before adding a bullet
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
 - `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
-- `.devin/wiki.json`: New architectural area (new page), new prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values.
+- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules and tools — never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names).
 - `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 6 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
 - `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
-- `llms-install.md`: New tool category or prompt — its connection check names both
+- `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
 - `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes

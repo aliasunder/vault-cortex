@@ -16,7 +16,14 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -46,7 +53,7 @@ you can pick the vault from your account's list. For an encrypted vault it
 also asks for the password. It then offers the optional settings, including
 the sync direction. The CLI writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server and
-prints the token with the connection details for your MCP client
+prints the token with the steps to connect an app
 ([CLI reference →](../../cli/)).
 
 <details>
@@ -79,17 +86,26 @@ curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/re
 
 Or clone the repo and `cd deploy/remote`.
 
-**3. Generate your Obsidian Sync auth token** (one-time):
-
-If you have Node.js >= 22.12 on this machine, the CLI signs in to your
-Obsidian account and captures the token:
+**3. Create your `.env` file:**
 
 ```bash
-npx vault-cortex@latest get-sync-token
+cp .env.example .env
 ```
 
-Otherwise, run the helper in a throwaway container — it prints the token
-and exits; nothing stays running:
+**4. Generate your Obsidian Sync token** (one-time):
+
+If you have Node.js >= 22.12 on this machine, the CLI signs in to your
+Obsidian account and saves the token as `OBSIDIAN_AUTH_TOKEN` in that `.env`:
+
+```bash
+npx vault-cortex@latest get-sync-token --dir .
+```
+
+If `init` set up your install, give its folder in place of `.`; it is
+`./vault-cortex` by default.
+
+Without Node.js, run the helper in a throwaway container — it prints the token
+for you to paste into `.env` and exits; nothing stays running:
 
 ```bash
 docker run --rm -it --entrypoint get-sync-token \
@@ -103,19 +119,13 @@ to Obsidian and keeps only the Sync token Obsidian returns
 Configure [HTTPS access](#https-access) first, since the sign-in form
 sends your Obsidian password to the server.
 
-**4. Create your `.env` file:**
-
-```bash
-cp .env.example .env
-```
-
 **5. Fill in these values:**
 
 | Variable              | Value                                                                                                                                                                                                    |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                     |
 | `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below) |
-| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or empty to sign in through the `/setup` page after starting                                                                                                                         |
+| `OBSIDIAN_AUTH_TOKEN` | From step 4, or empty to sign in through the `/setup` page after starting                                                                                                                                |
 | `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                          |
 
 **6. Start the server:**
@@ -369,8 +379,8 @@ sign-in page until you connect it to Obsidian Sync. Do this over the
 your Obsidian password to the server.
 
 With [direct access](#direct-access-testing-only), don't use this page, because
-your password would cross the network unencrypted. Get a token as step 3 of
-**Manual setup** under [Setup](#setup) shows instead, set it as
+your password would cross the network unencrypted. Get a token as step 4 of
+**Manual setup** under [Setup](#setup) shows instead, check that it is set as
 `OBSIDIAN_AUTH_TOKEN` in `.env`, and apply the edit as the
 **Changed `.env`?** note under [Restart](#restart) says.
 
@@ -379,8 +389,9 @@ your password would cross the network unencrypted. Get a token as step 3 of
 1. **Open the setup page**: visit your `PUBLIC_URL` in a browser — the
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
-2. **Paste your `MCP_AUTH_TOKEN`** from `.env`, or from the CLI's output, in
-   the token field.
+2. **Paste your `MCP_AUTH_TOKEN`** from `.env` in the token field. If you set up
+   with the CLI, `npx vault-cortex@latest get-auth-token` shows it too: run it
+   on the server, from the folder you ran `init` in.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -388,12 +399,16 @@ your password would cross the network unencrypted. Get a token as step 3 of
 
 4. **Wait for "Your vault is ready."** The server signs in, validates your
    vault settings, writes the token, and restarts to download your vault
-   and build the search index. The page follows the progress automatically.
-   A vault of a few thousand notes takes two to three minutes; a large
-   vault can take longer.
+   and build the search index. A vault of a few thousand notes takes two to
+   three minutes; a large vault can take longer.
 
-If the page shows an error instead, see **The `/setup` page shows an error**
-under [Troubleshooting](#troubleshooting).
+   Keep the page open. It updates by itself when the server is ready. Until
+   then, a reload shows an error, but the setup goes on. If you close the
+   page, open `<PUBLIC_URL>/setup` later: it says "Already set up" once the
+   server is ready.
+
+If the sign-in fails, see **The `/setup` page shows an error after signing
+in** under [Troubleshooting](#troubleshooting).
 
 Once the page shows your MCP URL, the server is live and ready to connect.
 
@@ -404,6 +419,14 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 These steps need an `https` address. With
 [direct access](#direct-access-testing-only), connect as that section shows.
 
+They also need the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up with
+the CLI, this command shows it, with the server's address. Run it on the server,
+from the folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
+
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
 browser; enter your `MCP_AUTH_TOKEN` to approve. The client receives a JWT
@@ -411,13 +434,18 @@ access token (6h) with automatic refresh (60-day sliding window). On
 claude.ai, add the server under Settings → Connectors → **Add custom
 connector**; the connector then works in the Claude mobile app too.
 
-For Claude Code:
+For Claude Code, add the server, then sign in, which opens the consent page:
 
 ```bash
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ```
 
-`--scope user` registers the server for every project; omit it to scope it to the current directory only.
+```bash
+claude mcp login vault-cortex
+```
+
+`--scope user` registers the server for every project; omit it to scope it to the
+current directory only.
 
 ### Static bearer token (CLI tools, curl)
 
@@ -521,7 +549,10 @@ docker restart vault-cortex
 >   [`upgrade`](../../cli/#upgrade) also applies `.env` edits, and pulls the
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
->   configuration changed.
+>   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
+>   line, first add it above `environment:`, and `STORAGE_ROOT: ""` under
+>   `environment:`. Without that line, a setting the file doesn't name never
+>   reaches the container, and no message says so.
 > - **`docker run`,** with three volumes or one: remove the container
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
 
@@ -626,7 +657,8 @@ For each install:
     [Direct access](#direct-access-testing-only) describes.
 - **Connect it as its own server** in your MCP client, under its own name.
   For Claude Code:
-  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`.
+  `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`, then
+  `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
@@ -805,6 +837,26 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Keep folders off the server
+
+List the folders the agent must not see, separated by commas:
+`SYNC_EXCLUDED_FOLDERS=Journal,Work/Clients`. The server never downloads them,
+and your other devices keep syncing them. Spell each one exactly as in Obsidian,
+with no slash at the start or end, because a misspelled folder is downloaded
+without a warning.
+
+- **Set it before the first start,** because a folder already on the server
+  stays there until you delete all volumes and start again (see [Stop](#stop)).
+  The CLI's `init` doesn't ask for it, so answer no to **Start the server
+  now?**, edit `.env`, then run `npx vault-cortex@latest start`.
+- **To show the agent only one folder,** keep it in a vault of its own, because
+  every folder you don't list syncs, new ones included. A second synced vault
+  needs [Sync Plus](https://obsidian.md/help/sync/plans).
+- **Links:** a move or rename doesn't update links in the folders you list.
+- **Notes the agent puts there:** a new note never reaches your other devices,
+  and a moved one disappears from them. Restore the moved note in Obsidian under
+  Settings → Sync → **Deleted files**.
+
 ## Deleting notes and files
 
 A delete skips the vault's trash, and it syncs to your other devices like a
@@ -819,54 +871,49 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
-which reaches the server only when settings sync is on at both ends:
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options. Obsidian keeps them in
+`.obsidian/daily-notes.json`, which reaches the server only when settings sync
+is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: the Daily notes options
-  (Obsidian's **Core plugin settings**), community plugin settings such as
-  the Tasks plugin's format (**Installed community plugins**), and the
-  new-note location (**Main settings**); the
+  `core-plugin-data,community-plugin-data,app`: the Daily notes and
+  Templates options (Obsidian's **Core plugin settings**), community plugin
+  settings such as the [Tasks plugin](https://publish.obsidian.md/tasks/)'s
+  format (**Installed community plugins**), and the new-note location (**Main
+  settings**); the
   [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only three of the synced files (`daily-notes.json`,
-the Tasks plugin's settings and `app.json`), and no tool can read
-`.obsidian/`, so a community plugin's API keys sit unread on the server. A
+The server itself opens only four of the synced files (`daily-notes.json`,
+`templates.json`, the Tasks plugin's settings and `app.json`), and no tool can
+read `.obsidian/`, so a community plugin's API keys sit unread on the server. A
 change in Obsidian applies on the next call once it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
-`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
-**Default location for new notes**, read once **Main settings** has synced
-and the vault root until then. Daily notes kept there or in the vault root
-are not protected by default
+`YYYY-MM-DD`. Until `templates.json` does, a note made from a
+[template](../../README.md#templates) gets Obsidian's default date and time
+formats, `YYYY-MM-DD` and `HH:mm`. When **New file location** is empty, the
+server uses Obsidian's **Default location for new notes**, read once **Main
+settings** has synced and the vault root until then. Daily notes kept there or
+in the vault root are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
-If the settings can't sync, or you use the Periodic Notes plugin, whose
+If the settings can't sync, or you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
-
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -882,8 +929,8 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `PORT`                      | `8000`                                                      | Host port the CLI and Compose publish the server on. The `docker run` commands keep it at `8000` (see [Run more than one vault](#run-more-than-one-vault))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` commands set their own with `--name` and the volume names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 4). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `AUTHOR_PROPERTY`           | none                                                        | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -910,7 +957,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](#keep-folders-off-the-server)). Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PUID`, `PGID`              | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -949,6 +996,22 @@ sign-in pages are public. These optional measures add defense-in-depth:
   - Firewalls: ufw and firewalld on the machine don't close a port Docker
     publishes, because Docker routes around them. Your hosting provider's
     firewall (such as AWS security groups) does close it.
+
+- **Keep browsers on HTTPS** — with a Cloudflare Tunnel or a reverse proxy, send
+  the `Strict-Transport-Security` header (HSTS). After one visit, a browser
+  refuses plain HTTP for that host name, on every port, until the header's
+  `max-age` runs out, so skip this if another service on the same host name
+  still needs plain HTTP.
+  - Cloudflare Tunnel: turn on
+    [HSTS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/)
+    for the domain. It covers every host name of that domain that Cloudflare
+    proxies.
+  - Caddy: add `header Strict-Transport-Security "max-age=31536000"` (a year, in
+    seconds) to the server's site block.
+  - nginx: add
+    `add_header Strict-Transport-Security "max-age=31536000" always;` to the
+    HTTPS `server` block.
+  - To undo it sooner: send the header with `max-age=0` while HTTPS still works.
 
 - **Restrict SSH access** — limit SSH to a VPN or trusted IPs instead of the
   open internet. [Tailscale](https://tailscale.com/) (free for personal use)
@@ -1054,8 +1117,8 @@ entries, so with a slow model it can take longer than your MCP client waits.
 
 To see which apps are signed in to your server, open
 `<PUBLIC_URL>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last checked
-in (an app in use does so about every 6 hours).
+The page shows who approved each app, when it signed in and when it last renewed
+its sign-in (an app in use does so about every 6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
@@ -1078,17 +1141,24 @@ in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
+everyone out on the [Signed-in apps](#signed-in-apps) page.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
-   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device** and press **Create secret**. With the page off, make a
+   secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
@@ -1123,8 +1193,8 @@ the page again.
 **"could not log in to Obsidian" in `docker logs`, and the container stops.** If
 the lines above it show an "HTTP Error 5xx" or a network error, Obsidian couldn't
 be reached, and the container retries on its own. Otherwise Obsidian rejected
-your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 3 of **Manual setup** under
-[Setup](#setup) shows, set it in `.env`, and re-create the container (see
+your `OBSIDIAN_AUTH_TOKEN`: get a new one as step 4 of **Manual setup** under
+[Setup](#setup) shows, check that it is in `.env`, and re-create the container (see
 **Changed `.env`?** under [Restart](#restart)).
 
 **"ob sync-setup failed" in `docker logs`, and the container stops.** In `.env`,
@@ -1218,25 +1288,23 @@ the name. Remove it with `docker rm -f vault-cortex` (your data stays in its
 volumes), then run your command again. Setting up a second vault? Give it its
 own name instead — see [Run more than one vault](#run-more-than-one-vault).
 
-**`invalid_target` / "The resource parameter is not this server" in the
-browser when connecting.** Your MCP client is connecting through an address
-other than `PUBLIC_URL`, so the server refuses to issue it a token for that
-address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
+**"This sign-in can't continue", and the page ends with "invalid_target: The
+resource parameter is not this server".** Your MCP client is connecting through
+an address other than `PUBLIC_URL`, so the server refuses to issue it a token
+for that address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
 gateway or proxy URL), re-create the container, and connect again. The
 **Changed `.env`?** note under [Restart](#restart) gives the command for each
 setup method. With [direct access](#direct-access-testing-only), send your
 `MCP_AUTH_TOKEN` in a header instead of signing in.
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
-longer has. That happens when the server's volumes were deleted, or when a
-sign-in was started more than an hour ago and never approved. That page lists
-these steps too. Clear the client's stored authorization for this server and
-reconnect so it registers fresh:
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no longer
+has. That happens when the server's volumes were deleted, or when a sign-in was
+started more than an hour ago and never approved. Clear the client's stored
+authorization for this server and reconnect so it registers fresh:
 
-- **Claude Code:** `claude mcp remove vault-cortex`, then run the
-  `claude mcp add` command under
-  [Connect your MCP client](#connect-your-mcp-client) again.
+- **Claude Code:** `claude mcp remove vault-cortex`, then run both Claude Code
+  commands under [Connect your MCP client](#connect-your-mcp-client) again.
 - **Claude Desktop, Claude Mobile and claude.ai:** remove the connector under
   Settings → Connectors, then add it again.
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
@@ -1255,15 +1323,19 @@ register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
+
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"Too many requests, please try again later", or `too_many_requests`, while
 signing in.** The server accepts five sign-in requests a minute from one address.

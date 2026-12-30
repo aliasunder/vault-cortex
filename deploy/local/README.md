@@ -3,7 +3,14 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+Want an AI agent to lead you through this? Paste this into an agent that can run
+commands on your computer:
+
+```text
+Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
+```
+
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -26,7 +33,7 @@ npx vault-cortex@latest init
 
 The CLI asks for your vault path, writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
-prints the token with the connection details for your MCP client
+prints the token with the steps to connect an app
 ([CLI reference →](../../cli/)). At the vault path prompt, type the path with
 or without quotes, or drag the folder into the terminal.
 
@@ -117,6 +124,14 @@ The server listens at `http://localhost:8000/mcp`.
   apps on other computers in your home network, see
   [Other computers on your network](#other-computers-on-your-network).
 
+Each app needs the server's token, `MCP_AUTH_TOKEN` in `.env`. If you set up
+with the CLI, this command shows it, with the server's address. Run it from the
+folder you ran `init` in:
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
+
 ### Claude Code
 
 1. Add the server:
@@ -128,8 +143,15 @@ The server listens at `http://localhost:8000/mcp`.
    `--scope user` registers it for every project; drop it to scope the server
    to the current directory only.
 
-2. Approve the consent page with your `MCP_AUTH_TOKEN` (a browser tab opens
-   automatically).
+2. Sign in:
+
+   ```bash
+   claude mcp login vault-cortex
+   ```
+
+   A consent page opens in your browser. Approve it with your
+   `MCP_AUTH_TOKEN`.
+
 3. Done. The client receives auto-refreshing access tokens, so the token
    itself never sits in client config.
 
@@ -323,7 +345,9 @@ docker restart vault-cortex
 >   [`upgrade`](../../cli/#upgrade) also applies `.env` edits, and pulls the
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
->   configuration changed.
+>   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
+>   line, first add it above `environment:`. Without that line, a setting the file
+>   doesn't name never reaches the server, and no message says so.
 > - **`docker run`:** remove the container (`docker rm -f vault-cortex`) and
 >   re-run the command from [Setup](#setup).
 
@@ -410,7 +434,8 @@ For each install:
 
 - **Connect it as its own server** in your MCP client, under its own name and
   port. For Claude Code:
-  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`.
+  `claude mcp add --scope user --transport http work http://localhost:8001/mcp`,
+  then `claude mcp login work`.
 - **Update and restart it on its own:**
   - With the CLI: `npx vault-cortex@latest upgrade --dir ./vault-cortex-work`
     to update, or `npx vault-cortex@latest restart --dir ./vault-cortex-work`
@@ -530,6 +555,27 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Point the server at one folder
+
+Set `VAULT_PATH` in `.env` to one folder of your vault, such as
+`/Users/you/Documents/MyVault/Work`, then [re-create the container](#restart),
+and the agent can't read, search or change anything outside it. With
+`docker run`, put the folder after `source=` in the command instead.
+
+- **Links:** a move or rename doesn't update links in notes outside the folder,
+  or links written from the top of your vault, such as `[[Work/Plan]]`.
+- **Daily notes:** the server can't read Obsidian's settings from inside the
+  folder. If your daily notes are in it, set
+  [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
+  not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
+  `YYYY-MM-DD`.
+- **Templates:** a template has to be in the folder too. Ask for your daily
+  template by name, because the server can't see which one is set in Obsidian.
+  Dates are written as `YYYY-MM-DD` unless the template sets a format.
+- **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
+  `.trash` inside the folder and is removed after 30 days. To keep it, set
+  [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
+
 ## Deleting notes and files
 
 Deletes honor the "Deleted files" setting in Obsidian (Settings → Files and
@@ -554,36 +600,31 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 
 ## Daily notes
 
-`vault_get_daily_note` uses the folder and date format set in Obsidian's
-Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
-there is nothing to set up; a change in Obsidian applies on the next call. When
-**New file location** is empty, the server uses Obsidian's **Default location
-for new notes**. Daily notes kept there or in the vault root are not protected
-by default ([Data Integrity](../../README.md#data-integrity) says why).
+`vault_get_daily_note` uses the folder, date format and template set in
+Obsidian's Daily notes options, read from `.obsidian/daily-notes.json` in your
+vault, so there is nothing to set up; a change in Obsidian applies on the next
+call. When **New file location** is empty, the server uses Obsidian's **Default
+location for new notes**. Daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
-for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
-wins over `daily-notes.json`.
+For any other note made from a [template](../../README.md#templates), the
+server reads the date and time formats in Obsidian's Templates options the same
+way, from `.obsidian/templates.json`.
 
-`vault_get_daily_note` returns an error when the date format uses one of the
-unsupported tokens below. Change the format in Obsidian to one without them. If
-you set `DAILY_NOTES_FORMAT`, change it to match.
+If you use the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
+whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
+(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
+(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
+both in `.env`; a set value wins over `daily-notes.json`.
 
-- Ordinals: `Do`, `Mo`, `DDDo`, `wo`
-- Two-letter weekday names and weekday numbers: `dd`, `d`, `e`
-- Weeks and week years: `w`/`ww`, `gg`/`gggg`, `GG`/`GGGG`
-- Quarter: `Q`
-- Hours from 1 to 24: `k`/`kk`
-- Time zone offset: `Z`/`ZZ`
-- Localized formats: `L`–`LLLL`, `LT`, `LTS`
-
-The server knows month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
-English only, so it can't find daily notes whose names Obsidian wrote in another
-language. If your Obsidian runs in another language, change the format in
-Obsidian to one made of numbers, such as `YYYY-MM-DD`. If you set
-`DAILY_NOTES_FORMAT`, change it to match.
+The server writes dates as an English-language Obsidian does: month and weekday
+names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
+(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
+format uses names or week numbers, the server looks for your daily notes under
+the wrong names. Change the format in Obsidian to one made of the year, month and
+day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
+match.
 
 ## Configuration
 
@@ -597,7 +638,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `PORT`                      | `8000`                                        | Host port the CLI and Compose publish the server on. The `docker run` command sets its own with `-p`                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network)). The CLI and Compose read it; the `docker run` command sets its own with `-p`                                                                                                         |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). **Valid values:** two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit. The CLI and Compose read it; the `docker run` command sets its own with `--name` and the volume name           |
-| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
+| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates, timestamps, and the `{{date}}` and `{{time}}` of a note made from a [template](../../README.md#templates)                                                                                                                                                                                                                                                      |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when the server can't reach the internet, so that new sign-ins register the client instead    |
@@ -721,8 +762,8 @@ entries, so with a slow model it can take longer than your MCP client waits.
 To see which apps are signed in to your server, open
 `<PUBLIC_URL>/oauth/sign-ins` (`http://localhost:8000/oauth/sign-ins` unless you
 changed it) in a browser and enter your `MCP_AUTH_TOKEN`. The page shows who
-approved each app, when it signed in and when it last checked in (an app in use
-does so about every 6 hours).
+approved each app, when it signed in and when it last renewed its sign-in (an
+app in use does so about every 6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
@@ -745,22 +786,29 @@ does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
+everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 A person on another computer needs an `https` address. Get one from a
 [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL` in your
 `.env` to it. Your own OAuth clients then connect there too. The person can
 connect only while this computer is on.
 
-**Set up with the CLI?** From the folder you ran `init` in, run
-`npx vault-cortex@latest member add alex`, and
-`npx vault-cortex@latest member remove alex` to sign them out. Both restart a
-running server; see [`member`](../../cli/#member).
+**Set up with the CLI?** Run these from the folder you ran `init` in:
+
+- `npx vault-cortex@latest member add alex` makes alex's secret and shows what to
+  send.
+- `npx vault-cortex@latest member get-secret alex` shows it again.
+- `npx vault-cortex@latest member remove alex` signs alex out.
+
+Adding or removing a person restarts a running server; see
+[`member`](../../cli/#member).
 
 **Set up with Docker Compose or `docker run`?**
 
-1. On the [Signed-in apps](#signed-in-apps) page, type a name and press **Create
-   secret**. With the page off, make a secret the way you made `MCP_AUTH_TOKEN`.
+1. On the [Signed-in apps](#signed-in-apps) page, type a name under **Add a
+   person or device** and press **Create secret**. With the page off, make a
+   secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
@@ -786,19 +834,19 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**"This sign-in can't continue", and the page says the server no longer has the
-client's registration.** Your MCP client saved login details the server no
-longer has. Deleting the server's volumes (the **Stop and delete all volumes**
-commands under [Stop](#stop)) or starting a fresh install under a new name
-leaves the server without its record of connected clients, so the client's
-saved login no longer matches. The same happens when a sign-in was started more
-than an hour ago and never approved. That page lists these steps too. Clear the
-client's stored authorization for this server and reconnect so it registers
-fresh:
+**"This sign-in can't continue", and the page says the server doesn't have the
+app's registration.** Your MCP client saved login details the server no longer
+has. Deleting the server's volumes (the **Stop and delete all volumes** commands
+under [Stop](#stop)) or starting a fresh install under a new name leaves the
+server without its record of connected clients, so the client's saved login no
+longer matches. The same happens when a sign-in was started more than an hour
+ago and never approved. Clear the client's stored authorization for this server
+and reconnect so it registers fresh:
 
 - **Claude Code:** `claude mcp remove vault-cortex`, then
   `claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp`
-  (use your own name and port if you changed them).
+  and `claude mcp login vault-cortex` (use your own name and port if you changed
+  them).
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
   home folder (`%USERPROFILE%\.mcp-auth` on Windows) and restart the client.
 - **Other clients:** remove and re-add the server.
@@ -814,15 +862,19 @@ make new sign-ins register the client instead:
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
-**"Invalid token" on the consent page even with the correct token.** The
+**"Invalid token or secret" on the consent page even with the correct one.** The
 consent form removes every space and line break from what you paste before
-checking it, so a token that wrapped across lines in a terminal still works. If
-you still see this error, check that the whole secret was copied, because a
-missing or extra character is the usual cause:
+checking it, so a token or secret that wrapped across lines in a terminal still
+works. A missing or extra character is the usual cause, so copy it again:
 
-- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
-- a person who shares the vault: their secret, the part after the colon in their
-  `MEMBER_SECRETS` entry.
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`, or run
+  `npx vault-cortex@latest get-auth-token` if you set up with the CLI;
+- a person or device with its own `MEMBER_SECRETS` entry: the part after the
+  colon in that entry, or run `npx vault-cortex@latest member get-secret <name>`
+  if you set up with the CLI.
+
+A token or entry you changed in `.env` by hand works only after the container is
+re-created: see **Changed `.env`?** under [Restart](#restart).
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
 isn't running after a reboot.** One of two things stops the server:

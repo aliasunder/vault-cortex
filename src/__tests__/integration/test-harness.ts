@@ -435,22 +435,41 @@ type SecurityHeaders = {
   contentSecurityPolicy: string | null
   contentTypeOptions: string | null
   referrerPolicy: string | null
+  robotsTag: string | null
+  documentPolicy: string | null
+  openerPolicy: string | null
   poweredBy: string | null
 }
 
-/** The headers both apps add to every response, plus X-Powered-By, which both turn off. */
+/** Every header that security-headers.ts can set, plus X-Powered-By, which both apps
+ *  turn off. */
 export const readSecurityHeaders = (response: Response): SecurityHeaders => ({
   frameOptions: response.headers.get("x-frame-options"),
   contentSecurityPolicy: response.headers.get("content-security-policy"),
   contentTypeOptions: response.headers.get("x-content-type-options"),
   referrerPolicy: response.headers.get("referrer-policy"),
+  robotsTag: response.headers.get("x-robots-tag"),
+  documentPolicy: response.headers.get("document-policy"),
+  openerPolicy: response.headers.get("cross-origin-opener-policy"),
   poweredBy: response.headers.get("x-powered-by"),
 })
 
+/** What every response carries. The consent page has to carry exactly these: with
+ *  `form-action` or an opener policy, browsers would stop apps from signing in. */
 export const EXPECTED_SECURITY_HEADERS: SecurityHeaders = {
   frameOptions: "DENY",
-  contentSecurityPolicy: "frame-ancestors 'none'",
+  contentSecurityPolicy: "frame-ancestors 'none'; base-uri 'none'",
   contentTypeOptions: "nosniff",
   referrerPolicy: "same-origin",
+  robotsTag: "noindex",
+  documentPolicy: "force-load-at-top",
+  openerPolicy: null,
   poweredBy: null,
+}
+
+/** What the pages only the owner opens carry: the sign-ins page and the setup page. */
+export const EXPECTED_OWNER_PAGE_HEADERS: SecurityHeaders = {
+  ...EXPECTED_SECURITY_HEADERS,
+  contentSecurityPolicy: "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  openerPolicy: "same-origin",
 }

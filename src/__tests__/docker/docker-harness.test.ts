@@ -11,7 +11,7 @@ const IMAGE = inject("remoteImage")
 
 // Built like the boot scenarios' names, so a reader of `docker ps` can tell
 // which run left an object behind.
-const RUN_NAME_PREFIX = inject("remoteBootRunId").replaceAll("-", "").slice(0, 12)
+const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 const uniqueName = (scenario: string): string => {
   return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
@@ -70,7 +70,7 @@ describe("runContainer", () => {
       "--filter",
       `name=^${name}$`,
       "--filter",
-      `label=${runLabel(inject("remoteBootRunId"))}`,
+      `label=${runLabel(inject("dockerRunId"))}`,
     ])
     expect(outputLines(runLabelled)).toEqual([containerId])
   })

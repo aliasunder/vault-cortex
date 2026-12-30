@@ -8,6 +8,7 @@ import {
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
+import { noteTemplates } from "../../vault-operations/note-templates.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
 import type { DisplacedLeadingContent } from "../../vault-operations/vault-patcher.js"
@@ -141,13 +142,15 @@ export const registerVaultCrudTools = ({
   config,
   approvedBy,
 }: ToolRegistrationContext): void => {
-  // The read, edit, and delete tools' not-found remedies name vault_list_notes or
-  // vault_read_note only while that tool is served; otherwise they fall back to a
-  // check that needs no tool.
+  // The not-found remedies name vault_list_notes or vault_read_note only while
+  // that tool is served; otherwise they fall back to a check that needs no tool.
   const listNotesEnabled = isToolEnabled("vault_list_notes")
   const noteNotFoundRemedy = listNotesEnabled
     ? "verify path with vault_list_notes"
     : "check the path's spelling and letter case"
+  const templateNotFoundRemedy = listNotesEnabled
+    ? "find its path with vault_list_notes, in the folder the message names, if any"
+    : "check the path's spelling and letter case, and the folder the message names, if any"
   const readNoteEnabled = isToolEnabled("vault_read_note")
   const textNotFoundRemedy = readNoteEnabled
     ? "verify exact text with vault_read_note"
@@ -531,20 +534,24 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
 
 Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })
 Example: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })
+Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
 
 When to use: Creating a new note, or replacing a whole note's body.${writeNoteAlternativeLines}
 
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
-- A new note leaves out keys set to null.${describeAuthorPropertyBehavior(config)}
+- A new note leaves out keys set to null.
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
 
 Errors:
-- note already exists — set overwrite: true to replace it
+- note already exists — set overwrite: true to replace it; with template, add to the existing note instead
+- template not found — ${templateNotFoundRemedy}
+- template cannot start a note — write the note with body and properties instead
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
-- body contains a control character — remove the character the message names
+- body or template contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
 - properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
@@ -562,7 +569,7 @@ Returns: "Wrote <path>".`,
         body: z
           .string()
           .describe(
-            "Markdown body content — do not include a properties block (the --- lines); use the properties parameter instead.",
+            'Markdown body content, "" for none — do not include a properties block (the --- lines); use the properties parameter instead.',
           ),
         properties: z
           .record(z.string().min(1), z.unknown())
@@ -573,30 +580,43 @@ Returns: "Wrote <path>".`,
           .optional()
           .default(false)
           .describe("Allow overwriting an existing note (default: false)."),
+        template: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Vault-relative path of the note to start a new note from (e.g. "Templates/Meeting.md").',
+          ),
       },
     },
-    async ({ path, body, properties, overwrite }, reqLogger) => {
+    async ({ path, body, properties, overwrite, template }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasProperties: Boolean(properties),
         overwrite,
+        template,
       })
       return safeHandler(
         reqLogger,
         () => {
-          const { windowsBindMount } = config
-          return vaultFs.writeNote(
-            {
-              vaultPath,
-              path,
-              body,
-              properties,
-              newNoteProperties,
-              overwrite,
-              windowsBindMount,
-            },
-            reqLogger,
-          )
+          const writeParams = {
+            vaultPath,
+            path,
+            body,
+            properties,
+            newNoteProperties,
+            windowsBindMount: config.windowsBindMount,
+          }
+
+          // overwrite is ignored on purpose: a template only starts a new note, so
+          // createNote refuses an existing one
+          if (template) {
+            return noteTemplates.createNote(
+              { ...writeParams, templatePath: template, dailyNotesFolder: config.dailyNotesFolder },
+              reqLogger,
+            )
+          }
+          return vaultFs.writeNote({ ...writeParams, overwrite }, reqLogger)
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })

@@ -24,6 +24,7 @@ const ALL_SHELL_SCRIPTS = [
   ".github/scripts/generate-notes.sh",
   ".github/scripts/update-changelog.sh",
   "cli/src/__tests__/integration/fixtures/docker",
+  "cli/src/__tests__/integration/fixtures/xclip",
   "rootfs/etc/s6-overlay/s6-rc.d/svc-obsidian-sync/run",
   "rootfs/etc/s6-overlay/s6-rc.d/svc-vault-mcp/finish",
   "rootfs/etc/s6-overlay/s6-rc.d/svc-vault-mcp/run",

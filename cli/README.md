@@ -23,12 +23,21 @@ manages the container so you don't have to.
 
 ## Commands
 
+See every command, or the flags of one:
+
+```bash
+npx vault-cortex@latest --help
+npx vault-cortex@latest init --help
+```
+
+Each command has its own section:
+
 - [`init`](#init) — interactive setup: scaffold the config, generate the auth
   token, start the server
 - [`configure`](#configure) — change optional settings interactively and
   restart to apply them
 - [`member`](#member) — add, remove or list the people who share your vault,
-  each with their own secret
+  and get the secret each of them signs in with
 - [`upgrade`](#upgrade) — pull the latest image and re-create the container;
   your data stays
 - [`start`](#start) — start the server with your saved settings, e.g. after
@@ -38,10 +47,21 @@ manages the container so you don't have to.
 - [`logs`](#logs) — show the server's logs, live or after the fact
 - [`down`](#down) — stop and remove the container; your data stays
 - [`list`](#list) — show every install on this machine, with its folder
-- [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync auth token
+- [`get-auth-token`](#get-auth-token) — show the server's address and the token
+  your apps ask for
+- [`get-sync-token`](#get-sync-token) — generate an Obsidian Sync token
   for remote setups
 
-Run `npx vault-cortex@latest <command> --help` for all flags.
+## Secrets and AI agents
+
+A command shows a secret to a person at a terminal. When it can tell that an AI
+agent or a script runs it, or when `init` runs with `--yes`, it names the file that
+holds the secret and the command that shows it.
+
+So an agent such as Claude Code, Codex, Cursor or Gemini CLI can run these commands
+for you without a secret ending up in your chat. Tell it not to open the `.env`.
+Run `get-sync-token` and `init --mode remote` yourself, because they ask for your
+Obsidian password.
 
 ## init
 
@@ -61,8 +81,7 @@ What it does:
    keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
-5. Prints your connection details — the MCP URL, your auth token, and how to
-   connect your client
+5. Prints how to connect an app, with the server's address and your auth token
 
 **Remote setups:** init offers to sign in to your Obsidian account and
 generate your [Obsidian Sync token](#get-sync-token) during the flow.
@@ -154,14 +173,18 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
 Give each person who shares your vault their own secret for the consent page;
 removing one signs out only them. Every person has full access to the vault.
-`member add` makes the secret and shows it for you to send. Adding or removing a
-person restarts a running server.
 
 ```bash
 npx vault-cortex@latest member add alex
+npx vault-cortex@latest member get-secret alex
 npx vault-cortex@latest member remove alex
 npx vault-cortex@latest member list
 ```
+
+`member add` and `member remove` restart a running server. `member add` then
+shows the address and the new secret for you to send, and `member get-secret`
+shows them again. With `--copy`, it copies the secret without showing it
+([what a Linux desktop needs](#get-auth-token)).
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
@@ -300,9 +323,22 @@ A `data only` row is a CLI or Compose install's data volumes left without a
 container. It can also be another app's volume with a matching name, so check
 it with `docker volume inspect` before you remove it.
 
+## get-auth-token
+
+Show the server's address and the token your apps ask for (`MCP_AUTH_TOKEN`):
+
+```bash
+npx vault-cortex@latest get-auth-token
+```
+
+`--copy` copies the token without showing it. A Linux desktop needs `xclip` or
+`xsel` for it, or `wl-copy` (package `wl-clipboard`) on Wayland.
+
+Use `--dir <path>` if your config isn't in `./vault-cortex`.
+
 ## get-sync-token
 
-Generate an [Obsidian Sync](https://obsidian.md/sync) auth token — needed for
+Generate an [Obsidian Sync](https://obsidian.md/sync) token — needed for
 remote setups — without leaving the CLI:
 
 ```bash
@@ -310,8 +346,9 @@ npx vault-cortex@latest get-sync-token
 ```
 
 The command prompts for your Obsidian account email, password, and two-factor code
-(if enabled), signs in via the Obsidian API, and prints the token. Use
-`--dir <path>` to write the token straight into an existing `.env` instead:
+(if enabled), signs in via the Obsidian API, and prints the token without saving
+it. Use `--dir <path>` to write the token straight into an existing `.env` instead,
+without showing it:
 
 ```bash
 npx vault-cortex@latest get-sync-token --dir ./vault-cortex
@@ -329,6 +366,8 @@ When Docker Compose runs an install, the CLI leaves it to Compose:
   [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)
   create. When your project gives its container another name, they stop as well,
   and print the same commands.
+- `get-auth-token`, `member list` and `member get-secret` work as usual, because
+  they only read `.env`.
 
 To have the CLI run the install instead:
 

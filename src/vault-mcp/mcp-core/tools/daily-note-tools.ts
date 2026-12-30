@@ -29,11 +29,10 @@ Parameters:
 
 Errors:
 - invalid date, or not a calendar date — pass a real date in YYYY-MM-DD form
-- daily note format contains unsupported tokens — ask the vault's owner to change the format in Obsidian, or the server's operator to set DAILY_NOTES_FORMAT (the message names the tokens)
 - absolute, traversal or hidden path blocked — the configured daily notes folder or format leads outside the vault or into a hidden folder; ask the vault's owner to change it in Obsidian, or the server's operator to set DAILY_NOTES_FOLDER and DAILY_NOTES_FORMAT
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with path (string — resolved vault-relative path), content (string|null — the note's full text, properties block included, or null when the note doesn't exist), and exists (boolean).${whenToolEnabledText("vault_write_note", " When exists is false, create the note with vault_write_note using the returned path.")}`,
+Returns: JSON with path (string — resolved vault-relative path), content (string|null — the note's full text, properties block included, or null when the note doesn't exist), and exists (boolean). When exists is false, template names the note the vault starts daily notes from, if one is set.${whenToolEnabledText("vault_write_note", " Create the note with vault_write_note, passing the returned path and template.")}`,
       inputSchema: {
         date: z
           .string()

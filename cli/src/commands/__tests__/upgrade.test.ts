@@ -462,7 +462,7 @@ describe("runUpgrade", () => {
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      `Address: http://localhost:8000/mcp\nTo see the auth token:\n  npx vault-cortex@latest get-auth-token --dir '${targetDir}'`,
       "Your vault data, search index, and settings are preserved.",
     ])
     expect(scripted.outros).toEqual(["Upgrade complete."])

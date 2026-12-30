@@ -12,7 +12,7 @@ const SHORT_TOKEN = LONG_TOKEN.slice(0, 31)
 const ALEX = { name: "alex", secret: "alex".repeat(10) }
 
 const PAGE_PATH = "/oauth/sign-ins"
-const LOST_DEVICE_HINT = "If you lost a device, the help below says what else to do."
+const HELP_HINT = "There is more to do if you lost a device or didn't know an app."
 const TEN_MINUTES_MS = 10 * 60 * 1000
 const VISITOR_IP = "203.0.113.7"
 
@@ -23,7 +23,10 @@ const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
 const ROW_PATTERN = /name="sign_in_id" value="([^"]+)">.*?class="app-name">([^<]*)</gs
 
 /** Matches the message above the page. */
-const MESSAGE_PATTERN = /role="status">([^<]*)</
+const MESSAGE_PATTERN = /role="status">(.*?)<\/div>/
+
+/** Matches the reason beside the name field, then what the field holds. */
+const REFUSED_NAME_PATTERN = /id="name-problem">([^<]*)<.*? name="name" value="([^"]*)"/s
 
 type OAuthTestServer = Awaited<ReturnType<typeof startOAuthServer>>
 
@@ -34,7 +37,9 @@ const readPage = async (response: Response) => {
   return {
     status: response.status,
     asksForToken: html.includes('name="token"'),
-    message: MESSAGE_PATTERN.exec(html)?.[1],
+    message: MESSAGE_PATTERN.exec(html)?.[1]
+      ?.split(/<[^>]*>/)
+      .join(""),
     apps: [...html.matchAll(ROW_PATTERN)].map(([, id, name]) => ({ id, name })),
     pageId: PAGE_ID_PATTERN.exec(html)?.[1],
   }
@@ -89,7 +94,7 @@ describe("opening the sign-ins page", () => {
 
     const response = await server.send({ path: PAGE_PATH })
 
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     const html = await response.text()
     expect(html).toContain('name="token"')
     expect(
@@ -158,6 +163,18 @@ describe("opening the sign-ins page", () => {
     })
   })
 
+  it("lists the people the server started with, though they approved no app", async () => {
+    const { post } = await openPage()
+
+    const html = await (await post({ token: LONG_TOKEN })).text()
+
+    const headings = [...html.matchAll(/<h2[^>]*>(Approved [^<]*)<\/h2>/g)]
+    expect(headings.map(([, heading]) => heading)).toEqual([
+      "Approved with your MCP token",
+      "Approved by alex",
+    ])
+  })
+
   it("opens with a token that was copied over two lines", async () => {
     const { post } = await openPage()
 
@@ -211,7 +228,7 @@ describe("opening the sign-ins page", () => {
     ])
   })
 
-  it("sends every answer with no-store", async () => {
+  it("keeps every answer out of caches and unchanged by proxies", async () => {
     const { post, pageId } = await openPage()
 
     const responses = await Promise.all([
@@ -225,9 +242,9 @@ describe("opening the sign-ins page", () => {
       cacheControl: headers.get("cache-control"),
     }))
     expect(answers).toEqual([
-      { status: 200, cacheControl: "no-store" },
-      { status: 403, cacheControl: "no-store" },
-      { status: 200, cacheControl: "no-store" },
+      { status: 200, cacheControl: "no-store, no-transform" },
+      { status: 403, cacheControl: "no-store, no-transform" },
+      { status: 200, cacheControl: "no-store, no-transform" },
     ])
   })
 
@@ -288,7 +305,7 @@ describe("signing apps out from the page", () => {
     expect({ ...page, apps: page.apps.map(({ name }) => name) }).toEqual({
       status: 200,
       asksForToken: false,
-      message: `Signed out Laptop App. ${LOST_DEVICE_HINT}`,
+      message: `Signed out Laptop App. ${HELP_HINT}`,
       apps: ["Phone App"],
       pageId,
     })
@@ -316,8 +333,8 @@ describe("signing apps out from the page", () => {
 
     // The two renew in the same second, so either can come first.
     expect([
-      `Signed out Laptop App and Tablet App. ${LOST_DEVICE_HINT}`,
-      `Signed out Tablet App and Laptop App. ${LOST_DEVICE_HINT}`,
+      `Signed out Laptop App and Tablet App. ${HELP_HINT}`,
+      `Signed out Tablet App and Laptop App. ${HELP_HINT}`,
     ]).toContain(page.message)
     expect(await readAppNames()).toEqual(["Phone App"])
   })
@@ -335,7 +352,7 @@ describe("signing apps out from the page", () => {
       ]),
     )
 
-    expect(page.message).toBe(`Signed out Phone App. ${LOST_DEVICE_HINT}`)
+    expect(page.message).toBe(`Signed out Phone App. ${HELP_HINT}`)
   })
 
   it("takes a form of 16 KB, and signs nothing out for a larger one", async () => {
@@ -437,33 +454,48 @@ describe("making a secret on the page", () => {
   })
 
   it.each([
-    { label: "an empty name", nameField: { name: "" }, message: "Type a name first." },
-    { label: "a form without a name", nameField: {}, message: "Type a name first." },
+    {
+      label: "an empty name",
+      nameField: { name: "" },
+      reason: "Type a name first.",
+      keptName: "",
+    },
+    {
+      label: "a form without a name",
+      nameField: {},
+      reason: "Type a name first.",
+      keptName: "",
+    },
     {
       label: "a name with a comma",
       nameField: { name: "maya,sam" },
-      message: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
+      reason: "A name can hold letters, digits, spaces, dots, hyphens and underscores.",
+      keptName: "maya,sam",
     },
     {
       label: "a listed name with a space after it",
       nameField: { name: "alex " },
-      message:
-        "alex already has an entry in MEMBER_SECRETS. To replace their secret, delete that entry and apply the change, which signs them out. Then create a new one here.",
+      reason:
+        "alex is added already. For a new secret, remove alex first, as “How to remove alex” below says. Once the server has restarted, add them again.",
+      keptName: "alex ",
     },
-  ])("refuses $label with a reason and keeps the list", async ({ nameField, message }) => {
+  ])("refuses $label with a reason, and keeps the list and the name", async (testCase) => {
+    const { nameField, reason, keptName } = testCase
     const { post, pageId } = await openPage()
 
-    const page = await readPage(
-      await post({ page_id: pageId, action: "create_secret", ...nameField }),
-    )
+    const response = await post({ page_id: pageId, action: "create_secret", ...nameField })
 
+    const html = await response.clone().text()
+    const page = await readPage(response)
     expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
       status: 200,
       asksForToken: false,
-      message,
+      message: undefined,
       apps: ["Laptop App", "Phone App"],
       pageId,
     })
+    const [, shownReason, shownName] = REFUSED_NAME_PATTERN.exec(html) ?? []
+    expect({ shownReason, shownName }).toEqual({ shownReason: reason, shownName: keptName })
   })
 
   it.each([
@@ -472,11 +504,35 @@ describe("making a secret on the page", () => {
   ])("$label that $serverUrl works only on its own computer", async ({ serverUrl, saysSo }) => {
     const server = await startOAuthServer({ authToken: LONG_TOKEN, serverUrl: new URL(serverUrl) })
 
-    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const listHtml = await list.text()
+    const pageId = PAGE_ID_PATTERN.exec(listHtml)?.[1] ?? "(no page ID)"
+    const secretPage = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
+    const secretHtml = await secretPage.text()
 
-    const html = await response.text()
-    expect(html).toContain('value="create_secret"')
-    expect(html.includes("This server's address works only on its own computer.")).toBe(saysSo)
+    expect(listHtml).toContain('value="create_secret"')
+    expect(secretHtml).toContain(`<code>${serverUrl}/mcp</code>`)
+    expect({
+      list: listHtml.includes("This server's address works only on its own computer."),
+      secretPage: secretHtml.includes("This address works only on the server's own computer."),
+    }).toEqual({ list: saysSo, secretPage: saysSo })
+  })
+
+  it("says on the list what is left to do for the new name", async () => {
+    const { post, pageId } = await openPage()
+
+    const page = await readPage(await post({ page_id: pageId, action: "show_list", name: "maya" }))
+
+    expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: "maya can connect once you have added the entry and applied the change.",
+      apps: ["Laptop App", "Phone App"],
+      pageId,
+    })
   })
 
   it("offers none while MCP_AUTH_TOKEN is too short to share the server", async () => {

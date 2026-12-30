@@ -82,12 +82,15 @@ describe("createRestartableWorker", () => {
   ])(
     "rejects when the worker $label, and starts another for the next call",
     async ({ failure, message }) => {
-      // Every worker shares this counter, so only the first one fails
+      // - Every worker shares this counter, so only the first one fails.
+      // - The message listener keeps the second worker running. Without it, the worker exits right
+      //   after "ready" and can be gone before getReadyWorker returns it.
       const startCount = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
       const { getReadyWorker } = createTestWorker({
         entry: workerEntry(`
           import { parentPort, workerData } from "node:worker_threads"
           if (Atomics.add(workerData, 0, 1) === 0) ${failure}
+          parentPort.on("message", () => {})
           parentPort.postMessage({ kind: "ready" })
         `),
         workerData: startCount,

@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
 import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "../tool-registry.js"
+
+const wikiConfigSchema = z.object({
+  pages: z.array(z.object({ title: z.string(), purpose: z.string() })),
+})
+
+/** Matches every tool name in a text, such as `vault_read_note`. */
+const TOOL_NAME_RE = /\bvault_[a-z_]+/g
 
 describe("TOOL_REGISTRY", () => {
   it("registry names are unique", () => {
@@ -11,6 +20,16 @@ describe("TOOL_REGISTRY", () => {
     const registryNames = TOOL_REGISTRY.map((entry) => entry.name).toSorted()
     const nameConstants = Object.values(TOOL_NAMES).toSorted()
     expect(registryNames).toEqual(nameConstants)
+  })
+
+  // The generated wiki tends to leave out a tool that its config does not name.
+  it("the wiki config's Tool Reference page names exactly the registered tools", () => {
+    const wikiConfigUrl = new URL("../../../../.devin/wiki.json", import.meta.url)
+    const wikiConfig = wikiConfigSchema.parse(JSON.parse(readFileSync(wikiConfigUrl, "utf8")))
+    const toolReferencePage = wikiConfig.pages.find((page) => page.title === "Tool Reference")
+
+    const toolNamesInPage = toolReferencePage?.purpose.match(TOOL_NAME_RE)
+    expect(toolNamesInPage?.toSorted()).toEqual(Object.values(TOOL_NAMES).toSorted())
   })
 
   it("the by-name lookup covers every registry entry", () => {

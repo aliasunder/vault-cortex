@@ -28,6 +28,15 @@ import {
   startPkce,
 } from "./helpers/oauth-test-server.js"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
+import {
+  base64Url,
+  isIssuedTokens,
+  isRegisteredClient,
+} from "../../../__tests__/integration/helpers/sign-in.js"
+import type {
+  IssuedTokens,
+  RegisteredClient,
+} from "../../../__tests__/integration/helpers/sign-in.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
 // README/CONTRIBUTING) — allowlisted by the secret scanner, never a real key.
@@ -37,6 +46,9 @@ const REDIRECT_URI = "http://localhost:9999/callback"
 // What the consent page shows for REDIRECT_URI and for the grant
 const REDIRECT_DESTINATION = "http://localhost:9999"
 const GRANT_TEXT = "Everything this server's tools can do in your vault"
+// What the page says after a wrong token or secret
+const WRONG_TOKEN_ERROR =
+  "Invalid token or secret. Check that you copied all of it and nothing extra, then try again."
 // A test request's peer address is loopback, in a form that varies by
 // platform (127.0.0.1, ::1, or IPv4-mapped).
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
@@ -209,7 +221,7 @@ describe("OAuth consent token submission", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("location")).toBeNull()
       expect(readConsentPage(await response.text())).toEqual({
-        error: "Invalid token. Please try again.",
+        error: WRONG_TOKEN_ERROR,
         values: ["Test Client", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
         requestId,
       })
@@ -222,7 +234,7 @@ describe("OAuth consent token submission", () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       const response = await submitToken({ requestId, token: "wrong-token" })
       expect(response.status).toBe(200)
-      expect(readConsentPage(await response.text()).error).toBe("Invalid token. Please try again.")
+      expect(readConsentPage(await response.text()).error).toBe(WRONG_TOKEN_ERROR)
     }
     const sixth = await submitToken({ requestId, token: AUTH_TOKEN })
 
@@ -283,7 +295,7 @@ describe("OAuth consent token submission", () => {
     const html = await response.text()
 
     expect(readConsentPage(html)).toEqual({
-      error: "Invalid token. Please try again.",
+      error: WRONG_TOKEN_ERROR,
       values: ["Test Client", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
     })
@@ -299,7 +311,7 @@ describe("OAuth consent token submission", () => {
     const response = await submitToken({ requestId, token })
 
     expect(response.status).toBe(expectedStatus)
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
   })
 })
 
@@ -431,7 +443,7 @@ describe("OAuth member secret submission", () => {
       values: [...html.matchAll(/<div class="value">([^<]*)<\/div>/g)].map((match) => match[1]),
       requestId: REQUEST_ID_PATTERN.exec(html)?.[1],
     }).toEqual({
-      error: "Invalid token. Please try again.",
+      error: WRONG_TOKEN_ERROR,
       values: ["Near", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
     })
@@ -547,7 +559,7 @@ describe("OAuth consent body validation", () => {
 
     expect(response.status).toBe(400)
     expect(await response.text()).toBe("Invalid form submission.")
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
     expect(response.headers.get("ratelimit-remaining")).toBe("4")
   })
 
@@ -588,7 +600,7 @@ describe("OAuth consent body validation", () => {
     })
 
     expect(response.status).toBe(expectedStatus)
-    expect(response.headers.get("cache-control")).toBe("no-store")
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform")
   })
 })
 
@@ -722,7 +734,7 @@ describe("OAuth consent audit logging", () => {
     }).toEqual({
       status: 200,
       location: null,
-      cache: "no-store",
+      cache: "no-store, no-transform",
       contentType: "text/html; charset=utf-8",
       html: renderAccessDeniedPage(),
     })
@@ -993,7 +1005,7 @@ describe("OAuth endpoint rate limiting", () => {
       )
     }
     expect(Object.fromEntries([...sixth.headers].filter(isLimitHeader))).toEqual({
-      "cache-control": "no-store",
+      "cache-control": "no-store, no-transform",
       "retry-after": retryAfter,
       "ratelimit-limit": "5",
       "ratelimit-remaining": "0",
@@ -1101,14 +1113,20 @@ describe("OAuth endpoint rate limiting", () => {
   // status is each endpoint's own validation error.
   it("rate-limits /authorize after 5 requests from one client IP, with the OAuth 429 body and headers", async () => {
     // An unknown client gets the recovery page, which counts like any request.
+    const authorizeUrl = `${baseUrl}/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: "unknown",
+      code_challenge: randomBytes(32).toString("base64url"),
+      code_challenge_method: "S256",
+    })}`
     for (let attempt = 0; attempt < 5; attempt++) {
-      const response = await fetch(`${baseUrl}/authorize?client_id=unknown`)
+      const response = await fetch(authorizeUrl)
       expect({ status: response.status, type: response.headers.get("content-type") }).toEqual({
         status: 400,
         type: "text/html; charset=utf-8",
       })
     }
-    const sixth = await fetch(`${baseUrl}/authorize?client_id=unknown`)
+    const sixth = await fetch(authorizeUrl)
     expect({
       status: sixth.status,
       body: await sixth.json(),
@@ -1524,31 +1542,6 @@ describe("OAuth protected resource metadata", () => {
 })
 
 describe("OAuth refresh over HTTP", () => {
-  type RegisteredClient = { client_id: string; client_secret: string }
-  type IssuedTokens = { access_token: string; refresh_token: string }
-
-  const isRegisteredClient = (value: unknown): value is RegisteredClient => {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      "client_id" in value &&
-      "client_secret" in value
-    )
-  }
-
-  const isIssuedTokens = (value: unknown): value is IssuedTokens => {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      "access_token" in value &&
-      "refresh_token" in value
-    )
-  }
-
-  const base64Url = (buffer: Buffer): string => {
-    return buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-  }
-
   const createRefreshTest = async (): Promise<{ baseUrl: string; oauth: OAuthProvider }> => {
     const dir = await mkdtemp(join(tmpdir(), "oauth-refresh-http-"))
     const oauth = createOAuthProvider({
@@ -1745,7 +1738,7 @@ describe("OAuth refresh over HTTP", () => {
         status: 400,
         body: { error, error_description: description },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1767,7 +1760,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: state",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1791,7 +1784,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Authorization request parameters are too large",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1816,7 +1809,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: response_type",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -1870,7 +1863,7 @@ describe("OAuth refresh over HTTP", () => {
         status: 500,
         body: { error: "internal server error" },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
       expect(logs.filter((log) => log.message === "unhandled_error")).toEqual([
         {
@@ -1921,7 +1914,7 @@ describe("OAuth refresh over HTTP", () => {
         }).toEqual({
           status: 400,
           contentType: "text/html; charset=utf-8",
-          cache: "no-store",
+          cache: "no-store, no-transform",
           location: null,
           html: renderUnknownClientPage(),
         })
@@ -1949,7 +1942,7 @@ describe("OAuth refresh over HTTP", () => {
           error_description: "Invalid or missing parameter: client_id",
         },
         location: null,
-        cache: "no-store",
+        cache: "no-store, no-transform",
       })
     })
 
@@ -2519,7 +2512,7 @@ describe("OAuth requests from other sites' pages", () => {
           error: "too_many_requests",
           error_description: `You have exceeded the rate limit for ${limitedRequests}`,
         },
-        cache: "no-store",
+        cache: "no-store, no-transform",
         allowOrigin,
       })
       expect(logs).toEqual([
@@ -2560,7 +2553,7 @@ describe("OAuth requests from other sites' pages", () => {
     }).toEqual({
       status: 403,
       location: null,
-      cache: "no-store",
+      cache: "no-store, no-transform",
       body: "This form can only be sent from this server's own page.",
     })
     expect(logs).toEqual([
@@ -2685,9 +2678,9 @@ describe("sign-in endpoint order", () => {
         cache: response.headers.get("cache-control"),
       })),
     ).toEqual([
-      { status: 405, cache: "no-store" },
-      { status: 400, cache: "no-store" },
-      { status: 429, cache: "no-store" },
+      { status: 405, cache: "no-store, no-transform" },
+      { status: 400, cache: "no-store, no-transform" },
+      { status: 429, cache: "no-store, no-transform" },
     ])
   })
 
