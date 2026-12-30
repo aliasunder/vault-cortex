@@ -13,6 +13,7 @@ import {
   readdir,
 } from "node:fs/promises"
 import { once } from "node:events"
+import { realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { watch, FSWatcher } from "chokidar"
@@ -44,6 +45,7 @@ import type { BodyTagParser } from "../body-tag-parser.js"
 // overrides watch() per-test to inspect the options object passed to chokidar —
 // without starting a real watcher — then restores the real one.
 vi.mock("chokidar", { spy: true })
+vi.mock("node:fs", { spy: true })
 // Auto-spy the fs utils (real implementation kept): readDescendantEntriesOrNull is the
 // rescan's synchronous first call, so the delay-default test can observe the
 // timer firing without waiting on real filesystem I/O.
@@ -765,6 +767,59 @@ describe("watching links to server folders", () => {
 
 describe("file-watcher — file content indexing", () => {
   registerSharedVaultHooks()
+
+  it("skips a failed database lookup at startup and recovers on the next rebuild", async () => {
+    await mkdir(join(vault, "data"))
+    const badFolder = join(vault, "uncheckable")
+    await mkdir(badFolder)
+    await writeFile(join(badFolder, "index.db"), "ordinary decoy")
+    await writeFile(join(vault, "control.md"), "healthyquartz")
+    const databasePath = join(vault, "data", "index.db")
+    const search = createSearchIndex(databasePath, undefined, undefined, { fileToolsEnabled: true })
+    const inspect = new Database(databasePath, { readonly: true })
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs")
+    vi.mocked(realpathSync).mockImplementation((path, options) => {
+      if (String(path) === badFolder) {
+        throw Object.assign(new Error("injected database lookup failure"), { code: "EIO" })
+      }
+      return actualFs.realpathSync(path, options)
+    })
+    const warning = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      vi.mocked(realpathSync).mockRestore()
+      warning.mockRestore()
+    })
+    installIdleChokidar()
+    await watchVaultAndBuildIndex(
+      { vaultPath: vault, search, bodyTagParser: inProcessBodyTagParser },
+      logger,
+    )
+
+    expect(
+      search.fullTextSearch({ query: "healthyquartz" }, logger).map((entry) => entry.path),
+    ).toEqual(["control.md"])
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([])
+    expect(warning).toHaveBeenCalledExactlyOnceWith("cannot check index database file, skipping", {
+      path: "uncheckable/index.db",
+      error: "[Error]: injected database lookup failure",
+    })
+    vi.mocked(realpathSync).mockRestore()
+    await search.rebuildFromVault(
+      {
+        vaultPath: vault,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_485_760,
+      },
+      logger,
+    )
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
+      { path: "uncheckable/index.db" },
+    ])
+  })
 
   it("excludes the configured database link and SQLite's target-named journals", async () => {
     await mkdir(join(vault, "configured"))

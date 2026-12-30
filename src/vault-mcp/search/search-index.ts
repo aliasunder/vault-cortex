@@ -3359,7 +3359,15 @@ export const createSearchIndex = (
         }
       }
       const isVisiblePath = (file: RebuildFilePaths): boolean => {
-        return !hasHiddenPathSegment(file.relativePath) && !isDatabaseFile(file.absolutePath)
+        try {
+          return !hasHiddenPathSegment(file.relativePath) && !isDatabaseFile(file.absolutePath)
+        } catch (error) {
+          logger.warn("cannot check index database file, skipping", {
+            path: file.relativePath,
+            error: describeError(error),
+          })
+          return false
+        }
       }
 
       return entries.filter(matchesKind).map(toFilePaths).filter(isVisiblePath)
