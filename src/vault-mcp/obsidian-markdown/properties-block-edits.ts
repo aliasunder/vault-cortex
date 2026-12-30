@@ -214,18 +214,44 @@ const renameUpdateToNoteKey = (params: SpellingParams): Properties => {
 /** The properties a merge changes, by name: a new value, or null to remove it. */
 type PropertyChanges = ReadonlyMap<string, unknown>
 
-/**
- * Keeps the updates that change something. A null removes a property that
- * exists, whatever its value. Any other update is dropped when it equals the
- * value the block reads as, so a number sent back as it was read (a 20-digit ID
- * comes back rounded) leaves its text alone.
- */
-const findPropertyChanges = (params: {
+/** All the updates, with those of `tags` and `aliases` under the names the note
+ *  has for them. Throws for an unclear update (assertSpellingIsClear). */
+const renameUpdatesToNoteKeys = (params: {
   currentData: Properties
   updates: Properties
-}): PropertyChanges => {
+}): Properties => {
   const { currentData, updates } = params
-  const changedEntries = Object.entries(updates).filter(([name, value]) => {
+
+  for (const findKey of ANY_CASE_KEY_FINDERS) {
+    assertSpellingIsClear({ currentData, updates, findKey })
+  }
+
+  return ANY_CASE_KEY_FINDERS.reduce((updatesSoFar, findKey) => {
+    return renameUpdateToNoteKey({ currentData, updates: updatesSoFar, findKey })
+  }, updates)
+}
+
+/**
+ * Finds the updates that change something in the block. A null removes a
+ * property that exists, whatever its value. Any other update is dropped when it
+ * equals the value the block reads as, so a number sent back as it was read (a
+ * 20-digit ID comes back rounded) leaves its text alone.
+ */
+const findPropertyChanges = (params: {
+  blockLines: string
+  updates: Properties
+}): PropertyChanges => {
+  const { blockLines, updates } = params
+
+  // Read without the line break before the closer, as every read splits it, so
+  // a refusal gives the same line and column as a read of the note
+  const noteReading = readPropertiesBlock(blockLines.slice(0, -1))
+
+  if (noteReading.status !== "properties") throw noteReading.error
+  const { data: currentData } = noteReading
+
+  const updatesUnderNoteKeys = renameUpdatesToNoteKeys({ currentData, updates })
+  const changedEntries = Object.entries(updatesUnderNoteKeys).filter(([name, value]) => {
     const exists = Object.hasOwn(currentData, name)
 
     if (value === null) return exists
@@ -233,6 +259,8 @@ const findPropertyChanges = (params: {
   })
   return new Map(changedEntries)
 }
+
+// ── Editing the changed properties' lines ───────────────────────
 
 /** The name a pair's key has in the parsed properties, or undefined when the key
  *  is not a single value: a list, a mapping or an alias (`*a : 1`). */
@@ -440,6 +468,51 @@ const findEditThatReadsBack = (params: {
   return undefined
 }
 
+/** The block with the changed properties edited in their own lines, `""` when no
+ *  line is left, or undefined for a block this cannot do. Other lines stay, with
+ *  two exceptions:
+ *  - a JSON block gets one line for each property;
+ *  - a comment or a blank line below a removed property can lose its indent. */
+const editOnlyChangedProperties = (params: {
+  blockLines: string
+  closer: string
+  changes: PropertyChanges
+}): string | undefined => {
+  const { blockLines, closer, changes } = params
+
+  // Read with the line break before the closer. A text that keeps its trailing
+  // blank lines (`|+`) then reads the same whether or not another property
+  // follows it, so the edited block can be compared with this reading.
+  const reading = readPropertiesBlock(blockLines)
+
+  if (reading.status !== "properties") throw reading.error
+  const { document, data: currentData } = reading
+  const map = isMap(document.contents) ? document.contents : undefined
+
+  const isReplaced = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.has(name) && changes.get(name) !== null
+  }
+
+  for (const pair of map?.items ?? []) {
+    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
+  }
+
+  const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
+
+  if (linesToEdit === undefined) return undefined
+
+  const mergedData = mergeFrontmatter(currentData, Object.fromEntries(changes))
+  const editedLines = findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
+
+  if (editedLines === undefined) return undefined
+
+  // Removing the last property leaves no block, unless a comment is left in it
+  return editedLines.trim() ? `${FENCE}${editedLines}${closer}` : ""
+}
+
+// ── Writing the whole block again ───────────────────────────────
+
 /** Matches a whole number as YAML writes it, in decimal, octal or hexadecimal. */
 const WHOLE_NUMBER = /^(?:[-+]?\d+|0o[0-7]+|0x[\da-fA-F]+)$/
 
@@ -473,6 +546,53 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
   return Object.fromEntries(Object.entries(document.toJS() ?? {}))
 }
 
+/** The whole block written again from its merged values, which loses its comments
+ *  and number forms. */
+const rewriteWholeBlock = (params: { blockLines: string; changes: PropertyChanges }): string => {
+  const { blockLines, changes } = params
+  const reading = readPropertiesBlock(blockLines)
+
+  if (reading.status !== "properties") throw reading.error
+  const { document } = reading
+  const map = isMap(document.contents) ? document.contents : undefined
+
+  const isRemoved = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.get(name) === null
+  }
+
+  // A removed property is not written again, so its own tag is no reason to
+  // refuse. Removing it is also the repair that a refused tag asks for.
+  if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
+  assertNoExplicitTag(document)
+
+  return serializePropertiesBlock(
+    mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
+  )
+}
+
+// ── The merge ───────────────────────────────────────────────────
+
+type MergeParams = {
+  textBeforeBody: string
+  updates: Properties
+}
+
+/**
+ * Merges like `mergePropertiesIntoBlock`, but returns undefined for a block that
+ * function would write again whole. Its docstring names those blocks, and what
+ * both functions throw. The note must have a block, so `textBeforeBody` is never
+ * empty.
+ */
+export const mergePropertiesWithoutRewritingBlock = (params: MergeParams): string | undefined => {
+  const { textBeforeBody, updates } = params
+  const { blockLines, closer } = splitTextBeforeBody(textBeforeBody)
+  const changes = findPropertyChanges({ blockLines, updates })
+
+  if (changes.size === 0) return textBeforeBody
+  return editOnlyChangedProperties({ blockLines, closer, changes })
+}
+
 /**
  * Merges `updates` into the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it, and returns that text for
@@ -491,81 +611,22 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
  * becomes `7`), and a tag on any property they keep is refused. Examples are a
  * block where:
  * - the properties are in braces and are not JSON (`{id: 007}`);
- * - another property uses the anchor of a removed one;
+ * - another property uses the anchor of a removed or replaced one;
  * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
  * - a changed property has no colon (`? key`).
  */
-export const mergePropertiesIntoBlock = (params: {
-  textBeforeBody: string
-  updates: Properties
-}): string => {
+export const mergePropertiesIntoBlock = (params: MergeParams): string => {
   const { textBeforeBody, updates } = params
 
   if (!textBeforeBody) return serializePropertiesBlock(mergeFrontmatter({}, updates))
-
   const { blockLines, closer } = splitTextBeforeBody(textBeforeBody)
-
-  // Read without the line break before the closer, as every read splits it, so
-  // a refusal gives the same line and column as a read of the note
-  const noteReading = readPropertiesBlock(blockLines.slice(0, -1))
-
-  if (noteReading.status !== "properties") throw noteReading.error
-  const { data: currentData } = noteReading
-
-  for (const findKey of ANY_CASE_KEY_FINDERS) {
-    assertSpellingIsClear({ currentData, updates, findKey })
-  }
-
-  const renamedUpdates = ANY_CASE_KEY_FINDERS.reduce((updatesSoFar, findKey) => {
-    return renameUpdateToNoteKey({ currentData, updates: updatesSoFar, findKey })
-  }, updates)
-  const changes = findPropertyChanges({ currentData, updates: renamedUpdates })
+  const changes = findPropertyChanges({ blockLines, updates })
 
   if (changes.size === 0) return textBeforeBody
-
-  // With that line break, a text that keeps its trailing blank lines (`|+`)
-  // reads the same whether or not another property follows it, so the edited
-  // block can be compared with this reading
-  const fullBlockReading = readPropertiesBlock(blockLines)
-
-  if (fullBlockReading.status !== "properties") throw fullBlockReading.error
-  const { document } = fullBlockReading
-  const map = isMap(document.contents) ? document.contents : undefined
-
-  const isRemoved = (pair: Pair): boolean => {
-    const name = findPropertyName(pair)
-    return name !== undefined && changes.get(name) === null
-  }
-  const isReplaced = (pair: Pair): boolean => {
-    const name = findPropertyName(pair)
-    return name !== undefined && changes.has(name) && changes.get(name) !== null
-  }
-
-  for (const pair of map?.items ?? []) {
-    if (isReplaced(pair) && isNode(pair.value)) assertNoExplicitTag(pair.value)
-  }
-
-  const mergedData = mergeFrontmatter(fullBlockReading.data, Object.fromEntries(changes))
-  const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
-  const editedLines =
-    linesToEdit === undefined
-      ? undefined
-      : findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
-
-  if (editedLines === undefined) {
-    // A removed property is not written again, so its own tag is no reason to
-    // refuse. Removing it is also the repair that a refused tag asks for.
-    if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
-    assertNoExplicitTag(document)
-
-    return serializePropertiesBlock(
-      mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
-    )
-  }
-
-  // Removing the last property leaves no block, unless a comment is left in it
-  if (!editedLines.trim()) return ""
-  return `${FENCE}${editedLines}${closer}`
+  return (
+    editOnlyChangedProperties({ blockLines, closer, changes }) ??
+    rewriteWholeBlock({ blockLines, changes })
+  )
 }
 
 // ── Rewriting text values ───────────────────────────────────────

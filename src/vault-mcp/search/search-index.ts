@@ -43,7 +43,7 @@ import {
 } from "./search-helpers.js"
 import { parseNoteSkippingUnreadableBlock } from "../obsidian-markdown/frontmatter.js"
 import {
-  bodyTagsFromParseResult,
+  bodyTagNamesFromParseResult,
   type BodyTagParser,
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
@@ -3487,7 +3487,7 @@ export const createSearchIndex = (
       }
 
       noteResults.push(parseResult.outcome)
-      const bodyTagsJson = JSON.stringify(bodyTagsFromParseResult(parseResult))
+      const bodyTagsJson = JSON.stringify(bodyTagNamesFromParseResult(parseResult))
 
       // The note's row still holds the tags stored before this start, so only a change needs a write
       if (bodyTagsJson !== selectBodyTagsStmt.get(notePath)?.body_tags) {
