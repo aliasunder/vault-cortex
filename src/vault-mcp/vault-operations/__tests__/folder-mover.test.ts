@@ -793,6 +793,33 @@ describe("moveFolder — changes while the move prepares", () => {
     })
   })
 
+  it("keeps a linking note whose affected links were removed before saving", async () => {
+    const { vaultPath, moveFolder, readTree } = await setupVault({
+      "Old/a.md": "a\n",
+      "Old/b.md": "[[Old/a]]\n",
+      "Hub.md": "[[Old/a]]\n",
+    })
+    changeBeforeFolderRename(vaultPath, async () => {
+      await writeFile(join(vaultPath, "Hub.md"), "saved by Sync without a link\n")
+    })
+
+    const result = await moveFolder({ oldPath: "Old", newPath: "New" })
+
+    expect(result).toEqual({
+      moved_to: "New",
+      notes_moved: 2,
+      files_moved: 0,
+      links_updated: 1,
+      updated_notes: ["New/b.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readTree()).toEqual({
+      "New/a.md": "a\n",
+      "New/b.md": "[[New/a]]\n",
+      "Hub.md": "saved by Sync without a link\n",
+    })
+  })
+
   it("does not bring back a linking note that was deleted meanwhile", async () => {
     const { vaultPath, moveFolder, readTree } = await setupVault({
       "Old/a.md": "a\n",
