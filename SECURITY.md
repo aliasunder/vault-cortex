@@ -705,9 +705,9 @@ accepts a sign-in already made whether the setting is `true` or `false`.
 ### Symlink safety
 
 - The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes, moves and deletes
-  follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
+  points to. Reads follow a visible symlink, and writes, note and file moves,
+  and deletes follow a visible folder symlink, even into `.obsidian/`, into a
+  protected folder or outside the vault. Creating a symlink requires direct filesystem
   access — no tool can create one or change what it points to, and anyone
   with that access can already read and write those files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
