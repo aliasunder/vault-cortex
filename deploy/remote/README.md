@@ -1208,9 +1208,9 @@ Adding or removing a person restarts a running server; see
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person without the CLI, delete their entry, and their entry in
-`MEMBER_ACCESS` if you [limited them](#limit-what-a-person-or-agent-can-do), then
-apply the edit the same way. With the `MEMBER_ACCESS` entry left in, the server
+To remove a person without the CLI, delete their entry from `MEMBER_SECRETS`, and
+from `MEMBER_ACCESS` if you [limited them](#limit-what-a-person-or-agent-can-do),
+then apply the edit the same way. With the `MEMBER_ACCESS` entry left in, the server
 won't start. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
@@ -1254,8 +1254,8 @@ To limit an agent, for example `review-bot`:
 5. Connect the agent, and paste its own secret on the consent page.
 
 **Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
-app under **Approved by review-bot**, below the line **Can only read and search
-(`read-only`)**.
+app under **Approved by review-bot**, below a line that gives its limit, such as
+**Can only read and search (`read-only`)**.
 
 - If the app is under **Approved with your MCP token**, it has full access. Do
   steps 4 and 5.
