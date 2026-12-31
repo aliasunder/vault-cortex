@@ -5361,7 +5361,7 @@ describe("DISABLED_TOOLS", () => {
       linePrefix: "- cannot create memory folder",
     })
     expect(folderEntry).toBe(
-      "- cannot create memory folder — a file, or the folder in another letter case, is in its place; ask the vault's owner to rename it",
+      "- cannot create memory folder — a file, or the folder in another spelling, is in its place; ask the vault's owner to rename it",
     )
   })
 

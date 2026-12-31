@@ -30,7 +30,7 @@ import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
-  FOLDER_LETTER_CASE_ERROR_ENTRY,
+  FOLDER_SPELLING_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
@@ -1371,7 +1371,7 @@ Errors:
 - note not found at old_path — ${noteNotFoundRemedy}.
 ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_SPELLING_ERROR_ENTRY}
 ${NOTE_EXTENSION_ERROR_ENTRY}.
 - absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.

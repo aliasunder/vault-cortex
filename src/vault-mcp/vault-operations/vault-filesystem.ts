@@ -54,17 +54,18 @@ import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { splitIntoLines, trimBlankEdgeLines } from "../obsidian-markdown/lines.js"
 import {
   assertNewNameCharactersAllowed,
+  assertNoWindowsShortName,
   describeNewNameLimits,
 } from "../obsidian-markdown/name-characters.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { toPlainSpaces } from "../../utils/to-plain-spaces.js"
 import {
   hasHiddenPathSegment,
   toCanonicalVaultPath,
   toForwardSlashes,
-  toPlainSpaces,
 } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
 import {
@@ -414,19 +415,18 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
 /** Checks the names a path would add to the vault, then creates the path's
  *  missing folders. Returns the advisories for the allowed names, which the
  *  tool's result adds (describeNewNameLimits). Two kinds of new name are refused:
- *  - A second spelling of an existing name. Obsidian Sync loses one of two names
- *    that differ only in letter case: a device that ignores letter case saves
- *    both into one file and uploads it over the first.
- *  - A name holding a character name-characters.ts refuses. The second spelling
- *    is judged first, because its message names the spelling to use.
+ *  - A second spelling of an existing name, which Obsidian Sync or a device it
+ *    syncs to can't keep apart from it (foldPathAsAnyDevice).
+ *  - A name that name-characters.ts refuses. The second spelling is judged
+ *    first, because its message names the spelling to use.
  *
  *  How it works:
  *  - The checks and the folder creation share one lock per vault. "Notes/a.md"
  *    and "notes/b.md" have separate file locks, so two calls could otherwise
  *    both pass the checks and create both folders.
- *  - The caller must hold the file lock on `fullPath`. That lock's key is
- *    case-folded, so two spellings of one whole path are never checked at once,
- *    and this lock can end before the file is created.
+ *  - The caller must hold the file lock on `fullPath`. That lock's key is folded
+ *    as the names are here, so two spellings of one whole path are never checked
+ *    at once, and this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - `sourcePath` is the vault path a move takes its note or file from, whose
  *    characters its new names may keep.
@@ -450,12 +450,13 @@ export const checkNewNamesAndCreateParents = async (params: {
 
     if (collision) {
       throw new Error(
-        `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+        `EEXIST: Obsidian Sync or some devices treat "${collision.newPath}" and the existing "${collision.existingPath}" as one name, because they differ only in letter case, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`,
       )
     }
 
     const addedPath = listNewNames(storedPath).join("/")
     assertNewNameCharactersAllowed({ addedPath, sourcePath })
+    assertNoWindowsShortName(addedPath)
     await mkdir(dirname(fullPath), { recursive: true })
     return describeNewNameLimits({ addedPath, sourcePath })
   })

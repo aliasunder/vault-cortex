@@ -11,7 +11,7 @@
 import { lstat, readdir } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { join, relative, resolve } from "node:path"
-import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
@@ -188,16 +188,16 @@ const listNamesOrNone = async (folderPath: string): Promise<string[]> => {
   }
 }
 
-/** A path that would be created, and the existing one that a device ignoring
- *  letter case cannot tell from it. Both start at the walk's root and end at
- *  the colliding name. */
+/** A path that would be created, and the existing one that Obsidian Sync or some
+ *  device can't tell from it (foldPathAsAnyDevice). Both start at the walk's
+ *  root and end at the colliding name. */
 export type NewNameCollision = Readonly<{ newPath: string; existingPath: string }>
 
 /** Compares the first name a path would create with its folder's other names.
  *  - Everything below that name is new as well, so nothing there can collide.
- *  - On a filesystem that ignores letter case, the new spelling opens the
- *    existing entry. The walk then finds that entry, and there is no new name to
- *    compare.
+ *  - On a filesystem that ignores the difference itself, as a Mac's disk ignores
+ *    letter case, the new spelling opens the existing entry. The walk then finds
+ *    that entry, and there is no new name to compare.
  *  - `ignoredName` is a sibling to skip: the name a rename takes away. */
 export const findNewNameCollision = async (params: {
   rootPath: string
@@ -211,15 +211,15 @@ export const findNewNameCollision = async (params: {
   if (!newName) return null
 
   const existingFolderNames = names.slice(0, existingNameCount)
-  const foldedNewName = foldPathAsMacDisk(newName)
+  const foldedNewName = foldPathAsAnyDevice(newName)
   /** Whether a name in the folder is another spelling of the new name: equal to
-   *  it once letter case is folded, but neither the new name itself nor the
-   *  ignored one. */
+   *  it once both are folded, but neither the new name itself nor the ignored
+   *  one. */
   const collidesWithNewName = (listedName: string): boolean => {
     // newName itself can appear after the walk. The caller's own check for an
     // existing file answers that.
     const isOtherName = listedName !== newName && listedName !== params.ignoredName
-    return isOtherName && foldPathAsMacDisk(listedName) === foldedNewName
+    return isOtherName && foldPathAsAnyDevice(listedName) === foldedNewName
   }
   const folderPath = join(resolve(params.rootPath), ...existingFolderNames)
   const listedNames = await listNamesOrNone(folderPath)

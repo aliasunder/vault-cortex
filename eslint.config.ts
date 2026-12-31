@@ -429,6 +429,7 @@ export default defineConfig(
           "!**/utils/is-record.js",
           "!**/utils/levenshtein-distance.js",
           "!**/utils/to-composed-unicode.js",
+          "!**/utils/to-plain-spaces.js",
           "!**/utils/truncate-to-code-point-limit.js",
         ],
         allowTypeImports: true,

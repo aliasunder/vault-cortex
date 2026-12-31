@@ -17,7 +17,10 @@ import {
   controlCharacterNameMessage,
   deviceAdvisory,
   linkAdvisory,
+  secondSpellingMessage,
+  windowsShortNameMessage,
 } from "../../../__tests__/helpers/new-name-messages.js"
+import { LOOK_ALIKE_FOLDER_NAMES } from "../../../__tests__/helpers/look-alike-names.js"
 
 // Every vault-filesystem export becomes a pass-through spy: the read tests
 // stub vaultFs, and the write tests run on a real temporary vault.
@@ -1577,12 +1580,41 @@ describe("writeAssetContent — refusals before any file is written", () => {
         logger,
       ),
     ).rejects.toThrow(
-      new Error(
-        'EEXIST: a device that ignores letter case can\'t keep "data.csv" apart from the existing "Data.csv"; use that spelling, or a name that differs in more than letter case',
-      ),
+      new Error(secondSpellingMessage({ newPath: "data.csv", existingPath: "Data.csv" })),
     )
     expect(await readdir(vaultPath)).toEqual(["Data.csv"])
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("first\n")
+  })
+
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "refuses a file name that differs from an existing one only in $label",
+    async ({ name, lookAlike }) => {
+      const vaultPath = await makeTempVault()
+      await writeFile(join(vaultPath, name), "first\n", "utf8")
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path: lookAlike, content: "second\n", overwrite: true },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(secondSpellingMessage({ newPath: lookAlike, existingPath: name })),
+      )
+      expect(await readdir(vaultPath)).toEqual([name])
+      expect(await readFile(join(vaultPath, name), "utf8")).toBe("first\n")
+    },
+  )
+
+  it("refuses a new name in the form of a Windows short name and creates no folder", async () => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "exports/BOARD~1.CAN", content: "{}" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(windowsShortNameMessage("BOARD~1.CAN")))
+    expect(await readdir(vaultPath)).toEqual([])
   })
 
   it("refuses a new name holding a colon and creates no folder", async () => {

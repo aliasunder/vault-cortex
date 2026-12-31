@@ -67,7 +67,7 @@ import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
-import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
@@ -1093,7 +1093,7 @@ const commitLetterCaseRename = async (
       error: describeError(error),
     })
     throw new Error(
-      `move incomplete: renamed to "${newPath}" but its own links still use the old casing. Edit the note to update them.`,
+      `move incomplete: renamed to "${newPath}" but its own links still use the old spelling. Edit the note to update them.`,
       { cause: error },
     )
   }
@@ -1311,23 +1311,24 @@ const discoverBacklinksFromFilesystem = async (
   return scanResults.filter((sourcePath) => sourcePath !== null)
 }
 
-/** Also true for two Unicode forms of one name and for "Maße" and "Masse",
- *  because a Mac's disk holds each pair as one file too. */
+/** Also true for every other difference foldPathAsAnyDevice leaves out, such as a
+ *  no-break space in place of a plain one, because Obsidian Sync or some device
+ *  holds those pairs as one file too. */
 const differOnlyInLetterCase = (params: { oldPath: string; newPath: string }): boolean => {
-  return foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
+  return foldPathAsAnyDevice(params.oldPath) === foldPathAsAnyDevice(params.newPath)
 }
 
 /** Refuses a letter-case rename that changes a folder's name. The caller has
- *  checked that the whole paths differ only in letter case. Two folders
- *  that differ only in letter case are one folder on a device that ignores it,
- *  so the server and that device keep uploading and deleting each other's
- *  copies. This holds whether or not the other folder exists already. */
-const assertKeepsFolderLetterCase = (params: { oldPath: string; newPath: string }): void => {
+ *  checked that the whole paths pass differOnlyInLetterCase. Two such folders are
+ *  one folder on a device that ignores the difference, so the server and that
+ *  device keep uploading and deleting each other's copies. This holds whether or
+ *  not the other folder exists already. */
+const assertKeepsFolderSpelling = (params: { oldPath: string; newPath: string }): void => {
   const oldFolder = posix.dirname(params.oldPath)
 
   if (oldFolder === posix.dirname(params.newPath)) return
   throw new Error(
-    `cannot change only the letter case of the folder "${oldFolder}": a synced device that ignores letter case can't keep the two spellings apart; keep "${oldFolder}", or move to a folder with a different name`,
+    `cannot change only the spelling of the folder "${oldFolder}": Obsidian Sync or some devices can't keep the two spellings apart; keep "${oldFolder}", or move to a folder with a clearly different name`,
   )
 }
 
@@ -1443,7 +1444,7 @@ const moveNoteOrFile = async (
 
   const isLetterCaseRename = differOnlyInLetterCase({ oldPath: listedOldPath, newPath })
 
-  if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
+  if (isLetterCaseRename) assertKeepsFolderSpelling({ oldPath: listedOldPath, newPath })
 
   const oldFullPath = resolveStoredPath(vaultPath, listedOldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)

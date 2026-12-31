@@ -1,9 +1,11 @@
 /** Renames a note or file whose new name differs from its old one only in letter
- *  case, without losing it on a synced device.
+ *  case, without losing it on a synced device. The other differences that
+ *  foldPathAsAnyDevice leaves out, such as an invisible character, take the same
+ *  path, and "letter-case rename" means them as well.
  *
  *  Why a plain rename does not do:
  *  - Obsidian Sync uploads a new name at once and reports a removed one only
- *    after it checks again. A device that ignores letter case then saves the
+ *    after it checks again. A device that ignores the difference then saves the
  *    new file into the old one, and the old name's deletion removes it, there
  *    and everywhere.
  *  - On a Docker Desktop mount, and on a FAT disk, a rename between the two
@@ -26,7 +28,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
-import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
@@ -244,12 +246,12 @@ const waitForOldNameToLeave = async (
 }
 
 /** Throws SpellingTakenError when the folder's listing holds the name in any
- *  letter case. It reads the listing rather than looking the name up, because a
+ *  spelling. It reads the listing rather than looking the name up, because a
  *  Docker Desktop mount keeps opening a spelling looked up before. */
 const assertNoSpellingListed = async (fullPath: string): Promise<void> => {
-  const foldedName = foldPathAsMacDisk(basename(fullPath))
+  const foldedName = foldPathAsAnyDevice(basename(fullPath))
   const listedNames = await readdir(dirname(fullPath))
-  const takenName = listedNames.find((name) => foldPathAsMacDisk(name) === foldedName)
+  const takenName = listedNames.find((name) => foldPathAsAnyDevice(name) === foldedName)
 
   if (takenName) throw new SpellingTakenError(takenName)
 }

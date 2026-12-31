@@ -375,8 +375,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     return filePath
   }
 
-  /** The folder the vault already has in place of a missing memory folder,
-   *  when the two names differ only in letter case. */
+  /** The folder the vault already has in place of a missing memory folder, in
+   *  another spelling of its name (findNewNameCollision). */
   const findMemoryFolderCollision = async (vaultPath: string): Promise<NewNameCollision | null> => {
     const storedPath = await readStoredPath({
       rootPath: vaultPath,
@@ -1207,7 +1207,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // The templates would land in a second spelling of a folder the vault has,
     // and Obsidian Sync would save them over that folder's same-named notes.
     if (folderCollision) {
-      logger.warn("memory templates not written: the vault has the folder in another letter case", {
+      logger.warn("memory templates not written: the vault has the folder in another spelling", {
         memoryDir,
         existingFolder: folderCollision.existingPath,
       })

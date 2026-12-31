@@ -358,6 +358,7 @@ describe("renameLetterCase when a step fails", () => {
     { label: "the old spelling", createdPath: "Notes/Spec.md" },
     { label: "the new spelling", createdPath: "Notes/spec.md" },
     { label: "a third spelling", createdPath: "Notes/SPEC.md" },
+    { label: "a name with an invisible character", createdPath: "Notes/Sp\u200Bec.md" },
   ])(
     "leaves both alone when another program creates $label during the wait",
     async ({ createdPath }) => {
@@ -434,6 +435,32 @@ describe("renameLetterCase with the container's own Sync client", () => {
     ])
     expect(vi.mocked(sleep).mock.calls).toEqual([[50], [50], [50]])
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+  })
+
+  it("finds a name with a no-break space in the client's list, which stores a plain one", async () => {
+    const { vault, readVaultFiles } = await setupVault()
+    await rm(join(vault, "Notes/Spec.md"))
+    await writeFile(join(vault, "Notes/Team\u00A0plan.md"), "plan text\n", "utf8")
+    const { syncClient, dropPath } = createSyncList(["Notes/Team plan.md"])
+    stubRenameWait(async () => {
+      if (vi.mocked(sleep).mock.calls.length === 2) dropPath("Notes/Team plan.md")
+    })
+
+    await letterCaseRenamer.renameLetterCase(
+      {
+        vaultPath: vault,
+        oldPath: "Notes/Team\u00A0plan.md",
+        newPath: "Notes/Team plan.md",
+        kind: "note",
+        hardLinksSupported: true,
+        syncClient,
+      },
+      logger,
+    )
+
+    // Two polls of the list, and no fixed pause of 5 seconds
+    expect(vi.mocked(sleep).mock.calls).toEqual([[50], [50]])
+    expect(await readVaultFiles()).toEqual({ "Notes/Team plan.md": "plan text\n" })
   })
 
   it("puts the entry back when the client never drops the old name", async () => {

@@ -1,3 +1,5 @@
+import { toPlainSpaces } from "./to-plain-spaces.js"
+
 const foldOnce = (text: string): string => text.toUpperCase().toLowerCase().normalize("NFD")
 
 /** Repeats the map until the text stops changing, so every spelling of a name
@@ -27,15 +29,33 @@ export const caseFoldPath = (path: string): string => {
 
 /** The dotless i, the one character caseFoldPath joins with another ("i") that
  *  APFS keeps apart. Every character caseFoldPath changes was tried as a pair of
- *  file names on an APFS disk. */
+ *  file names on an APFS disk, and the letter-case tables of NTFS and ext4 keep
+ *  "ı" and "i" apart as well. */
 const DOTLESS_I = "ı"
 
-/** Folds a path so that two names with equal results are one entry on a Mac's
- *  disk (APFS, ignoring letter case). It is caseFoldPath with "ı" kept as it is.
- *  Use it to refuse or classify a name, where joining too much would reject
- *  two names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits
- *  locks and protected folders, where joining too much is the safe side, and a
- *  search for candidates whose identity is checked next. */
-export const foldPathAsMacDisk = (path: string): string => {
-  return path.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
+/** Matches a character that renders as nothing, such as a zero-width space, a
+ *  soft hyphen or the selector that makes a symbol an emoji. */
+const INVISIBLE_CHARACTER_RE = /\p{Default_Ignorable_Code_Point}/gu
+
+/** Matches the dots and spaces at the end of each name in a path. */
+const NAME_END_DOTS_AND_SPACES_RE = /[. ]+(?=\/|$)/g
+
+/** Folds a path so that two paths with equal results are one entry for Obsidian
+ *  Sync or for some device it syncs to. Four differences are left out:
+ *  - Letter case and the form of an accent, which a Mac's disk ignores. Windows
+ *    and Android ignore letter case too.
+ *  - A no-break space in place of a plain one. Obsidian Sync reads both as a
+ *    plain space.
+ *  - Invisible characters, which Android's shared storage ignores.
+ *  - Dots and spaces at the end of a name, which FAT drives and many Windows
+ *    programs drop.
+ *
+ *  Use it to refuse or classify a name, where joining too much would reject two
+ *  names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits
+ *  protected folders, where joining too much is the safe side, and a search for
+ *  candidates whose identity is checked next. */
+export const foldPathAsAnyDevice = (path: string): string => {
+  const visiblePath = toPlainSpaces(path).replace(INVISIBLE_CHARACTER_RE, "")
+  const caseFoldedPath = visiblePath.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
+  return caseFoldedPath.replace(NAME_END_DOTS_AND_SPACES_RE, "")
 }

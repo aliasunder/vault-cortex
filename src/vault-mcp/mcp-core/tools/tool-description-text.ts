@@ -131,8 +131,8 @@ export const INDEX_ENGINE_ERROR_ENTRY =
   "- SqliteError — the index failed, not the call; the message says what to do"
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
-export const FOLDER_LETTER_CASE_ERROR_ENTRY =
-  "- cannot change only the letter case of the folder — the message says what to do."
+export const FOLDER_SPELLING_ERROR_ENTRY =
+  "- cannot change only the spelling of the folder — the message says what to do."
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.

@@ -22,7 +22,11 @@ import { createMemoryStore } from "../memory-store.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
-import { colonNameMessage } from "../../../__tests__/helpers/new-name-messages.js"
+import {
+  colonNameMessage,
+  secondSpellingMessage,
+  windowsShortNameMessage,
+} from "../../../__tests__/helpers/new-name-messages.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 vi.mock("node:fs/promises", { spy: true })
 
@@ -1741,13 +1745,64 @@ describe("updateMemory auto-creation", () => {
         ),
       ).rejects.toThrow(
         new Error(
-          'EEXIST: a device that ignores letter case can\'t keep "About Me/opinions.md" apart from the existing "About Me/Opinions.md"; use that spelling, or a name that differs in more than letter case',
+          secondSpellingMessage({
+            newPath: "About Me/opinions.md",
+            existingPath: "About Me/Opinions.md",
+          }),
         ),
       )
       expect(await readdir(join(vault, "About Me"))).toEqual(filesBefore)
       expect(await readFile(join(vault, "About Me/Opinions.md"), "utf8")).toBe(OPINIONS_MD)
     },
   )
+
+  it("refuses a new memory file that differs from an existing one only in an invisible character", async () => {
+    const filesBefore = await readdir(join(vault, "About Me"))
+
+    await expect(
+      updateMemory(
+        { vaultPath: vault, file: "Opin\u200Bions", section: "Tools", entry: "Uses VS Code" },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        secondSpellingMessage({
+          newPath: "About Me/Opin\u200Bions.md",
+          existingPath: "About Me/Opinions.md",
+        }),
+      ),
+    )
+    expect(await readdir(join(vault, "About Me"))).toEqual(filesBefore)
+    expect(await readFile(join(vault, "About Me/Opinions.md"), "utf8")).toBe(OPINIONS_MD)
+  })
+
+  it("refuses a new memory file in the form of a Windows short name", async () => {
+    const filesBefore = await readdir(join(vault, "About Me"))
+
+    await expect(
+      updateMemory(
+        { vaultPath: vault, file: "OPINIO~1", section: "Tools", entry: "Uses VS Code" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(windowsShortNameMessage("OPINIO~1.md")))
+    expect(await readdir(join(vault, "About Me"))).toEqual(filesBefore)
+  })
+
+  it("refuses to create the memory folder beside one with another kind of space", async () => {
+    const otherVault = await mkdtemp(join(tmpdir(), "folder-space-"))
+    onTestFinished(() => rm(otherVault, { recursive: true }))
+    await mkdir(join(otherVault, "About\u00A0Me"))
+
+    await expect(
+      updateMemory(
+        { vaultPath: otherVault, file: "Opinions", section: "Tools", entry: "Uses VS Code" },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('cannot create memory folder "About Me": the vault already has "About\u00A0Me"'),
+    )
+    expect(await readdir(otherVault)).toEqual(["About\u00A0Me"])
+  })
 
   it("refuses a new memory file whose name holds a colon", async () => {
     const filesBefore = await readdir(join(vault, "About Me"))
@@ -3760,7 +3815,7 @@ describe("bootstrapMemoryDir", () => {
       expect(await readdir(otherVault)).toEqual(["About me"])
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn).toHaveBeenCalledWith(
-        "memory templates not written: the vault has the folder in another letter case",
+        "memory templates not written: the vault has the folder in another spelling",
         { memoryDir: "About Me", existingFolder: "About me" },
       )
     },

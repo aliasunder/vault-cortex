@@ -15,6 +15,10 @@ import {
 import type { EntryIdentity } from "../stored-path.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
+  LOOK_ALIKE_FOLDER_NAMES,
+  LOOK_ALIKE_NOTE_NAMES,
+} from "../../../__tests__/helpers/look-alike-names.js"
+import {
   stubFolderListing,
   stubLstatAliases,
   stubZeroInodes,
@@ -357,7 +361,32 @@ describe("findNewNameCollision", () => {
     })
   })
 
-  it("finds nothing beside names that differ in more than letter case", async () => {
+  it.each([...LOOK_ALIKE_NOTE_NAMES, ...LOOK_ALIKE_FOLDER_NAMES])(
+    "finds the existing name a new one differs from only in $label, whichever came first",
+    async ({ name, lookAlike }) => {
+      const vault = await createVault({ [`Plain/${name}`]: "text", [`Other/${lookAlike}`]: "text" })
+      const findCollision = async (folder: string, newName: string) => {
+        return findNewNameCollision({
+          rootPath: vault,
+          storedPath: {
+            names: [folder, newName],
+            identities: [await readIdentity(join(vault, folder))],
+          },
+        })
+      }
+
+      expect(await findCollision("Plain", lookAlike)).toEqual({
+        newPath: `Plain/${lookAlike}`,
+        existingPath: `Plain/${name}`,
+      })
+      expect(await findCollision("Other", name)).toEqual({
+        newPath: `Other/${name}`,
+        existingPath: `Other/${lookAlike}`,
+      })
+    },
+  )
+
+  it("finds nothing beside names that differ in more than their spelling", async () => {
     const vault = await createVault({ "Plan.md": "plan", "Sınır.md": "border" })
 
     expect(

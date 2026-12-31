@@ -8,7 +8,7 @@
  *  - CONTRIBUTING.md, "Upgrading obsidian-headless", lists what this module
  *    relies on. */
 import Database from "better-sqlite3"
-import { toPlainSpaces } from "../obsidian-markdown/vault-paths.js"
+import { toPlainSpaces } from "../../utils/to-plain-spaces.js"
 
 /** How long a read waits while the database is locked, before it throws. The
  *  client keeps it readable during a write (WAL mode), so only the client's start

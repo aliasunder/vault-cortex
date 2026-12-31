@@ -39,7 +39,13 @@ import {
   controlCharacterNameMessage,
   deviceAdvisory,
   linkAdvisory,
+  secondSpellingMessage,
+  windowsShortNameMessage,
 } from "../../../__tests__/helpers/new-name-messages.js"
+import {
+  LOOK_ALIKE_FOLDER_NAMES,
+  LOOK_ALIKE_NOTE_NAMES,
+} from "../../../__tests__/helpers/look-alike-names.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
@@ -65,10 +71,10 @@ const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
   syncClient: { kind: "unknown" },
 }
 
-/** The refusal of a move that changes only the letter case of a folder's name. */
-const folderLetterCaseError = (folder: string): Error => {
+/** The refusal of a move that changes only the spelling of a folder's name. */
+const folderSpellingError = (folder: string): Error => {
   return new Error(
-    `cannot change only the letter case of the folder "${folder}": a synced device that ignores letter case can't keep the two spellings apart; keep "${folder}", or move to a folder with a different name`,
+    `cannot change only the spelling of the folder "${folder}": Obsidian Sync or some devices can't keep the two spellings apart; keep "${folder}", or move to a folder with a clearly different name`,
   )
 }
 
@@ -3736,15 +3742,107 @@ describe("moveNote — guards", () => {
       stubRenameWait()
 
       await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
-        new Error(
-          'EEXIST: a device that ignores letter case can\'t keep "foo.md" apart from the existing "FOO.md"; use that spelling, or a name that differs in more than letter case',
-        ),
+        new Error(secondSpellingMessage({ newPath: "foo.md", existingPath: "FOO.md" })),
       )
       expect((await readdir(vault)).toSorted()).toEqual(["FOO.md", "Foo.md"])
       expect(await readNote("Foo.md")).toBe("# Foo\n")
       expect(await readNote("FOO.md")).toBe("# Other\n")
     },
   )
+
+  it.each(LOOK_ALIKE_NOTE_NAMES)(
+    "renames a note to a name that differs only in $label once the old name has left",
+    async ({ name, lookAlike }) => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture(lookAlike, "# Plan\n")
+      const namesDuringWait: string[][] = []
+      stubRenameWait(async () => {
+        namesDuringWait.push(await readdir(vault))
+      })
+
+      const result = await moveNote({ oldPath: lookAlike, newPath: name })
+
+      expect(result).toEqual({
+        moved_to: name,
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+      })
+      // Neither name is in the folder while the rename waits
+      expect(namesDuringWait).toEqual([[".vault-cortex-tmp"]])
+      expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", name].toSorted())
+      expect(await readNote(name)).toBe("# Plan\n")
+    },
+  )
+
+  it("rewrites the links to a note whose no-break space a rename removes", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Team\u00A0plan.md", "Self [[Team\u00A0plan]].\n")
+    await writeFixture("Hub.md", "Links [[Team\u00A0plan|the plan]].\n")
+    stubRenameWait()
+
+    const result = await moveNote({
+      oldPath: "Team\u00A0plan.md",
+      newPath: "Team plan.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(result).toEqual({
+      moved_to: "Team plan.md",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Team plan.md")).toBe("Self [[Team plan]].\n")
+    expect(await readNote("Hub.md")).toBe("Links [[Team plan|the plan]].\n")
+  })
+
+  it("refuses to create a look-alike of a note while the note is renamed", async () => {
+    const { vault, writeFixture, moveNote } = setupVault()
+    await writeFixture("Team Plan.md", "# Plan\n")
+    const createOutcomes: PromiseSettledResult<unknown>[] = []
+    stubRenameWait(async () => {
+      const createLookAlike = async () => {
+        return vaultFs.writeNote(
+          {
+            vaultPath: vault,
+            path: "Team\u00A0plan.md",
+            body: "other\n",
+            windowsBindMount: false,
+          },
+          createLoggerMock(),
+        )
+      }
+      createOutcomes.push(...(await Promise.allSettled([createLookAlike()])))
+    })
+
+    const result = await moveNote({ oldPath: "Team Plan.md", newPath: "Team plan.md" })
+
+    expect(result.moved_to).toBe("Team plan.md")
+    expect(createOutcomes).toEqual([
+      { status: "rejected", reason: new Error("concurrent write in progress") },
+    ])
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Team plan.md"])
+  })
+
+  it("moves a note whose name holds a no-break space to another folder without waiting", async () => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Team\u00A0plan.md", "# Plan\n")
+
+    const result = await moveNote({
+      oldPath: "Team\u00A0plan.md",
+      newPath: "Archive/Team\u00A0plan.md",
+    })
+
+    expect(result).toEqual({
+      moved_to: "Archive/Team\u00A0plan.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Archive/Team\u00A0plan.md")).toBe("# Plan\n")
+    expect(await noteExists("Team\u00A0plan.md")).toBe(false)
+  })
 
   it("moves a note between folders whose names differ in a dotless i", async () => {
     // A Mac's disk keeps "ı" and "i" apart, so this is not a letter-case rename
@@ -3768,7 +3866,7 @@ describe("moveNote — guards", () => {
     await writeFixture("Inbox/Foo.md", "# Foo\n")
 
     await expect(moveNote({ oldPath: "Inbox/Foo.md", newPath: "inbox/Foo.md" })).rejects.toThrow(
-      folderLetterCaseError("Inbox"),
+      folderSpellingError("Inbox"),
     )
     expect(await readdir(vault)).toEqual(["Inbox"])
     expect(await readNote("Inbox/Foo.md")).toBe("# Foo\n")
@@ -3782,7 +3880,7 @@ describe("moveNote — guards", () => {
       await writeFixture("inbox/Bar.md", "# Bar\n")
 
       await expect(moveNote({ oldPath: "Inbox/Foo.md", newPath: "inbox/Foo.md" })).rejects.toThrow(
-        folderLetterCaseError("Inbox"),
+        folderSpellingError("Inbox"),
       )
       expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
         "Inbox",
@@ -3793,6 +3891,41 @@ describe("moveNote — guards", () => {
     },
   )
 
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "refuses a move between two folders whose names differ only in $label",
+    async ({ name, lookAlike }) => {
+      const { vault, writeFixture, moveNote } = setupVault()
+      await writeFixture(`${lookAlike}/Foo.md`, "# Foo\n")
+      await writeFixture(`${name}/Bar.md`, "# Bar\n")
+
+      await expect(
+        moveNote({ oldPath: `${lookAlike}/Foo.md`, newPath: `${name}/Foo.md` }),
+      ).rejects.toThrow(folderSpellingError(lookAlike))
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual(
+        [lookAlike, `${lookAlike}/Foo.md`, name, `${name}/Bar.md`].toSorted(),
+      )
+    },
+  )
+
+  it("refuses a destination that differs from another note only in a no-break space", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Draft.md", "# Draft\n")
+    await writeFixture("Notes/Team plan.md", "# Plan\n")
+
+    await expect(
+      moveNote({ oldPath: "Draft.md", newPath: "Notes/Team\u00A0plan.md" }),
+    ).rejects.toThrow(
+      new Error(
+        secondSpellingMessage({
+          newPath: "Notes/Team\u00A0plan.md",
+          existingPath: "Notes/Team plan.md",
+        }),
+      ),
+    )
+    expect(await readdir(join(vault, "Notes"))).toEqual(["Team plan.md"])
+    expect(await readNote("Draft.md")).toBe("# Draft\n")
+  })
+
   it.skipIf(tempDiskIgnoresLetterCase)(
     "refuses a destination that is a second spelling of another note",
     async () => {
@@ -3802,7 +3935,7 @@ describe("moveNote — guards", () => {
 
       await expect(moveNote({ oldPath: "Draft.md", newPath: "Notes/plan.md" })).rejects.toThrow(
         new Error(
-          'EEXIST: a device that ignores letter case can\'t keep "Notes/plan.md" apart from the existing "Notes/Plan.md"; use that spelling, or a name that differs in more than letter case',
+          secondSpellingMessage({ newPath: "Notes/plan.md", existingPath: "Notes/Plan.md" }),
         ),
       )
       expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
@@ -3825,7 +3958,7 @@ describe("moveNote — guards", () => {
         moveNote({ oldPath: "Drafts/Plan.md", newPath: "Notes/plan.md" }),
       ).rejects.toThrow(
         new Error(
-          'EEXIST: a device that ignores letter case can\'t keep "Notes/plan.md" apart from the existing "Notes/Plan.md"; use that spelling, or a name that differs in more than letter case',
+          secondSpellingMessage({ newPath: "Notes/plan.md", existingPath: "Notes/Plan.md" }),
         ),
       )
       expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
@@ -3991,7 +4124,7 @@ describe("moveNote — guards", () => {
 
     await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
       new Error(
-        'move incomplete: renamed to "foo.md" but its own links still use the old casing. Edit the note to update them.',
+        'move incomplete: renamed to "foo.md" but its own links still use the old spelling. Edit the note to update them.',
       ),
     )
     // The rename itself went through — the note lives at the new spelling
@@ -4196,6 +4329,11 @@ describe("moveNote — characters in the new name", () => {
       newPath: "A\tB.md",
       message: controlCharacterNameMessage("U+0009"),
     },
+    {
+      label: "the form of a Windows short name",
+      newPath: "Archive/NOTES~1.md",
+      message: windowsShortNameMessage("NOTES~1.md"),
+    },
   ])("refuses $label before anything changes", async ({ newPath, message }) => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("A.md", "# A\n")
@@ -4207,6 +4345,39 @@ describe("moveNote — characters in the new name", () => {
     expect((await readdir(vault)).toSorted()).toEqual(["A.md", "Hub.md"])
     expect(await readNote("A.md")).toBe("# A\n")
     expect(await readNote("Hub.md")).toBe("Links [[A]].\n")
+  })
+
+  it("refuses to move a note in the form of a Windows short name under that name", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("NOTES~1.md", "# A\n")
+    await writeFixture("Hub.md", "Links [[NOTES~1]].\n")
+
+    await expect(
+      moveNote({
+        oldPath: "NOTES~1.md",
+        newPath: "Archive/NOTES~1.md",
+        backlinkSources: ["Hub.md"],
+      }),
+    ).rejects.toThrow(new Error(windowsShortNameMessage("NOTES~1.md")))
+    expect((await readdir(vault)).toSorted()).toEqual(["Hub.md", "NOTES~1.md"])
+    expect(await readNote("NOTES~1.md")).toBe("# A\n")
+    expect(await readNote("Hub.md")).toBe("Links [[NOTES~1]].\n")
+  })
+
+  it("moves a note in the form of a Windows short name under another name", async () => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("NOTES~1.md", "# A\n")
+
+    const result = await moveNote({ oldPath: "NOTES~1.md", newPath: "Archive/Notes.md" })
+
+    expect(result).toEqual({
+      moved_to: "Archive/Notes.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Archive/Notes.md")).toBe("# A\n")
+    expect(await noteExists("NOTES~1.md")).toBe(false)
   })
 
   it.each([
@@ -7093,7 +7264,7 @@ describe("moveFile — letter case", () => {
 
     await expect(
       moveFile({ oldPath: "Assets/Photo.PNG", newPath, backlinkSources: ["Hub.md"] }),
-    ).rejects.toThrow(folderLetterCaseError("Assets"))
+    ).rejects.toThrow(folderSpellingError("Assets"))
     expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
       "Assets",
       "Assets/Photo.PNG",
@@ -7124,6 +7295,27 @@ describe("moveFile — letter case", () => {
     expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
     expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
     expect(await readNote("Hub.md")).toBe("![[photo.png]] and [p](Assets/photo.png)\n")
+  })
+
+  it("renames a file to a name without the dot at its end once the old name has left", async () => {
+    const { vault, writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("Board.canvas.", "{}")
+    const namesDuringWait: string[][] = []
+    stubRenameWait(async () => {
+      namesDuringWait.push(await readdir(vault))
+    })
+
+    const result = await moveFile({ oldPath: "Board.canvas.", newPath: "Board.canvas" })
+
+    expect(result).toEqual({
+      moved_to: "Board.canvas",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(namesDuringWait).toEqual([[".vault-cortex-tmp"]])
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Board.canvas"])
+    expect(await readNote("Board.canvas")).toBe("{}")
   })
 
   it("rewrites links in the old letter case, and leaves links in the new one, when the folder changes too", async () => {
@@ -8584,6 +8776,11 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
       label: "a rename of ß to ss during a move",
       running: ORDINARY_MOVE,
       later: { vaultPath: "/vault", oldPath: "Maße.md", newPath: "Masse.md" },
+    },
+    {
+      label: "a rename that removes a no-break space during a move",
+      running: ORDINARY_MOVE,
+      later: { vaultPath: "/vault", oldPath: "Team\u00A0plan.md", newPath: "Team plan.md" },
     },
   ])("refuses $label, then runs it once the first has ended", async ({ running, later }) => {
     const { move, finish } = startMove(running)

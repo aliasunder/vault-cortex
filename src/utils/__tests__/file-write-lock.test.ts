@@ -528,6 +528,24 @@ describe("case- and normalization-folded lock keys", () => {
     expect(await heldWrite).toBe("first")
   })
 
+  it.each([
+    { label: "a no-break space", first: "My plan.md", second: "My\u00A0plan.md" },
+    { label: "an invisible character", first: "Plan.md", second: "Pl\u200Ban.md" },
+    { label: "a dot at the end", first: "Board.canvas", second: "Board.canvas." },
+    { label: "a folder's space at the end", first: "Work/a.md", second: "Work /a.md" },
+    { label: "a dotless i", first: "Sinir.md", second: "Sınır.md" },
+  ])("rejects a second write to a name that differs only in $label", async ({ first, second }) => {
+    const heldWrite = withExclusiveFileLock(join(testDir, first), async () => {
+      await delay(20)
+      return "first"
+    })
+
+    expect(() => withExclusiveFileLock(join(testDir, second), async () => "second")).toThrow(
+      new Error("concurrent write in progress"),
+    )
+    expect(await heldWrite).toBe("first")
+  })
+
   it("collapses two casings of one path in a multi-file lock to a single key", async () => {
     // Both casings in one lock set must dedupe to one key rather than
     // self-conflict, and while held, a third casing is locked out.

@@ -7,15 +7,12 @@ import { z } from "zod"
 import envVar from "env-var"
 import { DateTime } from "luxon"
 import { formatObsidianDate } from "./obsidian-markdown/moment-format.js"
-import {
-  toForwardSlashes,
-  toCanonicalVaultPath,
-  toPlainSpaces,
-} from "./obsidian-markdown/vault-paths.js"
+import { toForwardSlashes, toCanonicalVaultPath } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
 import { removeTypedTokenWhitespace } from "../auth.js"
 import { isLoopbackHostname } from "../utils/is-loopback-hostname.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
+import { toPlainSpaces } from "../utils/to-plain-spaces.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"

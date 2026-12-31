@@ -7,6 +7,7 @@
  *   vault, so each caller keeps its own safety checks.
  */
 import { posix } from "node:path"
+import { toPlainSpaces } from "../../utils/to-plain-spaces.js"
 
 /** Matches every backslash, which Windows paths use as the folder separator. */
 const BACKSLASH_RE = /\\/g
@@ -26,13 +27,6 @@ export const toForwardSlashes = (path: string): string => {
 export const toCanonicalVaultPath = (path: string): string => {
   return posix.normalize(toForwardSlashes(path))
 }
-
-/** Matches U+00A0 (no-break space) and U+202F (narrow no-break space). */
-const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
-
-/** Turns no-break spaces into plain spaces, as Obsidian's normalizePath does,
- *  so a name matches the folder or file Obsidian created. */
-export const toPlainSpaces = (name: string): string => name.replace(NO_BREAK_SPACE_RE, " ")
 
 /** Matches each run of forward or back slashes in a path setting. */
 const SLASH_RUN_RE = /[\\/]+/g

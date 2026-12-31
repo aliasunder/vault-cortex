@@ -20,12 +20,11 @@
  *  process share it, so a vault_update_memory and a vault_replace_in_note
  *  targeting the same file correctly block/reject each other.
  *
- *  Lock keys are case- and Unicode-normalization-folded (see lockKeyForPath),
- *  so two spellings of the same file mutually exclude on the filesystems
- *  where they ARE the same file (macOS/Windows bind mounts). */
+ *  Lock keys are folded (see lockKeyForPath), so two spellings that the vault's
+ *  disk, Obsidian Sync or another device treats as one name mutually exclude. */
 
 import { resolve } from "node:path"
-import { caseFoldPath } from "./case-fold-path.js"
+import { caseFoldPath, foldPathAsAnyDevice } from "./case-fold-path.js"
 
 // The map holds one promise per file path — that file's most recent write.
 // An entry is removed once the file's writes settle and no later write is
@@ -33,15 +32,19 @@ import { caseFoldPath } from "./case-fold-path.js"
 // in flight.
 const fileWriteLocks = new Map<string, Promise<unknown>>()
 
-/** The key is case-folded on every platform.
+/** The key is folded on every platform, for two reasons:
+ *  - Where the vault's disk opens one file under both spellings (macOS and
+ *    Windows bind mounts), they must share a key, or concurrent writes lose
+ *    updates.
+ *  - A new name is checked against the names its folder already has. Two calls
+ *    that create two spellings at once must share a key, or neither check sees
+ *    the other's note.
  *
- *  - case-insensitive filesystems (macOS/Windows bind mounts) — two spellings
- *    of one file must share a lock key, or concurrent writes lose updates
- *  - case-sensitive filesystems — the fold costs nothing; keys never touch
- *    disk, and genuinely distinct case-colliding files at worst hit a
- *    spurious fail-fast rejection or a harmless queue */
+ *  Keys never touch disk. Two files that a disk keeps apart under one key at
+ *  worst hit a spurious fail-fast rejection or a harmless queue, so
+ *  caseFoldPath can join "ı" and "i" as well. */
 const lockKeyForPath = (filePath: string): string => {
-  return caseFoldPath(resolve(filePath))
+  return caseFoldPath(foldPathAsAnyDevice(resolve(filePath)))
 }
 
 /** Removes the map entry once the write settles, but only if no later write

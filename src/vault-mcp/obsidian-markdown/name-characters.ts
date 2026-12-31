@@ -1,6 +1,7 @@
-/** Which characters a new note, file or folder name may hold, and what a caller
- *  is told about the ones that some devices or links can't use. Only a name a
- *  call adds is judged, so a name already in the vault keeps working. */
+/** Which names a new note, file or folder may take: the characters a name may
+ *  hold, what a caller is told about the ones that some devices or links can't
+ *  use, and the one form that Windows keeps for itself. Only a name a call adds
+ *  is judged, so a name already in the vault keeps working. */
 
 import { posix } from "node:path"
 
@@ -56,6 +57,41 @@ export const assertNewNameCharactersAllowed = ({ addedPath, sourcePath = "" }: N
       `EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "${addedPath}" on every other device; use a name without ":"`,
     )
   }
+}
+
+/** The longest part before the extension that a Windows short name has. */
+const MAX_SHORT_NAME_BASE_LENGTH = 8
+
+/** Matches a name built as a Windows short name is: `base` holds no dot or space
+ *  and ends in "~" and a number, and an extension of at most three characters
+ *  can follow. The dots and spaces after it are ones a device may drop. */
+const SHORT_NAME_RE = /^(?<base>[^. ]+~[1-9]\d*)(?:\.[^. ]{1,3})?[. ]*$/u
+
+/** The length is counted in composed characters, because Obsidian Sync composes
+ *  a name's accents before a device stores it. */
+const hasWindowsShortNameForm = (name: string): boolean => {
+  const base = SHORT_NAME_RE.exec(name.normalize("NFC"))?.groups?.base
+
+  if (!base) return false
+  return [...base].length <= MAX_SHORT_NAME_BASE_LENGTH
+}
+
+/** Refuses new names in the form of a Windows short name
+ *  (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#short-vs-long-names).
+ *  - Windows gives a longer name a second, short one, such as MEETIN~1.MD, and
+ *    opens the entry under both. A new name of that form can therefore be the
+ *    name of another entry there.
+ *  - The form alone decides, not the names in the folder, because each device
+ *    gives out its own short names and the server can't list them.
+ *  - A move gets no exemption for a name its source already has, because what
+ *    the name can collide with depends on the folder it moves to. */
+export const assertNoWindowsShortName = (addedPath: string): void => {
+  const shortName = addedPath.split("/").find(hasWindowsShortNameForm)
+
+  if (!shortName) return
+  throw new Error(
+    `EINVAL: "${shortName}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name that doesn't end in "~" and a number`,
+  )
 }
 
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" })

@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest"
-import { caseFoldPath, foldPathAsMacDisk } from "../case-fold-path.js"
+import { caseFoldPath, foldPathAsAnyDevice } from "../case-fold-path.js"
 
-// Each expectation is what macOS did on APFS: one name of the pair was written
-// and the other one opened.
-describe("foldPathAsMacDisk", () => {
+describe("foldPathAsAnyDevice", () => {
+  // The letter-case and accent pairs are what macOS did on APFS: one name of the
+  // pair was written and the other one opened. The rest are escaped, because the
+  // two names of a pair look the same.
   it.each([
     { label: "ASCII letter case", first: "Findings.md", second: "findings.md" },
     { label: "sharp s and ss", first: "Maße.md", second: "Masse.md" },
@@ -12,20 +13,64 @@ describe("foldPathAsMacDisk", () => {
     { label: "long s and s", first: "ſpec.md", second: "spec.md" },
     // Escapes, because an editor can save both literals in NFC
     { label: "composed and decomposed accents", first: "Caf\u00e9.md", second: "Cafe\u0301.md" },
+    { label: "a no-break space and a plain one", first: "a\u00A0b.md", second: "a b.md" },
+    { label: "a narrow no-break space and a plain one", first: "a\u202Fb.md", second: "a b.md" },
+    { label: "a zero-width space and nothing", first: "a\u200Bb.md", second: "ab.md" },
+    { label: "a soft hyphen and nothing", first: "a\u00ADb.md", second: "ab.md" },
+    { label: "a byte order mark and nothing", first: "\uFEFFab.md", second: "ab.md" },
+    {
+      label: "a symbol with and without the emoji selector",
+      first: "\u2764\uFE0F.md",
+      second: "\u2764.md",
+    },
+    { label: "a dot at the end and none", first: "Acme Inc.", second: "Acme Inc" },
+    {
+      label: "spaces and dots at the end and none",
+      first: "Board.canvas. . ",
+      second: "Board.canvas",
+    },
+    {
+      label: "a folder with and without a dot at its end",
+      first: "Acme./a.md",
+      second: "Acme/a.md",
+    },
+    {
+      label: "a folder with and without a space at its end",
+      first: "Work /a.md",
+      second: "Work/a.md",
+    },
+    {
+      label: "names that differ in several ways at once",
+      first: "DAILY\u00A0NOTES. /Pl\u200Ban.md",
+      second: "Daily Notes/plan.md",
+    },
   ])("folds $label to one name", ({ first, second }) => {
-    expect(foldPathAsMacDisk(first)).toBe(foldPathAsMacDisk(second))
+    expect(foldPathAsAnyDevice(first)).toBe(foldPathAsAnyDevice(second))
   })
 
   it.each([
     { label: "dotless i and i", first: "Sınır.md", second: "Sinir.md" },
     { label: "dotted capital I and i", first: "İzmir.md", second: "izmir.md" },
     { label: "different names", first: "Plan.md", second: "Plans.md" },
+    { label: "a space and none", first: "a b.md", second: "ab.md" },
+    { label: "one space and two", first: "a b.md", second: "a  b.md" },
+    { label: "a dot in the middle and none", first: "v1.2.md", second: "v12.md" },
+    { label: "a dot at the start and none", first: ".a", second: "a" },
+    { label: "a space before the extension and none", first: "a .md", second: "a.md" },
+    { label: "two emoji", first: "\u{1F4C1}.md", second: "\u{1F4C2}.md" },
+    { label: "a folder separator and none", first: "a./b", second: "a.b" },
   ])("keeps $label apart", ({ first, second }) => {
-    expect(foldPathAsMacDisk(first)).not.toBe(foldPathAsMacDisk(second))
+    expect(foldPathAsAnyDevice(first)).not.toBe(foldPathAsAnyDevice(second))
   })
 
   it("folds the letters around a dotless i", () => {
-    expect(foldPathAsMacDisk("SıNıR.md")).toBe("sınır.md")
+    expect(foldPathAsAnyDevice("SıNıR.md")).toBe("sınır.md")
+  })
+
+  it("keeps every folder separator", () => {
+    expect(foldPathAsAnyDevice("/Vault/Acme Inc./04 - Work /Plan.md")).toBe(
+      "/vault/acme inc/04 - work/plan.md",
+    )
   })
 })
 
