@@ -246,19 +246,18 @@ describe("the sign-ins page switch in the compose files", () => {
   })
 })
 
-// Without the line, the setting never reaches the server, which then starts with
-// the mode off and lets agents change what exists.
-describe("the create-only mode switch in the compose files", () => {
-  it.each([
-    { composePath: "deploy/local/docker-compose.yml" },
-    { composePath: "deploy/remote/docker-compose.yml" },
-    { composePath: "docker-compose.yml" },
-    { composePath: "docker-compose.local.yml" },
-  ])("$composePath passes CREATE_ONLY_MODE through, off by default", ({ composePath }) => {
-    expect(readComposeService(composePath).environment.CREATE_ONLY_MODE).toBe(
-      "${CREATE_ONLY_MODE:-false}",
-    )
-  })
+// These two files have no env_file line, so a setting they don't name never
+// reaches the server, and it starts with the mode off. The two under deploy/ are
+// compared with their .env.example below.
+describe("the create-only mode switch in the root compose files", () => {
+  it.each([{ composePath: "docker-compose.yml" }, { composePath: "docker-compose.local.yml" }])(
+    "$composePath passes CREATE_ONLY_MODE through, off by default",
+    ({ composePath }) => {
+      expect(readComposeService(composePath).environment.CREATE_ONLY_MODE).toBe(
+        "${CREATE_ONLY_MODE:-false}",
+      )
+    },
+  )
 })
 
 describe("container log rotation in the compose files", () => {
