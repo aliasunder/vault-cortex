@@ -255,7 +255,9 @@ These are by design:
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
 - Under Obsidian Sync the server knows only the files that have reached it. A
   client can create a file at the path of one that has not, and Sync can then
-  keep the client's in its place.
+  keep the client's in its place. For a note, the remote guide's
+  [`CONFLICT_STRATEGY`](./deploy/remote/README.md#configuration) row has the way
+  back.
 
 ### TOCTOU race prevention
 

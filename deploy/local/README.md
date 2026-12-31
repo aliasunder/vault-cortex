@@ -588,8 +588,8 @@ and then to replace its text. The note appears, and its text stays the same.
 - A new note or file can hold a script, and a script in Obsidian can change any
   note:
   - **Dataview:** keep **Enable JavaScript queries** off.
-  - **Templater:** keep **Trigger Templater on new file creation** off and **User
-    scripts folder** empty.
+  - **Templater:** keep **Trigger Templater on new file creation** off, and leave
+    the **User scripts folder** setting blank.
 - Obsidian and every other program on your computer change the vault as before,
   and so does an agent that can edit files itself, such as Claude Code.
 
