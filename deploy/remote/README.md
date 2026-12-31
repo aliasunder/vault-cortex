@@ -568,8 +568,8 @@ docker compose down            # Compose
 docker rm -f vault-cortex      # docker run
 
 # Stop and delete all volumes. The vault re-syncs on next start and the index
-# rebuilds, but the earlier versions of your notes are gone. Remove and re-add
-# the server in each MCP client:
+# rebuilds, but the earlier versions of your notes are gone (remove and re-add the
+# server in each MCP client after):
 docker rm -f vault-cortex && docker volume rm vault-cortex_vault_data \
   vault-cortex_mcp_data vault-cortex_obsidian_config                     # set up with the CLI, or docker run
 docker compose down -v                                                   # Compose
@@ -896,8 +896,8 @@ the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove the version history files and
-restart the server. Your search index and your clients' sign-ins stay:
+they expire. You can delete every version now, and your search index and your
+clients' sign-ins stay. Remove the version history files and restart the server:
 
 ```bash
 docker exec vault-cortex sh -c "rm -f /data/history*.db*"
@@ -1393,8 +1393,9 @@ behind your tunnel, proxy or gateway as one address. Your option's section under
 
 **Every edit is refused with "its earlier text could not be kept".** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk, or turn
-[version history](#version-history) off to edit without versions.
+refused rather than made with no way back. Free space on that disk. When it has
+room, the [server logs](#verify) name the reason. To edit without versions
+meanwhile, turn [version history](#version-history) off.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

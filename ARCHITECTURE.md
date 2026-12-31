@@ -642,7 +642,7 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. It refuses a file that is not as the last recorded change left it, because somebody edited it since, until the call sets `overwrite`. It is recorded like any other change, so it can be taken back.
 
-**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes, and with `vault_write_file` disabled a restore does.
+**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes. With `vault_write_file` disabled, `vault_restore_version` restores only notes.
 
 ## MCP Prompts
 
@@ -1682,7 +1682,7 @@ Docker hardening, and durability seatbelts above.
     - **The `:remote` image** reads the Sync client's own list of files.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;
-      [Version history](#version-history) and Sync's own are then the recovery
+      [version history](#version-history) and Sync's own are then the recovery
       paths.
 - **Characters in a new name** (`obsidian-markdown/name-characters.ts`): each
   tool that can add a note, file or folder checks the names it adds.

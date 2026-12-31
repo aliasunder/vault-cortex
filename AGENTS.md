@@ -55,7 +55,7 @@ assets/ # Not shipped in Docker
 scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
-  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; a new setting goes in its SURFACE_AXES or SURFACE_COMBOS (see "Integration tests — when to add")
+  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; a new setting that changes which tools are listed, or their words, goes in its SURFACE_AXES or SURFACE_COMBOS
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
@@ -1195,10 +1195,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   section names). The unit test asserts the whole message.
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
-  axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead when
-  the setting changes one tool's words, not just a number, or when crossing it
-  with the axes would show no text that the single combo leaves out.
+  setting to `SURFACE_AXES` or `SURFACE_COMBOS` in
+  `scripts/tool-surface-capture.ts` so the snapshot combos cover it. The comment
+  on `SURFACE_AXES` says which of the two.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 

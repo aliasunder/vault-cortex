@@ -421,7 +421,8 @@ names both vaults. Then do one of these:
 - To switch to the new vault, deploy the Blueprint again for it, then delete
   this service (see [Restart, stop, delete](#restart-stop-delete)). The new
   service downloads the new vault like a first deploy, and the old vault
-  stays in Obsidian Sync. Connect your MCP client to the new service's URL
+  stays in Obsidian Sync. The earlier versions of the old vault's notes are
+  deleted with the old disk. Connect your MCP client to the new service's URL
   with its `MCP_AUTH_TOKEN`. Removing only `/persist/config` would upload the
   old vault's notes into the new one.
 

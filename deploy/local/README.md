@@ -366,7 +366,7 @@ docker compose down            # Compose
 docker rm -f vault-cortex      # docker run
 
 # Stop and delete all volumes. This rebuilds the index, forgets your clients'
-# sign-ins and deletes the earlier versions of your notes. Reconnect each client:
+# sign-ins and deletes the earlier versions of your notes (reconnect each client after):
 npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
 docker compose down -v                                                   # Compose
 docker rm -f vault-cortex && docker volume rm vault-cortex_mcp_data      # docker run
@@ -625,8 +625,8 @@ the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove the version history files and
-restart the server. Your search index and your clients' sign-ins stay:
+they expire. You can delete every version now, and your search index and your
+clients' sign-ins stay. Remove the version history files and restart the server:
 
 ```bash
 docker exec vault-cortex sh -c "rm -f /data/history*.db*"
@@ -994,8 +994,10 @@ then start again.
 
 **Every edit is refused with "its earlier text could not be kept".** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk, or turn
-[version history](#version-history) off to edit without versions.
+refused rather than made with no way back. Free space on that disk; with Docker
+Desktop, that is Docker's own virtual disk. When it has room, the
+[server logs](#verify) name the reason. To edit without versions meanwhile, turn
+[version history](#version-history) off.
 
 **Another computer on your network can't connect.**
 
