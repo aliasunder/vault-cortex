@@ -63,7 +63,9 @@ const prepareVectorTable = (
   }
 
   /** Moves a block's vectors into the newest block, which makes sqlite-vec free the emptied one, and
-   *  returns how many it moved. Each vector keeps its key, so the row it belongs to still finds it. */
+   *  returns how many it moved. Each vector keeps its key, so the row it belongs to still finds it.
+   *  Immediate because it reads before its first write; see the busy_timeout comment in
+   *  search-index.ts. */
   const emptyBlock = db.transaction((block: number): number => {
     const vectorKeys = selectBlockKeysStmt.all(block)
 
@@ -77,7 +79,7 @@ const prepareVectorTable = (
       insertVectorStmt.run(key, vector)
     }
     return vectorKeys.length
-  })
+  }).immediate
 
   return {
     tableName,
