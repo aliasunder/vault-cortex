@@ -1,6 +1,6 @@
 /** Remote-boot global setup tests.
- *  - `assertSuppliedImagePresent` stops the run when REMOTE_IMAGE names an
- *    image Docker cannot inspect.
+ *  - `assertSuppliedImagePresent` stops the run when REMOTE_IMAGE or
+ *    LOCAL_IMAGE names an image Docker cannot inspect.
  *  - `removeRunObjects` removes exactly the Docker objects of one run: its
  *    labelled containers with their anonymous volumes, its labelled volumes,
  *    and the images it built. Each test sweeps a run ID of its own, never the
