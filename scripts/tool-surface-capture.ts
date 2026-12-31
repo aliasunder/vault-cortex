@@ -91,7 +91,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
  *    vault_write_note and changes no other text, for the same reason.
- *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
+ *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the version
  *    tools and restores the sentences that call a delete or an overwrite final.
  *    Three other settings change these texts too. With file-tools-off the version
  *    tools leave non-markdown files out, which the crossed combos show.

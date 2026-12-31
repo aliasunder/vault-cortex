@@ -42,6 +42,18 @@ const versionSchema = z.object({
   new_path: z.string().optional(),
   earlier_bytes: z.number().optional(),
 })
+const undoSchema = z.object({
+  operation_id: z.string().optional(),
+  files_undone: z.number(),
+  files_not_undone: z.number(),
+  files_unchanged: z.number(),
+  not_undone: z.array(z.object({ path: z.string(), reason: z.string() })),
+  undone: z.array(
+    z.object({ path: z.string(), action: z.string(), new_path: z.string().optional() }),
+  ),
+})
+type Undo = z.output<typeof undoSchema>
+
 const versionListSchema = z.object({ versions: z.array(versionSchema), total: z.number() })
 const operationFilesSchema = z.object({
   files: z.array(z.object({ path: z.string(), change: z.string() })),
@@ -94,6 +106,23 @@ const requireNewestVersion = async (client: Client, path: string): Promise<Versi
 
   if (!version) throw new Error(`no version of ${path}`)
   return version
+}
+
+const undoOperation = async (
+  client: Client,
+  operationId: string,
+  args: Record<string, unknown> = {},
+): Promise<Undo> => {
+  const text = await callOrThrow(client, "vault_undo_operation", {
+    operation_id: operationId,
+    ...args,
+  })
+  return undoSchema.parse(JSON.parse(text))
+}
+
+/** The ID in the answer of a tool that returns the operation it made. */
+const readOperationId = (answer: string): string => {
+  return z.object({ operation_id: z.string() }).parse(JSON.parse(answer)).operation_id
 }
 
 const NOTE = "---\r\nstatus: draft\r\n---\r\n# Plan\r\n\r\nBody #history-tag line.\r\n"
@@ -300,7 +329,11 @@ describe("every tool that writes to the vault", () => {
     const writeTools = TOOL_REGISTRY.filter((entry) => !entry.annotations.readOnlyHint).map(
       (entry) => entry.name,
     )
-    const toolsWithOwnTest = ["vault_get_upload_link", "vault_restore_version"]
+    const toolsWithOwnTest = [
+      "vault_get_upload_link",
+      "vault_restore_version",
+      "vault_undo_operation",
+    ]
 
     expect(
       [...new Set(WRITE_CASES.map(({ tool }) => tool)), ...toolsWithOwnTest].toSorted(),
@@ -520,10 +553,207 @@ describe("every tool that writes to the vault", () => {
   })
 })
 
-it.each<{ protocolVersion: TestProtocolVersion }>([
+const PROTOCOLS: readonly { protocolVersion: TestProtocolVersion }[] = [
   { protocolVersion: "2025-11-25" },
   { protocolVersion: "2026-07-28" },
-])(
+]
+
+/** Two notes of one name, so that a bare link reaches another note when one of them
+ *  moves, with every kind of file that a tag merge or a move changes. */
+const LINKED_VAULT: VaultFiles = {
+  "A/Note.md": "I am [[Note]], tagged #topic/part.\n",
+  "C/Note.md": "Another note.\n",
+  "Bare.md": "---\r\ntags: [topic, subject]\r\n---\r\nSee [[A/Note]] and [text](A/Note.md).\r\n",
+  "A/Near.md": "\u{feff}Near [[Note#Part|alias]] #topic\n",
+  "Board.canvas":
+    '{"nodes":[{"id":"1","type":"file","file":"A/Note.md","x":0,"y":0,"width":400,"height":400}],"edges":[]}',
+  "Other.md": "No tag and no link.\n",
+}
+
+/** Waits until the index holds the links to a note, which a move reads. */
+const waitForBacklinks = async (client: Client, path: string, count: number): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const text = await callOrThrow(client, "vault_get_backlinks", { path })
+      expect(JSON.parse(text)).toMatchObject({ count })
+    },
+    { timeout: 15_000 },
+  )
+}
+
+describe.each(PROTOCOLS)(
+  "an undo of a whole operation under protocol $protocolVersion",
+  ({ protocolVersion }) => {
+    let client: Client
+    let vaultPath: string
+    let cleanup: (() => Promise<void>) | undefined
+
+    beforeAll(async () => {
+      const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+      vaultPath = server.vaultPath
+      cleanup = server.cleanup
+      client = await createTestClient(server.port, { protocolVersion })
+    }, 30_000)
+
+    afterAll(async () => {
+      try {
+        await client.close()
+      } finally {
+        await cleanup?.()
+      }
+    })
+
+    it.each(WRITE_CASES)(
+      "gives the vault from before $tool $label",
+      async ({ tool, files, args, path }) => {
+        await writeVaultFiles(vaultPath, files)
+        const treeBefore = await readVaultTree(vaultPath)
+        await callOrThrow(client, tool, args)
+        const treeAfterCall = await readVaultTree(vaultPath)
+        const { operation_id: operationId } = await requireNewestVersion(client, path)
+
+        const { files_undone: filesUndone, not_undone: notUndone } = await undoOperation(
+          client,
+          operationId,
+        )
+
+        expect(treeAfterCall).not.toEqual(treeBefore)
+        expect({ filesUndone, notUndone }).toEqual({ filesUndone: 1, notUndone: [] })
+        expect(await readVaultTree(vaultPath)).toEqual(treeBefore)
+      },
+    )
+
+    it("gives the text back that an upload replaced", async () => {
+      await writeVaultFiles(vaultPath, { "upload/data.csv": "a,b\n" })
+      const link = z.object({ url: z.string(), headers: z.record(z.string(), z.string()) }).parse(
+        JSON.parse(
+          await callOrThrow(client, "vault_get_upload_link", {
+            path: "upload/data.csv",
+            overwrite: true,
+          }),
+        ),
+      )
+      await fetch(link.url, { method: "PUT", headers: link.headers, body: "c,d\n" })
+      const upload = await requireNewestVersion(client, "upload/data.csv")
+
+      await undoOperation(client, upload.operation_id)
+
+      expect(upload.tool).toBe("vault_get_upload_link")
+      expect(await readFile(join(vaultPath, "upload/data.csv"), "utf8")).toBe("a,b\n")
+    })
+
+    it("previews a tag merge's undo, then makes it, by the ID the merge returned", async () => {
+      await writeVaultFiles(vaultPath, LINKED_VAULT)
+      const treeBefore = await readVaultTree(vaultPath)
+      const mergeId = readOperationId(
+        await callOrThrow(client, "vault_rename_tag", {
+          from: "topic",
+          to: "subject",
+          merge: true,
+        }),
+      )
+      const treeAfterMerge = await readVaultTree(vaultPath)
+
+      const preview = await undoOperation(client, mergeId, { dry_run: true })
+      const treeAfterPreview = await readVaultTree(vaultPath)
+      const undo = await undoOperation(client, mergeId)
+      const treeAfterUndo = await readVaultTree(vaultPath)
+      const undoId = undo.operation_id ?? "no operation"
+      await undoOperation(client, undoId)
+
+      expect(preview).toEqual({
+        files_undone: 3,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [
+          { path: "A/Near.md", action: "text_restored" },
+          { path: "A/Note.md", action: "text_restored" },
+          { path: "Bare.md", action: "text_restored" },
+        ],
+      })
+      expect(undo).toEqual({ ...preview, operation_id: expect.stringMatching(UUID_PATTERN) })
+      expect(treeAfterMerge).not.toEqual(treeBefore)
+      expect(treeAfterPreview).toEqual(treeAfterMerge)
+      expect(treeAfterUndo).toEqual(treeBefore)
+      // The undo of the undo gives the merge back
+      expect(await readVaultTree(vaultPath)).toEqual(treeAfterMerge)
+      await undoOperation(client, mergeId)
+      expect(await readVaultTree(vaultPath)).toEqual(treeBefore)
+    })
+
+    it("leaves a note alone that was edited since a tag merge, and names it", async () => {
+      await writeVaultFiles(vaultPath, {
+        "edited/One.md": "One #edited-since\n",
+        "edited/Two.md": "Two #edited-since\n",
+      })
+      const renameId = readOperationId(
+        await callOrThrow(client, "vault_rename_tag", { from: "edited-since", to: "renamed" }),
+      )
+      await writeVaultFiles(vaultPath, { "edited/Two.md": "Two #renamed, and more.\n" })
+
+      const undo = await undoOperation(client, renameId)
+
+      expect(undo).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        files_undone: 1,
+        files_not_undone: 1,
+        files_unchanged: 0,
+        not_undone: [{ path: "edited/Two.md", reason: "it was changed since" }],
+        undone: [{ path: "edited/One.md", action: "text_restored" }],
+      })
+      expect(await readFile(join(vaultPath, "edited/One.md"), "utf8")).toBe("One #edited-since\n")
+      expect(await readFile(join(vaultPath, "edited/Two.md"), "utf8")).toBe(
+        "Two #renamed, and more.\n",
+      )
+    })
+
+    it("moves a note back with its links, and keeps what was written since", async () => {
+      await writeVaultFiles(vaultPath, LINKED_VAULT)
+      await waitForBacklinks(client, "A/Note.md", 4)
+      const treeBefore = await readVaultTree(vaultPath)
+      const moveId = readOperationId(
+        await callOrThrow(client, "vault_move_note", {
+          old_path: "A/Note.md",
+          new_path: "Z/Renamed.md",
+        }),
+      )
+      await writeVaultFiles(vaultPath, {
+        "Bare.md": "Edited since: [[Z/Renamed]].\n",
+        "Since.md": "Written since: [[Z/Renamed|it]].\n",
+      })
+
+      const { undone, not_undone: notUndone } = await undoOperation(client, moveId)
+
+      expect(notUndone).toEqual([
+        {
+          path: "Bare.md",
+          reason:
+            "it was changed since, so it keeps its text; its links to the moved file are updated",
+        },
+      ])
+      expect(undone).toEqual([
+        { path: "Z/Renamed.md", action: "moved_back", new_path: "A/Note.md" },
+        { path: "A/Near.md", action: "text_restored" },
+        { path: "Board.canvas", action: "text_restored" },
+        { path: "Since.md", action: "links_updated" },
+      ])
+      const {
+        "Bare.md": bareNote,
+        "Since.md": sinceNote,
+        ...others
+      } = await readVaultTree(vaultPath)
+      const { "Bare.md": _bareNoteBefore, ...othersBefore } = treeBefore
+      expect(others).toEqual(othersBefore)
+      expect(Buffer.from(bareNote ?? "", "base64").toString()).toBe("Edited since: [[A/Note]].\n")
+      expect(Buffer.from(sinceNote ?? "", "base64").toString()).toBe(
+        "Written since: [[A/Note|it]].\n",
+      )
+    })
+  },
+)
+
+it.each(PROTOCOLS)(
   "records the member and the app under protocol $protocolVersion",
   async ({ protocolVersion }) => {
     const port = await freePort()
@@ -639,6 +869,40 @@ describe("across restarts", () => {
       "vault_read_version",
     ])
     expect(text).toBe("first\n")
+  }, 60_000)
+
+  it("undoes a tag merge and a move of the server that ran before", async () => {
+    const folders = await createLastingFolders()
+    await writeVaultFiles(folders.vaultPath, LINKED_VAULT)
+    const treeBefore = await readVaultTree(folders.vaultPath)
+    // The first start would add the memory folder's starter files to the vault
+    const env = { MEMORY_ENABLED: "false" }
+    await withServer(folders, env, async (client) => {
+      await waitForBacklinks(client, "A/Note.md", 4)
+      await callOrThrow(client, "vault_rename_tag", { from: "topic", to: "subject", merge: true })
+      await callOrThrow(client, "vault_move_note", {
+        old_path: "A/Note.md",
+        new_path: "Z/Renamed.md",
+      })
+    })
+    const treeAfterCalls = await readVaultTree(folders.vaultPath)
+
+    await withServer(folders, env, async (client) => {
+      const listing = z
+        .object({ operations: z.array(z.object({ operation_id: z.string(), tool: z.string() })) })
+        .parse(JSON.parse(await callOrThrow(client, "vault_list_versions", {})))
+      expect(listing.operations.map(({ tool }) => tool)).toEqual([
+        "vault_move_note",
+        "vault_rename_tag",
+      ])
+
+      for (const { operation_id: operationId } of listing.operations) {
+        await undoOperation(client, operationId)
+      }
+    })
+
+    expect(treeAfterCalls).not.toEqual(treeBefore)
+    expect(await readVaultTree(folders.vaultPath)).toEqual(treeBefore)
   }, 60_000)
 
   it("expires old versions at the start, with the setting off too", async () => {

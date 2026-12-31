@@ -264,7 +264,7 @@
         },
         {
           "name": "VERSION_HISTORY_ENABLED",
-          "description": "Keep the earlier text of each note or text file a tool changes or deletes, in history.db on the data volume, and serve vault_list_versions, vault_read_version and vault_restore_version. When false, no more versions are kept and the ones already kept expire on their dates.",
+          "description": "Keep the earlier text of each note or text file a tool changes or deletes, in history.db on the data volume, and serve vault_list_versions, vault_read_version, vault_restore_version and vault_undo_operation. When false, no more versions are kept and the ones already kept expire on their dates.",
           "default": "true",
           "format": "boolean"
         },

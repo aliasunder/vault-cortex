@@ -833,7 +833,7 @@ describes, with its own volumes, the same `VAULT_NAME`, and
 choose **Give this install its own name**. Connect that agent to the second
 install only.
 
-**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
+**Need finer control?** `DISABLED_TOOLS` hides the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
@@ -880,8 +880,12 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 Before your agent changes or deletes a note, the server keeps its text for 30
 days. Ask the agent to list a note's versions, show you one, or put one back,
-even with Obsidian closed. Putting a version back is itself a change, so you can
-undo that too.
+even with Obsidian closed. Putting one back can itself be undone.
+
+The agent can also undo everything one change did, such as a tag merged across
+many notes, or a moved note with every link to it. Ask for a preview first. The
+text of a note edited since is not rolled back, and the agent names the note:
+undo a tag merge, and that note still has the merged tag. An undo can be undone.
 
 Canvases, Bases and other UTF-8 text files up to 5 MiB are kept the same way.
 Images and PDFs are not, and neither is a change you make in Obsidian, which
@@ -890,6 +894,10 @@ Obsidian Sync's version history covers.
 The versions are in `history.db` on the data volume (`mcp_data`), never in your
 vault. Once they take 500 MiB, the oldest are deleted sooner. Change the time or
 the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
+
+**Some tools disabled?** An undo skips any step whose tool is off: with
+`vault_move_note` in `DISABLED_TOOLS`, no note is moved back. With
+`vault_write_note` disabled, the agent can't undo or put a version back.
 
 **Want it off?** Set `VERSION_HISTORY_ENABLED=false` in `.env` and apply it as
 the **Changed `.env`?** note under [Restart](#restart) says. Versions already

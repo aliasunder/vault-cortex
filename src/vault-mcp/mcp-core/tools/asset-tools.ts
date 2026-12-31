@@ -5,13 +5,9 @@ import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
-import {
-  resolveVaultRelativePath,
-  vaultFs,
-  TRASH_NAME_SUFFIX_LIMIT,
-} from "../../vault-operations/vault-filesystem.js"
+import { vaultFs, TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
-import { mover } from "../../vault-operations/mover.js"
+import { indexedMover } from "../../vault-operations/indexed-mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
@@ -21,10 +17,10 @@ import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-s
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
+  buildOperationIdField,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
-  readMoveInputs,
 } from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
@@ -612,7 +608,7 @@ ${MOVE_INDEX_ERROR_ENTRY}.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.
 
-Returns: JSON with moved_to (the file's new vault-relative path), links_updated (count of link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders (count of empty parent folders removed; 0 unless prune_empty_folders is true).`,
+Returns: JSON with moved_to (the file's new vault-relative path), links_updated (count of link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders (count of empty parent folders removed; 0 unless prune_empty_folders is true).${whenToolEnabledText("vault_undo_operation", " operation_id is what vault_undo_operation takes to undo the move.")}`,
       inputSchema: {
         old_path: z
           .string()
@@ -641,35 +637,19 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
-        async () => {
-          // Canonicalize before the index lookup so an aliased input (e.g.
-          // "A/../photo.png") still finds its backlinks; absolute or escaping
-          // input throws here, before the vault is listed. moveFile
-          // canonicalizes the paths as sent itself, so its refusals quote them
-          // as the caller wrote them.
-          const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
-          const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
-
-          return mover.runUnlessLetterCaseRenameOverlaps(
-            { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
-            async () => {
-              const moveInputs = await readMoveInputs(
-                { vaultPath, search, config, canonicalOldPath, canonicalNewPath },
-                reqLogger,
-              )
-              return mover.moveFile(
-                {
-                  vaultPath,
-                  oldPath,
-                  newPath,
-                  ...moveInputs,
-                  pruneEmptyFolders,
-                  changeRecorder,
-                  ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
-                },
-                reqLogger,
-              )
+        () => {
+          return indexedMover.moveFile(
+            {
+              vaultPath,
+              config,
+              search,
+              oldPath,
+              newPath,
+              pruneEmptyFolders,
+              changeRecorder,
+              maxTextBytes: uploadLinksServed ? uploadLinks.limits.maxTextBytes : undefined,
             },
+            reqLogger,
           )
         },
         (result) => {
@@ -678,7 +658,10 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
             linksUpdated: result.links_updated,
             prunedFolderCount: result.pruned_empty_folders,
           })
-          return JSON.stringify(result)
+          return JSON.stringify({
+            ...buildOperationIdField({ isToolEnabled, changeRecorder }),
+            ...result,
+          })
         },
       )
     },

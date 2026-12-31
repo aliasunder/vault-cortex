@@ -105,9 +105,10 @@ TRASH_RETENTION_DAYS=30
 # Keep earlier versions of notes (default: true).
 # Before a connected agent edits, overwrites, moves or deletes a note, or another
 # text file up to 5 MiB, the server keeps the text it had, so the agent can list
-# the versions and put one back. They are stored in history.db on the server's
-# data volume, outside your vault. Set to false to hide the three version tools
-# and keep no new versions; the ones already kept still expire on their dates.
+# the versions, put one back, or undo everything one of its changes did. They are
+# stored in history.db on the server's data volume, outside your vault. Set to
+# false to hide the version tools and keep no new versions; the ones already kept
+# still expire on their dates.
 VERSION_HISTORY_ENABLED=true
 
 # Days a version is kept (default: 30). Whole number, 1 or more. Text you remove
@@ -461,9 +462,10 @@ MAX_PDF_RENDER_PAGES=5
 # Keep earlier versions of notes (default: true).
 # Before a connected agent edits, overwrites, moves or deletes a note, or another
 # text file up to 5 MiB, the server keeps the text it had, so the agent can list
-# the versions and put one back. They are stored in history.db on the server's
-# data volume, outside your vault. Set to false to hide the three version tools
-# and keep no new versions; the ones already kept still expire on their dates.
+# the versions, put one back, or undo everything one of its changes did. They are
+# stored in history.db on the server's data volume, outside your vault. Set to
+# false to hide the version tools and keep no new versions; the ones already kept
+# still expire on their dates.
 VERSION_HISTORY_ENABLED=true
 
 # Days a version is kept (default: 30). Whole number, 1 or more. Text you remove

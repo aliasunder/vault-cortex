@@ -89,7 +89,7 @@ const SERVER_INFO = {
 }
 
 const SERVER_OPTIONS = {
-  instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+  instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
   capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
@@ -598,7 +598,7 @@ describe("createMcpRoutes — POST /mcp", () => {
         },
         {
           ...SERVER_OPTIONS,
-          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
         },
@@ -715,14 +715,15 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        // A restore is served only while vault_write_note is, so its sentence goes too
+        // A restore and an undo are served only while vault_write_note is, so their
+        // sentences go too
         instructions: SERVER_OPTIONS.instructions
           .replace(
             "vault_write_note and vault_update_memory for writes.",
             "vault_update_memory for writes.",
           )
           .replace(
-            " To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
+            " To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.",
             "",
           ),
       })
@@ -742,7 +743,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })
@@ -762,7 +763,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })
@@ -782,7 +783,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version. vault_undo_operation takes back everything one earlier call changed.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })

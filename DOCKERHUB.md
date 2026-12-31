@@ -107,6 +107,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | **Versions** | `vault_list_versions` | List the changes made to a note or text file, every file one change touched, or the vault's newest changes |
 |  | `vault_read_version` | Read the text a note or text file had before a change, whole or by lines |
 |  | `vault_restore_version` | Put back the text a note or text file had before a change, a deleted one included |
+|  | `vault_undo_operation` | Undo everything one change did, such as a tag merge or a move, without rolling back the text of a file edited since |
 | **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---

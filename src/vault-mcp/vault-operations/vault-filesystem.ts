@@ -1389,6 +1389,10 @@ type DeleteOptions = {
   /** Drops an earlier occupant's row at the landed trash path when the move
    *  is not recorded. Forwarded to moveToTrash, which says why. */
   clearStaleTrashEntry?: ((trashRelativePath: string) => void) | undefined
+  /** Runs inside the path's lock, right before the delete, which it stops by
+   *  throwing. For a caller that deletes a file only while it has a certain
+   *  content: a check made before the call could be out of date by then. */
+  checkBeforeDelete?: (() => Promise<void>) | undefined
 } & ChangeRecording
 
 /** Deletes or trashes an entry at its canonical path (resolveVaultRelativePath)
@@ -1435,6 +1439,8 @@ const deleteCanonicalPath = async (
     if (!pathStats?.isFile()) {
       throw new Error(`${params.pathKind} not found: "${canonicalPath}"`)
     }
+
+    await params.checkBeforeDelete?.()
 
     // "local" and "system" both land in .trash/ — a container has no host
     // trash, and Obsidian's own fallback for an unavailable system trash is

@@ -22,6 +22,9 @@ export type ChangeRecorder = Readonly<{
     params: { change: VaultChange; applyChange: () => Promise<T> },
     logger: Logger,
   ) => Promise<T>
+  /** The ID of the operation that holds what this call has changed so far, which
+   *  an undo takes; null while nothing is recorded. */
+  getOperationId: () => string | null
 }>
 
 /** The recorder a function that changes the vault takes as a required parameter,
@@ -32,6 +35,7 @@ export type ChangeRecording = Readonly<{ changeRecorder: ChangeRecorder }>
  *  for the memory folder's starter files, which no tool call creates. */
 export const unrecordedChanges: ChangeRecorder = {
   recordChange: ({ applyChange }) => applyChange(),
+  getOperationId: () => null,
 }
 
 /** A change was refused because the file's earlier text could not be kept.

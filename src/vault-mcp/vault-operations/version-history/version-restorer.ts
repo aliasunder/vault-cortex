@@ -5,14 +5,9 @@ import { lstatOrNull } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import type { Logger } from "../../../logger.js"
-import {
-  atomicWriteFile,
-  atomicCreateFile,
-  carriedMode,
-  checkNewNamesAndCreateParents,
-  resolveSafePath,
-} from "../vault-filesystem.js"
+import { atomicWriteFile, resolveSafePath } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
+import { createFileAgain } from "./create-file-again.js"
 import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
 import type { FileVersion } from "./version-history.js"
 import { findVersion, readEarlierText, resolveVersionedPath } from "./version-reader.js"
@@ -31,44 +26,20 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** Creates the file of a deleted path again. It gets the permission bits it had,
- *  less those carriedMode never gives a new file. */
-const createRestoredFile = async (
-  params: {
-    vaultPath: string
-    fullPath: string
-    path: string
-    text: Buffer
-    modeBefore: number | null
-    windowsBindMount: boolean
-  } & ChangeRecording,
+/** Creates the file, or refuses when Obsidian Sync or another program put one there
+ *  since the check. */
+const createMissingFile = async (
+  params: Parameters<typeof createFileAgain>[0] & { path: string },
   logger: Logger,
 ): Promise<string[]> => {
-  const { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder } = params
-  const advisories = await checkNewNamesAndCreateParents({ vaultPath, fullPath })
-
-  // A Windows-drive bind mount ignores Unix modes
-  const restoresMode = modeBefore !== null && !windowsBindMount
-
   try {
-    await atomicCreateFile(
-      {
-        filePath: fullPath,
-        content: text,
-        hardLinksSupported: !windowsBindMount,
-        ...(restoresMode && { mode: carriedMode(modeBefore) }),
-        changeRecorder,
-      },
-      logger,
-    )
+    return await createFileAgain(params, logger)
   } catch (error) {
-    // Obsidian Sync or another program put a file there since the check
     if (isErrnoException(error, "EEXIST")) {
-      throw new Error(changedSinceMessage(path), { cause: error })
+      throw new Error(changedSinceMessage(params.path), { cause: error })
     }
     throw error
   }
-  return advisories
 }
 
 /** What the caller should know about a text that comes from another path. */
@@ -98,9 +69,10 @@ const restoreVersion = async (
 ): Promise<RestoreResult> => {
   const { versionHistory, vaultPath, operationId, overwrite, windowsBindMount } = params
   const { changeRecorder } = params
+  const fullPath = resolveSafePath(vaultPath, params.path)
 
-  return withExclusiveFileLock(resolveSafePath(vaultPath, params.path), async () => {
-    const { fullPath, path } = await resolveVersionedPath(params)
+  return withExclusiveFileLock(fullPath, async () => {
+    const path = await resolveVersionedPath(params)
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
     const currentState = await readFileState(fullPath)
@@ -113,16 +85,9 @@ const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
-      const nameAdvisories = await createRestoredFile(
-        {
-          vaultPath,
-          fullPath,
-          path,
-          text,
-          modeBefore: version.modeBefore,
-          windowsBindMount,
-          changeRecorder,
-        },
+      const { modeBefore } = version
+      const nameAdvisories = await createMissingFile(
+        { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder },
         logger,
       )
       logger.info("restored version", { path, operationId, created: true })

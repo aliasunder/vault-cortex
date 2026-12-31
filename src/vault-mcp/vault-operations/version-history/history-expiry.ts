@@ -8,6 +8,7 @@ import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import type { VersionsStore } from "./db/versions-store.js"
 import type { HistoryFile } from "./history-file.js"
+import type { OperationsInUse } from "./operations-in-use.js"
 
 /** How often expired operations are removed, so one can outlive the retention
  *  time by up to a day. */
@@ -24,14 +25,15 @@ const OPERATIONS_PER_RELEASE = 100
 const MAX_OPERATIONS_REMOVED_PER_CHANGE = 100
 
 /** Removes the oldest operation when it started before the cutoff, if one is given,
- *  or the file is over its limit. The one that made the newest change leaves only by
- *  its age, so the last change can be taken back even when its texts are larger than
- *  the limit. Returns false when there was nothing to remove. */
+ *  or the file is over its limit. Returns false when there was nothing to remove.
+ *  - The one that made the newest change leaves only by its age, so the last change
+ *    can be taken back even when its texts are larger than the limit.
+ *  - An operation in use is passed over (operations-in-use.ts). */
 const removeOldestOperationIfPastLimits = (
   store: VersionsStore,
-  limits: { cutoff?: number; maxBytes: number },
+  limits: { cutoff?: number; maxBytes: number; operationsInUse: readonly string[] },
 ): boolean => {
-  const oldestOperation = store.findOldestOperation()
+  const oldestOperation = store.findOldestOperation({ exceptIds: limits.operationsInUse })
 
   if (!oldestOperation) return false
   const { operationId, startedAt } = oldestOperation
@@ -47,11 +49,14 @@ const removeOldestOperationIfPastLimits = (
 /** Removes the oldest operations until the file is within its limit, at most
  *  MAX_OPERATIONS_REMOVED_PER_CHANGE of them. Returns whether an expiry has to
  *  remove more. */
-export const removeOperationsOverLimit = (store: VersionsStore, maxBytes: number): boolean => {
+export const removeOperationsOverLimit = (
+  store: VersionsStore,
+  limits: { maxBytes: number; operationsInUse: readonly string[] },
+): boolean => {
   for (let removed = 0; removed < MAX_OPERATIONS_REMOVED_PER_CHANGE; removed++) {
-    if (!removeOldestOperationIfPastLimits(store, { maxBytes })) return false
+    if (!removeOldestOperationIfPastLimits(store, limits)) return false
   }
-  return store.getUsedBytes() > maxBytes
+  return store.getUsedBytes() > limits.maxBytes
 }
 
 /** Removes the operations past the retention time or over the size limit, then
@@ -59,16 +64,20 @@ export const removeOperationsOverLimit = (store: VersionsStore, maxBytes: number
  *  Operations go one by one with a turn of the event loop in between, so a long
  *  expiry never holds up a request. */
 export const removeExpiredOperations = async (
-  params: { historyFile: HistoryFile; retentionDays: number; maxBytes: number },
+  params: {
+    historyFile: HistoryFile
+    retentionDays: number
+    maxBytes: number
+    operationsInUse: Pick<OperationsInUse, "list">
+  },
   logger: Logger,
 ): Promise<{ hasOperationsLeft: boolean }> => {
-  const { historyFile, retentionDays, maxBytes } = params
+  const { historyFile, retentionDays, maxBytes, operationsInUse } = params
   const cutoff = DateTime.now().minus({ days: retentionDays }).toMillis()
   const removeNext = (): boolean => {
-    return historyFile.run(
-      (store) => removeOldestOperationIfPastLimits(store, { cutoff, maxBytes }),
-      logger,
-    )
+    // Read each time, because calls start and end between two removals
+    const limits = { cutoff, maxBytes, operationsInUse: operationsInUse.list() }
+    return historyFile.run((store) => removeOldestOperationIfPastLimits(store, limits), logger)
   }
 
   const releaseFreedSpace = (): void => {
@@ -89,7 +98,10 @@ export const removeExpiredOperations = async (
   historyFile.removeDamagedCopyBefore(cutoff)
   logger.info("version history expiry complete", { retentionDays, removedOperations })
 
-  const oldestOperation = historyFile.run((store) => store.findOldestOperation(), logger)
+  const oldestOperation = historyFile.run(
+    (store) => store.findOldestOperation({ exceptIds: [] }),
+    logger,
+  )
   return { hasOperationsLeft: Boolean(oldestOperation) }
 }
 

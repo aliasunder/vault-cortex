@@ -49,6 +49,7 @@ export const TOOL_NAMES = {
   VAULT_LIST_VERSIONS: "vault_list_versions",
   VAULT_READ_VERSION: "vault_read_version",
   VAULT_RESTORE_VERSION: "vault_restore_version",
+  VAULT_UNDO_OPERATION: "vault_undo_operation",
 } as const
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES]
@@ -340,6 +341,18 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
       readOnlyHint: false,
       // Replaces the file's current text (destructive), but the same call again
       // finds that text in place and changes nothing (idempotent).
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: TOOL_NAMES.VAULT_UNDO_OPERATION,
+    group: "version-history",
+    annotations: {
+      readOnlyHint: false,
+      // Replaces and deletes what the operation left (destructive), but the same
+      // call again finds the earlier files in place (idempotent).
       destructiveHint: true,
       idempotentHint: true,
       openWorldHint: false,

@@ -7,9 +7,14 @@ import type { VersionHistory } from "../../vault-operations/version-history/vers
 import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
 import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import type { TestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
+import { operationUndoer } from "../../vault-operations/version-history/operation-undoer.js"
+import { captureRejection } from "../../vault-operations/__tests__/helpers/capture-rejection.js"
+import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
+import { UUID_PATTERN } from "../../../__tests__/helpers/uuid-pattern.js"
+import { startRecorder } from "../../vault-operations/version-history/__tests__/helpers/start-recorder.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
-import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
+import { mkdtemp, rm, writeFile, mkdir, readdir, readFile, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
@@ -166,6 +171,8 @@ const registerToolsCaptured = (
     return [name, config, handler]
   })
 }
+
+const operationIdSchema = z.object({ operation_id: z.string() })
 
 /** The payload of a vault_list_tasks result, one record per task. */
 const parseTasksPayload = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
@@ -4751,9 +4758,12 @@ describe("version history settings", () => {
     const registeredCalls = registerWithConfig({ VERSION_HISTORY_ENABLED: "false" })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
-      return !["vault_list_versions", "vault_read_version", "vault_restore_version"].includes(
-        toolName,
-      )
+      return ![
+        "vault_list_versions",
+        "vault_read_version",
+        "vault_restore_version",
+        "vault_undo_operation",
+      ].includes(toolName)
     })
 
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
@@ -4842,7 +4852,82 @@ describe("version history settings", () => {
         toolName: "vault_restore_version",
         linePrefix: "- It changes one file.",
       }),
-    ).toBe("- It changes one file. At the old path of a moved file it makes a copy.")
+    ).toBe(
+      "- It changes one file. At the old path of a moved file it makes a copy. To take back everything the operation changed, use vault_undo_operation.",
+    )
+  })
+
+  it.each([
+    {
+      label: "sends an agent whose undone move fails to the errors of both move tools",
+      env: {},
+      expectedLine:
+        "- move aborted, move incomplete, or another error of vault_move_note or vault_move_file — the message says what stopped the move back, and that tool's Errors say what to do",
+    },
+    {
+      label: "names only the move tool that is served as the source of an undo's errors",
+      env: { DISABLED_TOOLS: "vault_move_file" },
+      expectedLine:
+        "- move aborted, move incomplete, or another error of vault_move_note — the message says what stopped the move back, and that tool's Errors say what to do",
+    },
+    {
+      label: "lists no error of a move back while both move tools are disabled",
+      env: { DISABLED_TOOLS: "vault_move_note,vault_move_file" },
+      expectedLine: undefined,
+    },
+  ])("$label", ({ env, expectedLine }) => {
+    const moveErrorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName: "vault_undo_operation",
+      linePrefix: "- move aborted",
+    })
+
+    expect(moveErrorLine).toBe(expectedLine)
+  })
+
+  it("names no move tool for a move that cannot be undone while both move tools are disabled", () => {
+    const registeredCalls = registerWithConfig({
+      DISABLED_TOOLS: "vault_move_note,vault_move_file",
+    })
+
+    const refusedMoveLine = findDescriptionLine({
+      registeredCalls,
+      toolName: "vault_undo_operation",
+      linePrefix: "- cannot undo the move",
+    })
+
+    expect(refusedMoveLine).toBe(
+      "- cannot undo the move, nothing was changed — the message says what stands in the way; when a file is at both the old and the new path, do what it says; when a later call moved or deleted the file, undo that call first",
+    )
+  })
+
+  it.each([
+    {
+      label: "says a tag merge is final while version history is off",
+      env: { VERSION_HISTORY_ENABLED: "false" },
+      expectedLine:
+        "- merge: a merge cannot be undone. A change of letter case alone does not need merge: true.",
+    },
+    {
+      label: "says a tag merge is final while the undo is disabled",
+      env: { DISABLED_TOOLS: "vault_undo_operation" },
+      expectedLine:
+        "- merge: a merge cannot be undone. A change of letter case alone does not need merge: true.",
+    },
+    {
+      label: "names the undo of a tag merge and its days",
+      env: { VERSION_HISTORY_RETENTION_DAYS: "7" },
+      expectedLine:
+        "- merge: no other rename can take merged tags apart. vault_undo_operation can, for up to 7 days. A change of letter case alone does not need merge: true.",
+    },
+  ])("$label", ({ env, expectedLine }) => {
+    const mergeLine = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName: "vault_rename_tag",
+      linePrefix: "- merge:",
+    })
+
+    expect(mergeLine).toBe(expectedLine)
   })
 
   it("calls a delete final under Obsidian Sync too, apart from Sync's own history, while version history is off", () => {
@@ -4885,7 +4970,13 @@ describe("version tool handlers", () => {
   const setupVersionTools = async (env: Record<string, string> = {}) => {
     const testHistory = await createTestHistory()
     const { history, vaultPath } = testHistory
-    const registeredCalls = registerWithConfig(env, { vaultPath, versionHistory: history })
+    const search = stubSearchIndex({
+      getBacklinks: () => [],
+      getLinksNaming: () => [],
+      recordTrashEntry: () => {},
+      deleteTrashEntry: () => {},
+    })
+    const registeredCalls = registerWithConfig(env, { vaultPath, versionHistory: history, search })
     const callVersionTool = async (
       name: string,
       args: Record<string, unknown>,
@@ -4915,7 +5006,7 @@ describe("version tool handlers", () => {
       vi.useRealTimers()
     })
     await writeOutside("Draft.md", "first")
-    const editRecorder = history.startRecorder({
+    const editRecorder = startRecorder(history, {
       tool: "vault_write_note",
       member: "Robin",
       app: "Test App",
@@ -5067,6 +5158,460 @@ describe("version tool handlers", () => {
     const listedText = await callVersionTool("vault_list_versions", { path: "Data.csv", limit: 20 })
     expect(JSON.parse(listedText)).toMatchObject({ total: 1 })
   })
+
+  describe("vault_undo_operation", () => {
+    type UndoResult = Awaited<ReturnType<typeof operationUndoer.undoOperation>>
+
+    const OPERATION: UndoResult["operation"] = {
+      operationId: "operation-1",
+      startedAt: DateTime.fromISO("2026-01-10T12:00:00.000Z").toMillis(),
+      tool: "vault_rename_tag",
+      member: "Robin",
+      app: null,
+    }
+    const EMPTY_RESULT: UndoResult = {
+      operation: OPERATION,
+      undone: [],
+      notUndone: [],
+      unchangedCount: 0,
+      prunedFolderCount: 0,
+      advisories: [],
+    }
+    const UNDO_ARGS = { operation_id: "operation-1", dry_run: false, prune_empty_folders: false }
+
+    /** Stubs the undo, so a test sees what the handler hands it and formats. */
+    const stubUndo = (result: Partial<UndoResult> = {}) => {
+      const undoSpy = vi
+        .spyOn(operationUndoer, "undoOperation")
+        .mockResolvedValueOnce({ ...EMPTY_RESULT, ...result })
+      onTestFinished(() => undoSpy.mockRestore())
+      return undoSpy
+    }
+
+    it("lists the first 100 files of each kind and counts the rest", async () => {
+      const { callVersionTool } = await setupVersionTools()
+      const notUndone = Array.from({ length: 101 }, (_unused, index) => {
+        return { path: `Kept ${index}.md`, reason: "it was changed since" }
+      })
+      const restoredNotes = Array.from({ length: 101 }, (_unused, index) => {
+        return { path: `Note ${index}.md`, action: "text_restored" as const }
+      })
+      const movedNote = {
+        path: "New.md",
+        action: "moved_back" as const,
+        pathNow: "Old.md",
+        isAsBefore: false as const,
+      }
+      stubUndo({
+        undone: [movedNote, ...restoredNotes],
+        notUndone,
+        unchangedCount: 4,
+        prunedFolderCount: 2,
+        advisories: ["A name is hard to link."],
+      })
+
+      const text = await callVersionTool("vault_undo_operation", UNDO_ARGS)
+
+      expect(JSON.parse(text)).toEqual({
+        undone_operation: {
+          operation_id: "operation-1",
+          changed_at: EDITED_AT,
+          tool: "vault_rename_tag",
+          member: "Robin",
+        },
+        files_undone: 102,
+        files_not_undone: 101,
+        files_unchanged: 4,
+        not_undone: notUndone.slice(0, 100),
+        not_undone_not_listed: 1,
+        undone: [
+          { path: "New.md", action: "moved_back", new_path: "Old.md", as_before: false },
+          ...restoredNotes.slice(0, 99),
+        ],
+        undone_not_listed: 2,
+        pruned_empty_folders: 2,
+        advisories: ["A name is hard to link."],
+      })
+    })
+
+    it("hands the undo the arguments, the history and the settings", async () => {
+      const { callVersionTool, history, vaultPath } = await setupVersionTools({
+        WINDOWS_MODE: "true",
+      })
+      const undoSpy = stubUndo()
+
+      await callVersionTool("vault_undo_operation", { ...UNDO_ARGS, dry_run: true })
+
+      expect(undoSpy).toHaveBeenCalledExactlyOnceWith(
+        {
+          versionHistory: history,
+          vaultPath,
+          windowsBindMount: true,
+          operationId: "operation-1",
+          dryRun: true,
+          // Built for this call, so the test cannot name them; other tests here run them
+          changeRecorder: expect.anything(),
+          isStepAllowed: expect.any(Function),
+          moveFile: expect.any(Function),
+          deleteFile: expect.any(Function),
+        },
+        expect.anything(),
+      )
+    })
+
+    it("keeps a created note that is changed just before the delete", async () => {
+      const { callVersionTool, history, vaultPath, writeOutside } = await setupVersionTools()
+      await callVersionTool("vault_write_note", {
+        path: "New.md",
+        body: "Body.",
+        overwrite: false,
+      })
+      const createId = history.listVersions("New.md", logger).at(0)?.operation.operationId
+      const deleteForReal = vaultFs.deleteNote
+      const deleteSpy = vi
+        .spyOn(vaultFs, "deleteNote")
+        .mockImplementationOnce(async (params, deleteLogger) => {
+          await writeOutside("New.md", "later work")
+          return deleteForReal(params, deleteLogger)
+        })
+      onTestFinished(() => deleteSpy.mockRestore())
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: createId,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 0,
+        files_not_undone: 1,
+        files_unchanged: 0,
+        not_undone: [{ path: "New.md", reason: "it was changed since" }],
+        undone: [],
+      })
+      expect(await readFile(join(vaultPath, "New.md"), "utf8")).toBe("later work")
+    })
+
+    it("keeps the folder that a deleted note leaves empty without prune_empty_folders", async () => {
+      const { callVersionTool, history, vaultPath } = await setupVersionTools()
+      await callVersionTool("vault_write_note", {
+        path: "New/Plan.md",
+        body: "Body.",
+        overwrite: false,
+      })
+      const createId = history.listVersions("New/Plan.md", logger).at(0)?.operation.operationId
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: createId,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "New/Plan.md", action: "deleted" }],
+      })
+      expect(await readdir(vaultPath)).toEqual([".trash", "New"])
+    })
+
+    it("deletes a created file that is no note", async () => {
+      const { callVersionTool, save, startCall, vaultPath } = await setupVersionTools()
+      const recorder = startCall("vault_write_file")
+      await save("Data.csv", "a,b", recorder)
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: recorder.getOperationId(),
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: recorder.getOperationId(),
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_file",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "Data.csv", action: "deleted" }],
+      })
+      expect(await readdir(vaultPath, { recursive: true })).toEqual([
+        ".trash",
+        join(".trash", "Data.csv"),
+      ])
+    })
+
+    it.each([
+      { disabledTool: "vault_write_file", step: "write" as const, path: "Data.csv" },
+      { disabledTool: "vault_delete_note", step: "delete" as const, path: "Plan.md" },
+      { disabledTool: "vault_delete_file", step: "delete" as const, path: "Data.csv" },
+      { disabledTool: "vault_move_note", step: "move" as const, path: "Plan.md" },
+      { disabledTool: "vault_move_file", step: "move" as const, path: "Data.csv" },
+    ])("leaves the $step of $path out while $disabledTool is disabled", async (disabledStep) => {
+      const { disabledTool, step, path } = disabledStep
+      const { callVersionTool } = await setupVersionTools({ DISABLED_TOOLS: disabledTool })
+      const undoSpy = stubUndo()
+
+      await callVersionTool("vault_undo_operation", UNDO_ARGS)
+
+      const isStepAllowed = undoSpy.mock.lastCall?.[0].isStepAllowed
+      const everyStep = (["write", "delete", "move"] as const).flatMap((anyStep) => {
+        return ["Plan.md", "Data.csv"].map((anyPath) => ({ step: anyStep, path: anyPath }))
+      })
+      expect(everyStep.filter((anyStep) => !isStepAllowed?.(anyStep))).toEqual([{ step, path }])
+    })
+
+    it("previews with dry_run, and names no operation of its own", async () => {
+      const { callVersionTool, vaultPath, writeOutside } = await setupVersionTools()
+      await writeOutside("Plan.md", "Body #one.\n")
+      const renameText = await callVersionTool("vault_rename_tag", {
+        from: "one",
+        to: "two",
+        merge: false,
+        dry_run: false,
+      })
+      const renameId = operationIdSchema.parse(JSON.parse(renameText)).operation_id
+
+      const text = await callVersionTool("vault_undo_operation", {
+        operation_id: renameId,
+        dry_run: true,
+        prune_empty_folders: false,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        dry_run: true,
+        undone_operation: {
+          operation_id: renameId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_rename_tag",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "Plan.md", action: "text_restored" }],
+      })
+      expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("Body #two.\n")
+    })
+
+    it("deletes a created note as the vault's trash setting says, with the folder it leaves empty", async () => {
+      const { callVersionTool, history, vaultPath, writeOutside } = await setupVersionTools()
+      await writeOutside(".obsidian/app.json", '{"trashOption":"local"}')
+      await callVersionTool("vault_write_note", {
+        path: "New/Plan.md",
+        body: "Body.",
+        overwrite: false,
+      })
+      const createId = history.listVersions("New/Plan.md", logger).at(0)?.operation.operationId
+
+      const text = await callVersionTool("vault_undo_operation", {
+        operation_id: createId,
+        dry_run: false,
+        prune_empty_folders: true,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "New/Plan.md", action: "deleted" }],
+        pruned_empty_folders: 1,
+      })
+      expect(await readdir(vaultPath)).toEqual([".obsidian", ".trash"])
+      expect(await readdir(join(vaultPath, ".trash"), { recursive: true })).toEqual([
+        "New",
+        join("New", "Plan.md"),
+      ])
+    })
+
+    it.each([
+      {
+        label: "with the text-write limit while upload links are served",
+        links: "true",
+        maxTextBytes: 5_242_880,
+      },
+      { label: "with no limit while they are not", links: "false", maxTextBytes: undefined },
+    ])("moves a file back $label", async ({ links, maxTextBytes }) => {
+      const { callVersionTool, vaultPath, writeOutside } = await setupVersionTools({
+        UPLOAD_LINKS_ENABLED: links,
+      })
+      await writeOutside("Data.csv", "a,b")
+      const moveText = await callVersionTool("vault_move_file", {
+        old_path: "Data.csv",
+        new_path: "Sub/Data.csv",
+        prune_empty_folders: false,
+      })
+      const moveSpy = vi.spyOn(mover, "moveFile")
+      onTestFinished(() => moveSpy.mockRestore())
+
+      const moveId = operationIdSchema.parse(JSON.parse(moveText)).operation_id
+      const undoText = await callVersionTool("vault_undo_operation", {
+        operation_id: moveId,
+        dry_run: false,
+        prune_empty_folders: true,
+      })
+
+      expect(moveSpy).toHaveBeenCalledTimes(1)
+      expect(moveSpy).toHaveBeenCalledWith(
+        {
+          vaultPath,
+          oldPath: "Sub/Data.csv",
+          newPath: "Data.csv",
+          protectedPaths: ["About Me", "Daily Notes"],
+          backlinkSources: [],
+          linksNamingDestination: [],
+          allNotePaths: [],
+          allAssetPaths: ["Sub/Data.csv"],
+          pruneEmptyFolders: true,
+          windowsBindMount: false,
+          // The undo's own recorder, which only the call itself holds
+          changeRecorder: expect.anything(),
+          syncClient: { kind: "unknown" },
+          maxTextBytes,
+        },
+        // The request logger is a child the handler builds, which the test cannot construct.
+        expect.anything(),
+      )
+      expect(JSON.parse(undoText)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: moveId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_move_file",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "Sub/Data.csv", action: "moved_back", new_path: "Data.csv" }],
+        pruned_empty_folders: 1,
+      })
+      expect(await readdir(vaultPath)).toEqual(["Data.csv"])
+    })
+  })
+
+  describe("the operation_id a tool returns", () => {
+    const renameTag = { from: "one", to: "two", merge: false, dry_run: false }
+
+    it("undoes the rename that returned it, and the undo returns its own", async () => {
+      const { callVersionTool, history, vaultPath, writeOutside } = await setupVersionTools()
+      await writeOutside("Plan.md", "Body #one.\n")
+      const renameText = await callVersionTool("vault_rename_tag", renameTag)
+
+      const undoText = await callVersionTool("vault_undo_operation", {
+        operation_id: operationIdSchema.parse(JSON.parse(renameText)).operation_id,
+        dry_run: false,
+        prune_empty_folders: false,
+      })
+
+      const [undoVersion] = history.listVersions("Plan.md", logger)
+      expect(undoVersion?.operation.tool).toBe("vault_undo_operation")
+      expect(operationIdSchema.parse(JSON.parse(undoText)).operation_id).toBe(
+        undoVersion?.operation.operationId,
+      )
+      expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("Body #one.\n")
+    })
+
+    it("undoes the note move that returned it", async () => {
+      const { callVersionTool, vaultPath, writeOutside } = await setupVersionTools()
+      await writeOutside("Plan.md", "Body.\n")
+      const moveText = await callVersionTool("vault_move_note", {
+        old_path: "Plan.md",
+        new_path: "Roadmap.md",
+        prune_empty_folders: false,
+      })
+
+      await callVersionTool("vault_undo_operation", {
+        operation_id: operationIdSchema.parse(JSON.parse(moveText)).operation_id,
+        dry_run: false,
+        prune_empty_folders: false,
+      })
+
+      expect(await readdir(vaultPath)).toEqual(["Plan.md"])
+    })
+
+    it("is left out while the undo is disabled", async () => {
+      const { callVersionTool, writeOutside } = await setupVersionTools({
+        DISABLED_TOOLS: "vault_undo_operation",
+      })
+      await writeOutside("Plan.md", "Body #one.\n")
+
+      const renameText = await callVersionTool("vault_rename_tag", renameTag)
+
+      expect(JSON.parse(renameText)).toEqual({
+        notes_changed: 1,
+        occurrences: 1,
+        renamed_tags: [{ from: "one", to: "two" }],
+        notes: ["Plan.md"],
+      })
+    })
+
+    /** Makes the next rename save one note and then fail, as a rename that stops
+     *  halfway does. */
+    const stubRenameThatStopsHalfway = ({ save }: TestHistory): void => {
+      const renameSpy = vi
+        .spyOn(tagRenamer, "renameTag")
+        .mockImplementationOnce(async ({ changeRecorder }) => {
+          await save("Plan.md", "Body #two.\n", changeRecorder)
+          throw new Error("tag rename incomplete")
+        })
+      onTestFinished(() => renameSpy.mockRestore())
+    }
+
+    it("is in the error of a call that failed after it changed files", async () => {
+      const versionTools = await setupVersionTools()
+      stubRenameThatStopsHalfway(versionTools)
+
+      const failure = await captureRejection(
+        versionTools.callVersionTool("vault_rename_tag", renameTag),
+      )
+
+      const [version] = versionTools.history.listVersions("Plan.md", logger)
+      expect(failure).toEqual(
+        new Error(
+          `[Error]: tag rename incomplete. This call had already changed files; to take that back, use vault_undo_operation with operation_id "${version?.operation.operationId}".`,
+        ),
+      )
+    })
+
+    it("is not in that error while the undo is disabled", async () => {
+      const versionTools = await setupVersionTools({ DISABLED_TOOLS: "vault_undo_operation" })
+      stubRenameThatStopsHalfway(versionTools)
+
+      await expect(versionTools.callVersionTool("vault_rename_tag", renameTag)).rejects.toThrow(
+        new Error("[Error]: tag rename incomplete"),
+      )
+    })
+
+    it("is not in the error of a call that changed nothing", async () => {
+      const { callVersionTool } = await setupVersionTools()
+
+      await expect(callVersionTool("vault_rename_tag", renameTag)).rejects.toThrow(
+        new Error('[Error]: no note has the tag "one"'),
+      )
+    })
+  })
 })
 
 describe("DISABLED_TOOLS", () => {
@@ -5081,11 +5626,13 @@ describe("DISABLED_TOOLS", () => {
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })
 
-  it("hides vault_restore_version together with vault_write_note", () => {
+  it("hides the restore and the undo together with vault_write_note", () => {
     const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_write_note" })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
-      return !["vault_write_note", "vault_restore_version"].includes(toolName)
+      return !["vault_write_note", "vault_restore_version", "vault_undo_operation"].includes(
+        toolName,
+      )
     })
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })

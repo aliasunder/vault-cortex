@@ -1,10 +1,11 @@
 /** Version history: the earlier text of each note and text file the server
  *  changes, kept in history.db outside the vault.
- *  - Each tool call gets a recorder, which keeps a file's text just before the
- *    call changes it (history-recorder.ts).
+ *  - Each tool call runs as an operation with a recorder, which keeps a file's
+ *    text just before the call changes it (history-recorder.ts).
  *  - A version is named by a path and an operation. It is the text the file at
  *    that path had before that operation.
- *  - version-restorer.ts puts a version back. */
+ *  - version-restorer.ts puts a version back, and operation-undoer.ts puts back
+ *    everything an operation changed. */
 
 import { resolve } from "node:path"
 import { describeError } from "../../../utils/describe-error.js"
@@ -14,14 +15,12 @@ import type { Operation, RecordedChange, VersionsStore } from "./db/versions-sto
 import { contentFingerprint } from "./file-state.js"
 import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
 import { openHistoryFile } from "./history-file.js"
-import { createHistoryRecorder } from "./history-recorder.js"
+import { createHistoryRecorder, createOperation } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
 import { keptTexts } from "./kept-texts.js"
-
-/** What an operation did to one file. */
-type FileChange =
-  | Readonly<{ change: "created" | "edited" | "deleted"; path: string }>
-  | Readonly<{ change: "moved"; path: string; newPath: string }>
+import { describeFileChange, sumUpChanges } from "./net-changes.js"
+import type { FileChange, NetChange } from "./net-changes.js"
+import { createOperationsInUse } from "./operations-in-use.js"
 
 /** One entry of a file's history: the operation, what it did to the file, and
  *  the text the file had before. `path` is the one from before the operation, or
@@ -47,14 +46,33 @@ export type OperationSummary = Operation &
     firstPaths: readonly string[]
   }>
 
+/** An operation with everything it did to each file. */
+export type OperationChanges = Readonly<{ operation: Operation; files: NetChange[] }>
+
 export type VersionHistory = {
-  /** A recorder for one tool call. The changes it records form one operation,
-   *  which is stored with the first of them, so a call that changes nothing
-   *  leaves none. */
-  startRecorder: (source: OperationSource) => ChangeRecorder
+  /** Runs one tool call with a recorder. The changes it records form one
+   *  operation, which is stored with the first of them, so a call that changes
+   *  nothing leaves none. No limit removes the operation while the call runs. */
+  runOperation: <T>(
+    source: OperationSource,
+    runCall: (changeRecorder: ChangeRecorder) => Promise<T>,
+  ) => Promise<T>
   /** The history of a vault-relative path, newest first: the changes made at the
    *  path, and for a file that was moved there, its changes from before. */
   listVersions: (path: string, logger: Logger) => FileVersion[]
+  /** What one operation did to each file, with what it left; null for an
+   *  operation the history does not hold. */
+  readOperation: (operationId: string, logger: Logger) => OperationChanges | null
+  /** Keeps an operation from every limit until `work` ends. Rejects when the call
+   *  that made it still runs, or another undo holds it. */
+  holdOperation: <T>(operationId: string, work: () => Promise<T>) => Promise<T>
+  /** Throws what holdOperation rejects with, for a caller that only looks. */
+  assertOperationNotInUse: (operationId: string) => void
+  /** Where a file is now: a given change left it at `path`, and the later recorded
+   *  changes moved it on. Null when one of them deleted it. Throws when the given
+   *  change is no longer on record. It does not follow a move made outside the server,
+   *  because no record of one exists. */
+  findPathNow: (params: { path: string; afterChangeId: number }, logger: Logger) => string | null
   /** What one operation did to each file, in the order it was done. */
   listOperationFiles: (
     params: { operationId: string; notesOnly: boolean },
@@ -65,7 +83,9 @@ export type VersionHistory = {
     params: { limit: number; notesOnly: boolean },
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
-  readText: (textId: number, logger: Logger) => Buffer
+  /** Reads the text a file had before an operation, by the ID that FileVersion or
+   *  NetChange gives. Throws when the operation does not hold it any more. */
+  readText: (text: Readonly<{ operationId: string; textId: number }>, logger: Logger) => Buffer
   /** True when nobody has changed the file at a path in Obsidian or elsewhere
    *  since the server's newest recorded change. Its fingerprint is then the one
    *  that change left, or the one from before a change that was recorded and
@@ -75,23 +95,17 @@ export type VersionHistory = {
   startExpirySchedule: (logger: Logger) => void
 }
 
-const describeFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): FileChange => {
-  if (pathBefore && pathAfter) {
-    return pathBefore === pathAfter
-      ? { change: "edited", path: pathBefore }
-      : { change: "moved", path: pathBefore, newPath: pathAfter }
-  }
-  if (pathBefore) return { change: "deleted", path: pathBefore }
-  if (pathAfter) return { change: "created", path: pathAfter }
-  throw new Error(`version history: change ${changeId} names no path`)
+const pickOperation = (recorded: RecordedChange): Operation => {
+  const { operationId, startedAt, tool, member, app } = recorded
+  return { operationId, startedAt, tool, member, app }
 }
 
 const toFileVersion = (recorded: RecordedChange): FileVersion => {
-  const { operationId, startedAt, tool, member, app, textId, earlierBytes, modeBefore } = recorded
+  const { textId, earlierBytes, modeBefore } = recorded
   const hasEarlierText = textId !== null && earlierBytes !== null
   return {
     ...describeFileChange(recorded),
-    operation: { operationId, startedAt, tool, member, app },
+    operation: pickOperation(recorded),
     earlierText: hasEarlierText ? { textId, bytes: earlierBytes } : null,
     modeBefore,
   }
@@ -129,15 +143,20 @@ export const createVersionHistory = (
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
   const historyFile = openHistoryFile(dbPath, logger)
+  const operationsInUse = createOperationsInUse()
   const runExpiry = async (expiryLogger: Logger): Promise<void> => {
-    await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
+    await removeExpiredOperations(
+      { historyFile, retentionDays, maxBytes, operationsInUse },
+      expiryLogger,
+    )
   }
 
   const startExpiry = createExpiryStarter(runExpiry)
 
-  /** Runs a read. An error of SQLite leaves as an error of the server's disk,
-   *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
-   *  every SQLITE_ error as one of the search index. */
+  /** Runs a read. Every error in it leaves as an error of the server's disk, also the
+   *  one for a record that is gone. An error of SQLite cannot leave as it is, because
+   *  remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains every SQLITE_
+   *  error as one of the search index. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     try {
       return historyFile.run(work, readLogger)
@@ -150,8 +169,13 @@ export const createVersionHistory = (
     }
   }
 
-  const readText: VersionHistory["readText"] = (textId, readLogger) => {
-    return readHistory((store) => keptTexts.readText(store, textId), readLogger)
+  const readText: VersionHistory["readText"] = ({ operationId, textId }, readLogger) => {
+    return readHistory((store) => {
+      if (!store.isTextOfOperation({ textId, operationId })) {
+        throw new Error("the earlier text is no longer kept")
+      }
+      return keptTexts.readText(store, textId)
+    }, readLogger)
   }
 
   const isAsLastRecorded: VersionHistory["isAsLastRecorded"] = (
@@ -162,7 +186,7 @@ export const createVersionHistory = (
 
     if (!newestChange) return false
 
-    const { pathBefore, pathAfter, resultFingerprint, textId } = newestChange
+    const { operationId, pathBefore, pathAfter, resultFingerprint, textId } = newestChange
 
     if (pathAfter === path && resultFingerprint === fingerprint) return true
 
@@ -170,13 +194,59 @@ export const createVersionHistory = (
     // stopped in between, or a move failed halfway and left the old file. The
     // file then still has the text from before that change.
     if (pathBefore !== path || textId === null) return false
-    return contentFingerprint(readText(textId, readLogger)) === fingerprint
+    return contentFingerprint(readText({ operationId, textId }, readLogger)) === fingerprint
+  }
+
+  /** Follows a file through each later move until none is on record or it was
+   *  deleted. Each step looks only at later changes, so the search also ends for a
+   *  file that was moved in a circle. */
+  const findPathNow: VersionHistory["findPathNow"] = ({ path, afterChangeId }, readLogger) => {
+    return readHistory((store) => {
+      // A history started in place of a damaged one holds none of the moves. The file
+      // would then seem to be at its old path, where another note can be.
+      if (!store.hasChangeThatLeftFileAt({ changeId: afterChangeId, path })) {
+        throw new Error("the change is no longer on record")
+      }
+
+      // A loop holds where the file is, because one call per move would overflow the
+      // stack for a note that was moved some thousand times.
+      let pathNow = path
+      let departure = store.findNextDeparture({ path, afterChangeId })
+
+      while (departure) {
+        const { pathAfter, changeId } = departure
+
+        if (pathAfter === null) return null
+        pathNow = pathAfter
+        departure = store.findNextDeparture({ path: pathNow, afterChangeId: changeId })
+      }
+      return pathNow
+    }, readLogger)
   }
 
   return {
-    startRecorder: (source) => {
-      return createHistoryRecorder({ vaultRoot, historyFile, maxBytes, startExpiry, source })
+    runOperation: (source, runCall) => {
+      const callOperation = createOperation(source)
+      const recorder = createHistoryRecorder({
+        vaultRoot,
+        historyFile,
+        maxBytes,
+        operationsInUse,
+        startExpiry,
+        callOperation,
+      })
+      return operationsInUse.holdWhile(callOperation.operationId, () => runCall(recorder))
     },
+    readOperation: (operationId, readLogger) => {
+      const changes = readHistory((store) => store.listChangesOfOperation(operationId), readLogger)
+      const firstChange = changes.at(0)
+
+      if (!firstChange) return null
+      return { operation: pickOperation(firstChange), files: sumUpChanges(changes) }
+    },
+    holdOperation: operationsInUse.holdWhile,
+    assertOperationNotInUse: operationsInUse.assertNotInUse,
+    findPathNow,
     listVersions: (path, readLogger) => {
       const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)
       return pickOneChangePerOperation(changes, path).map(toFileVersion)

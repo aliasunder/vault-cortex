@@ -1,6 +1,8 @@
 /** Holds history.db open, and starts a new one when it can no longer be read.
  *  Without the second part, one damaged file would refuse every write to the
- *  vault until somebody with access to the disk removed it. */
+ *  vault until somebody with access to the disk removed it. A call that is running
+ *  when the new file is started has only its later changes in it, so an undo of
+ *  that call takes back only those. */
 
 import { existsSync, renameSync, rmSync, statSync } from "node:fs"
 import { join, parse } from "node:path"

@@ -125,7 +125,7 @@ export const createUploadRoutes = ({
   vaultPath: string
   windowsBindMount: boolean
   uploadLinks: UploadLinks
-  versionHistory: Pick<VersionHistory, "startRecorder">
+  versionHistory: Pick<VersionHistory, "runOperation">
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
@@ -147,16 +147,18 @@ export const createUploadRoutes = ({
       bytes,
       overwrite: upload.overwrite,
       windowsBindMount,
-      // The tool that made the link is the one a reader of the history knows
-      changeRecorder: versionHistory.startRecorder({
-        tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
-        member: upload.approvedBy,
-        app: upload.clientName,
-      }),
+    }
+    // The tool that made the link is the one a reader of the history knows
+    const source = {
+      tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      member: upload.approvedBy,
+      app: upload.clientName,
     }
 
     try {
-      const writeResult = await assetOperations.writeAssetBytes(writeParams, uploadLogger)
+      const writeResult = await versionHistory.runOperation(source, (changeRecorder) => {
+        return assetOperations.writeAssetBytes({ ...writeParams, changeRecorder }, uploadLogger)
+      })
       return { outcome: "written", writeResult }
     } catch (error) {
       const outcome = isServerFailure(error) ? "failed" : "refused"

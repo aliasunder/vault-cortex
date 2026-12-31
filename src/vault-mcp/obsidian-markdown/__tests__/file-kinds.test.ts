@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { getExtensionsOfKind, getFileKind, isCanvasPath } from "../file-kinds.js"
+import { getExtensionsOfKind, getFileKind, isCanvasPath, isNotePath } from "../file-kinds.js"
 
 // Test-owned, so a change to the production map has to change this table too
 const EXPECTED_KINDS = [
@@ -64,6 +64,17 @@ describe("getFileKind", () => {
 
   it("maps a dot-prefixed name with no other dot to other", () => {
     expect(getFileKind("config/.pdf")).toBe("other")
+  })
+})
+
+describe("isNotePath", () => {
+  it("accepts the lowercase ending only, as the note tools do", () => {
+    expect(["Plan.md", "Plan.MD", "Plan.md.txt", "Board.canvas"].map(isNotePath)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ])
   })
 })
 

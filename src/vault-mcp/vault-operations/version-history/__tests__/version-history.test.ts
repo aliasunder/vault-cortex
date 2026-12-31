@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { mkdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
+import { createVersionsStore } from "../db/versions-store.js"
+import { contentFingerprint } from "../file-state.js"
 import { createVersionHistory } from "../version-history.js"
 import { createDataFolders } from "./helpers/create-data-folders.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -167,6 +169,138 @@ describe("version history", () => {
     })
   })
 
+  describe("readOperation", () => {
+    it("returns the operation with what it did to each file", async () => {
+      const { history, save, startCall, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("A.md", "a")
+      await chmod(join(vaultPath, "A.md"), 0o640)
+      const recorder = startCall("rename")
+      await save("A.md", "a2", recorder)
+      await save("B.md", "b", recorder)
+      await save("C.md", "another call")
+
+      const operationId = recorder.getOperationId() ?? "none"
+
+      expect(history.readOperation(operationId, logger)).toEqual({
+        operation: {
+          operationId,
+          startedAt: expect.any(Number),
+          tool: "rename",
+          member: null,
+          app: null,
+        },
+        files: [
+          {
+            change: "edited",
+            path: "A.md",
+            earlierText: { operationId, textId: 1 },
+            modeBefore: 0o640,
+            resultFingerprint: contentFingerprint("a2"),
+            lastChangeId: 1,
+          },
+          {
+            change: "created",
+            path: "B.md",
+            earlierText: null,
+            modeBefore: null,
+            resultFingerprint: contentFingerprint("b"),
+            lastChangeId: 2,
+          },
+        ],
+      })
+    })
+
+    it("returns null for an operation it does not hold", async () => {
+      const { history } = await createTestHistory()
+
+      expect(history.readOperation("unknown", logger)).toBeNull()
+    })
+  })
+
+  describe("findPathNow", () => {
+    it("follows a file through its later moves", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await moveFile({ oldPath: "B.md", newPath: "C.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("C.md")
+      expect(history.findPathNow({ path: "B.md", afterChangeId: 2 }, logger)).toBe("C.md")
+    })
+
+    it("follows the file itself, not another one that left its old path later", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await save("A.md", "another note")
+      await moveFile({ oldPath: "A.md", newPath: "C.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("B.md")
+    })
+
+    it("ends where a file came back to", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await moveFile({ oldPath: "B.md", newPath: "A.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("A.md")
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 3 }, logger)).toBe("A.md")
+    })
+
+    it("refuses when the change it starts from is not on record, as in a new history", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      const refusal = new Error(
+        "EIO: the server could not read its version history; ask the server's operator to read the server log",
+        { cause: new Error("the change is no longer on record") },
+      )
+
+      expect(() => history.findPathNow({ path: "B.md", afterChangeId: 9 }, logger)).toThrow(refusal)
+      // In a new history, the ID can be another change's
+      expect(() => history.findPathNow({ path: "C.md", afterChangeId: 2 }, logger)).toThrow(refusal)
+    })
+
+    it("follows a file through 20,000 moves", async () => {
+      const { vaultPath, dbPath } = await createDataFolders()
+      const store = createVersionsStore(dbPath)
+      const operation = { operationId: "moves", startedAt: 0, tool: "t", member: null, app: null }
+      store.inTransaction(() => {
+        store.addOperation(operation)
+
+        for (const index of Array.from({ length: 20_000 }).keys()) {
+          store.addChange({
+            operationId: "moves",
+            pathBefore: `Note ${index}.md`,
+            pathAfter: `Note ${index + 1}.md`,
+            textId: null,
+            modeBefore: 0o644,
+            resultFingerprint: "sha256:00",
+          })
+        }
+      })
+      store.close()
+      const history = createVersionHistory(
+        { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000 },
+        logger,
+      )
+
+      const pathNow = history.findPathNow({ path: "Note 1.md", afterChangeId: 1 }, logger)
+
+      expect(pathNow).toBe("Note 20000.md")
+    })
+
+    it("returns null for a file that was deleted after a move", async () => {
+      const { deleteFile, history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await deleteFile("B.md")
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBeNull()
+    })
+  })
+
   describe("isAsLastRecorded", () => {
     it("is true after a save, and false once another program has changed the file", async () => {
       const { isAsLastRecorded, save, writeOutside } = await createTestHistory()
@@ -246,8 +380,23 @@ describe("version history", () => {
     )
 
     const [version] = reopened.listVersions("Plan.md", logger)
+    const operationId = version?.operation.operationId ?? "none"
     expect(version?.earlierText).toEqual({ textId: 1, bytes: 3 })
-    expect(reopened.readText(1, logger).toString()).toBe("one")
+    expect(reopened.readText({ operationId, textId: 1 }, logger).toString()).toBe("one")
+  })
+
+  // The IDs of texts start again when a damaged file is replaced, so a caller can
+  // hold an ID that names the text of another note by now
+  it("does not read a text under the ID of an operation that does not hold it", async () => {
+    const { history, save, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", "one")
+    await save("Plan.md", "two")
+
+    expect(() => history.readText({ operationId: "replaced", textId: 1 }, logger)).toThrow(
+      new Error(
+        "EIO: the server could not read its version history; ask the server's operator to read the server log",
+      ),
+    )
   })
 
   it("stops the start when the file cannot be opened", async () => {

@@ -41,6 +41,8 @@ import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-c
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
 import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
+import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
+import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
@@ -60,6 +62,17 @@ const toolErrorResult = (text: string): CallToolResult => ({
   content: [{ type: "text", text }],
   isError: true,
 })
+
+/** The error of a call that had already changed files: its own message, then how to
+ *  take the changes back. */
+const errorAfterChanges = (message: string): unknown => {
+  const undoSentence =
+    / This call had already changed files; to take that back, use vault_undo_operation with operation_id "[0-9a-f-]{36}"\.$/
+  const text: unknown = expect.stringMatching(
+    new RegExp(`^${RegExp.escape(message)}${undoSentence.source}`),
+  )
+  return { content: [{ type: "text", text }], isError: true }
+}
 
 // ── Single server boot for all error contract tests ──────────
 
@@ -2902,6 +2915,7 @@ describe("concurrent write in progress", () => {
   // The tests share one server, because a refused write changes nothing and so
   // cannot affect another test.
   let lockedClient: Client
+  let lockedVaultPath: string
   let stopLockedServer: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
@@ -2914,6 +2928,7 @@ describe("concurrent write in progress", () => {
       NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
     })
     stopLockedServer = server.cleanup
+    lockedVaultPath = server.vaultPath
     lockedClient = await createTestClient(port)
   }, 30_000)
 
@@ -3007,6 +3022,36 @@ describe("concurrent write in progress", () => {
     },
   )
 
+  it("vault_undo_operation refuses a move back that has to update a note another write holds", async () => {
+    const callLockedTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
+      const result = await callTool({ client: lockedClient, name, args })
+
+      if (result.isError) throw new Error(textContent(result))
+      return textContent(result)
+    }
+    await callLockedTool("vault_write_note", { path: "undo-locked.md", body: "Body." })
+    const { operation_id: moveId } = z.object({ operation_id: z.string() }).parse(
+      JSON.parse(
+        await callLockedTool("vault_move_note", {
+          old_path: "undo-locked.md",
+          new_path: "undo-locked-moved.md",
+        }),
+      ),
+    )
+    const lockedNotePath = join(lockedVaultPath, lockedNote)
+    const lockedNoteText = await readFile(lockedNotePath, "utf8")
+    await writeFile(lockedNotePath, `${lockedNoteText}\n[[undo-locked-moved]]\n`)
+    onTestFinished(() => writeFile(lockedNotePath, lockedNoteText))
+
+    const result = await callTool({
+      client: lockedClient,
+      name: "vault_undo_operation",
+      args: { operation_id: moveId },
+    })
+
+    expect(result).toEqual(toolErrorResult("[Error]: concurrent write in progress"))
+  })
+
   // replace: true saves through a different function than the merge tested
   // above, and that function takes its own lock.
   it("vault_update_properties with replace: true refuses a path another write holds", async () => {
@@ -3028,7 +3073,7 @@ describe("concurrent write in progress", () => {
       return tool.description?.includes(errorLabel)
     })
     expect(toolsListingTheError.map((tool) => tool.name).toSorted()).toEqual(
-      refusedWrites.map(({ toolName }) => toolName).toSorted(),
+      [...refusedWrites.map(({ toolName }) => toolName), "vault_undo_operation"].toSorted(),
     )
   })
 })
@@ -3120,11 +3165,12 @@ describe("vault_rename_tag refusals", () => {
 
     expect(refused).toEqual(
       toolErrorResult(
-        '[Error]: new tag name "renameused" is already in use, and a merge cannot be undone; nothing was written. Tags in use: #renameused/x',
+        '[Error]: new tag name "renameused" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: #renameused/x',
       ),
     )
     expect(textAfterRefusal).toBe("#renameold #renameused/x\n")
     expect(JSON.parse(textContent(merged))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
       notes_changed: 1,
       occurrences: 1,
       renamed_tags: [{ from: "renameold", to: "renameused" }],
@@ -3189,8 +3235,8 @@ describe("vault_rename_tag refusals", () => {
       })
 
       expect(await renameTag({ from: "renamehalf", to: "renamed" })).toEqual(
-        toolErrorResult(
-          '[Error]: tag rename incomplete: 1 of 2 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "Rename Locked/note.md": it could not be written (EACCES)',
+        errorAfterChanges(
+          '[Error]: tag rename incomplete: 1 of 2 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "Rename Locked/note.md": it could not be written (EACCES).',
         ),
       )
       expect(await readFile(writablePath, "utf8")).toBe("#renamed\n")
@@ -3492,7 +3538,7 @@ describe("vault_move_file error contracts", () => {
     })
 
     expect(result).toEqual(
-      toolErrorResult(
+      errorAfterChanges(
         '[Error]: move incomplete: "Scratch/escaped.txt" written but could not delete "Scratch/sealed/kept.txt". Delete "Scratch/sealed/kept.txt" manually to finish.',
       ),
     )
@@ -3755,12 +3801,14 @@ describe("new-name error contracts", () => {
 
     expect(refusedMove).toEqual(toolErrorResult("[Error]: concurrent write in progress"))
     expect(JSON.parse(textContent(renamed))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
       moved_to: "Cased/spec.md",
       links_updated: 0,
       updated_notes: [],
       pruned_empty_folders: 0,
     })
     expect(JSON.parse(textContent(retriedMove))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
       moved_to: "Cased/table.csv",
       links_updated: 1,
       updated_notes: ["Cased/spec.md"],
@@ -6127,7 +6175,7 @@ describe("cannot read trash config", () => {
 })
 
 describe("cannot read daily notes config", () => {
-  it("an unreadable daily-notes.json refuses delete and move until it is repaired", async () => {
+  it("an unreadable daily-notes.json refuses delete, move and the undo of a move until it is repaired", async () => {
     const server = await startServer(await freePort())
     onTestFinished(() => server.cleanup())
     const dailyNotesConfigPath = join(server.vaultPath, ".obsidian", "daily-notes.json")
@@ -6142,6 +6190,17 @@ describe("cannot read daily notes config", () => {
       name: "vault_write_file",
       args: { path: "Scratch/keep.canvas", content: "{}" },
     })
+    await callTool({
+      client: ownClient,
+      name: "vault_write_note",
+      args: { path: "Scratch/before.md", body: "kept" },
+    })
+    const moved = await callTool({
+      client: ownClient,
+      name: "vault_move_note",
+      args: { old_path: "Scratch/before.md", new_path: "Scratch/after.md" },
+    })
+    const { operation_id: moveId } = JSON.parse(textContent(moved))
 
     // A refused delete while the file is valid: the folder has been read once.
     const refusedWhileValid = await callTool({
@@ -6175,6 +6234,11 @@ describe("cannot read daily notes config", () => {
       name: "vault_move_file",
       args: { old_path: "Scratch/keep.canvas", new_path: "Scratch/moved.canvas" },
     })
+    const undoMoveWhileUnreadable = await callTool({
+      client: ownClient,
+      name: "vault_undo_operation",
+      args: { operation_id: moveId },
+    })
 
     // Asserting the whole result keeps the cause out of every part of it.
     expect(deleteWhileUnreadable).toEqual({
@@ -6189,6 +6253,10 @@ describe("cannot read daily notes config", () => {
     expect(moveWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(deleteFileWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(moveFileWhileUnreadable).toEqual(deleteWhileUnreadable)
+    expect(undoMoveWhileUnreadable).toEqual(deleteWhileUnreadable)
+    await expect(readFile(join(server.vaultPath, "Scratch", "after.md"), "utf8")).resolves.toBe(
+      "kept\n",
+    )
     await expect(readFile(join(server.vaultPath, "Scratch", "keep.canvas"), "utf8")).resolves.toBe(
       "{}",
     )
@@ -6214,6 +6282,27 @@ describe("cannot read daily notes config", () => {
     expect(textContent(deleteAfterRepair)).toBe(
       "Moved Scratch/keep.md to trash (.trash/Scratch/keep.md)",
     )
+
+    const undoMoveAfterRepair = await callTool({
+      client: ownClient,
+      name: "vault_undo_operation",
+      args: { operation_id: moveId },
+    })
+
+    expect(JSON.parse(textContent(undoMoveAfterRepair))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
+      undone_operation: {
+        operation_id: moveId,
+        changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+        tool: "vault_move_note",
+        app: "integration-test",
+      },
+      files_undone: 1,
+      files_not_undone: 0,
+      files_unchanged: 0,
+      not_undone: [],
+      undone: [{ path: "Scratch/after.md", action: "moved_back", new_path: "Scratch/before.md" }],
+    })
 
     // The warning carries the delete's request context, as the trash reader's does.
     const { deleteCallLog, readFailureLog } = await vi.waitFor(() => {
@@ -6882,6 +6971,103 @@ describe("version history refusals", () => {
       toolErrorResult('[Error]: not a file: "versions-link.csv" is a link that leads nowhere'),
     )
   })
+
+  const undoOperation = (operationId: string): Promise<CallToolResult> => {
+    const args = { operation_id: operationId }
+    return callTool({ client, name: "vault_undo_operation", args })
+  }
+
+  /** Moves a planted note and returns the operation of the move. */
+  const movePlantedNote = async (oldPath: string, newPath: string): Promise<string> => {
+    await plantNote(oldPath, "Body.\n")
+    onTestFinished(() => rm(join(serverVaultPath, newPath), { force: true }))
+    return changeFile("vault_move_note", { old_path: oldPath, new_path: newPath }, newPath)
+  }
+
+  it("vault_undo_operation refuses an operation the history does not hold", async () => {
+    expect(await undoOperation(UNKNOWN_OPERATION)).toEqual(
+      toolErrorResult(`[Error]: no such operation: "${UNKNOWN_OPERATION}"`),
+    )
+  })
+
+  it("vault_undo_operation refuses an operation that is being undone", async () => {
+    // Enough notes that the first undo still runs when the second call arrives
+    const notePaths = Array.from({ length: 300 }, (_unused, index) => `undo-busy/${index}.md`)
+    await mkdir(join(serverVaultPath, "undo-busy"))
+    onTestFinished(() => rm(join(serverVaultPath, "undo-busy"), { recursive: true }))
+    await Promise.all(
+      notePaths.map((path) => writeFile(join(serverVaultPath, path), "Body #undo-busy\n")),
+    )
+    const renameId = await changeFile(
+      "vault_rename_tag",
+      { from: "undo-busy", to: "undo-busy-renamed" },
+      "undo-busy/0.md",
+    )
+
+    const results = await Promise.all([undoOperation(renameId), undoOperation(renameId)])
+
+    expect(results.filter((result) => result.isError)).toEqual([
+      toolErrorResult(`[Error]: operation "${renameId}" is still running or being undone`),
+    ])
+  })
+
+  it("vault_undo_operation refuses a move while both files exist, and says which to delete", async () => {
+    const [oldPath, newPath] = ["undo-both-old.md", "undo-both-new.md"]
+    const moveId = await movePlantedNote(oldPath, newPath)
+    await plantNote(oldPath, "Body.\n")
+
+    expect(await undoOperation(moveId)).toEqual(
+      toolErrorResult(
+        `[Error]: cannot undo the move, nothing was changed: "${oldPath}" and "${newPath}" both exist; "${oldPath}" has the content from before the move, and "${newPath}" is as the move left it; delete "${newPath}", then undo the operation again`,
+      ),
+    )
+  })
+
+  it.skipIf(runsAsRoot)(
+    "vault_undo_operation passes on why the move back was aborted",
+    async () => {
+      const moveId = await movePlantedNote("undo-abort-old.md", "undo-abort-new.md")
+      const linkingPath = await plantNote("undo-abort-link.md", "[[undo-abort-new]]\n")
+      // The mover has to read the notes that the index lists as linking
+      await vi.waitFor(
+        async () => {
+          const args = { path: "undo-abort-new.md" }
+          const backlinks = await callTool({ client, name: "vault_get_backlinks", args })
+          expect(JSON.parse(textContent(backlinks))).toMatchObject({ count: 1 })
+        },
+        { timeout: 15_000 },
+      )
+      await chmod(linkingPath, 0o000)
+      onTestFinished(() => chmod(linkingPath, 0o644))
+
+      const result = await undoOperation(moveId)
+
+      expectToolError(
+        result,
+        '[Error]: move aborted: could not read backlink source "undo-abort-link.md". Nothing was written.',
+      )
+    },
+  )
+
+  it.skipIf(runsAsRoot)(
+    "vault_undo_operation passes on the error code of a folder it cannot open",
+    async () => {
+      const sealedFolder = join(serverVaultPath, "undo-sealed")
+      await mkdir(sealedFolder)
+      onTestFinished(async () => {
+        await rm(sealedFolder, { recursive: true })
+      })
+      const moveId = await movePlantedNote("undo-sealed-old.md", "undo-sealed/new.md")
+      await chmod(sealedFolder, 0o000)
+      onTestFinished(() => chmod(sealedFolder, 0o755))
+
+      expect(await undoOperation(moveId)).toEqual(
+        toolErrorResult(
+          `[Error]: EACCES: permission denied, lstat 'undo-sealed/new.md'. ${PERMISSIONS_REMEDY}`,
+        ),
+      )
+    },
+  )
 
   it("the version tools refuse a file that is no note while FILE_TOOLS_ENABLED is false", async () => {
     const server = await startServer(await freePort(), { FILE_TOOLS_ENABLED: "false" })

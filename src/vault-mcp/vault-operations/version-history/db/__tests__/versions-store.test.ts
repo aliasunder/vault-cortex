@@ -50,7 +50,7 @@ describe("removeChange", () => {
 
     expect(store.listChangesOfPath("Plan.md")).toEqual([])
     expect(store.readText(textId)).toBeUndefined()
-    expect(store.findOldestOperation()).toBeUndefined()
+    expect(store.findOldestOperation({ exceptIds: [] })).toBeUndefined()
   })
 
   it("leaves a change of another operation that got the same ID in a new file", async () => {
@@ -62,6 +62,22 @@ describe("removeChange", () => {
     expect(store.listChangesOfPath("Plan.md").map(({ operationId }) => operationId)).toEqual([
       "edit in the new file",
     ])
+  })
+})
+
+describe("isTextOfOperation", () => {
+  it("is true only for a text and the operation whose change holds it", async () => {
+    const store = await createTestStore()
+    const first = addEdit(store, "first edit")
+    const second = addEdit(store, "second edit")
+
+    const isText = (textId: number, operationId: string): boolean => {
+      return store.isTextOfOperation({ textId, operationId })
+    }
+
+    expect(isText(first.textId, "first edit")).toBe(true)
+    expect(isText(second.textId, "first edit")).toBe(false)
+    expect(isText(first.textId, "second edit")).toBe(false)
   })
 })
 

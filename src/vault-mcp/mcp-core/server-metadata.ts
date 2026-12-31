@@ -66,6 +66,9 @@ export const buildServerMetadata = (
       "To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
     )
   }
+  if (isToolEnabled("vault_undo_operation")) {
+    sentences.push("vault_undo_operation takes back everything one earlier call changed.")
+  }
 
   const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""
   const instructions = `${accessDescription} an Obsidian vault.${instructionBody}

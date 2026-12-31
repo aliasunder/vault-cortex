@@ -36,6 +36,9 @@ export const getFileKind = (filePath: string): FileKind => {
   return FILE_KINDS_BY_EXTENSION.get(posix.extname(filePath).toLowerCase()) ?? "other"
 }
 
+/** Whether a path names a note. The ending is lowercase, as the note tools require. */
+export const isNotePath = (filePath: string): boolean => filePath.endsWith(".md")
+
 export const isCanvasPath = (filePath: string): boolean => {
   return getFileKind(filePath) === "canvas"
 }

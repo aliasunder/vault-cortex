@@ -900,7 +900,8 @@ the description and each parameter's Zod `.describe()` text.
    its handler passes on the `changeRecorder` it gets as its third argument.
    `atomicWriteFile` and `atomicCreateFile` record themselves. Wrap a move or a
    delete in `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
-   (`server-version-history.test.ts`) notices when that is missing.
+   (`server-version-history.test.ts`) notices when that is missing. The same case
+   checks that `vault_undo_operation` gives back the vault from before the call.
 5. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -1218,7 +1219,7 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   unless only another setting raises the error.
 - `server-oauth-integration.test.ts` holds OAuth flows.
 - `server-version-history.test.ts` holds what each write leaves in version
-  history, and restores.
+  history, restores, and undos of a whole call.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error

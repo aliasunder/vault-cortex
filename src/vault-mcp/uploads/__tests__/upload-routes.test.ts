@@ -70,7 +70,7 @@ const startUploadServer = async (
   options: {
     maxFileBytes?: number
     vaultPath?: string
-    versionHistory?: Pick<VersionHistory, "startRecorder">
+    versionHistory?: Pick<VersionHistory, "runOperation">
   } = {},
 ): Promise<UploadServer> => {
   const { maxFileBytes = TEST_MAX_FILE_BYTES, versionHistory = unusedVersionHistory } = options
@@ -852,7 +852,7 @@ describe("version history", () => {
     await writeOutside("Map.canvas", '{"nodes":[]}')
     const server = await startUploadServer({
       vaultPath,
-      versionHistory: { startRecorder: () => createRefusingRecorder() },
+      versionHistory: { runOperation: (_source, runCall) => runCall(createRefusingRecorder()) },
     })
     const code = server.createLink("Map.canvas", true)
     const answers: UploadAnswer[] = []

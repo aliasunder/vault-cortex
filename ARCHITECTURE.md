@@ -196,7 +196,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
-5. **Restoring versions** — `vault_restore_version` is served only while `vault_write_note` is served, since a restore writes a whole note as that tool does. It restores other files only while `vault_write_file` is served.
+5. **Restoring and undoing** — `vault_restore_version` and `vault_undo_operation` are served only while `vault_write_note` is served, since both write whole notes as that tool does. They restore other files only while `vault_write_file` is served, and an undo deletes or moves a file only while the delete or move tool for it is served.
 
 Two more rules hold around the predicate chain:
 
@@ -613,11 +613,12 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 ### Version history
 
-| Tool                    | Input                                     | Annotation      |
-| ----------------------- | ----------------------------------------- | --------------- |
-| `vault_list_versions`   | `path?, operation_id?, limit?`            | readOnlyHint    |
-| `vault_read_version`    | `path, operation_id, start_line?, limit?` | readOnlyHint    |
-| `vault_restore_version` | `path, operation_id, overwrite?`          | destructiveHint |
+| Tool                    | Input                                          | Annotation      |
+| ----------------------- | ---------------------------------------------- | --------------- |
+| `vault_list_versions`   | `path?, operation_id?, limit?`                 | readOnlyHint    |
+| `vault_read_version`    | `path, operation_id, start_line?, limit?`      | readOnlyHint    |
+| `vault_restore_version` | `path, operation_id, overwrite?`               | destructiveHint |
+| `vault_undo_operation`  | `operation_id, dry_run?, prune_empty_folders?` | destructiveHint |
 
 The server keeps the text a file had before each change a tool makes to it (`vault-operations/version-history/`). One tool call is one **operation**, with an ID, the time, the tool, the member who approved the sign-in and the client's own name. A version is named by a path and an operation: it is the text of that path just before that operation. So the ID that names one note's version also names everything a tag rename or a move did.
 
@@ -636,12 +637,21 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 - **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
 - **By the space the versions take** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
 
+Expiry skips a call that is still running and an operation that is being undone, so neither loses a part.
+
 **When something fails.**
 
 - **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
 - **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit. The copy is deleted once the retention time has passed since its last write.
+- **A call that fails after it changed files** names its operation's ID in the error while the undo is served, so that what it did can be undone.
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file that somebody changed outside the server, in Obsidian for example, since its last recorded change is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
+
+**Undoing.** `vault_undo_operation` puts back everything one operation changed. An undo is an operation too, so it can be undone.
+
+- **Each file is compared by its content with what the operation left.** One that differs is left alone and named. Of the others, a created file is deleted, and an edited or deleted one gets its exact earlier bytes back. A file with no kept version, such as an image, stays as it is.
+- **A moved file goes back through the mover,** so later edits stay and links work. The notes nobody has edited since the move get their exact earlier text, unless a link in it would lead to a newer note.
+- **After a move that stopped halfway,** both copies exist, so the undo refuses and names the one to delete before another try.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
 
@@ -1594,19 +1604,18 @@ Docker hardening, and durability seatbelts above.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
-- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
-  lock map. `withFileLock` (serializing) queues writes behind the
-  previous write on the same path — used by memory-store where
-  append/delete must read inside the lock. `withExclusiveFileLock`
+- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one lock
+  map. `withFileLock` (serializing) queues writes behind the previous write on
+  the same path — used by memory-store and by an undo that puts text back,
+  because both must read the file inside the lock. `withExclusiveFileLock`
   (fail-fast) rejects immediately if a write is in progress — used by
   patch/replace/write where callers work from stale state.
-  `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all
-  locks in one synchronous tick — used by the mover, which must lock the
-  source, destination, and every backlink source for the whole
-  read-plan-write span, and by the tag rename, which locks the notes it
-  changes while it writes them. The trash move and the cleanup in
-  `trash-sweeper.ts` share one serializing key for the whole `.trash/`
-  domain.
+  `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all locks
+  in one synchronous tick — used by the mover, which must lock the source,
+  destination, and every backlink source for the whole read-plan-write span,
+  and by the tag rename, which locks the notes it changes while it writes
+  them. The trash move and the cleanup in `trash-sweeper.ts` share one
+  serializing key for the whole `.trash/` domain.
 - **Properties-block guard** (`frontmatter.ts`,
   `properties-block-edits.ts`): a write leaves the text of every property it
   does not change, refuses a block it cannot merge into, and refuses body
@@ -1669,7 +1678,8 @@ Docker hardening, and durability seatbelts above.
   - **Each note is read again just before it is saved,** so an edit saved since
     the plan is kept and gets the rename too.
   - **A failed write leaves the tag renamed in the other notes.** The error
-    names the notes that still have the old tag and says how to finish.
+    names the notes that still have the old tag and says how to finish. An undo
+    takes the rename back ([Version history](#version-history)).
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
   as one file. When a synced vault has both, even for an instant, Obsidian Sync

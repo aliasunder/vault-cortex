@@ -10,6 +10,7 @@
  *  - One note's content, and output a test controls end to end (a note it
  *    wrote, an error message), are asserted exactly. */
 
+import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
@@ -241,6 +242,7 @@ const DEFAULT_TOOL_NAMES = [
   "vault_search_by_folder",
   "vault_search_by_property",
   "vault_search_by_tag",
+  "vault_undo_operation",
   "vault_update_memory",
   "vault_update_properties",
   "vault_update_task",
@@ -1473,7 +1475,10 @@ describe.each([
       }
       expect(JSON.parse(textContent(dryRun))).toEqual({ dry_run: true, ...expectedResult })
       expect(planAfterDryRun).toBe(plan)
-      expect(JSON.parse(textContent(renamed))).toEqual(expectedResult)
+      expect(JSON.parse(textContent(renamed))).toEqual({
+        ...expectedResult,
+        operation_id: expect.stringMatching(UUID_PATTERN),
+      })
       expect(await readFile(join(folderPath, "Plan.md"), "utf8")).toBe(
         "---\nid: 007\ntags:\n  - area/renamed/a\n  - kept\n---\n#area/renamed and `#renametest`\n",
       )
@@ -1509,6 +1514,7 @@ describe.each([
         ...resultMeta,
       })
       expect(JSON.parse(textContent(moved))).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
         moved_to: "Scratch/Limits/What is it?.md",
         links_updated: 0,
         updated_notes: [],
@@ -1552,6 +1558,7 @@ describe.each([
       expect(JSON.parse(textContent(listed))).toEqual(["Scratch/Stored/Standup 10:30.md"])
       expect(textContent(read)).toBe("the note\n")
       expect(JSON.parse(textContent(moved))).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
         moved_to: "Scratch/Stored/Old/Standup 10:30.md",
         links_updated: 0,
         updated_notes: [],
@@ -2067,6 +2074,7 @@ describe.each([
       })
 
       expect(JSON.parse(textContent(moved))).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
         moved_to: `${folder}/sub/roadmap.canvas`,
         links_updated: 2,
         updated_notes: [`${folder}/Hub.md`],
@@ -2125,6 +2133,7 @@ describe.each([
       })
 
       expect(JSON.parse(textContent(moved))).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
         moved_to: `${folder}/trip/2026/agenda.md`,
         links_updated: 1,
         updated_notes: [`${folder}/trip/plan.md`],
@@ -3359,6 +3368,7 @@ describe("VERSION_HISTORY_ENABLED=false", () => {
         "vault_list_versions",
         "vault_read_version",
         "vault_restore_version",
+        "vault_undo_operation",
       ]),
     )
     expect(client.getInstructions()).not.toContain("version")
@@ -3840,6 +3850,7 @@ describe("case-only renames", () => {
     })
 
     expect(JSON.parse(textContent(renamed))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
       moved_to: "Cased/spec.md",
       links_updated: 2,
       updated_notes: ["Cased/Hub.md"],
@@ -3882,6 +3893,7 @@ describe("case-only renames", () => {
     const renamed = await renaming
 
     expect(JSON.parse(textContent(renamed))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
       moved_to: "Cased/data.csv",
       links_updated: 0,
       updated_notes: [],

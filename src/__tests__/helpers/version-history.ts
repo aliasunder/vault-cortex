@@ -8,7 +8,11 @@ const failUnexpectedRead = (): never => {
 /** For a test whose calls record no version and read none. Its recorder is
  *  unrecordedChanges, so a test can compare the parameters a tool passes on. */
 export const unusedVersionHistory: VersionHistory = {
-  startRecorder: () => unrecordedChanges,
+  runOperation: (_source, runCall) => runCall(unrecordedChanges),
+  readOperation: failUnexpectedRead,
+  holdOperation: failUnexpectedRead,
+  assertOperationNotInUse: failUnexpectedRead,
+  findPathNow: failUnexpectedRead,
   listVersions: failUnexpectedRead,
   listOperationFiles: failUnexpectedRead,
   listOperations: failUnexpectedRead,

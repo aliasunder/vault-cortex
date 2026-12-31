@@ -3,12 +3,8 @@
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
-import {
-  vaultFs,
-  resolveVaultRelativePath,
-  TRASH_NAME_SUFFIX_LIMIT,
-} from "../../vault-operations/vault-filesystem.js"
-import { mover } from "../../vault-operations/mover.js"
+import { vaultFs, TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
+import { indexedMover } from "../../vault-operations/indexed-mover.js"
 import { noteTemplates } from "../../vault-operations/note-templates.js"
 import { tagRenamer } from "../../vault-operations/tag-renamer.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
@@ -20,10 +16,12 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
+  MAX_LISTED_RESULT_ENTRIES,
+  buildLimitedListFields,
+  buildOperationIdField,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
-  readMoveInputs,
   toolInputErrorResult,
 } from "./tool-helpers.js"
 import {
@@ -81,24 +79,6 @@ const AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY =
  *  re-reads the note before retrying because the other write may have changed it. */
 const CONCURRENT_WRITE_REREAD_ERROR_ENTRY =
   "- concurrent write in progress — re-read the note and retry"
-
-/** The most entries a tag rename returns in each of its lists. A tag can be on
- *  thousands of notes and have as many nested tags, and they would fill much of
- *  the calling model's context. */
-const MAX_LISTED_RENAME_ENTRIES = 100
-
-/** The result fields for one list of a tag rename: the list, cut to
- *  MAX_LISTED_RENAME_ENTRIES, and `<list>_not_listed` when entries are left out. */
-const buildLimitedListFields = (
-  field: "renamed_tags" | "already_in_use" | "notes",
-  entries: ReadonlyArray<unknown>,
-): Record<string, unknown> => {
-  const unlistedCount = entries.slice(MAX_LISTED_RENAME_ENTRIES).length
-  return {
-    [field]: entries.slice(0, MAX_LISTED_RENAME_ENTRIES),
-    ...(unlistedCount > 0 && { [`${field}_not_listed`]: unlistedCount }),
-  }
-}
 
 /** Advisory sentence for a no-heading prepend that nested pre-existing content
  *  inside the heading it inserted. Names the remedy as a vault_patch_note
@@ -1418,7 +1398,7 @@ ${MOVE_INDEX_ERROR_ENTRY}.
 
 Obsidian syntax: Link rewrites preserve each link's existing form — embed marker (!), heading anchor (#…), and alias (|…) are kept; a markdown link keeps its original extension and link text.
 
-Returns: JSON with moved_to (the new path), links_updated (count of link occurrences rewritten, including the moved note's own relative links), updated_notes (sorted paths of the other notes and Canvas files that were edited; the moved note is implied by moved_to), and pruned_empty_folders (count of empty parent folders removed).`,
+Returns: JSON with moved_to (the new path), links_updated (count of link occurrences rewritten, including the moved note's own relative links), updated_notes (sorted paths of the other notes and Canvas files that were edited; the moved note is implied by moved_to), and pruned_empty_folders (count of empty parent folders removed).${whenToolEnabledText("vault_undo_operation", " operation_id is what vault_undo_operation takes to undo the move.")}`,
       inputSchema: {
         old_path: z
           .string()
@@ -1449,36 +1429,11 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
-        async () => {
-          // Canonicalize before the index lookup so an aliased input (e.g.
-          // "A/../Note.md") still finds its backlinks; absolute input throws
-          // here. moveNote canonicalizes again, which leaves these paths as
-          // they are.
-          const normalizedOldPath = resolveVaultRelativePath({
-            vaultPath,
-            notePath: oldPath,
-          })
-          const normalizedNewPath = resolveVaultRelativePath({
-            vaultPath,
-            notePath: newPath,
-          })
-          const paths = { vaultPath, oldPath: normalizedOldPath, newPath: normalizedNewPath }
-          return mover.runUnlessLetterCaseRenameOverlaps(paths, async () => {
-            const moveInputs = await readMoveInputs(
-              {
-                vaultPath,
-                search,
-                config,
-                canonicalOldPath: normalizedOldPath,
-                canonicalNewPath: normalizedNewPath,
-              },
-              reqLogger,
-            )
-            return mover.moveNote(
-              { ...paths, ...moveInputs, pruneEmptyFolders, changeRecorder },
-              reqLogger,
-            )
-          })
+        () => {
+          return indexedMover.moveNote(
+            { vaultPath, config, search, oldPath, newPath, pruneEmptyFolders, changeRecorder },
+            reqLogger,
+          )
         },
         (result) => {
           reqLogger.info("tool_result", {
@@ -1486,7 +1441,10 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
             linksUpdated: result.links_updated,
             prunedFolderCount: result.pruned_empty_folders,
           })
-          return JSON.stringify(result)
+          return JSON.stringify({
+            ...buildOperationIdField({ isToolEnabled, changeRecorder }),
+            ...result,
+          })
         },
       )
     },
@@ -1583,6 +1541,10 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
     describeOneNoteTagTools(),
   ])
 
+  const mergeWarning = isToolEnabled("vault_undo_operation")
+    ? `no other rename can take merged tags apart. vault_undo_operation can, for up to ${config.versionHistoryRetentionDays} days.`
+    : "a merge cannot be undone."
+
   registerTool(
     TOOL_NAMES.VAULT_RENAME_TAG,
     {
@@ -1596,7 +1558,7 @@ Example: vault_rename_tag({ from: "todo", to: "task", merge: true }) — joins t
 When to use: Changing a tag in every note that has it, or giving its spellings one letter case (from: "Project", to: "project").${renameTagRoutingLine}
 
 Parameters:
-- merge: a merge cannot be undone. A change of letter case alone does not need it.
+- merge: ${mergeWarning} A change of letter case alone does not need merge: true.
 
 Behavior:
 - Notes in every folder change, protected folders included.
@@ -1616,7 +1578,7 @@ ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: A tag name holds letters, digits, emoji, _, - and /, and at least one character that is not a digit.
 
-Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with). Each list holds at most ${MAX_LISTED_RENAME_ENTRIES} entries; <list>_not_listed, such as notes_not_listed, counts the rest.`,
+Returns: JSON with notes_changed, occurrences (tags changed in all notes), renamed_tags (each { from, to }) and notes (their paths). A dry run adds dry_run: true and, when to is in use and merge is false, already_in_use (the tags it would merge with).${whenToolEnabledText("vault_undo_operation", " A rename adds operation_id, which vault_undo_operation takes.")} Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; <list>_not_listed, such as notes_not_listed, counts the rest.`,
       inputSchema: {
         from: z
           .string()
@@ -1661,6 +1623,7 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
             ...counts
           } = result
           return JSON.stringify({
+            ...buildOperationIdField({ isToolEnabled, changeRecorder }),
             ...counts,
             ...buildLimitedListFields("renamed_tags", renamedTags),
             ...(tagsUsingNewName && buildLimitedListFields("already_in_use", tagsUsingNewName)),

@@ -37,7 +37,11 @@ export const createSwitchedOffHistory = (
   const historyFile = openForExpiryOnly(dbPath, logger)
 
   return {
-    startRecorder: () => unrecordedChanges,
+    runOperation: (_source, runCall) => runCall(unrecordedChanges),
+    readOperation: failWhileOff,
+    holdOperation: async () => failWhileOff(),
+    assertOperationNotInUse: failWhileOff,
+    findPathNow: failWhileOff,
     listVersions: failWhileOff,
     listOperationFiles: failWhileOff,
     listOperations: failWhileOff,
@@ -49,7 +53,8 @@ export const createSwitchedOffHistory = (
       let isNeededAgain = true
       const startExpiry = createExpiryStarter(async () => {
         const { hasOperationsLeft } = await removeExpiredOperations(
-          { historyFile, retentionDays, maxBytes },
+          // Nothing is recorded and nothing is undone, so no operation is in use
+          { historyFile, retentionDays, maxBytes, operationsInUse: { list: () => [] } },
           expiryLogger,
         )
 

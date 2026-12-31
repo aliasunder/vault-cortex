@@ -386,7 +386,7 @@ describe("renameTag", () => {
 
       await expect(renameTag({ vaultPath })).rejects.toThrow(
         new Error(
-          `new tag name "work" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${tags}`,
+          `new tag name "work" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: ${tags}`,
         ),
       )
       expect(await readVault(vaultPath)).toEqual(files)
@@ -404,7 +404,7 @@ describe("renameTag", () => {
 
       await expect(renameTag({ vaultPath })).rejects.toThrow(
         new Error(
-          `new tag name "work" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${usedTags.slice(0, 10).join(", ")}, and 2 more`,
+          `new tag name "work" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: ${usedTags.slice(0, 10).join(", ")}, and 2 more`,
         ),
       )
     })
@@ -415,7 +415,7 @@ describe("renameTag", () => {
 
       await expect(renameTag({ vaultPath })).rejects.toThrow(
         new Error(
-          'new tag name "work" is already in use, and a merge cannot be undone; nothing was written. Tags in use: #work',
+          'new tag name "work" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: #work',
         ),
       )
       expect(await readVault(vaultPath)).toEqual(files)
@@ -484,7 +484,7 @@ describe("renameTag", () => {
 
       await expect(renameTag({ vaultPath, bodyTagParser: { parse } })).rejects.toThrow(
         new Error(
-          `${abortMessage}. New tag name "work" is also in use, and a merge cannot be undone. Tags in use: #work, #work/y`,
+          `${abortMessage}. New tag name "work" is also in use, and no other rename can take merged tags apart. Tags in use: #work, #work/y`,
         ),
       )
       await expect(renameTag({ vaultPath, merge: true, bodyTagParser: { parse } })).rejects.toThrow(
