@@ -238,11 +238,12 @@ These effects are by design:
 While `WRITABLE_FOLDERS` is set, no client can write, create or delete outside
 the folders it lists, whichever token or member secret it signed in with:
 
-- Each write is judged inside its file lock by the names its path is stored
-  under, compared exactly, letter case included. Only the two encodings of an
-  accented letter count as one name. A path outside the list is refused before
-  anything is read or created, and so is a path through a symlink below a listed
-  folder. A listed folder may be a symlink itself, because the operator named it.
+- Each write is judged inside its file lock, before anything is read or created,
+  by the names its path is stored under.
+- Names are compared exactly, letter case included. Only the two encodings of an
+  accented letter count as one.
+- A path through a symlink below a listed folder is refused. A listed folder may
+  be a symlink itself, because the operator named it.
 - An [upload link](#upload-links) is checked when it is made and again when the
   file arrives.
 - The move tools and `vault_rename_tag` also change notes the caller does not
@@ -257,10 +258,10 @@ These are by design:
 - Inside the listed folders a client can replace, edit and delete existing notes
   and files. A delete can move them to `.trash/`, which no tool can read or
   write.
-- A note can hold code that a plugin runs in Obsidian, outside the server's
-  control: a `dataviewjs` block when the note is opened, or
-  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands
-  as soon as the note appears, with "Trigger Templater on new file creation" on.
+- A note can hold code that a plugin runs in Obsidian, such as Dataview when the
+  note is opened, or
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) as soon as
+  it appears.
 - Obsidian Sync, Obsidian and other programs with access to the vault folder
   write as before.
 

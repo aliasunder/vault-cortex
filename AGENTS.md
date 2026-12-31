@@ -889,10 +889,8 @@ the description and each parameter's Zod `.describe()` text.
      entries, or `assertVisibleStoredPath` when the names aren't needed;
    - an edit of an existing note: `readNoteToEdit` (`vault-filesystem.ts`);
    - any other write: `readWritableStoredPath` (`writable-folders.ts`), which
-     also refuses a path outside `WRITABLE_FOLDERS`. The function takes that
-     list as a required parameter, by adding `& WriteLimit` to its params.
-     Nothing stops a function that calls `atomicWriteFile` without this check,
-     so make the check part of every new writer;
+     also refuses a path outside `WRITABLE_FOLDERS`; add `& WriteLimit` to the
+     function's params. A writer that skips it compiles and ignores the limit;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the

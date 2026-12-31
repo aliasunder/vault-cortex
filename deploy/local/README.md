@@ -563,21 +563,18 @@ Set `WRITABLE_FOLDERS` in your `.env` to the folders the agent may write in,
 separated by commas, such as `WRITABLE_FOLDERS=Drafts/Inbox`, then
 [re-create the container](#restart), because a plain restart doesn't read
 `.env`. The agent can then create, edit and delete notes and files only in those
-folders and the ones below them. It still reads and searches the whole vault.
-The limit holds for every client you connect.
+folders and the ones below them. The limit holds for every client you connect.
 
 - **Spelling:** write each folder exactly as in your vault, letter case included,
-  with its path from the top (`Drafts/Inbox`, not `Inbox`). The first write
-  creates a listed folder that doesn't exist yet, so a misspelled one gives no
-  warning: the agent just can't write in the real one.
+  with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
+  no warning, because the first write creates it as a new folder.
 - **Moves and tag renames:** the move tools and `vault_rename_tag` are hidden,
   because they also change notes in other folders.
 - **Memory:** the agent reads the memory files but can't change them. To let it,
   list the memory folder too (`Drafts/Inbox,About Me`).
-- **Symbolic links:** in a listed folder, the agent can't write to a note or
-  folder that is a symbolic link, a shortcut on your disk to a file or folder
-  elsewhere. To allow such a folder, list its path in the vault too
-  (`Drafts/Shared`).
+- **Symbolic links** (shortcuts on your disk to a file or folder elsewhere): the
+  agent can't write through one inside a listed folder. To allow a linked folder,
+  list its path in the vault too (`Drafts/Shared`).
 
 **Check that the limit is on:** ask the agent to create one note in a listed
 folder and one in another folder. The first is created. The second is refused
@@ -591,18 +588,15 @@ with `write blocked`, or the agent says beforehand that it can't write there.
 
 **What the limit does not stop:**
 
-- The agent can still read every note. To keep the rest of the vault away from
+- The agent can still read and search every note. To keep the rest of the vault away from
   it, [point the server at one folder](#point-the-server-at-one-folder).
 - In the listed folders it can also replace, edit and
   [delete](#deleting-notes-and-files) the notes that are already there.
   `DISABLED_TOOLS` can hide the edit and delete tools, but `vault_write_note` can
   still replace a note.
-- A note can hold a script, and a script in Obsidian can change any note:
-  - **Dataview** runs one when you open the note, if **Enable JavaScript
-    queries** is on in its settings.
-  - **Templater** runs one as soon as the note appears, if **Trigger Templater on
-    new file creation** is on. To stop that, add the listed folders to its
-    **Excluded folders**.
+- A note can hold a script, and a script in Obsidian can change any note. To stop
+  that, leave **Enable JavaScript queries** off in Dataview, and add the listed
+  folders to **Excluded folders** in Templater.
 - Obsidian and every other program on your computer change the vault as before.
 
 ## Point the server at one folder
