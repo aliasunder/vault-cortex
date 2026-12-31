@@ -1394,8 +1394,6 @@ describe("the sign-ins page", () => {
   }, 60_000)
 })
 
-// ── Member secrets ──────────────────────────────────────
-
 describe("a deleted sign-in database", () => {
   // The server could no longer tell which member approved the app, so the token of a
   // limited member would give full access.
@@ -1432,6 +1430,8 @@ describe("a deleted sign-in database", () => {
     expect(await mcpStatusWithBearer(rebootedPort, TOKEN_A)).toBe(200)
   }, 60_000)
 })
+
+// ── Member secrets ──────────────────────────────────────
 
 describe("member secrets", () => {
   // A fake fixture, long enough to pass the length check.
