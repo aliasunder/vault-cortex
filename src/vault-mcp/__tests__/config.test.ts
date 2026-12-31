@@ -1447,17 +1447,30 @@ describe("parseMemberAccess", () => {
     { label: "unset", memberAccessSetting: undefined },
     { label: "empty, as compose passes an unset setting", memberAccessSetting: "" },
     { label: "blank", memberAccessSetting: "  " },
-    { label: "only commas", memberAccessSetting: " , ," },
   ])("limits nobody when $label", ({ memberAccessSetting }) => {
     expect(parseForAliceAndBob(memberAccessSetting)).toEqual(new Map())
   })
 
   it("reads each name:access entry, trimming entries and both halves", () => {
-    expect(parseForAliceAndBob(" alice : read-only ,bob:create-only,")).toEqual(
+    expect(parseForAliceAndBob(" alice : read-only ,bob:create-only ")).toEqual(
       new Map([
         ["alice", "read-only"],
         ["bob", "create-only"],
       ]),
+    )
+  })
+
+  it.each([
+    {
+      label: "a list that goes on after its comma on a second line of .env",
+      memberAccessSetting: "alice:read-only,",
+    },
+    { label: "two commas in a row", memberAccessSetting: "alice:read-only,,bob:read-only" },
+  ])("refuses the blank entry of $label", ({ memberAccessSetting }) => {
+    expect(() => parseForAliceAndBob(memberAccessSetting)).toThrow(
+      new Error(
+        'env-var: "MEMBER_ACCESS" entry 2 is empty. Keep all entries on one line, with a comma between entries',
+      ),
     )
   })
 

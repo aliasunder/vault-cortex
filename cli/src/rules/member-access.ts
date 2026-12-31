@@ -9,8 +9,6 @@
  *   writes `env-var: "MEMBER_ACCESS"`.
  */
 
-import { splitCommaSeparatedValues } from "./env-values.js"
-
 /** What a limited member's apps can do. */
 export type MemberAccess = "read-only" | "create-only"
 
@@ -37,11 +35,11 @@ const parseMemberAccessEntry = (text: string, position: number): MemberAccessEnt
   return { position, text, name, access: isWellFormed ? access : undefined }
 }
 
-/** Splits MEMBER_ACCESS at commas as the server does, dropping blank entries. */
+/** Splits MEMBER_ACCESS at commas as the server does. A blank entry stays in the
+ *  list, because the server refuses it. */
 export const splitMemberAccessEntries = (setting: string | undefined): MemberAccessEntry[] => {
-  return splitCommaSeparatedValues(setting ?? "").map((text, index) => {
-    return parseMemberAccessEntry(text, index + 1)
-  })
+  if (!setting?.trim()) return []
+  return setting.split(",").map((text, index) => parseMemberAccessEntry(text.trim(), index + 1))
 }
 
 /**
@@ -56,9 +54,12 @@ export const describeMemberAccessProblem = (params: {
   const { entries, memberNames } = params
 
   // The server checks each entry in full before the next one, so this is a plain loop.
-  for (const [index, { position, name, access }] of entries.entries()) {
+  for (const [index, { position, text, name, access }] of entries.entries()) {
     const entryLabel = `MEMBER_ACCESS entry ${position}`
 
+    if (!text) {
+      return `${entryLabel} is empty. Keep all entries on one line, with a comma between entries`
+    }
     if (!access) {
       return `${entryLabel} must be in the form name:read-only or name:create-only`
     }

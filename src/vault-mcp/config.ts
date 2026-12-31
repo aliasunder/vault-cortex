@@ -386,12 +386,22 @@ export const parseMemberAccess = ({
   memberAccessSetting: string | undefined
   memberSecrets: ReadonlyArray<MemberSecret>
 }): MemberAccessByName => {
-  const entries = splitCommaSeparatedValues(memberAccessSetting ?? "")
+  if (!memberAccessSetting?.trim()) return new Map()
+
+  const entries = memberAccessSetting.split(",").map((entry) => entry.trim())
   const accessByName = new Map<string, MemberAccess>()
 
   // Each entry is checked against the names before it, so this is a plain loop.
   for (const [index, entry] of entries.entries()) {
     const entryLabel = `env-var: "MEMBER_ACCESS" entry ${index + 1}`
+
+    // A .env setting ends with its line. A list that goes on after a comma on the
+    // next line arrives with a blank last entry, and without the limits below it.
+    if (!entry) {
+      throw new Error(
+        `${entryLabel} is empty. Keep all entries on one line, with a comma between entries`,
+      )
+    }
 
     // A member's name can't hold a colon, so a third part means a wrong entry.
     const [name = "", access, ...extraParts] = entry.split(":").map((part) => part.trim())

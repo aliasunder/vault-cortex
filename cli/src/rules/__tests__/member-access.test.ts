@@ -50,13 +50,15 @@ describe("the MEMBER_ACCESS rule matches the server's parser", () => {
   it.each([
     { label: "an unset value", setting: undefined, isAccepted: true },
     { label: "an empty value", setting: "", isAccepted: true },
-    { label: "a value of spaces and commas", setting: " , ,", isAccepted: true },
+    { label: "a value of spaces", setting: "  ", isAccepted: true },
+    { label: "a value of spaces and commas", setting: " , ,", isAccepted: false },
     { label: "a read-only entry", setting: "alex:read-only", isAccepted: true },
     {
-      label: "two entries with spaces around each part and blank entries between",
-      setting: " alex : read-only ,, Sam Lee:create-only ,",
+      label: "two entries with spaces around each part",
+      setting: " alex : read-only , Sam Lee:create-only ",
       isAccepted: true,
     },
+    { label: "a comma after the last entry", setting: "alex:read-only,", isAccepted: false },
     { label: "an entry with no colon", setting: "alex", isAccepted: false },
     { label: "an empty name", setting: ":read-only", isAccepted: false },
     { label: "an empty access", setting: "alex:", isAccepted: false },
@@ -72,7 +74,7 @@ describe("the MEMBER_ACCESS rule matches the server's parser", () => {
       isAccepted: false,
     },
     {
-      label: "a name that is not listed after a blank entry",
+      label: "a blank entry before a name that is not listed",
       setting: "alex:read-only,,maya:read-only",
       isAccepted: false,
     },
@@ -96,8 +98,8 @@ describe("the MEMBER_ACCESS rule matches the server's parser", () => {
 })
 
 describe("formatMemberAccess", () => {
-  it("joins the entries as they were written, without the blank ones", () => {
-    const entries = splitMemberAccessEntries(" alex : read-only ,,maya:nonsense")
+  it("joins the entries as they were written, without the spaces around them", () => {
+    const entries = splitMemberAccessEntries(" alex : read-only , maya:nonsense ")
 
     expect(formatMemberAccess(entries)).toBe("alex : read-only,maya:nonsense")
   })
