@@ -126,8 +126,11 @@ export const registerVersionTools = ({
   const findOperationIdRemedy = isToolEnabled("vault_list_versions")
     ? "copy operation_id from vault_list_versions with the same path; the version can also have expired"
     : "the version can have expired"
+  const findKeptTextRemedy = isToolEnabled("vault_list_versions")
+    ? "use an operation that vault_list_versions shows with earlier_bytes"
+    : "use another operation"
   const versionErrorEntries = `- no such version — ${findOperationIdRemedy}
-- no earlier text — the operation created the file, or no version of this kind of file is kept; pick an entry that has earlier_bytes`
+- no earlier text — the operation created the file, or no version of this kind of file is kept; ${findKeptTextRemedy}`
 
   const moveToolNames = formatEnabledToolList(["vault_move_note", "vault_move_file"])
   const moveBackText = moveToolNames && `; to move the file back, use ${moveToolNames}`
@@ -164,7 +167,7 @@ ${servedFilesWording.pathErrorEntries}
 Returns: JSON, always with total (the full count before limit).
 - With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.
 - With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.
-- With neither: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
+- With no path or operation_id: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
       inputSchema: {
         path: z.string().min(1).optional().describe(servedFilesWording.pathDescription),
         operation_id: z
