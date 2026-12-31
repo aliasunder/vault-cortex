@@ -184,11 +184,11 @@ npx vault-cortex@latest member remove alex
 npx vault-cortex@latest member list
 ```
 
-`member add` and `member remove` restart a running server. `member remove` deletes
-the person's entry in `MEMBER_ACCESS` too. `member add` then
+`member add` and `member remove` restart a running server. `member add` then
 shows the address and the new secret for you to send, and `member get-secret`
 shows them again. With `--copy`, it copies the secret without showing it
-([what a Linux desktop needs](#get-auth-token)).
+([what a Linux desktop needs](#get-auth-token)). `member remove` also deletes the
+person's entry in `MEMBER_ACCESS`.
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
