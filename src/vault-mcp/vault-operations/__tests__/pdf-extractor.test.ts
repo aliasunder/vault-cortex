@@ -86,6 +86,7 @@ const captureChildLaunch = (child: ChildProcess) => {
       nodeOptions: options?.env?.NODE_OPTIONS,
       esbuildWorkerThreads: options?.env?.ESBUILD_WORKER_THREADS,
       mallocArenaMax: options?.env?.MALLOC_ARENA_MAX,
+      vaultPath: options?.env?.VAULT_PATH,
     })
     return child
   })
@@ -933,6 +934,10 @@ describe("PDF extraction ownership", () => {
     expect(child.send).not.toHaveBeenCalled()
   })
   it("starts the child with this process's Node flags, its own heap limit last, and a minimal environment", async () => {
+    vi.stubEnv("VAULT_PATH", "/other-vault")
+    vi.stubEnv("INDEX_DB_PATH", "/other-data/index.db")
+    vi.stubEnv("OBSIDIAN_SYNC", "true")
+    vi.stubEnv("XDG_CONFIG_HOME", "/other-config")
     vi.stubEnv("NODE_OPTIONS", "--inspect=127.0.0.1:0 --max-old-space-size=128")
     vi.stubEnv("ESBUILD_WORKER_THREADS", "1")
     vi.stubEnv("MCP_AUTH_TOKEN", "test-token-that-must-not-reach-the-child")
@@ -958,11 +963,17 @@ describe("PDF extraction ownership", () => {
     await result
 
     expect(spawn).toHaveBeenCalledTimes(1)
-    // The child's environment is the process-level names the test host has set, plus the three
-    // the extractor sets itself.
-    const inheritedNames = ["HOME", "LANG", "PATH", "TMPDIR", "TZ"].filter(
-      (name) => process.env[name] !== undefined,
-    )
+    // The child receives the extractor's vault path rather than an ambient vault setting.
+    const inheritedNames = [
+      "HOME",
+      "INDEX_DB_PATH",
+      "LANG",
+      "OBSIDIAN_SYNC",
+      "PATH",
+      "TMPDIR",
+      "TZ",
+      "XDG_CONFIG_HOME",
+    ].filter((name) => process.env[name] !== undefined)
     expect(launch).toHaveBeenCalledExactlyOnceWith({
       command: process.execPath,
       args: [
@@ -977,11 +988,13 @@ describe("PDF extraction ownership", () => {
         "ESBUILD_WORKER_THREADS",
         "LOG_DIR",
         "MALLOC_ARENA_MAX",
+        "VAULT_PATH",
       ].toSorted(),
       logDir: "none",
       nodeOptions: undefined,
       esbuildWorkerThreads: "0",
       mallocArenaMax: "2",
+      vaultPath: "/vault",
     })
   })
 

@@ -171,6 +171,86 @@ afterEach(async () => {
 })
 
 describe("getMemory", () => {
+  it.each([
+    { label: "listing", file: undefined, message: 'cannot list memory folder "About Me"' },
+    { label: "single file", file: "State", message: 'cannot read memory file "About Me/State.md"' },
+  ])("refuses a memory $label through a link to a containing folder", async ({ file, message }) => {
+    const root = await mkdtemp(join(tmpdir(), "memory-containing-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await mkdir(join(root, "data"))
+    await writeFile(join(root, "State.md"), "ordinary content")
+    vi.stubEnv("INDEX_DB_PATH", join(root, "data/index.db"))
+    vi.stubEnv("VAULT_PATH", vault)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await rm(join(vault, "About Me"), { recursive: true })
+    await symlink(root, join(vault, "About Me"))
+    const reading = file
+      ? getMemory({ vaultPath: vault, file }, logger)
+      : listMemoryFiles({ vaultPath: vault }, logger)
+
+    await expect(reading).rejects.toThrow(new Error(message))
+  })
+
+  it("refuses a memory file that links to the data folder with the memory read error", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "state.md"), "server state")
+    await symlink(join(data, "state.md"), join(vault, "About Me", "State.md"))
+    await expect(getMemory({ vaultPath: vault, file: "State" }, logger)).rejects.toThrow(
+      new Error('cannot read memory file "About Me/State.md"'),
+    )
+  })
+
+  it.each([{ operation: "all" }, { operation: "outlines" }])(
+    "rechecks a queued memory link before the $operation read",
+    async ({ operation }) => {
+      const blocked = await createBlockedMemoryReads(vault)
+      const data = await mkdtemp(join(tmpdir(), "queued-memory-data-"))
+      onTestFinished(() => rm(data, { recursive: true, force: true }))
+      vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+      vi.stubEnv("VAULT_PATH", vault)
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
+      await writeFile(join(data, "state.md"), "server state")
+      const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+      const reading =
+        operation === "all"
+          ? blocked.store.getMemory({ vaultPath: vault }, logger)
+          : blocked.store.listMemoryFiles({ vaultPath: vault }, logger)
+      const refused = expect(reading).rejects.toThrow(
+        new Error('cannot read memory file "Bounded/Entry-16.md"'),
+      )
+      await blocked.firstBatchStarted
+      await rm(join(vault, "Bounded", "Entry-16.md"))
+      await symlink(join(data, "state.md"), join(vault, "Bounded", "Entry-16.md"))
+      vi.mocked(readFile).mockImplementation(actualFs.readFile)
+      blocked.releaseReads.resolve(undefined)
+      await refused
+    },
+  )
+
+  it("refuses a memory folder that links to the data folder with the memory listing error", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-folder-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "State.md"), "server state")
+    await rm(join(vault, "About Me"), { recursive: true })
+    await symlink(data, join(vault, "About Me"))
+    await expect(getMemory({ vaultPath: vault }, logger)).rejects.toThrow(
+      new Error('cannot list memory folder "About Me"'),
+    )
+  })
+
   it("bounds simultaneous all-file reads and retains every file in order", async () => {
     const fixture = await createBlockedMemoryReads(vault)
     const reading = fixture.store.getMemory({ vaultPath: vault }, logger)
@@ -3074,6 +3154,25 @@ describe("listMemoryFiles", () => {
     expect(outlines.map((outline) => outline.file)).toEqual(["Opinions", "Principles"])
   })
 
+  it("leaves out a file that links to the data folder, logs it and still lists the files", async () => {
+    const data = await mkdtemp(join(tmpdir(), "memory-listing-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    vi.stubEnv("VAULT_PATH", vault)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "state.md"), "server state")
+    await symlink(join(data, "state.md"), join(vault, "About Me", "State.md"))
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
+    expect(outlines.map((outline) => outline.file)).toEqual(["Opinions", "Principles"])
+    expect(warn).toHaveBeenCalledExactlyOnceWith("symlink target refused, skipping", {
+      path: join("About Me", "State.md"),
+    })
+  })
+
   it.skipIf(runsAsRoot)(
     "rejects an unreadable memory file with a vault-relative message",
     async () => {
@@ -3094,10 +3193,10 @@ describe("listMemoryFiles", () => {
 
   it("includes byte size per file", async () => {
     const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
-    for (const outline of outlines) {
-      expect(outline.bytes).toBeGreaterThan(0)
-      expect(typeof outline.bytes).toBe("number")
-    }
+    expect(outlines.map(({ file, bytes }) => ({ file, bytes }))).toEqual([
+      { file: "Opinions", bytes: Buffer.byteLength(OPINIONS_MD, "utf8") },
+      { file: "Principles", bytes: Buffer.byteLength(PRINCIPLES_MD, "utf8") },
+    ])
   })
 
   it("uses frontmatter title", async () => {
@@ -3666,6 +3765,43 @@ describe("bootstrapMemoryDir", () => {
       )
     },
   )
+
+  it.each([
+    {
+      label: "the memory folder links to a missing folder in the data folder",
+      memoryDir: "About Me",
+      linkName: "About Me",
+      targetName: "data/missing",
+    },
+    {
+      label: "a folder above it links to the data folder",
+      memoryDir: "Notes/About Me",
+      linkName: "Notes",
+      targetName: "data",
+    },
+  ])("writes no templates when $label", async ({ memoryDir, linkName, targetName }) => {
+    const root = await mkdtemp(join(tmpdir(), "bootstrap-link-"))
+    onTestFinished(() => rm(root, { recursive: true }))
+    const linkedVault = join(root, "vault")
+    await mkdir(linkedVault)
+    await mkdir(join(root, "data"))
+    vi.stubEnv("VAULT_PATH", linkedVault)
+    vi.stubEnv("INDEX_DB_PATH", join(root, "data/index.db"))
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+      warn.mockRestore()
+    })
+    await symlink(join(root, targetName), join(linkedVault, linkName))
+
+    await createMemoryStore({ memoryDir }).bootstrapMemoryDir({ vaultPath: linkedVault }, logger)
+
+    expect(await readdir(join(root, "data"))).toEqual([])
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "memory templates not written: the folder leads to the server's own files",
+      { memoryDir },
+    )
+  })
 
   it("is a no-op when memory directory already exists", async () => {
     const contentBefore = await readFile(join(vault, "About Me/Principles.md"), "utf8")

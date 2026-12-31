@@ -1,5 +1,6 @@
-/** Compares the vault's files with what the index stored for them, so a start reads only the files
- *  that are new or changed before the server listens (updateFromVault in search-index.ts). */
+/** Lists the vault's files that the index may read, and compares them with what the index stored, so
+ *  a start reads only the files that are new or changed before the server listens (updateFromVault
+ *  in search-index.ts). */
 
 import type { Dirent } from "node:fs"
 import { join, relative, resolve } from "node:path"
@@ -22,12 +23,23 @@ export type VaultFile = Readonly<{
   sizeBytes: number
 }>
 
-/** Stats a file, or returns null for one that vanished or cannot be statted, which is logged. */
+/** Whether a path goes through a link to the server's own files, which the index never reads. */
+export type RefusesLink = (path: string) => boolean
+
+/** Stats a file, or returns null for a file that vanished. It also returns null for a refused link
+ *  and for a file that cannot be statted, and logs both of those cases. The link is judged again
+ *  here, because the file can be statted long after the listing judged it. */
 export const statVaultFile = async (
-  file: Pick<VaultFile, "relativePath" | "absolutePath">,
+  params: { file: Pick<VaultFile, "relativePath" | "absolutePath">; refusesLink: RefusesLink },
   logger: Logger,
 ): Promise<VaultFile | null> => {
+  const { file, refusesLink } = params
+
   try {
+    if (refusesLink(file.absolutePath)) {
+      logger.warn("skipped a link to the server's own files", { path: file.relativePath })
+      return null
+    }
     const fileStat = await statOrNull(file.absolutePath)
 
     if (!fileStat) return null
@@ -47,9 +59,18 @@ export const statVaultFile = async (
 }
 
 /** Lists the vault's visible files, notes first, so the re-read pass reaches every kept note
- *  before the other kept files. A file that cannot be statted is left out, so the
- *  index treats it as gone. Throws when the vault folder is missing or cannot be listed. */
-export const listVaultFiles = async (vaultPath: string, logger: Logger): Promise<VaultFile[]> => {
+ *  before the other kept files. A refused link, the index's own database and a file that cannot be
+ *  statted are left out, so the index treats them as gone. Throws when the vault folder is missing
+ *  or cannot be listed. */
+export const listVaultFiles = async (
+  params: {
+    vaultPath: string
+    refusesLink: RefusesLink
+    isDatabaseFile: (path: string) => boolean
+  },
+  logger: Logger,
+): Promise<VaultFile[]> => {
+  const { vaultPath, refusesLink, isDatabaseFile } = params
   const allEntries = await readDescendantEntriesOrNull(vaultPath)
 
   // Startup stops here instead of serving an empty index
@@ -58,28 +79,41 @@ export const listVaultFiles = async (vaultPath: string, logger: Logger): Promise
   const normalizedVault = resolve(vaultPath)
   // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
   // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we
-  // follow suit. Only broken symlinks and non-file targets are excluded.
+  // follow suit while refusing links to the server's own files.
   const entries = await filterValidSymlinks({
     entries: allEntries,
     normalizedRoot: normalizedVault,
+    refusesLink,
     logger,
   })
 
+  const isIndexableFile = (file: { relativePath: string; absolutePath: string }): boolean => {
+    try {
+      return !hasHiddenPathSegment(file.relativePath) && !isDatabaseFile(file.absolutePath)
+    } catch (error) {
+      logger.warn("cannot check index database file, skipping", {
+        path: file.relativePath,
+        error: describeError(error),
+      })
+      return false
+    }
+  }
+
   const isFileEntry = (entry: Dirent): boolean => entry.isFile() || entry.isSymbolicLink()
-  const visibleFiles = entries
+  const indexableFiles = entries
     .filter(isFileEntry)
     .map((entry) => join(entry.parentPath, entry.name))
     .map((absolutePath) => ({
       relativePath: relative(normalizedVault, absolutePath),
       absolutePath,
     }))
-    .filter((file) => !hasHiddenPathSegment(file.relativePath))
+    .filter(isIndexableFile)
 
   const isNote = (file: { relativePath: string }): boolean => file.relativePath.endsWith(".md")
   const statResults = await mapWithConcurrency({
-    items: [...visibleFiles.filter(isNote), ...visibleFiles.filter((file) => !isNote(file))],
+    items: [...indexableFiles.filter(isNote), ...indexableFiles.filter((file) => !isNote(file))],
     concurrency: STAT_CONCURRENCY,
-    mapper: (file) => statVaultFile(file, logger),
+    mapper: (file) => statVaultFile({ file, refusesLink }, logger),
   })
   return statResults.filter((file) => file !== null)
 }

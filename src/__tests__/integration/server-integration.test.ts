@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
 import { createHash } from "node:crypto"
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { Agent as HttpAgent, request as httpRequest } from "node:http"
@@ -59,6 +59,57 @@ vi.setConfig({ testTimeout: 15_000 })
 // Background work in a spawned server (the body-tag pass, the trash sweep) can
 // take longer than vi.waitFor's default one second on a loaded runner
 const SPAWNED_SERVER_WAIT = { timeout: 10_000 }
+
+it("keeps text behind a refused link out of HTTP search results", async () => {
+  const root = await mkdtemp(join(tmpdir(), "http-server-folders-"))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const fixtureVault = join(root, "fixture")
+  const data = join(root, "data")
+  await mkdir(fixtureVault)
+  await mkdir(data)
+  await writeFile(join(data, "state.md"), "serverquartz")
+  await writeFile(join(fixtureVault, "ordinary.md"), "ordinaryopal")
+  await symlink(join(data, "state.md"), join(fixtureVault, "linked.md"))
+  const server = await startServer(
+    await freePort(),
+    { INDEX_DB_PATH: join(data, "index.db"), MEMORY_ENABLED: "false", WINDOWS_MODE: "true" },
+    { fixtureVault },
+  )
+  onTestFinished(server.cleanup)
+  const client = await createTestClient(server.port)
+  onTestFinished(() => client.close())
+  const refused = await callTool({ client, name: "vault_search", args: { query: "serverquartz" } })
+  expect(refused.isError).toBeUndefined()
+  const parsedRefused = z
+    .object({ results: z.array(z.unknown()) })
+    .parse(JSON.parse(textContent(refused)))
+  expect(parsedRefused.results).toEqual([])
+  const ordinary = await callTool({ client, name: "vault_search", args: { query: "ordinaryopal" } })
+  const parsedOrdinary = z
+    .object({ results: z.array(z.object({ path: z.string() })) })
+    .parse(JSON.parse(textContent(ordinary)))
+  expect(parsedOrdinary.results.map((entry) => entry.path)).toEqual(["ordinary.md"])
+  expect(server.stdout()).toContain('"message":"symlink target refused, skipping"')
+  await writeFile(join(data, "live.md"), "livequartz")
+  await symlink(join(data, "live.md"), join(server.vaultPath, "aaa-linked.md"))
+  await writeFile(join(server.vaultPath, "zzz-ordinary.md"), "liveopal")
+  await vi.waitFor(async () => {
+    const result = await callTool({ client, name: "vault_search", args: { query: "liveopal" } })
+    const parsed = z
+      .object({ results: z.array(z.object({ path: z.string() })) })
+      .parse(JSON.parse(textContent(result)))
+    expect(parsed.results.map((entry) => entry.path)).toEqual(["zzz-ordinary.md"])
+  }, SPAWNED_SERVER_WAIT)
+  const liveRefused = await callTool({
+    client,
+    name: "vault_search",
+    args: { query: "livequartz" },
+  })
+  const parsedLiveRefused = z
+    .object({ results: z.array(z.unknown()) })
+    .parse(JSON.parse(textContent(liveRefused)))
+  expect(parsedLiveRefused.results).toEqual([])
+})
 
 it("indexes newly bootstrapped memory templates before accepting requests", async () => {
   const server = await startServer(await freePort(), { MEMORY_DIR: "Fresh Memory" })
