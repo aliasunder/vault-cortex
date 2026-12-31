@@ -65,6 +65,22 @@ describe("removeChange", () => {
   })
 })
 
+describe("isTextOfOperation", () => {
+  it("is true only for a text and the operation whose change holds it", async () => {
+    const store = await createTestStore()
+    const first = addEdit(store, "first edit")
+    const second = addEdit(store, "second edit")
+
+    const isText = (textId: number, operationId: string): boolean => {
+      return store.isTextOfOperation({ textId, operationId })
+    }
+
+    expect(isText(first.textId, "first edit")).toBe(true)
+    expect(isText(second.textId, "first edit")).toBe(false)
+    expect(isText(first.textId, "second edit")).toBe(false)
+  })
+})
+
 describe("listChangesOfPath", () => {
   it("takes time linear in the moves of a note that was moved back and forth", async () => {
     const sizes = [500, 1_000, 2_000]

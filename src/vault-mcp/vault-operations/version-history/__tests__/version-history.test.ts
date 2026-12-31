@@ -228,6 +228,16 @@ describe("version history", () => {
       expect(history.findPathNow({ path: "A.md", afterChangeId: 2 }, logger)).toBe("A.md")
     })
 
+    it("follows the file itself, not another one that left its old path later", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await save("A.md", "another note")
+      await moveFile({ oldPath: "A.md", newPath: "C.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("B.md")
+    })
+
     it("ends where a file came back to", async () => {
       const { history, moveFile, save } = await createTestHistory()
       await save("A.md", "text")

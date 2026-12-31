@@ -60,6 +60,17 @@ describe("a history that is switched off", () => {
     )
   })
 
+  it("refuses to hold an operation, and starts no work", async () => {
+    const { dbPath } = await createDataFolders()
+    const history = switchOff(dbPath)
+    const work = vi.fn(async () => {})
+
+    await expect(history.holdOperation("any", work)).rejects.toThrow(
+      new Error("version history is off"),
+    )
+    expect(work).not.toHaveBeenCalled()
+  })
+
   it("starts when the file cannot be opened", async () => {
     const { dbPath } = await createDataFolders()
     await mkdir(dbPath)

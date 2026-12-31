@@ -312,6 +312,23 @@ describe("version history expiry", () => {
     expect(listTools(history)).toEqual(["newer"])
   })
 
+  it("keeps an operation that an undo takes hold of while the expiry runs", async () => {
+    const { history, save, startCall } = await createTestHistory({ retentionDays: 7 })
+    await save("First.md", "text", startCall("first"))
+    setClock("2026-01-01T12:00:01Z")
+    const secondCall = startCall("second")
+    await save("Second.md", "text", secondCall)
+    setClock("2026-01-20T12:00:00Z")
+
+    // The expiry removes one operation, then lets other work run
+    const expiry = runExpiry(history)
+    const toolsAtHold = listTools(history)
+    await history.holdOperation(secondCall.getOperationId() ?? "none", () => expiry)
+
+    expect(toolsAtHold).toEqual(["second"])
+    expect(listTools(history)).toEqual(["second"])
+  })
+
   it("runs again a day later", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
     setClock("2026-01-01T12:00:00Z")

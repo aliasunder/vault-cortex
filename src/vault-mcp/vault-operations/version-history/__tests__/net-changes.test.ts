@@ -134,9 +134,24 @@ describe("sumUpChanges", () => {
       }),
     ]
 
-    expect(sumUpChanges(changes)).toMatchObject([
-      { change: "deleted", path: "Plan.md" },
-      { change: "moved", path: "Draft.md", newPath: "Plan.md" },
+    expect(sumUpChanges(changes)).toEqual([
+      {
+        change: "deleted",
+        path: "Plan.md",
+        earlierText: { operationId: OPERATION_ID, textId: 1 },
+        modeBefore: null,
+        resultFingerprint: null,
+        lastChangeId: 1,
+      },
+      {
+        change: "moved",
+        path: "Draft.md",
+        newPath: "Plan.md",
+        earlierText: { operationId: OPERATION_ID, textId: 2 },
+        modeBefore: null,
+        resultFingerprint: "draft",
+        lastChangeId: 2,
+      },
     ])
   })
 

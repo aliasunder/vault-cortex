@@ -10,6 +10,7 @@ import type { TestHistory } from "../../vault-operations/version-history/__tests
 import { operationUndoer } from "../../vault-operations/version-history/operation-undoer.js"
 import { captureRejection } from "../../vault-operations/__tests__/helpers/capture-rejection.js"
 import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
+import { UUID_PATTERN } from "../../../__tests__/helpers/uuid-pattern.js"
 import { startRecorder } from "../../vault-operations/version-history/__tests__/helpers/start-recorder.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
@@ -5189,6 +5190,88 @@ describe("version tool handlers", () => {
       })
     })
 
+    it("hands the undo the arguments, the history and the settings", async () => {
+      const { callVersionTool, history, vaultPath } = await setupVersionTools({
+        WINDOWS_MODE: "true",
+      })
+      const undoSpy = stubUndo()
+
+      await callVersionTool("vault_undo_operation", { ...UNDO_ARGS, dry_run: true })
+
+      expect(undoSpy).toHaveBeenCalledExactlyOnceWith(
+        {
+          versionHistory: history,
+          vaultPath,
+          windowsBindMount: true,
+          operationId: "operation-1",
+          dryRun: true,
+          // Built for this call, so the test cannot name them; other tests here run them
+          changeRecorder: expect.anything(),
+          isStepAllowed: expect.any(Function),
+          moveFile: expect.any(Function),
+          deleteFile: expect.any(Function),
+        },
+        expect.anything(),
+      )
+    })
+
+    it("keeps a created note that is changed just before the delete", async () => {
+      const { callVersionTool, history, vaultPath, writeOutside } = await setupVersionTools()
+      await callVersionTool("vault_write_note", {
+        path: "New.md",
+        body: "Body.",
+        overwrite: false,
+      })
+      const createId = history.listVersions("New.md", logger).at(0)?.operation.operationId
+      const deleteForReal = vaultFs.deleteNote
+      const deleteSpy = vi
+        .spyOn(vaultFs, "deleteNote")
+        .mockImplementationOnce(async (params, deleteLogger) => {
+          await writeOutside("New.md", "later work")
+          return deleteForReal(params, deleteLogger)
+        })
+      onTestFinished(() => deleteSpy.mockRestore())
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: createId,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 0,
+        files_not_undone: 1,
+        files_unchanged: 0,
+        not_undone: [{ path: "New.md", reason: "it was changed since" }],
+        undone: [],
+      })
+      expect(await readFile(join(vaultPath, "New.md"), "utf8")).toBe("later work")
+    })
+
+    it("deletes a created file that is no note", async () => {
+      const { callVersionTool, save, startCall, vaultPath } = await setupVersionTools()
+      const recorder = startCall("vault_write_file")
+      await save("Data.csv", "a,b", recorder)
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: recorder.getOperationId(),
+      })
+
+      expect(JSON.parse(text)).toMatchObject({
+        not_undone: [],
+        undone: [{ path: "Data.csv", action: "deleted" }],
+      })
+      expect(await readdir(vaultPath, { recursive: true })).toEqual([
+        ".trash",
+        join(".trash", "Data.csv"),
+      ])
+    })
+
     it.each([
       { disabledTool: "vault_write_file", step: "write" as const, path: "Data.csv" },
       { disabledTool: "vault_delete_note", step: "delete" as const, path: "Plan.md" },
@@ -5258,7 +5341,17 @@ describe("version tool handlers", () => {
         prune_empty_folders: true,
       })
 
-      expect(JSON.parse(text)).toMatchObject({
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
         undone: [{ path: "New/Plan.md", action: "deleted" }],
         pruned_empty_folders: 1,
       })
@@ -5270,9 +5363,13 @@ describe("version tool handlers", () => {
     })
 
     it.each([
-      { label: "with the text-write limit while upload links are served", links: "true" },
-      { label: "with no limit while they are not", links: "false" },
-    ])("moves a file back $label", async ({ links }) => {
+      {
+        label: "with the text-write limit while upload links are served",
+        links: "true",
+        maxTextBytes: 5_242_880,
+      },
+      { label: "with no limit while they are not", links: "false", maxTextBytes: undefined },
+    ])("moves a file back $label", async ({ links, maxTextBytes }) => {
       const { callVersionTool, vaultPath, writeOutside } = await setupVersionTools({
         UPLOAD_LINKS_ENABLED: links,
       })
@@ -5285,15 +5382,45 @@ describe("version tool handlers", () => {
       const moveSpy = vi.spyOn(mover, "moveFile")
       onTestFinished(() => moveSpy.mockRestore())
 
+      const moveId = operationIdSchema.parse(JSON.parse(moveText)).operation_id
       const undoText = await callVersionTool("vault_undo_operation", {
-        operation_id: operationIdSchema.parse(JSON.parse(moveText)).operation_id,
+        operation_id: moveId,
         dry_run: false,
         prune_empty_folders: true,
       })
 
       expect(moveSpy).toHaveBeenCalledTimes(1)
-      expect(moveSpy.mock.lastCall?.[0].maxTextBytes).toBe(links === "true" ? 5_242_880 : undefined)
-      expect(JSON.parse(undoText)).toMatchObject({
+      expect(moveSpy).toHaveBeenCalledWith(
+        {
+          vaultPath,
+          oldPath: "Sub/Data.csv",
+          newPath: "Data.csv",
+          protectedPaths: ["About Me", "Daily Notes"],
+          backlinkSources: [],
+          linksNamingDestination: [],
+          allNotePaths: [],
+          allAssetPaths: ["Sub/Data.csv"],
+          pruneEmptyFolders: true,
+          windowsBindMount: false,
+          // The undo's own recorder, which only the call itself holds
+          changeRecorder: expect.anything(),
+          syncClient: { kind: "unknown" },
+          maxTextBytes,
+        },
+        // The request logger is a child the handler builds, which the test cannot construct.
+        expect.anything(),
+      )
+      expect(JSON.parse(undoText)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: moveId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_move_file",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
         undone: [{ path: "Sub/Data.csv", action: "moved_back", new_path: "Data.csv" }],
         pruned_empty_folders: 1,
       })
