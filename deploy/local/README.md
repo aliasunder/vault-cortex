@@ -613,9 +613,8 @@ even with Obsidian closed.
 
 The agent can also undo everything one of its changes did, such as a tag merged
 across many notes, or a moved note with every link to it. Ask for a preview
-first. The text of a note you have edited since is not rolled back: after a tag
-merge, that note still has the merged tag, and the agent names it. An undo and a
-version put back are changes too, so you can undo them as well.
+first. A note you have edited since is named, not rolled back: after a tag merge,
+it still has the merged tag. An undo can be undone as well.
 
 Canvases, Bases and other UTF-8 text files up to 5 MiB are kept the same way.
 Images and PDFs are not, and neither is a change you make in Obsidian, which its
