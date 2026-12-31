@@ -154,7 +154,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. Each
     group registers through its gated `registerTool`, which skips disabled
     names and injects the annotations. A new gating axis is one new predicate,
-    never new branching in group modules.
+    never new branching in group modules. Only a tool that stays served with
+    fewer inputs reads the setting there, for its schema and its text.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's

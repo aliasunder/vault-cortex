@@ -215,9 +215,9 @@ These effects are by design:
   time — clients never see a write surface, not even to be rejected.
 - `SYNC_MODE=pull-only` and `mirror-remote` (remote image) turn read-only
   mode on too, whatever `READONLY_MODE` says.
-- The memory template bootstrap (the one server-initiated vault write)
-  is also skipped; only infrastructure writes outside the vault (search
-  index, OAuth database) remain.
+- The server's own changes to the vault are also skipped: the memory template
+  bootstrap and the removal of old files from `.trash/`. Only infrastructure
+  writes outside the vault (search index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
 - The file tools that write, delete or move refuse a markdown note in any

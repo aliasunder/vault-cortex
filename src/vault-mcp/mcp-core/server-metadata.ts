@@ -29,8 +29,8 @@ export const buildServerMetadata = (
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )
-  // The enabled set cannot tell this, because DISABLED_TOOLS can leave
-  // vault_write_note as the only write tool, with `overwrite` still working.
+  // The enabled set cannot tell whether writes only create, because DISABLED_TOOLS
+  // can leave vault_write_note as the only write tool, with `overwrite` still working.
   const writesOnlyCreate = servesWriteTools && config.createOnlyMode
   const accessDescription = describeAccess({ servesWriteTools, writesOnlyCreate })
   const markdownClause = servesWriteTools

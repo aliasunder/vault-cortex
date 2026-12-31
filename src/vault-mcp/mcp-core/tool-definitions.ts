@@ -56,7 +56,7 @@ export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolNa
 const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
-  config: VaultConfig
+  config: Pick<VaultConfig, "createOnlyMode">
   search: Pick<SearchIndex, "trackForegroundWork">
   parentLogger: Logger
 }): RegisterGatedTool => {
