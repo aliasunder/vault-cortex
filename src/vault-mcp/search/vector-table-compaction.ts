@@ -162,8 +162,8 @@ export const createVectorTableCompaction = (params: {
    *  - It first counts each table's blocks and vectors, which reads no vector, and returns when no
    *    table is over the limit.
    *  - A call while a compaction runs does nothing.
-   *  - It moves one block at a time, so a tool call waits for one block at most, and a restart keeps
-   *    what is done.
+   *  - It moves one block at a time, so a restart keeps what is done, and a tool call waits for one
+   *    block at most, plus one each time it outlasts the time limit of waitForForegroundWork.
    *  - A failure is logged and ends that table's compaction until the next call. The vectors of the
    *    block it was moving stay where they were. */
   const compactVectorTables = async (logger: Logger): Promise<void> => {
