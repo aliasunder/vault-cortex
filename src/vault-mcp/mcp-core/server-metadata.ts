@@ -1,5 +1,5 @@
-/** Writes the server's instructions and description from the config and the
- *  enabled tool set. */
+/** Writes the server's instructions and description from the config, the
+ *  enabled tool set and whether the tools that create may overwrite. */
 
 import type { VaultConfig } from "../config.js"
 import { TOOL_REGISTRY } from "./tool-registry.js"

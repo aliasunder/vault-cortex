@@ -1,11 +1,13 @@
-/** Declarative tool registry — the single home of every tool's name, group,
- *  and MCP annotations. Gating derives from this data: the orchestrator
- *  filters the registry through the config predicates (isEntryEnabled in
- *  tool-definitions.ts) to compute the enabled set, and the registration
- *  wrapper injects each tool's annotations so group modules never restate
- *  them. A pure leaf module with zero imports, so
- *  config validation and tests can consume it without loading the tool or
- *  vault-operations layers. */
+/** Declarative tool registry — the single home of every tool's name, group and
+ *  MCP annotations and, for a write tool, of when it changes what exists.
+ *  tool-definitions.ts derives two things from it, so group modules never
+ *  restate them:
+ *  - the enabled set, by filtering the registry through the config predicates
+ *    (`isEntryEnabled`);
+ *  - the annotations each client gets (`buildServedAnnotations`).
+ *
+ *  A pure leaf module with zero imports, so config validation and tests can
+ *  consume it without loading the tool or vault-operations layers. */
 
 export const TOOL_NAMES = {
   VAULT_READ_NOTE: "vault_read_note",
@@ -51,8 +53,8 @@ export const TOOL_NAMES = {
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES]
 
 /** Feature group a tool registers under. "memory" and "asset" are the
- *  flag-gated groups (MEMORY_ENABLED, FILE_TOOLS_ENABLED); the rest are
- *  always on. */
+ *  flag-gated groups (MEMORY_ENABLED, FILE_TOOLS_ENABLED); the rest have no
+ *  switch of their own. */
 export type ToolGroup = "vault-crud" | "search" | "memory" | "daily-note" | "task" | "asset"
 
 type ToolAnnotations<ReadOnlyHint extends boolean> = {
@@ -324,8 +326,8 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   },
   {
     // Mints a code that lets a later upload write or, with overwrite, replace
-    // a file, so it carries the write tool's annotations; each call mints a
-    // new code, so it is not idempotent.
+    // a file, so it carries the write tool's `changesExisting` and annotations;
+    // each call mints a new code, so it is not idempotent.
     name: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     group: "asset",
     changesExisting: "only-with-overwrite",

@@ -99,7 +99,8 @@ export const createShutdownHandler = ({
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
  * disabled, or read-only mode (a read-only server never writes to the vault,
- * even without a client's request).
+ * even without a client's request). Create-only mode does not stop it, because
+ * it only adds files to a folder that is missing.
  */
 export const bootstrapMemoryIfEnabled = async (
   config: VaultConfig,
@@ -452,7 +453,8 @@ export const startServer = async (): Promise<void> => {
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
-    // Neither task runs on these servers:
+    // The orphan purge and the retention sweep below do not run on these servers,
+    // where no tool moves a file to .trash/:
     // - with Obsidian Sync, whose deletes skip .trash/ and remove the note for good
     // - in read-only mode, which never modifies the vault
     // - in create-only mode, which deletes nothing that is in the vault folder

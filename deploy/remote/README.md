@@ -551,8 +551,8 @@ docker restart vault-cortex
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
 >   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
 >   line, first add it above `environment:`, and `STORAGE_ROOT: ""` under
->   `environment:`. Without that line, a setting the file doesn't name never
->   reaches the container, and no message says so.
+>   `environment:`. Without that line, a setting `docker-compose.yml` doesn't
+>   name never reaches the container, and no message says so.
 > - **`docker run`,** with three volumes or one: remove the container
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
 
@@ -840,31 +840,38 @@ or another setting has already hidden.
 ## Create-only mode
 
 Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
-without touching what is already there, then
-[re-create the container](#restart), because a plain restart doesn't read
-`.env`. The agent can read, search, and create notes and files. It can't change,
-replace, move or delete one that exists, not even one it has just created. The
-mode holds for every client you connect.
+without touching what is already there, then re-create the container as
+**Changed `.env`?** under [Restart](#restart) says. The agent can read, search,
+and create notes and files. It can't change, replace, move or delete one that
+exists, not even one it has just created, so you correct or delete those in
+Obsidian. The mode holds for every client you connect.
 
 - **Tasks and memory:** adding a task to a note, or an entry to a memory file,
-  changes that note, so the tools for both are hidden, and so is the
-  `memory-review` prompt. The agent can still create a new note that holds
-  tasks, or a new memory file.
-- **Read-only mode:** it wins when both are on, and so do the one-way sync modes.
+  changes that note, so the tools that do it are hidden, and so is the
+  `memory-review` prompt, which proposes new entries. The agent can still read
+  your tasks and memory, and create a new note that holds tasks, or a new memory
+  file.
+- **Read-only mode:** it wins when both are on. The one-way sync modes turn it on
+  too.
 
-**Check that the mode is on:** ask the agent to create a note, then to replace
-its text. The note appears, and its text stays the same. If the text changes, the
-server is older than this setting ([Updating](#updating)), or `.env` never
-reached it (see **Changed `.env`?** under [Restart](#restart)).
+**Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
+and then to replace its text. The note appears, and its text stays the same.
+
+- If the text changes, the server is older than this setting
+  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)).
+- If no note appears, the server may be [read-only](#read-only-mode).
 
 **What the mode does not stop:**
 
 - The agent can still read every note. To keep a folder away from it,
   [keep it off the server](#keep-folders-off-the-server).
 - The server knows only the notes that have reached it. When a note from your
-  phone hasn't synced yet, the agent can create one at the same path, and
-  Obsidian Sync then settles the two as `CONFLICT_STRATEGY` says.
-- A new note can hold a script, and a script in Obsidian can change any note:
+  phone hasn't synced yet, the agent can create one at the same path. Obsidian
+  Sync then merges the two, or keeps a separate conflict file with
+  [`CONFLICT_STRATEGY=conflict`](#configuration).
+- A new note can hold a script, and a script in Obsidian can change any note. If
+  you use one of these plugins, keep its setting off:
   - **Dataview** runs one when you open the note, if **Enable JavaScript
     queries** is on in its settings.
   - **Templater** runs one as soon as the note appears, if **Trigger Templater on
@@ -902,7 +909,8 @@ deleted attachment for two weeks on either plan.
 
 A file you remove from the vault volume by hand while the container is stopped
 comes back from Obsidian Sync. To delete it for good, delete it in Obsidian, or
-through your AI agent unless the server is [read-only](#read-only-mode).
+through your AI agent unless the server is [read-only](#read-only-mode) or
+[create-only](#create-only-mode).
 
 ## Daily notes
 

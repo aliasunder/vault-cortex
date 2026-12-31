@@ -28,12 +28,12 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
 }
 
 /** One AND-chain of independent predicates over the registry decides the
- *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — create-only mode, which
- *  hides the write tools that always change something that exists, and the
- *  DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable
- *  a tool another predicate removed. */
+ *  tool surface. Subtractive only: no predicate can re-enable a tool another
+ *  predicate removed.
+ *  - Read-only mode keeps exactly the tools whose own `readOnlyHint` annotation
+ *    says they don't write.
+ *  - Create-only mode also keeps the write tools that can create without
+ *    changing anything that exists. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
@@ -47,7 +47,7 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
 /** Whether the tools that create may also replace an existing note or file. In
  *  create-only mode they are served without their `overwrite` input. The set of
  *  served tools cannot answer this, because DISABLED_TOOLS can leave
- *  vault_write_note alone with `overwrite` working. */
+ *  vault_write_note as the only write tool, with `overwrite` still working. */
 export const isOverwriteAllowed = (config: VaultConfig): boolean => !config.createOnlyMode
 
 /** The set of tool names this config serves — shared by registration, the

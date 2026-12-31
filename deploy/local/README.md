@@ -346,8 +346,9 @@ docker restart vault-cortex
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
 >   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
->   line, first add it above `environment:`. Without that line, a setting the file
->   doesn't name never reaches the server, and no message says so.
+>   line, first add it above `environment:`. Without that line, a setting
+>   `docker-compose.yml` doesn't name never reaches the server, and no message
+>   says so.
 > - **`docker run`:** remove the container (`docker rm -f vault-cortex`) and
 >   re-run the command from [Setup](#setup).
 
@@ -558,36 +559,42 @@ or another setting has already hidden.
 ## Create-only mode
 
 Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
-without touching what is already there, then
-[re-create the container](#restart), because a plain restart doesn't read
-`.env`. The agent can read, search, and create notes and files. It can't change,
-replace, move or delete one that exists, not even one it has just created. The
-mode holds for every client you connect.
+without touching what is already there, then re-create the container as
+**Changed `.env`?** under [Restart](#restart) says. The agent can read, search,
+and create notes and files. It can't change, replace, move or delete one that
+exists, not even one it has just created, so you correct or delete those in
+Obsidian. The mode holds for every client you connect.
 
 - **Tasks and memory:** adding a task to a note, or an entry to a memory file,
-  changes that note, so the tools for both are hidden, and so is the
-  `memory-review` prompt. The agent can still create a new note that holds
-  tasks, or a new memory file.
-- **Trash:** the server stops removing old files from
+  changes that note, so the tools that do it are hidden, and so is the
+  `memory-review` prompt, which proposes new entries. The agent can still read
+  your tasks and memory, and create a new note that holds tasks, or a new memory
+  file.
+- **Trash:** the server stops removing the files it moved to
   [`.trash`](#deleting-notes-and-files). When you turn the mode off, it removes
-  the ones that have passed `TRASH_RETENTION_DAYS` by then.
+  at once every one that has been there longer than `TRASH_RETENTION_DAYS`.
 - **Read-only mode:** it wins when both are on.
 
-**Check that the mode is on:** ask the agent to create a note, then to replace
-its text. The note appears, and its text stays the same. If the text changes, the
-server is older than this setting ([Updating](#updating)), or `.env` never
-reached it (see **Changed `.env`?** under [Restart](#restart)).
+**Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
+and then to replace its text. The note appears, and its text stays the same.
+
+- If the text changes, the server is older than this setting
+  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)).
+- If no note appears, the server may be [read-only](#read-only-mode).
 
 **What the mode does not stop:**
 
 - The agent can still read every note. To keep the rest of the vault away from
   it, [point the server at one folder](#point-the-server-at-one-folder).
-- A new note can hold a script, and a script in Obsidian can change any note:
+- A new note can hold a script, and a script in Obsidian can change any note. If
+  you use one of these plugins, keep its setting off:
   - **Dataview** runs one when you open the note, if **Enable JavaScript
     queries** is on in its settings.
   - **Templater** runs one as soon as the note appears, if **Trigger Templater on
     new file creation** is on.
-- Obsidian and every other program on your computer change the vault as before.
+- Obsidian and every other program on your computer change the vault as before,
+  and so does an agent that can edit files itself, such as Claude Code.
 
 ## Point the server at one folder
 

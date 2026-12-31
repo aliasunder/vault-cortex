@@ -24,14 +24,16 @@ type SurfaceAxis = {
   label: string
 }
 
-/** Boolean config axes that change which tools are registered or the text of
- *  several tools. The snapshot combos are the cross-product of this array — a
- *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  - A setting that adds, drops or rewords one tool's text gets a single combo
- *    in SURFACE_COMBOS instead, and so does one that hides tools and otherwise
- *    changes the same text whatever else is set: crossing it with the axes would
+/** The boolean settings that change which tools are registered or the text of
+ *  several tools. The snapshot combos are the cross-product of this array, so a
+ *  new one in config.ts must be added here, or its states go unpinned. Three
+ *  kinds of setting stay out:
+ *  - One that adds, drops or rewords one tool's text gets a single combo in
+ *    SURFACE_COMBOS.
+ *  - One whose own text is the same whatever else is set, such as
+ *    CREATE_ONLY_MODE, also gets a single combo. Crossing it with the axes would
  *    double the baseline and pin no new text.
- *  - A unit test covers a setting that only changes a number. */
+ *  - One that only changes a number gets a unit test. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -267,8 +269,8 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *  - embedding-off+upload-links holds the changes of embedding-off and of
  *    upload-links.
  *
- *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these five, so its total is smaller than a checked total. Its average per
+ *  Every other combo drops tools, or drops or shortens text, from one of these
+ *  five, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */

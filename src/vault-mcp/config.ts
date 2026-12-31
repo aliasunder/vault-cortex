@@ -455,7 +455,7 @@ export type VaultConfig = Readonly<{
    *  - every tool that changes an existing note or file is hidden;
    *  - the tools that create lose their `overwrite` input;
    *  - the server deletes nothing from `.trash/`.
-   *  It adds nothing to readOnlyMode, which also hides the tools that create.
+   *  With readOnlyMode also true, the server is read-only.
    *  Set via CREATE_ONLY_MODE. */
   createOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
@@ -635,7 +635,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
   const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
-  // A hosted deploy form can send the setting blank when the user leaves it out.
+  // A hosted deploy form sends a setting that it does not pre-fill, as it does
+  // READONLY_MODE, as a blank when the user leaves it out.
   const createOnlyMode = readBlankAsUnset(env, "CREATE_ONLY_MODE").default("false").asBool()
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()

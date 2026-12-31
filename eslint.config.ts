@@ -44,8 +44,8 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
 ]
 
 /** Bans direct use of `config.createOnlyMode` in tool/prompt modules. The mode
- *  hides tools and takes away the `overwrite` input, and tool-definitions.ts
- *  decides both, so one client's server can get another answer than the next. */
+ *  hides tools and takes away the `overwrite` input. tool-definitions.ts decides
+ *  both, and a module that read the flag itself could disagree with it. */
 const CREATE_ONLY_FLAG_RESTRICTIONS = [
   {
     selector: 'MemberExpression[property.name="createOnlyMode"]',

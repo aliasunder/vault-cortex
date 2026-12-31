@@ -152,8 +152,9 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
 }
 
 /** The parts of vault_write_note's description that say what happens to an
- *  existing note. The example and the two entries start with a line break,
- *  because they join a list mid-way, and are "" when left out. */
+ *  existing note. The example, the Behavior entry and the Errors entry start
+ *  with a line break, because they join a list mid-way, and are "" when left
+ *  out. */
 const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
   if (!overwriteAllowed) {
     return {
