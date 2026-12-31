@@ -38,38 +38,31 @@ export const isInsideFolderNames = (params: {
   return namesAFolder && isDeeperThanFolder && startsWithFolder
 }
 
-const countFolderNames = (folder: string): number => folder.split("/").length
-
-/** The deepest listed folder that holds the path, in the list's spelling, or
- *  undefined when none does. */
-export const findWritableFolder = (params: {
+/** How many names deep the deepest listed folder that holds the path lies, or 0
+ *  when none does: 2 for "Drafts/Agent". The path's first names, that many, are
+ *  the folder as the path spells it. */
+export const findWritableFolderDepth = (params: {
   pathNames: readonly string[]
   writableFolders: readonly string[]
-}): string | undefined => {
-  const { pathNames, writableFolders } = params
-  const composedPathNames = pathNames.map(toComposedUnicode)
-  const holdingFolders = writableFolders.filter((folder) => {
-    const folderNames = toComposedUnicode(folder).split("/")
-    return isInsideFolderNames({ pathNames: composedPathNames, folderNames })
-  })
-
-  const deepestFirst = holdingFolders.toSorted((first, second) => {
-    return countFolderNames(second) - countFolderNames(first)
-  })
-  return deepestFirst.at(0)
+}): number => {
+  const composedPathNames = params.pathNames.map(toComposedUnicode)
+  const holdingFolderDepths = params.writableFolders
+    .map((folder) => toComposedUnicode(folder).split("/"))
+    .filter((folderNames) => isInsideFolderNames({ pathNames: composedPathNames, folderNames }))
+    .map((folderNames) => folderNames.length)
+  return Math.max(0, ...holdingFolderDepths)
 }
 
-/** True when notes can be written in the folder: no limit is set, or the
- *  folder is listed or lies inside a listed one. It compares the setting's
- *  spelling and reads no disk, so it decides which tools to serve, never
- *  whether one write may go ahead. */
-export const isFolderWritable = (params: { folder: string } & WriteLimit): boolean => {
+/** True when notes can be written in the folder: it is listed, or lies inside a
+ *  listed one. It compares the setting's spelling and reads no disk, so it
+ *  decides which tools to serve, never whether one write may go ahead. */
+export const isFolderWritable = (params: {
+  folder: string
+  writableFolders: readonly string[]
+}): boolean => {
   const { folder, writableFolders } = params
-
-  if (!writableFolders) return true
-
   const anyNoteNames = [...folder.split("/"), "note.md"]
-  return Boolean(findWritableFolder({ pathNames: anyNoteNames, writableFolders }))
+  return findWritableFolderDepth({ pathNames: anyNoteNames, writableFolders }) > 0
 }
 
 /** Throws unless a listed folder holds the stored path and no symbolic link
@@ -84,16 +77,16 @@ const assertInsideWritableFolder = (params: {
   writableFolders: readonly string[]
 }): void => {
   const { storedPath, quotedPath, writableFolders } = params
-  const writableFolder = findWritableFolder({ pathNames: storedPath.names, writableFolders })
+  const folderDepth = findWritableFolderDepth({ pathNames: storedPath.names, writableFolders })
 
-  if (!writableFolder) {
+  if (folderDepth === 0) {
     const listedFolders = writableFolders.map((folder) => `"${folder}"`).join(", ")
     throw new Error(
       `write blocked: "${quotedPath}" is outside the folders that can be written (${listedFolders})`,
     )
   }
 
-  const hasLinkBelowFolder = storedPath.depthOfLastLink > countFolderNames(writableFolder)
+  const hasLinkBelowFolder = storedPath.depthOfLastLink > folderDepth
 
   if (hasLinkBelowFolder) {
     throw new Error(`write blocked: "${quotedPath}" goes through a symbolic link`)

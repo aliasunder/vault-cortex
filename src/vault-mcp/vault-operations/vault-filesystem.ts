@@ -78,7 +78,7 @@ import {
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
 import {
-  findWritableFolder,
+  findWritableFolderDepth,
   isInsideFolderNames,
   readWritableStoredPath,
 } from "./writable-folders.js"
@@ -1377,12 +1377,11 @@ const findPruneRange = (
   params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
 ): { rootPath: string; path: string } => {
   const { vaultPath, canonicalPath, storedPath, writableFolders } = params
+
+  if (!writableFolders) return { rootPath: vaultPath, path: canonicalPath }
+
   const pathNames = storedPath.names
-  const writableFolder = writableFolders && findWritableFolder({ pathNames, writableFolders })
-
-  if (!writableFolder) return { rootPath: vaultPath, path: canonicalPath }
-
-  const folderDepth = writableFolder.split("/").length
+  const folderDepth = findWritableFolderDepth({ pathNames, writableFolders })
   return {
     rootPath: join(vaultPath, ...pathNames.slice(0, folderDepth)),
     path: pathNames.slice(folderDepth).join("/"),

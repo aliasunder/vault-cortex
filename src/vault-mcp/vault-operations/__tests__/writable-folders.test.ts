@@ -8,7 +8,7 @@ import { dirname, join } from "node:path"
 vi.mock("node:fs/promises", { spy: true })
 import {
   assertWithinWriteLimit,
-  findWritableFolder,
+  findWritableFolderDepth,
   isFolderWritable,
   readWritableStoredPath,
 } from "../writable-folders.js"
@@ -321,50 +321,31 @@ describe("assertWithinWriteLimit", () => {
   })
 })
 
-describe("findWritableFolder", () => {
+describe("findWritableFolderDepth", () => {
   it.each([
     {
-      label: "the deepest of two folders that hold the path",
+      label: "3 for a path in the deepest of three folders",
       path: "Drafts/Agent/2026/a.md",
-      writableFolder: "Drafts/Agent",
+      folderDepth: 3,
     },
     {
-      label: "the outer folder for a path beside the deeper one",
+      label: "1 for a path that only the outer one holds",
       path: "Drafts/Other/a.md",
-      writableFolder: "Drafts",
+      folderDepth: 1,
     },
-    { label: "nothing for a path in neither", path: "Projects/a.md", writableFolder: undefined },
-  ])("returns $label", ({ path, writableFolder }) => {
+    { label: "0 for a path in none of them", path: "Projects/a.md", folderDepth: 0 },
+  ])("returns $label", ({ path, folderDepth }) => {
     expect(
-      findWritableFolder({
+      findWritableFolderDepth({
         pathNames: path.split("/"),
-        writableFolders: ["Drafts", "Drafts/Agent", "Inbox"],
+        writableFolders: ["Drafts", "Drafts/Agent/2026", "Drafts/Agent"],
       }),
-    ).toBe(writableFolder)
-  })
-
-  // Six characters against eight: the deeper folder has the shorter spelling
-  it("returns the deeper folder when a decomposed parent is the longer text", () => {
-    const parentFolder = "e\u0301e\u0301e\u0301e\u0301"
-    const deeperFolder = "\u00e9\u00e9\u00e9\u00e9/x"
-
-    expect(
-      findWritableFolder({
-        pathNames: ["\u00e9\u00e9\u00e9\u00e9", "x", "a.md"],
-        writableFolders: [parentFolder, deeperFolder],
-      }),
-    ).toBe(deeperFolder)
+    ).toBe(folderDepth)
   })
 })
 
 describe("isFolderWritable", () => {
   it.each([
-    {
-      label: "any folder with no limit",
-      folder: "About Me",
-      writableFolders: null,
-      writable: true,
-    },
     { label: "a listed folder", folder: "About Me", writableFolders: ["About Me"], writable: true },
     {
       label: "a folder inside a listed one",
