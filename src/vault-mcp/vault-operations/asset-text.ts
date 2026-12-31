@@ -1,3 +1,6 @@
+/** Builds the text form of an asset read: line window, output cap, PDF text and
+ *  open-failure wording. It also holds the size limit on text a client sends. */
+
 import { pageTextByLines } from "../obsidian-markdown/lines.js"
 import type { LineWindow } from "../obsidian-markdown/lines.js"
 
@@ -10,8 +13,11 @@ export type AssetTextResult = Readonly<{
 }>
 
 /** The largest text a client can send, in one tool call or through an upload link.
- *  POST /mcp parses no larger body (mcp-routes.ts). What the server reads or keeps
- *  of such a text goes up to the same size. */
+ *  POST /mcp parses no larger body (mcp-routes.ts).
+ *  - A template, a note made from one, and a text file whose versions are kept have
+ *    the same limit.
+ *  - So has a canvas that search indexes, but search/ cannot import this constant:
+ *    change MAX_INDEXED_CANVAS_BYTES (search/search-row-text.ts) with it. */
 export const MAX_CLIENT_TEXT_BYTES = 5 * 1024 * 1024
 
 /** Fixed cap on text output (text files, canvas outlines and PDF text) so a huge text asset

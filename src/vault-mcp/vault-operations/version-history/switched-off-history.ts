@@ -52,7 +52,7 @@ export const createSwitchedOffHistory = (
         )
 
         if (!hasOperationsLeft) historyFile.remove()
-        return hasOperationsLeft
+        return { isNeededAgain: hasOperationsLeft }
       }, expiryLogger)
     },
   }

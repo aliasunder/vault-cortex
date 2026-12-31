@@ -89,7 +89,23 @@ describe("a history that is switched off", () => {
     expect(existsSync(`${dbPath}-wal`)).toBe(false)
   })
 
-  it("removes a damaged copy that is left alone", async () => {
+  it("runs again each day until the last version has expired, and then no more", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
+    setClock("2026-01-01T12:00:00Z")
+    const { dbPath, save } = await createTestHistory()
+    await save("Plan.md", "text")
+    switchOff(dbPath).startExpirySchedule(logger)
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
+    expect(existsSync(dbPath)).toBe(true)
+
+    setClock("2026-01-31T12:00:01Z")
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+    await vi.waitFor(() => expect(existsSync(dbPath)).toBe(false))
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("removes a damaged copy that has no history beside it", async () => {
     const { dbPath } = await createDataFolders()
     const copyPath = dbPath.replace(".db", ".damaged.db")
     writeFileSync(copyPath, "a text somebody removed on purpose")

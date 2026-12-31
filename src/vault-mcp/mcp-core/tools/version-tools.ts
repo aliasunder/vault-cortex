@@ -25,14 +25,14 @@ import {
 // ── Description text ───────────────────────────────────────────
 
 /** How a tool's texts name the files it serves, and what they say of a path. */
-type ServedFilesText = Readonly<{
-  fileText: string
+type ServedFilesWording = Readonly<{
+  fileNoun: string
   pathDescription: string
   pathErrorEntries: string
 }>
 
-const NOTES_TEXT: ServedFilesText = {
-  fileText: "note",
+const NOTES_WORDING: ServedFilesWording = {
+  fileNoun: "note",
   pathDescription:
     'Vault-relative path of the note, deleted or not, including ".md" (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -40,8 +40,8 @@ const NOTES_TEXT: ServedFilesText = {
 ${FILESYSTEM_ERROR_ENTRY}`,
 }
 
-const NOTES_AND_TEXT_FILES_TEXT: ServedFilesText = {
-  fileText: "note or text file",
+const NOTES_AND_TEXT_FILES_WORDING: ServedFilesWording = {
+  fileNoun: "note or text file",
   pathDescription:
     'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -112,12 +112,12 @@ export const registerVersionTools = ({
 }: ToolRegistrationContext): void => {
   const notesOnly = !config.fileToolsEnabled
   const historyScope = { versionHistory, vaultPath, notesOnly }
-  const servedFiles = notesOnly ? NOTES_TEXT : NOTES_AND_TEXT_FILES_TEXT
+  const servedFilesWording = notesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
 
   // A restore writes a whole file, as vault_write_file does. Without that tool,
   // which a server's owner can disable, it puts back notes only.
-  const restoresNotesOnly = notesOnly || !isToolEnabled("vault_write_file")
-  const restoredFiles = restoresNotesOnly ? NOTES_TEXT : NOTES_AND_TEXT_FILES_TEXT
+  const restoresNotesOnly = !isToolEnabled("vault_write_file")
+  const restoredFilesWording = restoresNotesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
@@ -141,7 +141,7 @@ export const registerVersionTools = ({
     TOOL_NAMES.VAULT_LIST_VERSIONS,
     {
       title: "List Versions",
-      description: `List the changes this server made to a ${servedFiles.fileText}, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.
+      description: `List the changes this server made to a ${servedFilesWording.fileNoun}, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.
 
 Example: vault_list_versions({ path: "Projects/plan.md" })
 Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — the files one tag rename changed
@@ -159,14 +159,14 @@ Behavior:
 - A path or an operation with nothing recorded returns an empty list, not an error.
 
 Errors:
-${servedFiles.pathErrorEntries}
+${servedFilesWording.pathErrorEntries}
 
 Returns: JSON, always with total (the full count before limit).
 - With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.
 - With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.
 - With neither: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
       inputSchema: {
-        path: z.string().min(1).optional().describe(servedFiles.pathDescription),
+        path: z.string().min(1).optional().describe(servedFilesWording.pathDescription),
         operation_id: z
           .string()
           .min(1)
@@ -238,7 +238,7 @@ Returns: JSON, always with total (the full count before limit).
     TOOL_NAMES.VAULT_READ_VERSION,
     {
       title: "Read Version",
-      description: `Read the text a ${servedFiles.fileText} had just before one operation changed, moved or deleted it.
+      description: `Read the text a ${servedFilesWording.fileNoun} had just before one operation changed, moved or deleted it.
 
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d", start_line: 1, limit: 50 }) — its first 50 lines
@@ -249,11 +249,11 @@ Errors:
 ${versionErrorEntries}
 - text output too large, over ${MAX_TEXT_OUTPUT_BYTES / 1024} KiB — page it with start_line and limit, or reduce limit when a single window overflows
 - start line past the end — the message states the line count; resend a start_line within it
-${servedFiles.pathErrorEntries}
+${servedFilesWording.pathErrorEntries}
 
 Returns: The whole text, a note's properties block included. When start_line or limit is given, the lines come after a line that states the window ("Projects/plan.md — lines 1–50 of 250 (continue with start_line: 51)").`,
       inputSchema: {
-        path: z.string().min(1).describe(servedFiles.pathDescription),
+        path: z.string().min(1).describe(servedFilesWording.pathDescription),
         operation_id: operationIdSchema,
         start_line: z
           .number()
@@ -297,7 +297,7 @@ Returns: The whole text, a note's properties block included. When start_line or 
     TOOL_NAMES.VAULT_RESTORE_VERSION,
     {
       title: "Restore Version",
-      description: `Put back the text a ${restoredFiles.fileText} had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.
+      description: `Put back the text a ${restoredFilesWording.fileNoun} had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.
 
 Example: vault_restore_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
 
@@ -313,11 +313,11 @@ ${versionErrorEntries}
 - cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first
 - not a file — a broken link has this name; ask the user to move it away
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-${restoredFiles.pathErrorEntries}
+${restoredFilesWording.pathErrorEntries}
 
 Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the file has that text already. When the text comes from another path, a sentence names that path.`,
       inputSchema: {
-        path: z.string().min(1).describe(restoredFiles.pathDescription),
+        path: z.string().min(1).describe(restoredFilesWording.pathDescription),
         operation_id: operationIdSchema,
         overwrite: z
           .boolean()

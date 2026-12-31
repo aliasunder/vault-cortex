@@ -32,6 +32,9 @@ export class UnusableTemplateError extends Error {
   }
 }
 
+/** MAX_CLIENT_TEXT_BYTES as the errors give it. */
+const MAX_CLIENT_TEXT_MB = MAX_CLIENT_TEXT_BYTES / (1024 * 1024)
+
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
 
@@ -219,7 +222,7 @@ const createNote = async (
   if (Buffer.byteLength(templateText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
-      reason: "it is over 5 MB",
+      reason: `it is over ${MAX_CLIENT_TEXT_MB} MB`,
     })
   }
 
@@ -250,7 +253,7 @@ const createNote = async (
   if (Buffer.byteLength(noteText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
-      reason: "the new note would be over 5 MB",
+      reason: `the new note would be over ${MAX_CLIENT_TEXT_MB} MB`,
     })
   }
 

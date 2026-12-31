@@ -111,6 +111,7 @@ const restoreVersion = async (
       if (await lstatOrNull(fullPath)) {
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
+
       const nameAdvisories = await createRestoredFile(
         {
           vaultPath,

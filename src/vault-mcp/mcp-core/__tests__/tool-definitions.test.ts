@@ -4804,6 +4804,47 @@ describe("version history settings", () => {
     )
   })
 
+  it.each([
+    {
+      toolName: "vault_restore_version",
+      pathDescription:
+        'Vault-relative path of the note, deleted or not, including ".md" (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+    {
+      toolName: "vault_read_version",
+      pathDescription:
+        'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+    {
+      toolName: "vault_list_versions",
+      pathDescription:
+        'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+  ])(
+    "$toolName says which paths it takes while vault_write_file is disabled",
+    ({ toolName, pathDescription }) => {
+      const toolCall = registerWithConfig({ DISABLED_TOOLS: "vault_write_file" }).find(
+        ([registeredName]) => registeredName === toolName,
+      )
+
+      expect(toolCall?.[1].inputSchema.shape.path?.description).toBe(pathDescription)
+    },
+  )
+
+  it("vault_restore_version names no move tool while both are disabled", () => {
+    const registeredCalls = registerWithConfig({
+      DISABLED_TOOLS: "vault_move_note,vault_move_file",
+    })
+
+    expect(
+      findDescriptionLine({
+        registeredCalls,
+        toolName: "vault_restore_version",
+        linePrefix: "- It changes one file.",
+      }),
+    ).toBe("- It changes one file. At the old path of a moved file it makes a copy.")
+  })
+
   it("calls a delete final under Obsidian Sync too, apart from Sync's own history, while version history is off", () => {
     const env = { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" }
     const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
@@ -5016,6 +5057,13 @@ describe("version tool handlers", () => {
     )
     expect(await restoreNewest("Plan.md")).toBe("Restored Plan.md (5 bytes)")
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("c,d")
+    const [dataVersion] = history.listVersions("Data.csv", logger)
+    expect(
+      await callVersionTool("vault_read_version", {
+        path: "Data.csv",
+        operation_id: dataVersion?.operation.operationId,
+      }),
+    ).toBe("a,b")
     const listedText = await callVersionTool("vault_list_versions", { path: "Data.csv", limit: 20 })
     expect(JSON.parse(listedText)).toMatchObject({ total: 1 })
   })

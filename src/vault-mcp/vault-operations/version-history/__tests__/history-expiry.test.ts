@@ -195,6 +195,44 @@ describe("version history expiry", () => {
     expect(listTools(history)).toEqual([])
   })
 
+  it("keeps the last change when the call that made it started before another one", async () => {
+    const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory({
+      maxBytes: 1,
+    })
+    await writeOutside("Plan.md", "first")
+    const longCall = startCall("long call")
+    setClock("2026-01-01T12:00:01Z")
+    await save("Other.md", "text", startCall("short call"))
+    await save("Plan.md", "second", longCall)
+
+    await runExpiry(history)
+
+    expect(readEarlierTexts("Plan.md")).toEqual(["first"])
+  })
+
+  it("counts an operation on a file that is no note as the newest too", async () => {
+    const { history, save, startCall } = await createTestHistory({ maxBytes: 1 })
+    await save("board.canvas", "{}", startCall("canvas edit"))
+
+    await runExpiry(history)
+
+    expect(listTools(history)).toEqual(["canvas edit"])
+  })
+
+  it("removes one operation at a time, so that a request can run in between", async () => {
+    const { history, save, startCall } = await createTestHistory()
+    for (const tool of ["first", "second", "third"]) {
+      await save(`${tool}.md`, "text", startCall(tool))
+    }
+    setClock("2026-02-15T12:00:00Z")
+
+    history.startExpirySchedule(logger)
+
+    // Nothing was awaited yet, so this is what the first turn removed
+    expect(listTools(history)).toEqual(["third", "second"])
+    await vi.waitFor(() => expect(listTools(history)).toEqual([]))
+  })
+
   it("never removes the operation it is recording, whatever the limit", async () => {
     const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory({
       maxBytes: 1,

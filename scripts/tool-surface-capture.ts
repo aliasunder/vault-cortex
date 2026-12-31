@@ -28,9 +28,9 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  - A setting that adds, drops or rewords one tool's text gets a single combo in
- *    SURFACE_COMBOS instead, and so does one whose other value shows no new text
- *    when it is crossed with an axis.
+ *  - A setting gets a single combo in SURFACE_COMBOS instead when it adds, drops or
+ *    rewords one tool's text, or when crossing it with the axes would show no text
+ *    that the single combo leaves out.
  *  - A unit test covers a setting that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
@@ -93,10 +93,11 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    vault_write_note and changes no other text, for the same reason.
  *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
  *    tools and restores the sentences that call a delete or an overwrite final.
- *    Two other settings change these texts too. With file-tools-off the version
- *    tools leave non-markdown files out, which the crossed combos show. Under
- *    OBSIDIAN_SYNC the two delete tools open differently, which
- *    tool-definitions.test.ts checks. */
+ *    Three other settings change these texts too. With file-tools-off the version
+ *    tools leave non-markdown files out, which the crossed combos show.
+ *    tool-definitions.test.ts checks the other two: under OBSIDIAN_SYNC the two
+ *    delete tools open differently, and while DISABLED_TOOLS names
+ *    vault_write_file a restore serves notes only. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },

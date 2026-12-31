@@ -14,7 +14,7 @@ import type { ChangeRecorder, VaultChange } from "./change-recorder.js"
 import type { Operation, VersionsStore } from "./db/versions-store.js"
 import { contentFingerprint, readFileState } from "./file-state.js"
 import type { FileState } from "./file-state.js"
-import { removeOldestOverLimit } from "./history-expiry.js"
+import { removeOperationsOverLimit } from "./history-expiry.js"
 import { isDamagedFileError } from "./history-file.js"
 import type { HistoryFile } from "./history-file.js"
 import { keptTexts } from "./kept-texts.js"
@@ -133,63 +133,73 @@ export const createHistoryRecorder = (params: {
 
   /** Removes the oldest operations past the size limit, and returns whether an
    *  expiry has to remove more. The change's own text is kept by then, so a failure
-   *  here never refuses the change. Damage is thrown on, because HistoryFile.run
-   *  then starts a new file and writes the change's record there. */
+   *  here never refuses the change, and the next change tries again. Damage is
+   *  thrown on, because HistoryFile.run then starts a new file and writes the
+   *  change's record there. */
   const makeRoom = (
-    params: { store: VersionsStore; exceptOperationId: string },
+    { store, exceptOperationId }: { store: VersionsStore; exceptOperationId: string },
     logger: Logger,
   ): boolean => {
     try {
-      return removeOldestOverLimit({ ...params, maxBytes })
+      return removeOperationsOverLimit({ store, maxBytes, exceptOperationId })
     } catch (error) {
       if (isDamagedFileError(error)) throw error
       logger.warn(
         "version history is over its size limit, and its oldest versions could not be removed",
-        {
-          error: describeError(error),
-        },
+        { error: describeError(error) },
       )
       return false
     }
   }
 
-  /** Writes the change's row and the file's text, and returns the row's ID. When
-   *  that fails, only a file with a text to lose stops the change. For any other
-   *  file, such as a new one, null is returned and the change has no record. */
+  /** Writes the change's row and the file's text together, and returns the row's
+   *  ID. */
+  const writeRecord = (
+    params: { store: VersionsStore; operation: Operation; plannedChange: PlannedChange },
+    logger: Logger,
+  ): number => {
+    const { store, operation, plannedChange } = params
+    const { stateBefore, path, pathBefore, pathAfter, resultFingerprint } = plannedChange
+
+    return store.inTransaction(() => {
+      const now = DateTime.now().toMillis()
+      const textId =
+        stateBefore.kind === "text"
+          ? keptTexts.keepText({ store, path, bytes: stateBefore.bytes, now }, logger)
+          : null
+      const modeBefore = stateBefore.kind === "absent" ? null : stateBefore.mode
+      store.addOperation(operation)
+      return store.addChange({
+        operationId: operation.operationId,
+        pathBefore,
+        pathAfter,
+        textId,
+        modeBefore,
+        resultFingerprint,
+      })
+    })
+  }
+
+  /** Keeps the record of a change, then removes old operations over the size limit,
+   *  and starts an expiry when more have to go. Returns the ID of the change's row.
+   *  When the record cannot be written, only a file with a text to lose stops the
+   *  change. For any other file, such as a new one, null is returned and the change
+   *  has no record. */
   const keepChange = (
     params: { operation: Operation; plannedChange: PlannedChange },
     logger: Logger,
   ): number | null => {
     const { operation, plannedChange } = params
-    const { operationId } = operation
-    const { stateBefore, path, pathBefore, pathAfter, resultFingerprint } = plannedChange
+    const { stateBefore, path } = plannedChange
     try {
-      const kept = historyFile.run((store) => {
-        const changeId = store.inTransaction(() => {
-          const now = DateTime.now().toMillis()
-          const textId =
-            stateBefore.kind === "text"
-              ? keptTexts.keepText({ store, path, bytes: stateBefore.bytes, now }, logger)
-              : null
-          const modeBefore = stateBefore.kind === "absent" ? null : stateBefore.mode
-          store.addOperation(operation)
-          return store.addChange({
-            operationId,
-            pathBefore,
-            pathAfter,
-            textId,
-            modeBefore,
-            resultFingerprint,
-          })
-        })
-        return {
-          changeId,
-          needsExpiry: makeRoom({ store, exceptOperationId: operationId }, logger),
-        }
+      const { changeId, needsExpiry } = historyFile.run((store) => {
+        const changeId = writeRecord({ store, operation, plannedChange }, logger)
+        const needsExpiry = makeRoom({ store, exceptOperationId: operation.operationId }, logger)
+        return { changeId, needsExpiry }
       }, logger)
 
-      if (kept.needsExpiry) void startExpiry(logger)
-      return kept.changeId
+      if (needsExpiry) void startExpiry(logger)
+      return changeId
     } catch (error) {
       const losesText = stateBefore.kind === "text"
       logger.error("version history could not record a change", {

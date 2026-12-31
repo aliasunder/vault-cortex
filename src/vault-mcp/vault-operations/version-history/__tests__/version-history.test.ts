@@ -48,6 +48,44 @@ describe("version history", () => {
     expect(paths).toEqual(["A.md", "B.md", "A.md"])
   })
 
+  it("follows every move that leads to a path, also when two of them start at the same old path", async () => {
+    const { deleteFile, describeHistory, moveFile, save, writeOutside } = await createTestHistory()
+    await writeOutside("Draft.md", "one")
+    await moveFile({ oldPath: "Draft.md", newPath: "Plan.md" })
+    await deleteFile("Plan.md")
+    // A second note takes the name Draft.md, and reaches Plan.md in two moves
+    await writeOutside("Draft.md", "two")
+    await save("Draft.md", "three")
+    await moveFile({ oldPath: "Draft.md", newPath: "Review.md" })
+    await moveFile({ oldPath: "Review.md", newPath: "Plan.md" })
+
+    expect(describeHistory("Plan.md")).toEqual([
+      {
+        change: "moved",
+        path: "Review.md",
+        newPath: "Plan.md",
+        tool: "vault_move_note",
+        earlierText: "three",
+      },
+      {
+        change: "moved",
+        path: "Draft.md",
+        newPath: "Review.md",
+        tool: "vault_move_note",
+        earlierText: "three",
+      },
+      { change: "edited", path: "Draft.md", tool: "vault_write_note", earlierText: "two" },
+      { change: "deleted", path: "Plan.md", tool: "vault_delete_note", earlierText: "one" },
+      {
+        change: "moved",
+        path: "Draft.md",
+        newPath: "Plan.md",
+        tool: "vault_move_note",
+        earlierText: "one",
+      },
+    ])
+  })
+
   it("shows an operation that changed a note twice as one change, with the first text", async () => {
     const { history, moveFile, readEarlierTexts, save, startCall, writeOutside } =
       await createTestHistory()

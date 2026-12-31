@@ -154,13 +154,13 @@ const formatUploadLink = (link: UploadLink): string => {
  *  text. */
 const describeFileDeletion = ({
   config,
-  canRestoreVersions,
+  canRestoreTextFiles,
 }: {
   config: VaultConfig
-  canRestoreVersions: boolean
+  canRestoreTextFiles: boolean
 }) => {
-  const removedForGoodText = canRestoreVersions ? "" : " for good"
-  const restoreDeletedFileSentence = canRestoreVersions
+  const removedForGoodText = canRestoreTextFiles ? "" : " for good"
+  const restoreDeletedFileSentence = canRestoreTextFiles
     ? ` vault_restore_version can put a text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
     : ""
 
@@ -214,12 +214,13 @@ export const registerAssetTools = ({
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
-  // An overwrite is called final only where no version is kept: for an image or a
-  // PDF, and for every file while the restore tool is not served. That tool puts
-  // back notes only while vault_write_file is not served (version-tools.ts).
-  const canRestoreVersions =
+  // The texts call an overwrite or a delete final where vault_restore_version
+  // cannot put the file back: for an image or a PDF, and for every file while that
+  // tool is not served, or puts back notes only because vault_write_file is not
+  // served (version-tools.ts).
+  const canRestoreTextFiles =
     isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
-  const replacedFileSentence = canRestoreVersions
+  const replacedFileSentence = canRestoreTextFiles
     ? `A replaced text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
     : "An overwrite keeps no copy of the replaced file."
 
@@ -484,7 +485,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  const fileDeletionText = describeFileDeletion({ config, canRestoreVersions })
+  const fileDeletionText = describeFileDeletion({ config, canRestoreTextFiles })
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"

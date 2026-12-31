@@ -89,6 +89,8 @@ export type VersionsStore = {
   listOperations: (params: { limit: number; notesOnly: boolean }) => Operation[]
   countOperations: (params: { notesOnly: boolean }) => number
   findOldestOperation: () => Operation | undefined
+  /** The operation that made the newest change. */
+  findNewestChangeOperationId: () => string | undefined
   /** Removes an operation with its changes, and each text that no other text
    *  or change needs any more. */
   removeOperation: (operationId: string) => void
@@ -299,6 +301,9 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     ORDER BY started_at, rowid
     LIMIT 1
   `)
+  const selectNewestChangeOperationIdStmt = db
+    .prepare<[], string>("SELECT operation_id FROM changes ORDER BY change_id DESC LIMIT 1")
+    .pluck()
   const selectChangeTextIdStmt = db.prepare<
     [{ changeId: number; operationId: string }],
     { textId: number | null }
@@ -350,8 +355,9 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
 
       for (const change of selectChangesAtStmt.all({ ...span, fromChangeId })) {
         const { changeId, pathBefore, pathAfter } = change
-        const isMoveIntoPath = pathAfter === span.path && pathBefore && pathBefore !== pathAfter
         changesById.set(changeId, change)
+
+        const isMoveIntoPath = pathAfter === span.path && pathBefore && pathBefore !== pathAfter
 
         if (isMoveIntoPath) spans.push({ path: pathBefore, beforeChangeId: changeId })
       }
@@ -407,6 +413,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       return countOperationsStmt.get({ notesOnly: Number(notesOnly) }) ?? 0
     },
     findOldestOperation: () => selectOldestOperationStmt.get(),
+    findNewestChangeOperationId: () => selectNewestChangeOperationIdStmt.get(),
     removeOperation: (operationId) => {
       inTransaction(() => {
         const textIds = selectTextIdsOfOperationStmt.all(operationId)

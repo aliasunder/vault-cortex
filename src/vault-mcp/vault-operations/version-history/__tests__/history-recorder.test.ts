@@ -274,6 +274,25 @@ describe("history recorder", () => {
     expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
   })
 
+  it("starts no expiry when removing the oldest operation was all it could do", async () => {
+    const { dbPath, history, save, startCall, vaultPath } = await createTestHistory()
+    await save("Old.md", "text", startCall("old create"))
+    const startExpiry = vi.fn(() => Promise.resolve())
+    const recorder = createHistoryRecorder({
+      vaultRoot: vaultPath,
+      historyFile: openHistoryFile(dbPath, logger),
+      maxBytes: 1,
+      startExpiry,
+      source: { tool: "new create", member: undefined, app: undefined },
+    })
+
+    await save("New.md", "text", recorder)
+
+    const { operations } = history.listOperations({ limit: 20, notesOnly: false }, logger)
+    expect(operations.map(({ tool }) => tool)).toEqual(["new create"])
+    expect(startExpiry).not.toHaveBeenCalled()
+  })
+
   it("keeps the change's text in a new file when making room finds the old one damaged", async () => {
     const { dbPath, vaultPath, writeOutside, save } = await createTestHistory()
     await writeOutside("Old.md", "old")

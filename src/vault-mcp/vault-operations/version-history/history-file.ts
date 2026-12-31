@@ -110,6 +110,7 @@ export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => 
     },
     remove: () => {
       store?.close()
+      store = null
       removeFiles([...databaseFiles(dbPath), ...databaseFiles(damagedCopyPath(dbPath))])
     },
   }

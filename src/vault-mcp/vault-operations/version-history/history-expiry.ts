@@ -23,11 +23,13 @@ const OPERATIONS_PER_RELEASE = 100
  *  a long backlog by itself and hold up every request for seconds. */
 const MAX_OPERATIONS_REMOVED_PER_CHANGE = 100
 
-/** Removes the oldest operations until the file is within its limit or a change
- *  has removed its share. It stops at the excepted one, which stays even when it
- *  is larger than the limit by itself or newer ones are left. Returns whether an
- *  expiry has to remove more. */
-export const removeOldestOverLimit = (params: {
+/** Removes the oldest operations until the file is within its limit, at most
+ *  MAX_OPERATIONS_REMOVED_PER_CHANGE of them.
+ *  - It stops at `exceptOperationId`, the operation of the change that needs the
+ *    room, whose text has just been kept. That one stays even when it is larger
+ *    than the limit by itself or newer ones are left.
+ *  - It returns whether an expiry has to remove more. */
+export const removeOperationsOverLimit = (params: {
   store: VersionsStore
   maxBytes: number
   exceptOperationId: string
@@ -44,16 +46,11 @@ export const removeOldestOverLimit = (params: {
   return store.getUsedBytes() > maxBytes
 }
 
-const isNewestOperation = (store: VersionsStore, operationId: string): boolean => {
-  const [newestOperation] = store.listOperations({ limit: 1, notesOnly: false })
-  return newestOperation?.operationId === operationId
-}
-
 /** Removes the oldest operation when it started before the cutoff or the file is
- *  over its limit. The newest one leaves only by its age, so the last change can be
- *  taken back even when its texts are larger than the limit. Returns false when
- *  there was nothing to remove. */
-const removeOldestIfPastLimits = (
+ *  over its limit. The one that made the newest change leaves only by its age, so
+ *  the last change can be taken back even when its texts are larger than the limit.
+ *  Returns false when there was nothing to remove. */
+const removeOldestOperationIfPastLimits = (
   store: VersionsStore,
   limits: { cutoff: number; maxBytes: number },
 ): boolean => {
@@ -63,7 +60,7 @@ const removeOldestIfPastLimits = (
   const { operationId, startedAt } = oldestOperation
   const isExpired = startedAt < limits.cutoff
   const isOverLimit =
-    store.getUsedBytes() > limits.maxBytes && !isNewestOperation(store, operationId)
+    store.getUsedBytes() > limits.maxBytes && store.findNewestChangeOperationId() !== operationId
 
   if (!isExpired && !isOverLimit) return false
   store.removeOperation(operationId)
@@ -81,7 +78,10 @@ export const removeExpiredOperations = async (
   const { historyFile, retentionDays, maxBytes } = params
   const cutoff = DateTime.now().minus({ days: retentionDays }).toMillis()
   const removeNext = (): boolean => {
-    return historyFile.run((store) => removeOldestIfPastLimits(store, { cutoff, maxBytes }), logger)
+    return historyFile.run(
+      (store) => removeOldestOperationIfPastLimits(store, { cutoff, maxBytes }),
+      logger,
+    )
   }
 
   const releaseFreedSpace = (): void => {
@@ -107,9 +107,11 @@ export const removeExpiredOperations = async (
 }
 
 /** Returns a function that starts an expiry, unless one that it started still
- *  runs. A change calls it when it could not make enough room by itself. */
+ *  runs. A change calls it when it could not make enough room by itself. The daily
+ *  expiry can run at the same time: each of them removes one operation in a single
+ *  step, and then looks for the oldest again. */
 export const createExpiryStarter = (
-  runExpiry: (logger: Logger) => Promise<unknown>,
+  runExpiry: (logger: Logger) => Promise<void>,
 ): ((logger: Logger) => Promise<void>) => {
   // Set while an expiry runs, so that many large changes in a row start only one
   let isRunning = false
@@ -129,20 +131,23 @@ export const createExpiryStarter = (
 
 /** Runs an expiry now, and again each day while it answers that it is needed. One
  *  that fails is logged and tried again. */
-export const startDailyExpiry = (runExpiry: () => Promise<boolean>, logger: Logger): void => {
-  const runAndReportNeed = async (): Promise<boolean> => {
+export const startDailyExpiry = (
+  runExpiry: () => Promise<{ isNeededAgain: boolean }>,
+  logger: Logger,
+): void => {
+  const runAndReportNeed = async (): Promise<{ isNeededAgain: boolean }> => {
     try {
       return await runExpiry()
     } catch (error) {
       logger.error("version history expiry failed", { error: describeError(error) })
-      return true
+      return { isNeededAgain: true }
     }
   }
 
   // A timeout chain and not setInterval, so a slow run never overlaps the next.
   // The timer never keeps the process alive.
   const runAndReschedule = async (): Promise<void> => {
-    const isNeededAgain = await runAndReportNeed()
+    const { isNeededAgain } = await runAndReportNeed()
 
     if (isNeededAgain) setTimeout(() => void runAndReschedule(), EXPIRY_INTERVAL_MS).unref()
   }

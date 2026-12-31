@@ -129,8 +129,8 @@ export const createVersionHistory = (
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
   const historyFile = openHistoryFile(dbPath, logger)
-  const runExpiry = (expiryLogger: Logger): Promise<unknown> => {
-    return removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
+  const runExpiry = async (expiryLogger: Logger): Promise<void> => {
+    await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
   }
 
   const startExpiry = createExpiryStarter(runExpiry)
@@ -204,7 +204,7 @@ export const createVersionHistory = (
     startExpirySchedule: (expiryLogger) => {
       startDailyExpiry(async () => {
         await runExpiry(expiryLogger)
-        return true
+        return { isNeededAgain: true }
       }, expiryLogger)
     },
   }

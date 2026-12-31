@@ -1,10 +1,11 @@
 import { describe, expect, it, onTestFinished } from "vitest"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -188,6 +189,21 @@ describe("history file", () => {
 
     historyFile.remove()
 
+    expect(await readdir(dirname(dbPath))).toEqual([])
+  })
+
+  it.skipIf(runsAsRoot)("can remove the files later when a first try failed", async () => {
+    const dbPath = await createDbPath()
+    const historyFile = openHistoryFile(dbPath, logger)
+    addOperation(historyFile, "last one")
+    // A folder without write permission keeps its files from being deleted
+    chmodSync(dirname(dbPath), 0o555)
+
+    expect(() => historyFile.remove()).toThrow("EACCES")
+    chmodSync(dirname(dbPath), 0o755)
+
+    expect(countOperations(historyFile)).toBe(1)
+    historyFile.remove()
     expect(await readdir(dirname(dbPath))).toEqual([])
   })
 
