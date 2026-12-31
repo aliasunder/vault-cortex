@@ -180,7 +180,10 @@ describe("createSearchRetrievalHost", () => {
     const readRealClock = performance.now.bind(performance)
     // Grows with each move, so `let`
     let movedMs = 0
-    vi.spyOn(performance, "now").mockImplementation(() => readRealClock() + movedMs)
+    const clockSpy = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => readRealClock() + movedMs)
+    onTestFinished(() => clockSpy.mockRestore())
     return {
       moveOn: (elapsedMs) => {
         movedMs += elapsedMs
@@ -231,6 +234,7 @@ describe("createSearchRetrievalHost", () => {
     await host.retrieve(params, logger)
     // Stands still between the moves, so the wait is exactly what the test sets
     const clock = vi.spyOn(performance, "now").mockReturnValue(1_000)
+    onTestFinished(() => clock.mockRestore())
 
     const firstSearch = host.retrieve(params, logger)
     const waitingSearch = host.retrieve(params, logger)
