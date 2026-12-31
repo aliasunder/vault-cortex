@@ -1969,7 +1969,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
     const PRUNED_FOLDERS_SENTENCE = " Notes how many empty folders were pruned when any were."
 
     expect(returnsLine({})).toBe(
-      `Returns: Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.${PRUNED_FOLDERS_SENTENCE}`,
+      `Returns: Confirmation message naming the outcome — "Deleted <path>" when the note was removed, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.${PRUNED_FOLDERS_SENTENCE}`,
     )
     expect(returnsLine({ OBSIDIAN_SYNC: "true" })).toBe(
       `Returns: Confirmation message — "Deleted <path>".${PRUNED_FOLDERS_SENTENCE}`,
@@ -4761,7 +4761,6 @@ describe("version history settings", () => {
 
   it.each([
     { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
-    { label: "the restore tool is disabled", env: { DISABLED_TOOLS: "vault_restore_version" } },
     { label: "no tool can find a version", env: { DISABLED_TOOLS: "vault_list_versions" } },
   ])("calls a delete and an overwrite final while $label", ({ env }) => {
     const findLine = (toolName: string, linePrefix: string): string | undefined => {
@@ -4785,6 +4784,23 @@ describe("version history settings", () => {
     )
   })
 
+  it("calls no delete or overwrite final while a version can be read but not restored", () => {
+    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_restore_version" })
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
+    }
+
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link.",
+    )
+  })
+
   it("offers a restore for notes only while vault_write_file is disabled", () => {
     const env = { DISABLED_TOOLS: "vault_write_file" }
     const [restoreOpener] = describeTool(env, "vault_restore_version").split("\n")
@@ -4797,11 +4813,14 @@ describe("version history settings", () => {
     expect(describeTool(env, "vault_restore_version")).toContain(
       "- path must end in .md — add the extension; only notes are served",
     )
+    expect(describeTool(env, "vault_restore_version")).toContain(
+      "- cannot restore, a folder has this name now — ask the user to move it away first",
+    )
     expect(readOpener).toBe(
       "Read the text a note or text file had just before one operation changed, moved or deleted it.",
     )
     expect(deleteFileOpener).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
     )
   })
 

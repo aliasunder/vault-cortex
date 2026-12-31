@@ -479,8 +479,8 @@ export const startServer = async (): Promise<void> => {
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
-    // Sync deploys never trash (their deletes skip .trash/ and remove the note
-    // for good) and a read-only server never modifies the vault, so neither runs.
+    // Sync deploys never trash (their deletes skip .trash/) and a read-only server
+    // never modifies the vault, so neither runs.
     const trashBookkeepingEnabled = !config.readOnlyMode && !config.obsidianSyncEnabled
 
     // The orphan purge drops rows whose .trash/ entry is gone. It runs once at

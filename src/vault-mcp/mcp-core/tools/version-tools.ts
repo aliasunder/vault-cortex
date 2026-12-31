@@ -119,6 +119,9 @@ export const registerVersionTools = ({
   const restoresNotesOnly = !isToolEnabled("vault_write_file")
   const restoredFilesWording = restoresNotesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
   const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
+  const obstacleErrorEntry = restoresNotesOnly
+    ? "- cannot restore, a folder has this name now — ask the user to move it away first"
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
@@ -314,7 +317,7 @@ Behavior:
 Errors:
 ${versionErrorEntries}
 - changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true
-- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first
+${obstacleErrorEntry}
 - not a file — a broken link has this name; ask the user to move it away
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${restoredFilesWording.pathErrorEntries}

@@ -154,12 +154,14 @@ const formatUploadLink = (link: UploadLink): string => {
  *  text. */
 const describeFileDeletion = ({
   config,
+  canFindVersions,
   canRestoreTextFiles,
 }: {
   config: VaultConfig
+  canFindVersions: boolean
   canRestoreTextFiles: boolean
 }) => {
-  const removedForGoodText = canRestoreTextFiles ? "" : " for good"
+  const removedForGoodText = canFindVersions ? "" : " for good"
   const restoreDeletedFileSentence = canRestoreTextFiles
     ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
     : ""
@@ -184,7 +186,7 @@ const describeFileDeletion = ({
 ${TRASH_COLLISION_ERROR_ENTRY}
 - cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
     trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-    returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
+    returns: `Confirmation message naming the outcome — "Deleted <path>" when the file was removed, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
   }
 }
 
@@ -214,16 +216,16 @@ export const registerAssetTools = ({
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
-  // The texts call an overwrite or a delete final where vault_restore_version
-  // cannot put the file back: for an image or a PDF, and for every file while one of
-  // three tools is not served. vault_list_versions finds the version, and without
-  // vault_write_file a restore puts back notes only (version-tools.ts).
-  const canRestoreTextFiles = (
-    ["vault_list_versions", "vault_restore_version", "vault_write_file"] as const
-  ).every(isToolEnabled)
+  // The texts call an overwrite or a delete final only while no tool can find a
+  // version. They offer a restore while it puts back more than notes, which needs
+  // vault_write_file (version-tools.ts).
+  const canFindVersions = isToolEnabled("vault_list_versions")
+  const canRestoreTextFiles =
+    canFindVersions && isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
+  const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
   const replacedFileSentence = canRestoreTextFiles
-    ? `A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
-    : "No tool puts a replaced file back."
+    ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
+    : finalOverwriteSentence
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.
@@ -377,7 +379,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} ${replacedFileSentence}
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${replacedFileSentence}
 
 Errors:
 - file already exists — set overwrite: true to replace it
@@ -486,7 +488,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  const fileDeletionText = describeFileDeletion({ config, canRestoreTextFiles })
+  const fileDeletionText = describeFileDeletion({ config, canFindVersions, canRestoreTextFiles })
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"

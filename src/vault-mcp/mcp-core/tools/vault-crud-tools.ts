@@ -155,18 +155,20 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
  *  - Under Obsidian Sync a delete never reads the "Deleted files" setting or
  *    touches .trash/, so the text about that setting, the trash outcomes, and
  *    the errors they produce is left out.
- *  - "for good" is left out while the version tools can find and put back the text.
+ *  - "for good" is left out while a tool can find the note's versions.
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
 const describeNoteDeletion = ({
   config,
+  canFindVersions,
   canRestoreVersions,
 }: {
   config: VaultConfig
+  canFindVersions: boolean
   canRestoreVersions: boolean
 }) => {
-  const removedForGoodText = canRestoreVersions ? "" : " for good"
+  const removedForGoodText = canFindVersions ? "" : " for good"
   const restoreDeletedNoteSentence = canRestoreVersions
     ? ` vault_restore_version can put its text back for up to ${config.versionHistoryRetentionDays} days.`
     : ""
@@ -191,7 +193,7 @@ const describeNoteDeletion = ({
 ${TRASH_COLLISION_ERROR_ENTRY}
 - cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
     trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-    returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
+    returns: `Confirmation message naming the outcome — "Deleted <path>" when the note was removed, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
   }
 }
 
@@ -1281,11 +1283,11 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     },
   )
 
+  const canFindVersions = isToolEnabled("vault_list_versions")
   const noteDeletionText = describeNoteDeletion({
     config,
-    canRestoreVersions: (["vault_list_versions", "vault_restore_version"] as const).every(
-      isToolEnabled,
-    ),
+    canFindVersions,
+    canRestoreVersions: canFindVersions && isToolEnabled("vault_restore_version"),
   })
 
   // A memory entry has a tool of its own; a daily note has none, so its remedy

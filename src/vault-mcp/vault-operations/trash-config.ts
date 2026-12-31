@@ -2,9 +2,9 @@
  *  stores as `trashOption` in `.obsidian/app.json`. `TrashOption` below lists
  *  the values.
  *
- *  A server running Obsidian Sync never calls this reader. Every delete is
- *  permanent there (`delete-options.ts`), because `.trash/` is never synced and
- *  recovery is through Sync's version history. */
+ *  A server running Obsidian Sync never calls this reader. Every delete skips
+ *  `.trash/` there (`delete-options.ts`), because it is never synced, and
+ *  recovery is through version history, the server's and Sync's. */
 
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
