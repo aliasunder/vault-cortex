@@ -91,7 +91,8 @@ export const freePort = (): Promise<number> =>
 
 /** The server's whole environment, built from scratch so a developer's own
  *  settings (VAULT_PATH, READONLY_MODE, …) never reach the server under test.
- *  Only PATH and HOME pass through. */
+ *  Only PATH and HOME pass through, and TZ when it is set, so the server and a
+ *  test that expects its date stamp the same day. */
 const buildServerEnv = (
   port: number,
   vaultPath: string,
@@ -110,6 +111,7 @@ const buildServerEnv = (
   PATH: process.env.PATH ?? "",
   HOME: process.env.HOME ?? "",
   NODE_ENV: "test",
+  ...(process.env.TZ && { TZ: process.env.TZ }),
   ...overrides,
 })
 

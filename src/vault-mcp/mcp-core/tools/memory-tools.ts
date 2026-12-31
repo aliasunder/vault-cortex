@@ -72,15 +72,13 @@ export const registerMemoryTools = ({
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served, and the vault's owner
   // otherwise.
-  const replaceInNoteEnabled = isToolEnabled("vault_replace_in_note")
-  const addMissingSuffixRemedy = replaceInNoteEnabled
+  const addMissingSuffixRemedy = isToolEnabled("vault_replace_in_note")
     ? `add the H2's "(newest first)" with vault_replace_in_note`
     : `ask the vault's owner to add "(newest first)" to an H2 that lacks it`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
   // A read without section returns that heading's entries too, so it needs no edit.
-  const readSectionNotFoundErrorEntry = replaceInNoteEnabled
-    ? sectionNotFoundErrorEntry
-    : `- section not found — check the H2s the message lists; for an H2 that lacks "(newest first)", leave section out to read the whole file, or ask the vault's owner to add it.`
+  const readSectionNotFoundErrorEntry =
+    '- section not found — check the H2s the message lists; for an H2 that lacks "(newest first)", leave section out to read the whole file.'
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -308,7 +306,6 @@ ${recallReturnsLead} In keyword-only mode search_mode is always "fts" and rerank
           .number()
           .int()
           .min(1)
-
           .default(50)
           .describe("Cap on returned entries (default 50)."),
       },
@@ -410,7 +407,6 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
             .describe("ISO YYYY-MM-DD date (defaults to today in the server's timezone)"),
           position: z
             .enum(["top", "bottom"])
-
             .default("top")
             .describe('Insert position (default "top" = newest first)'),
         })

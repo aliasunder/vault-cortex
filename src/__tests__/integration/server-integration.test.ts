@@ -2,8 +2,8 @@
  *  HTTP transport against a real server with a real vault on disk.
  *
  *  Assertion style:
- *  - Listings, search results and prompt output drawn from the shared fixture
- *    vault are checked with `toContain`. The fixture grows whenever a tool or
+ *  - Listings without a filter, search results and prompt output drawn from the
+ *    shared fixture vault are checked with `toContain`. The fixture grows whenever a tool or
  *    scenario is added, so a whole-output assertion would fail on every
  *    addition without a wiring bug. Exact output is pinned by the unit tests
  *    beside each module.
@@ -224,7 +224,10 @@ ${EDITOR_SETTINGS_ENTRIES}
 /** The notes of the vault's Projects folder on disk, in the order the server lists paths. */
 const listProjectNotes = async (vaultPath: string): Promise<string[]> => {
   const fileNames = await readdir(join(vaultPath, "Projects"))
-  return fileNames.map((fileName) => `Projects/${fileName}`).toSorted()
+  return fileNames
+    .filter((fileName) => fileName.endsWith(".md"))
+    .map((fileName) => `Projects/${fileName}`)
+    .toSorted()
 }
 
 /** The paths of a JSON array of notes, sorted, because the tools order them by modified time. */
@@ -234,6 +237,22 @@ const readSortedPaths = (result: CallToolResult): string[] => {
     .parse(JSON.parse(textContent(result)))
     .map((note) => note.path)
     .toSorted()
+}
+
+/** The paths vault_search returned, best match first. */
+const readFoundPaths = (result: CallToolResult): string[] => {
+  return z
+    .object({ results: z.array(z.object({ path: z.string() })) })
+    .parse(JSON.parse(textContent(result)))
+    .results.map((found) => found.path)
+}
+
+/** The block IDs of the cards that stand directly in a board lane, in their order. */
+const listCardBlockIds = (result: CallToolResult): Array<string | undefined> => {
+  return textContent(result)
+    .split("\n")
+    .filter((line) => line.startsWith("- ["))
+    .map((cardLine) => cardLine.split(" ^").at(-1))
 }
 
 /** The line of a note's text that ends in the given block ID. */
@@ -519,7 +538,9 @@ describe.each([
         args: { query: "integration testing" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      const foundPaths = readFoundPaths(result)
+      expect(foundPaths).toContain("Projects/alpha.md")
+      expect(foundPaths).not.toContain("Orphan Note.md")
     })
 
     it("vault_search_by_tag", async () => {
@@ -741,7 +762,7 @@ describe.each([
     it("vault_get_memory — all", async () => {
       const result = await callTool({ client, name: "vault_get_memory" })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toBe(PREFERENCES_BODY)
+      expect(textContent(result)).toContain(PREFERENCES_BODY)
     })
 
     it("vault_get_memory — file + section", async () => {
@@ -975,6 +996,7 @@ describe.each([
     })
 
     it("vault_create_task — creates a card and verifies via readback", async () => {
+      const dateBeforeWrite = DateTime.now().toISODate()
       const createResult = await callTool({
         client,
         name: "vault_create_task",
@@ -986,17 +1008,20 @@ describe.each([
           priority: "medium",
         },
       })
+      const dateAfterWrite = DateTime.now().toISODate()
       expect(createResult.isError).not.toBe(true)
-      const createJson = JSON.parse(textContent(createResult))
+      // The server stamps its own date, so the test may cross midnight around the call
+      const possibleDates = [dateBeforeWrite, dateAfterWrite]
       // Non-Kanban note: default position is bottom of the Tasks section
-      expect(createJson).toEqual({
+      const possibleResults = possibleDates.map((date) => ({
         path: "Projects/alpha.md",
         line: 22,
         description: "Integration test task",
         block_id: "integ-test-task",
         heading: "Tasks",
-        changes: [`created: (none) → ${DateTime.now().toISODate()}`, "priority: (none) → medium"],
-      })
+        changes: [`created: (none) → ${date}`, "priority: (none) → medium"],
+      }))
+      expect(possibleResults).toContainEqual(JSON.parse(textContent(createResult)))
 
       // Verify the created task is in the file via vault_read_note
       const readback = await callTool({
@@ -1004,9 +1029,10 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/alpha.md", heading: "Tasks" },
       })
-      expect(findTaskLine(readback, "integ-test-task")).toBe(
-        `- [ ] Integration test task 🔼 ➕ ${DateTime.now().toISODate()} ^integ-test-task`,
+      const possibleTaskLines = possibleDates.map(
+        (date) => `- [ ] Integration test task 🔼 ➕ ${date} ^integ-test-task`,
       )
+      expect(possibleTaskLines).toContain(findTaskLine(readback, "integ-test-task"))
     })
 
     it("vault_list_tasks — top_level_only excludes sub-tasks", async () => {
@@ -1308,12 +1334,7 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/board.md", heading: "Active" },
       })
-      const activeText = textContent(readback)
-      const topLevelCards = activeText.split("\n").filter((cardLine) => /^- \[/.test(cardLine))
-      expect(topLevelCards.map((cardLine) => cardLine.includes("Position test card"))).toEqual([
-        true,
-        false,
-      ])
+      expect(listCardBlockIds(readback)).toEqual(["pos-test", "board-active-1"])
     })
 
     it("vault_update_task — same-lane reorder via position", async () => {
@@ -1348,11 +1369,8 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/board.md", heading: "Active" },
       })
-      const activeText = textContent(readback)
-      const topLevelCards = activeText.split("\n").filter((cardLine) => /^- \[/.test(cardLine))
-      expect(topLevelCards.length).toBeGreaterThanOrEqual(2)
-      expect(topLevelCards[0]?.includes("Reorder test card")).toBe(false)
-      expect(topLevelCards[1]?.includes("Reorder test card")).toBe(true)
+      // "pos-test" is the card the test above created in this lane
+      expect(listCardBlockIds(readback)).toEqual(["pos-test", "reorder-test", "board-active-1"])
     })
 
     it("vault_create_task — a Kanban sub-task is written without a block id", async () => {
@@ -3189,7 +3207,7 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
       args: { path: "Projects/alpha.md" },
     })
     expect(result.isError).not.toBe(true)
-    expect(textContent(result)).toContain("Project Alpha")
+    expect(textContent(result)).toBe(await readFile(join(vaultPath, "Projects/alpha.md"), "utf8"))
   })
 
   it("search works", async () => {

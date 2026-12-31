@@ -912,7 +912,6 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
         new_text: z.string().describe('Replacement text; "" deletes the matched text.'),
         replace_all_occurrences: z
           .boolean()
-
           .default(false)
           .describe("Replace all occurrences (default: false — replaces first occurrence only)"),
       },
@@ -1032,7 +1031,6 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
           ),
         first_match: z
           .boolean()
-
           .default(false)
           .describe(
             "If an anchor matches more than one line, delete using the first match instead of erroring (default: false — ambiguity is an error).",
@@ -1136,7 +1134,6 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
         content: z.string().min(1).describe("Replacement content (one or more lines)."),
         first_match: z
           .boolean()
-
           .default(false)
           .describe(
             "If an anchor matches more than one line, use the first match instead of erroring (default: false — ambiguity is an error).",
@@ -1231,7 +1228,6 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
         content: z.string().min(1).describe("Content to insert (one or more lines)."),
         first_match: z
           .boolean()
-
           .default(false)
           .describe(
             "If the anchor matches more than one line, use the first match instead of erroring (default: false — ambiguity is an error).",
@@ -1336,7 +1332,6 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           ),
         prune_empty_folders: z
           .boolean()
-
           .default(false)
           .describe(
             "When true, also remove parent folders the delete leaves empty. Default false.",
@@ -1442,7 +1437,6 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
           ),
         prune_empty_folders: z
           .boolean()
-
           .default(false)
           .describe(
             "When true, also remove parent folders of old_path that the move leaves empty. Default false.",
@@ -1549,7 +1543,6 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
           .describe("Properties to merge, or with replace the complete new set."),
         replace: z
           .boolean()
-
           .default(false)
           .describe("Replace instead of merging (default: false)."),
       },
@@ -1632,12 +1625,10 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
           .describe('New name, "#" optional (e.g. "area/work"), written as given.'),
         merge: z
           .boolean()
-
           .default(false)
           .describe("Allow a new name that notes already use. Default false."),
         dry_run: z
           .boolean()
-
           .default(false)
           .describe("Return the result without changing a note. Default false."),
       },

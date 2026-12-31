@@ -335,12 +335,10 @@ Returns: JSON with results array (${searchResultFieldsText}), total (results ret
           .number()
           .int()
           .min(1)
-
           .default(30)
           .describe("Snippet length in words, not model tokens (default 30)"),
         include_leading_callout: z
           .boolean()
-
           .default(false)
           .describe("If true, include each result's leading callout."),
       },
@@ -403,11 +401,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
           .string()
           .min(1)
           .describe('Tag, "#" optional (e.g. "project", "session-log", "project/vault-cortex")'),
-        exact: z
-          .boolean()
-
-          .default(false)
-          .describe("Match only the tag itself (default: false)"),
+        exact: z.boolean().default(false).describe("Match only the tag itself (default: false)"),
         limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
@@ -515,7 +509,6 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
       inputSchema: {
         sort_by: z
           .enum(["created", "modified"])
-
           .default("modified")
           .describe('Timestamp to sort by (default "modified")'),
         limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
@@ -576,11 +569,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
           .describe(
             `Folder path (e.g. "Projects"${config.memoryEnabled ? `, "${config.memoryDir}"` : ""})`,
           ),
-        recursive: z
-          .boolean()
-
-          .default(true)
-          .describe("Include subfolders (default: true)"),
+        recursive: z.boolean().default(true).describe("Include subfolders (default: true)"),
         limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
@@ -677,13 +666,7 @@ Returns: JSON array of { value, count } sorted by count descending, then by valu
       inputSchema: {
         key: z.string().min(1).describe('Property key name (e.g. "status", "type", "tags").'),
         folder: z.string().min(1).optional().describe('Restrict to a folder (e.g. "Projects")'),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-
-          .default(50)
-          .describe("Max values to return (default 50)."),
+        limit: z.number().int().min(1).default(50).describe("Max values to return (default 50)."),
       },
     },
     async ({ key, folder, limit }, reqLogger) => {
