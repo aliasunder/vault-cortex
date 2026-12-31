@@ -1,7 +1,6 @@
 /** Reads, writes, splits and joins a note's properties block (the YAML between
  *  --- lines), as Obsidian opens one. */
 
-import matter from "gray-matter"
 import {
   isMap,
   isNode,
@@ -68,25 +67,11 @@ export class UnkeepableOpeningBlockError extends Error {}
  *   `--- start-multi-column: <name>` syntax).
  */
 const FRONTMATTER_OPENER = /^\uFEFF?---(\r?\n|$)/
+const FRONTMATTER_FENCE = "---"
 
-/**
- * Matches a frontmatter closer, which is a line after the first that starts
- * with `---`. It is tested against the whole note, and the leading `\n`
- * keeps it off the opener on the first line. Loose on purpose — Obsidian's
- * metadata cache accepts closers like `----` or `---,` (its properties panel
- * merely skips rendering such a block), and gray-matter closes on the same
- * prefix, so the two parsers agree.
- */
-const FRONTMATTER_CLOSER = /\n---/
-
-/**
- * Lets gray-matter split a note without reading its YAML. The engine
- * returns `{}` without parsing, so a block that would not parse still
- * splits, at the same boundaries gray-matter finds in any note.
- */
-const SPLIT_ONLY_OPTIONS = {
-  engines: { yaml: { parse: (): Record<string, unknown> => ({}) } },
-}
+/** The LF excludes the opener; Obsidian closes on the `---` prefix even
+ *  when the line continues with another dash or other text. */
+const FRONTMATTER_CLOSER = `\n${FRONTMATTER_FENCE}`
 
 export const stripLeadingBom = (content: string): string => {
   return content.startsWith("\uFEFF") ? content.slice(1) : content
@@ -111,26 +96,23 @@ export const splitPropertiesBlock = (
   blockText: string | null
   body: string
 } => {
-  const hasFrontmatterFences = FRONTMATTER_OPENER.test(content) && FRONTMATTER_CLOSER.test(content)
+  const contentWithoutBom = stripLeadingBom(content)
 
-  if (hasFrontmatterFences) {
-    const file = matter(content, SPLIT_ONLY_OPTIONS)
+  if (!FRONTMATTER_OPENER.test(content)) return { blockText: null, body: contentWithoutBom }
 
-    // gray-matter closes the block at `\n---`, which splits the last line's
-    // `\r\n` break in two and leaves its `\r` at the end of the block:
-    // - earlier lines need nothing, because the YAML parser reads `\r\n` as a
-    //   line break;
-    // - this `\r` has no `\n` after it, so the parser would read it as part of
-    //   the last value (`title: "C\r"`), or refuse the block when that value
-    //   is quoted.
-    // A `\r` here is always half of that break, whatever line endings the
-    // rest of the note uses, so it is dropped in every note.
-    const blockText = file.matter.endsWith("\r") ? file.matter.slice(0, -1) : file.matter
-    return { blockText, body: file.content }
-  }
+  // An empty block shares the opener's line break with the closer.
+  const closerIndex = contentWithoutBom.indexOf(FRONTMATTER_CLOSER, FRONTMATTER_FENCE.length)
 
-  // gray-matter strips the BOM on the path above; this path does it here
-  return { blockText: null, body: stripLeadingBom(content) }
+  if (closerIndex === -1) return { blockText: null, body: contentWithoutBom }
+
+  const rawBlock = contentWithoutBom.slice(FRONTMATTER_FENCE.length, closerIndex)
+
+  // The LF in the closer leaves half of a CRLF at the end of the block.
+  const blockText = rawBlock.endsWith("\r") ? rawBlock.slice(0, -1) : rawBlock
+  const afterCloser = contentWithoutBom.slice(closerIndex + FRONTMATTER_CLOSER.length)
+  const withoutLeadingCr = afterCloser.startsWith("\r") ? afterCloser.slice(1) : afterCloser
+  const body = withoutLeadingCr.startsWith("\n") ? withoutLeadingCr.slice(1) : withoutLeadingCr
+  return { blockText, body }
 }
 
 /**
@@ -508,8 +490,8 @@ export const splitNoteKeepingBlock = (
   // - the closer ends the note;
   // - the closer has text past its `---` (`----`): that text is body text, as
   //   Obsidian reads it, so a write puts it on its own line;
-  // - a lone CR follows the closer (`---\r`), which gray-matter, called by
-  //   splitPropertiesBlock, reads as the closer's line break.
+  // - a lone CR follows the closer (`---\r`), which splitPropertiesBlock
+  //   reads as the closer's line break.
   return { textBeforeBody: `${blockWithCrlfAsLf.replace(/\r$/, "")}\n`, body }
 }
 
