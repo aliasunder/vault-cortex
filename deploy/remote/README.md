@@ -880,8 +880,8 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 Before your agent changes or deletes a note, the server keeps its text for 30
 days. Ask the agent to list a note's versions, show you one, or put one back,
-even with Obsidian closed. The text it replaces is kept too, so you can take that
-back as well.
+even with Obsidian closed. Putting a version back is itself a change, so you can
+undo that too.
 
 Canvases, Bases and other text files up to 5 MiB are kept the same way. Images
 and PDFs are not, and neither is a change you make in Obsidian, which
@@ -904,9 +904,9 @@ docker exec vault-cortex sh -c "rm -f /data/history*.db*"
 docker restart vault-cortex
 ```
 
-With an install name of your own, use it instead of `vault-cortex`. With a single
-volume, use `/persist/data` instead of `/data`, or the `data` folder under your
-own `STORAGE_ROOT`.
+If you gave the install its own name, use that name instead of `vault-cortex`.
+With a single volume, replace `/data` with `/persist/data`, or with the `data`
+folder under your own `STORAGE_ROOT`.
 
 **On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
 instead, which works with version history off too. Versions older than a day are
@@ -1393,9 +1393,9 @@ behind your tunnel, proxy or gateway as one address. Your option's section under
 
 **Every edit is refused with "its earlier text could not be kept".** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk. When it has
-room, the [server logs](#verify) name the reason. To edit without versions
-meanwhile, turn [version history](#version-history) off.
+refused rather than made with no way back. Free space on that disk. If the disk
+already has room, the [server logs](#verify) name the reason. To edit without
+versions meanwhile, turn [version history](#version-history) off.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

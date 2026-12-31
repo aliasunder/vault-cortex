@@ -609,8 +609,8 @@ can also put back a note or text file it deleted, under any of the three setting
 
 Before your agent changes or deletes a note, the server keeps its text for 30
 days. Ask the agent to list a note's versions, show you one, or put one back,
-even with Obsidian closed. The text it replaces is kept too, so you can take that
-back as well.
+even with Obsidian closed. Putting a version back is itself a change, so you can
+undo that too.
 
 Canvases, Bases and other text files up to 5 MiB are kept the same way. Images
 and PDFs are not, and neither is a change you make in Obsidian, which its
@@ -995,7 +995,7 @@ then start again.
 **Every edit is refused with "its earlier text could not be kept".** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
 refused rather than made with no way back. Free space on that disk; with Docker
-Desktop, that is Docker's own virtual disk. When it has room, the
+Desktop, that is Docker's own virtual disk. If the disk already has room, the
 [server logs](#verify) name the reason. To edit without versions meanwhile, turn
 [version history](#version-history) off.
 

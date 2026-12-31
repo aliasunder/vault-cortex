@@ -104,9 +104,9 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, or removed from every device under Sync (protected paths enforced) |
 |  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
-| **Versions** | `vault_list_versions` | The changes made to a note or text file, every file one change touched, or the vault's newest changes |
-|  | `vault_read_version` | Read the text a note had before a change, whole or by lines |
-|  | `vault_restore_version` | Put back the text a note had before a change, a deleted note included |
+| **Versions** | `vault_list_versions` | List the changes made to a note or text file, every file one change touched, or the vault's newest changes |
+|  | `vault_read_version` | Read the text a note or text file had before a change, whole or by lines |
+|  | `vault_restore_version` | Put back the text a note or text file had before a change, a deleted one included |
 | **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---
