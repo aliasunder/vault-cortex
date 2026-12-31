@@ -55,7 +55,7 @@ assets/ # Not shipped in Docker
 scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
-  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
+  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; a new setting goes in its SURFACE_AXES or SURFACE_COMBOS (see "Integration tests — when to add")
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
@@ -148,11 +148,12 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`, `VERSION_HISTORY_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
-    mode via each tool's own `readOnlyHint`, and the subtractive
-    `DISABLED_TOOLS` list. Each group registers through its gated
-    `registerTool`, which skips disabled names and injects the annotations. A
-    new gating axis is one new predicate, never new branching in group modules.
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`, `VERSION_HISTORY_ENABLED`),
+    `UPLOAD_LINKS_ENABLED`, read-only mode via each tool's own `readOnlyHint`,
+    and the subtractive `DISABLED_TOOLS` list. Each group registers through its
+    gated `registerTool`, which skips disabled names and injects the
+    annotations. A new gating axis is one new predicate, never new branching in
+    group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
@@ -1196,8 +1197,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
   snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead for
-  a setting that changes one tool's words, not just a number, or whose texts
-  depend on no other axis.
+  a setting that changes one tool's words, not just a number, or whose other
+  value shows no new text when it is crossed with an axis.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 

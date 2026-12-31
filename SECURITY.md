@@ -206,7 +206,7 @@ These effects are by design:
   a day longer, unless the owner
   [deletes them](./deploy/remote/README.md#version-history).
 - A client that makes enough changes can push older versions out before their
-  time. Nothing checks the client's name that a version records.
+  time.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
@@ -215,7 +215,9 @@ These effects are by design:
   do not narrow them. A member secret approves the consent page only and is
   never accepted as a bearer token. The member's name appears on the server's
   log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
-  the agent can override, not verified authorship.
+  the agent can override, not verified authorship. A kept version records the
+  member's name and the name the client gives itself, and nothing checks the
+  second.
 
 ### Read-only mode
 
@@ -334,7 +336,7 @@ These gaps are by design:
   file or folder name is refused. A case-only rename takes the new name once
   the remote image's Sync client has dropped the old one. The local image only
   pauses 5 seconds, so a slower Obsidian app can still delete the note or file
-  on every device; Sync's version history keeps it
+  on every device; version history, the server's and Sync's, keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so memory bootstrap can never race an
   incoming sync

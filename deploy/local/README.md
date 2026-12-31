@@ -365,7 +365,8 @@ npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 docker rm -f vault-cortex      # docker run
 
-# Stop and delete all volumes (rebuilds the index, and deletes the kept versions of your notes and your clients' sign-ins; reconnect each MCP client):
+# Stop and delete all volumes. This rebuilds the index, forgets your clients'
+# sign-ins and deletes the earlier versions of your notes. Reconnect each client:
 npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
 docker compose down -v                                                   # Compose
 docker rm -f vault-cortex && docker volume rm vault-cortex_mcp_data      # docker run
@@ -624,8 +625,8 @@ the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove its files and restart the
-server. Your search index and your clients' sign-ins stay:
+they expire. To delete every version now, remove the version history files and
+restart the server. Your search index and your clients' sign-ins stay:
 
 ```bash
 docker exec vault-cortex sh -c "rm -f /data/history*.db*"
@@ -633,11 +634,6 @@ docker restart vault-cortex
 ```
 
 If you gave the install its own name, use that name instead of `vault-cortex`.
-
-**Is every edit refused with "its earlier text could not be kept"?** The disk
-that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk, or set
-`VERSION_HISTORY_ENABLED=false` to edit without versions.
 
 ## Daily notes
 
@@ -995,6 +991,11 @@ your folders until you label them. Run
 `chcon -Rt container_file_t /path/to/YourVault`
 ([Podman's manual](https://docs.podman.io/en/latest/markdown/podman-run.1.html)),
 then start again.
+
+**Every edit is refused with "its earlier text could not be kept".** The disk
+that holds the data volume is full, or the server can't write to it. An edit is
+refused rather than made with no way back. Free space on that disk, or turn
+[version history](#version-history) off to edit without versions.
 
 **Another computer on your network can't connect.**
 

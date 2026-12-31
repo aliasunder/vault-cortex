@@ -53,7 +53,7 @@ walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`), the earlier versions of notes and text files (`VERSION_HISTORY_ENABLED`), and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -62,7 +62,7 @@ The constraints that shaped every decision below:
 
 - **One vault, always current** — the server operates on the same vault your Obsidian apps edit: bind-mounted locally, kept current by bidirectional Obsidian Sync remotely. Writes made over MCP appear in Obsidian and vice versa. No export step, no copy.
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
-- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index, OAuth state and earlier versions of notes and the ONNX embedding models run in-process; PDF and image parsing runs in one managed child process. No external APIs, no second datastore, no per-query cost.
+- **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite (for the index, OAuth state and earlier versions of notes) and the ONNX embedding models run in-process; PDF and image parsing runs in one managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
 - **Secure by default** — the MCP endpoint requires OAuth 2.1 or a bearer token in every deployment, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
@@ -77,7 +77,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool and `vault_get_upload_link`, whose one-time link saves, with `vault_write_file`'s checks, a file too large to send inline; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
-- **A tool's change to the vault is recorded before it is made.** Each save, create, move and delete goes through a recorder, which keeps the file's current text first. When a text cannot be kept, the change is refused ([Version history](#version-history)).
+- **While version history is on, a tool's change to the vault is recorded before it is made.** Each save, create, move and delete goes through a recorder, which keeps the file's current text first. When a text cannot be kept, the change is refused ([Version history](#version-history)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token reaches the child that parses PDFs and images.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs and libvips parse untrusted input; the server itself decodes no image and renders no PDF page ([Files](#files)).
@@ -516,7 +516,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 - **A large upload keeps its kind.** While upload links are served, an image or PDF over the 5 MB text cap can't be renamed to another kind, because the readers of other kinds parse a file whole.
 
-A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
+A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files needs a branch on that flag, as the version tools have ([Version history](#version-history)).
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
@@ -620,7 +620,7 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 The server keeps the text a file had before each change a tool makes to it (`vault-operations/version-history/`). One tool call is one **operation**, with an ID, the time, the tool, the member who approved the sign-in and the client's own name. A version is named by a path and an operation: it is the text of that path just before that operation. So the ID that names one note's version also names everything a tag rename or a move did.
 
-**Recording.** Each tool call gets a recorder, a required parameter of every function that changes the vault. A new save does not compile without it, and the integration test's table of write tools catches a new move or delete that leaves it out. The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
+**Recording.** Each tool call gets a recorder, a required parameter of every function that changes the vault ([AGENTS.md → Adding a new tool](./AGENTS.md#adding-a-new-tool) has the steps). The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
 
 **What is kept.**
 
@@ -630,7 +630,10 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 
 **Storage.** `history.db` lies beside the OAuth database in the data folder, outside the vault and the search index. A note's first version in 24 hours is stored whole, compressed with zstd. Each later one is stored as its difference to that text, which takes about 1 to 3 KB for a small edit, even in a note of 1.5 MB. Reading a version therefore touches two rows at most.
 
-**Expiry.** Operations leave whole, oldest first, because half of one could not be undone: once a day by age (`VERSION_HISTORY_RETENTION_DAYS`), and after any change by the file's size (`VERSION_HISTORY_MAX_BYTES`). Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode, and with version history off until nothing is left.
+**Expiry.** Operations leave oldest first, each with everything it changed, because half of one could not be undone. Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode.
+
+- **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
+- **By the file's size** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change.
 
 **When something fails.**
 
@@ -638,6 +641,8 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 - **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit.
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. It refuses a file that is not as the last recorded change left it, because somebody edited it since, until the call sets `overwrite`. It is recorded like any other change, so it can be taken back.
+
+**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false`, the version tools serve only notes.
 
 ## MCP Prompts
 
@@ -1469,7 +1474,7 @@ layout spans three mounts. Setting `STORAGE_ROOT=<dir>` makes
 `init-derive-env` place everything under that one directory:
 
 - `$STORAGE_ROOT/vault` → `VAULT_PATH`
-- `$STORAGE_ROOT/data/index.db` → `INDEX_DB_PATH` (OAuth state and the search models live beside it)
+- `$STORAGE_ROOT/data/index.db` → `INDEX_DB_PATH` (OAuth state, earlier versions of notes and the search models live beside it)
 - `$STORAGE_ROOT/data/logs` → `LOG_DIR`, where the server writes its daily log files
 - `$STORAGE_ROOT/config` → `XDG_CONFIG_HOME` (the
   [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/)
@@ -1677,7 +1682,8 @@ Docker hardening, and durability seatbelts above.
     - **The `:remote` image** reads the Sync client's own list of files.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;
-      Sync's version history is then the recovery path.
+      [Version history](#version-history) and Sync's own are then the recovery
+      paths.
 - **Characters in a new name** (`obsidian-markdown/name-characters.ts`): each
   tool that can add a note, file or folder checks the names it adds.
   - **A colon or a control character is refused.** Obsidian refuses a colon in

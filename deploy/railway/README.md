@@ -13,8 +13,9 @@ What you end up with:
   the Sync connection.
 
 Your notes' home stays Obsidian Sync and your own devices; delete the
-service and you lose only the copy and the [earlier versions](../remote/README.md#version-history)
-of your notes that the server kept.
+service and you lose only the copy and the
+[earlier versions](../remote/README.md#version-history) of your notes that the
+server kept.
 
 Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
@@ -290,7 +291,7 @@ release lists what changed since the last one, and an entry marked
 - **Delete** — **Settings → Delete Service**, then delete the volume from the
   project canvas. Your vault in Obsidian Sync is untouched — the container
   only held a copy. The [earlier versions](../remote/README.md#version-history)
-  of your notes that the server kept go with the volume.
+  of your notes that the server kept are deleted with the volume.
 
 ## Configuration
 
@@ -427,7 +428,7 @@ the volume (**Settings → Volumes**), add a new one at `/persist`, then
 [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
 the vault again, like a first deploy. Remove and re-add the server in each MCP
 client, because the new volume has no record of them. The earlier versions of
-your notes go with the old volume.
+your notes are deleted with the old volume.
 
 **A redeploy took as long as the first deploy and downloaded the whole vault
 again.** The volume was replaced, or `/persist/config` was removed, so the
@@ -453,8 +454,9 @@ names both vaults. Then do one of these:
   If you signed in on the setup page,
   [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
   the new vault like a first deploy, and the old vault stays in Obsidian Sync.
-  The new volume has no record of your
-  signed-in MCP clients, so remove and re-add the server in each client.
+  The earlier versions of the old vault's notes are deleted with the old volume.
+  The new one has no record of your signed-in MCP clients, so remove and re-add
+  the server in each client.
   Removing only `/persist/config` would upload the old vault's notes into the
   new one.
 
@@ -472,7 +474,7 @@ push deletions to your other devices. This happens only if something removed
   [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
   the vault from Obsidian Sync like a first deploy. The new volume has no record
   of your signed-in MCP clients, so remove and re-add the server in each client.
-  The earlier versions of your notes go with the old volume.
+  The earlier versions of your notes are deleted with the old volume.
 
 **`First sync failed with N file(s) still waiting to download.`** The
 container stopped on purpose. Some files in your Obsidian Sync vault haven't

@@ -34,7 +34,8 @@ Pulumi-driven replacement and `sst remove`.
   on used disk space, not allocated; daily incremental deltas are small).
 - **Security:** snapshots inherit account-level IAM access. Treat them as
   sensitive — the disk image contains `/opt/vault-cortex/.env`, `oauth.db` and
-  the earlier versions of your notes (`history.db`). Same handling discipline as the `.env` itself.
+  the earlier versions of your notes (`history.db`). Same handling discipline as
+  the `.env` itself.
 
 ## Restore scenarios
 

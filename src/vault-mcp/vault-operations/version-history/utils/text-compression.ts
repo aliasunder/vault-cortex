@@ -1,5 +1,5 @@
 /** Compresses a text with zstd, either whole or as its difference to another
- *  text. A small edit to a large note then takes a few hundred bytes. */
+ *  text. A small edit to a large note then takes a few kilobytes at most. */
 
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib"
 

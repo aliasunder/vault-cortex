@@ -567,7 +567,9 @@ npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 docker rm -f vault-cortex      # docker run
 
-# Stop and delete all volumes (vault re-syncs on next start; index rebuilds; the kept versions of your notes are gone; remove and re-add the server in each MCP client):
+# Stop and delete all volumes. The vault re-syncs on next start and the index
+# rebuilds, but the earlier versions of your notes are gone. Remove and re-add
+# the server in each MCP client:
 docker rm -f vault-cortex && docker volume rm vault-cortex_vault_data \
   vault-cortex_mcp_data vault-cortex_obsidian_config                     # set up with the CLI, or docker run
 docker compose down -v                                                   # Compose
@@ -714,11 +716,12 @@ Then fix it one of these ways:
   [Stop](#stop)), then start it again. If you signed in on the `/setup` page,
   [sign in there again](#sign-in-to-obsidian-sync). The container then downloads
   the new vault like a first start, and the old vault stays in Obsidian Sync.
-  Deleting the volumes also deletes the server's record of signed-in clients, so
-  remove and re-add the server in each MCP client. Deleting only `obsidian_config`
-  would upload the old vault's notes, which are still in the vault volume, into
-  the new one. On Render or Railway, follow the **This install is set up to
-  sync a different vault** entry under Troubleshooting in the
+  Deleting the volumes also deletes the earlier versions of the old vault's notes
+  and the server's record of signed-in clients, so remove and re-add the server
+  in each MCP client. Deleting only `obsidian_config` would upload the old
+  vault's notes, which are still in the vault volume, into the new one. On
+  Render or Railway, follow the **This install is set up to sync a different
+  vault** entry under Troubleshooting in the
   [Render](../render/#troubleshooting) or
   [Railway](../railway/#troubleshooting) guide.
 - **You re-created the same vault in Obsidian**, the second log line ends
@@ -893,8 +896,8 @@ the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove its files and restart the
-server. Your search index and your clients' sign-ins stay:
+they expire. To delete every version now, remove the version history files and
+restart the server. Your search index and your clients' sign-ins stay:
 
 ```bash
 docker exec vault-cortex sh -c "rm -f /data/history*.db*"
@@ -902,16 +905,11 @@ docker restart vault-cortex
 ```
 
 With an install name of your own, use it instead of `vault-cortex`. With a single
-volume, use `$STORAGE_ROOT/data` instead of `/data`.
+volume, use `/persist/data` instead of `/data`.
 
 **On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
 instead, which works with version history off too. Versions older than a day are
 deleted when the server restarts, and the rest within two days.
-
-**Is every edit refused with "its earlier text could not be kept"?** The disk
-that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk, or set
-`VERSION_HISTORY_ENABLED=false` to edit without versions.
 
 ## Daily notes
 
@@ -1391,6 +1389,11 @@ Wait a minute, then try again.
 If one person's sign-ins keep blocking another's, the server is counting everyone
 behind your tunnel, proxy or gateway as one address. Your option's section under
 [HTTPS access](#https-access) says how to count them separately.
+
+**Every edit is refused with "its earlier text could not be kept".** The disk
+that holds the data volume is full, or the server can't write to it. An edit is
+refused rather than made with no way back. Free space on that disk, or turn
+[version history](#version-history) off to edit without versions.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

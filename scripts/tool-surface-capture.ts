@@ -28,8 +28,10 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that adds, drops or rewords one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
+ *  - A setting that adds, drops or rewords one tool's text gets a single combo in
+ *    SURFACE_COMBOS instead, and so does one whose other value shows no new text
+ *    when it is crossed with an axis.
+ *  - A unit test covers a setting that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
