@@ -2095,6 +2095,30 @@ describe("writeNote", () => {
     },
   )
 
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "creates a note in either of two existing folders that differ only in $label",
+    async ({ name, lookAlike }) => {
+      await mkdir(join(vault, name))
+      await mkdir(join(vault, lookAlike))
+
+      for (const folder of [name, lookAlike]) {
+        await writeNote(
+          {
+            vaultPath: vault,
+            path: `${folder}/plan.md`,
+            body: "plan\n",
+            windowsBindMount: false,
+          },
+          logger,
+        )
+      }
+
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual(
+        [name, `${name}/plan.md`, lookAlike, `${lookAlike}/plan.md`].toSorted(),
+      )
+    },
+  )
+
   it.each(LOOK_ALIKE_NOTE_NAMES)(
     "creates one note when two calls ask for names that differ only in $label at once",
     async ({ name, lookAlike }) => {

@@ -3837,14 +3837,19 @@ describe("moveNote — guards", () => {
 
     const result = await moveNote({ oldPath: "Team Plan.md", newPath: "Team plan.md" })
 
-    expect(result.moved_to).toBe("Team plan.md")
+    expect(result).toEqual({
+      moved_to: "Team plan.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
     expect(createOutcomes).toEqual([
       { status: "rejected", reason: new Error("concurrent write in progress") },
     ])
     expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Team plan.md"])
   })
 
-  it("moves a note whose name holds a no-break space to another folder without waiting", async () => {
+  it("moves a note whose name holds a no-break space to another folder", async () => {
     const { writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Team\u00A0plan.md", "# Plan\n")
 
@@ -3923,6 +3928,31 @@ describe("moveNote — guards", () => {
       expect((await readdir(vault, { recursive: true })).toSorted()).toEqual(
         [lookAlike, `${lookAlike}/Foo.md`, name, `${name}/Bar.md`].toSorted(),
       )
+    },
+  )
+
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "moves a note under another file name between two folders whose names differ only in $label",
+    async ({ name, lookAlike }) => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture(`${lookAlike}/Foo.md`, "# Foo\n")
+      await writeFixture(`${name}/Bar.md`, "# Bar\n")
+
+      const result = await moveNote({
+        oldPath: `${lookAlike}/Foo.md`,
+        newPath: `${name}/Foo 2.md`,
+      })
+
+      expect(result).toEqual({
+        moved_to: `${name}/Foo 2.md`,
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+      })
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual(
+        [lookAlike, name, `${name}/Bar.md`, `${name}/Foo 2.md`].toSorted(),
+      )
+      expect(await readNote(`${name}/Foo 2.md`)).toBe("# Foo\n")
     },
   )
 

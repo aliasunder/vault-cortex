@@ -130,6 +130,7 @@ describe("assertNoWindowsShortName", () => {
   it.each([
     { label: "nothing before the tilde", name: "~1.md" },
     { label: "nine characters before the extension", name: "NOTES~100.md" },
+    { label: "an extension of four characters", name: "PHOTO~1.jpeg" },
     { label: "a longer extension", name: "NOTES~1.canvas" },
     { label: "two extensions", name: "NOTES~1.tar.gz" },
     { label: "a space before the tilde", name: "Week 1~4.md" },

@@ -438,7 +438,7 @@ describe("withExclusiveMultiFileLock", () => {
   })
 })
 
-describe("case- and normalization-folded lock keys", () => {
+describe("folded lock keys", () => {
   const testDir = join(tmpdir(), `folded-keys-${randomUUID()}`)
 
   it("serializes two casings of the same path in queue order", async () => {

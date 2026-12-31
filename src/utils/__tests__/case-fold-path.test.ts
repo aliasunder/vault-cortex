@@ -45,6 +45,16 @@ describe("foldPathAsAnyDevice", () => {
       second: "Work/a.md",
     },
     {
+      label: "a folder with and without a no-break space at its end",
+      first: "Work\u00A0/a.md",
+      second: "Work/a.md",
+    },
+    {
+      label: "a dot and an invisible character at the end and none",
+      first: "Acme Inc.\u200B",
+      second: "Acme Inc",
+    },
+    {
       label: "names that differ in several ways at once",
       first: "DAILY\u00A0NOTES. /Pl\u200Ban.md",
       second: "Daily Notes/plan.md",
