@@ -1229,49 +1229,38 @@ What the names do and don't do:
   name of the entry they signed in with. To get a name on your own notes too,
   give yourself an entry and sign your own clients in again with its secret.
 
-### Limit what a person or agent can do
+## Limit what a person or agent can do
 
-Everyone you add has full access to the vault until you limit them, and an agent
-can be one of them. There are two limits:
+Everyone you [add](#sharing-a-vault-with-several-people) has full access to the
+vault until you limit them, and an agent can be one of them. There are two limits:
 
 | Access        | The agent can                                | It can't                                                                                                                    |
 | ------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `read-only`   | Read and search the whole vault              | Create, change, move or delete anything                                                                                     |
 | `create-only` | Read, search, and create new notes and files | Change, replace, move or delete one that exists. Adding a task or a memory entry changes a note, so it can't do that either |
 
-To limit an agent, for example `review-bot`:
-
-1. Make a secret for it, as you do for a person, so that `MEMBER_SECRETS` lists
-   its name.
-2. Add the name to `MEMBER_ACCESS` in your `.env`:
-   `MEMBER_ACCESS=review-bot:read-only`. To limit others too, put a comma between
-   entries: `review-bot:read-only,importer:create-only`.
+1. Make a secret for the agent, as you do for a person.
+2. Add its name to `MEMBER_ACCESS` in your `.env`, for example
+   `MEMBER_ACCESS=review-bot:read-only`. Put a comma between entries.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
    also holds for apps that were approved with that secret before.
-4. Connect the agent, and paste its own secret on the consent page, not
-   `MCP_AUTH_TOKEN`. If it is connected with `MCP_AUTH_TOKEN` already, sign it out
-   on the [Signed-in apps](#signed-in-apps) page first.
+4. Connect the agent, and paste its own secret on the consent page. If it is
+   connected with `MCP_AUTH_TOKEN` already, sign it out on the
+   [Signed-in apps](#signed-in-apps) page first.
 
-**Check the limit:** on the [Signed-in apps](#signed-in-apps) page, the agent's app
-is listed under **Approved by review-bot**, and the line above it names the limit.
-
-- If the app is listed under **Approved with your MCP token**, it has full access.
-  Repeat step 4.
-- If no limit is named, the server is older than this setting
-  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
-  under [Restart](#restart)).
-- With the page turned off, look for `memberAccess` in the `config loaded` line of
-  the [server logs](#verify).
+**Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
+app under **Approved by review-bot**, below a line that names the limit. If no
+limit is named, the server is older than this setting ([Updating](#updating)), or
+`.env` never reached it (see **Changed `.env`?** under [Restart](#restart)).
 
 **What a limit does not cover:**
 
-- **A client that sends `MCP_AUTH_TOKEN` as a bearer token** has full access. Give
-  it a second install, as [Read-only mode](#read-only-mode) describes. For
-  `create-only`, set `CREATE_ONLY_MODE=true` there in place of `READONLY_MODE=true`.
+- **A client that sends `MCP_AUTH_TOKEN` as a bearer token.** Give it a second
+  install, as [Read-only mode](#read-only-mode) describes. For `create-only`, set
+  `CREATE_ONLY_MODE=true` there in place of `READONLY_MODE=true`.
 - **Apps on one AI account** can share one sign-in, as the connectors in claude.ai,
   Claude Desktop and Claude Mobile do. Approving one of them with a limited secret
-  limits them all, your own included. Limit an agent that has an app or an account
-  of its own.
+  limits them all, your own included.
 - **What a `create-only` agent writes:** a new note or memory file can hold
   instructions that an agent with full access follows later.
 - **The server's files:** an agent that can log in to the server, or that reads
