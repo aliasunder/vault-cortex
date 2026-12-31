@@ -71,8 +71,8 @@ The constraints that shaped every decision below:
 
 Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
 
-- **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup rebuild derive SQLite from the files, so the index can be deleted and rebuilt at any time ([Indexing](#indexing)).
-- **Vault content is indexed only by the startup rebuild and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while the rebuild reads. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; startup indexing and the watcher derive SQLite from the files, so the index can be deleted and built again at any time ([Indexing](#indexing)).
+- **Only startup indexing and the watcher write vault content to the index.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while it reads the vault. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served; the index database is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool and `vault_get_upload_link`, whose one-time link saves, with `vault_write_file`'s checks, a file too large to send inline; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
@@ -273,7 +273,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts` and follow these rules:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card or a group background that holds the moved path gets its new path. Obsidian opens a file card, and draws a background, by its exact path, so one that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. A note the search index has not read yet keeps such a link. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
@@ -326,7 +326,7 @@ Tag inputs share these rules:
   - **Parser:** `obsidian-markdown/body-tags.ts` walks the tree that `obsidian-remark-parser.ts` builds: [remark-parse 8.0.3](https://github.com/remarkjs/remark/tree/remark-parse%408.0.3/packages/remark-parse), the parser Obsidian's metadata cache forked, with Obsidian's syntax (tags, wikilinks, highlights, `%%` comments, math, footnotes, callouts, block IDs) added as tokenizers. So a `#` inside code, a wikilink, a link destination, a URL or math is not a tag, while one in a Markdown link's text or right after another inline token is. remark-parse is pinned to that version; CONTRIBUTING.md → "Upgrading remark-parse" re-checks the parser against Obsidian's own.
   - **Worker:** remark-parse 8, like Obsidian's parser, slows quadratically on long paragraphs full of `_`, `[` or `=`, so `search/body-tag-parser.ts` runs the parser in a worker thread, one note at a time. A note still parsing after 2 s (`BODY_TAG_PARSE_TIMEOUT_MS`, in `search/body-tag-parser.ts`) is indexed without body tags and logged as an error; the main thread keeps answering requests while a note parses.
   - **Startup and write order:** a restart never loses stored body tags, and a newer write always beats an older parse:
-    - a restart keeps each note's stored tags until a background pass of `rebuildFromVault` (`search/search-index.ts`) parses it again, so tag queries answer without waiting for the parser; on a first index, a note has none until the pass reaches it
+    - a restart keeps each note's stored tags until a background pass (`search/search-index.ts`) parses it again, so tag queries answer without waiting for the parser; on a first index, a note has none until the pass reaches it
     - the pass and the file watcher (`search/file-watcher.ts`) each write a parse result only while the note version they read is still current
     - when the worker cannot start, or on SIGTERM, every note keeps its stored tags; `BodyTagParseResult` in `search/body-tag-parser.ts` documents the result kinds and their handling
 - **Other properties:** every key lives in a JSON `properties` column, and an unpromoted one lives only there, so any property schema works. The property queries match a key as data through `json_each` over that column, never as a JSON path, so a property named `a.b` or `k[0]` is matched like any other. Array values are unpacked via `json_each`, so scalar and list properties both match.
@@ -429,10 +429,10 @@ Link queries use a `links` table populated during indexing:
   - A tie goes to byte order. Obsidian takes the file it indexed first, which can change when it restarts.
 - **Letter case and accents:** neither decides which file a link reaches. `[[real]]` reaches `Folder/Real.md`, and accents are composed on both sides (Unicode NFC), so a link finds its file whichever way each of them stores an accented letter. The match is the stored path, and backlinks, orphans and both move tools follow it.
   - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, are a tie: every spelling reaches the same one of them, as in Obsidian.
-- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver both move tools use too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). The resolver compares a target with each file's full name, then with each file's name without its extension, so `[[Trip Route]]` reaches `Trip Route.canvas`, a link Obsidian leaves broken. Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
+- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver both move tools use too, over the paths in a `non_md_files` table (brought up to date at startup, maintained by the file watcher). The resolver compares a target with each file's full name, then with each file's name without its extension, so `[[Trip Route]]` reaches `Trip Route.canvas`, a link Obsidian leaves broken. Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
 - **Lookups:** `obsidian-markdown/path-lookup.ts` builds its lookups over a path list (the note paths or the non-markdown paths) when a link first needs them. After that no resolve visits every file, even for a name that many files share, and crafted links cannot grow a lookup, because its size depends on the files alone. The index keeps both path lists, and the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
 - **Stored rows:** Each row keeps the link's target as **Sources in a note** and **Sources in a Canvas** store it, and its kind: a typed link (in a note or a Canvas text card) or an exact path (a Canvas file card or group background). One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
-- **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a rebuild would put them, whichever of the rename's two events arrives first:
+- **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a first index would put them, whichever of the rename's two events arrives first:
   - Adding a file new to the index re-resolves, by the rules above, the links whose last path segment is the file's name, with or without its extension. A link that already reached another file moves to the new one when the new file now ranks first.
   - Removing a file re-resolves the links that pointed at it against the remaining files; a link that matches none becomes broken.
   - Editing an existing file re-resolves nothing, and a Canvas file card or group background always keeps the exact path it names.
@@ -531,9 +531,9 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats ([Indexing](#indexing) items 5 and 6). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row. Two kinds come later: a PDF's later pages, and at startup the large files in the other text formats (the background passes under [Indexing](#indexing)). The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
-- **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so the rebuild holds only the text.
+- **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so indexing holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
@@ -571,7 +571,7 @@ A `tasks` table in the same SQLite database stores checkbox task lines, parsed b
 - **Fences, comments, and NON_TASK skipped** — task lines inside fenced code blocks and `%%` comment blocks are ignored, and an inline `%%note%%` hides nothing, as in Obsidian. Headings and memory entries use the same pass (`findLineKinds` in `lines.ts`), so the three agree on which lines are hidden. Checkboxes the Tasks plugin's status registry classifies as NON_TASK are also excluded — they are not tasks in the plugin's model.
 - **Sub-task depth** — an indent stack during extraction gives each task a `depth` (0 for top-level, 1+ for sub-tasks) and a `parent_block_id` (the parent's block_id, when it has one). Blockquote markers are stripped before measuring indent; a plain list item at a task's indent closes that task's sub-task scope (a task nested under a non-task bullet is top-level); depth resets at heading boundaries.
 
-Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote`, deleted in `removeNote`, and wiped on rebuild — the same lifecycle as the FTS rows.
+Each row carries its attribution — note path, full parent folder, 1-based file line number, and the nearest heading when the task sits under one (the Kanban lane on a board) — so no follow-up reads are needed to locate a task. Rows are replaced per note inside `upsertNote` and deleted in `removeNote` — the same lifecycle as the FTS rows.
 
 `vault_list_tasks` queries the table with structured filters, sort keys and an optional topic:
 
@@ -607,7 +607,7 @@ Both tools refuse a `block_id` found at the end of more than one task line, as t
 
 Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and return an advisory, not an error, for each field that does not read back as the call intended. Description or checklist text that ends in a signifier is read back according to that field's value grammar: a trailing `🔁` reads any following words as its recurrence rule, while `📅` followed by words that are not a `YYYY-MM-DD` date stays description text.
 
-`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so `vault_list_tasks` and the two write tools always agree on which checkboxes are tasks; a status-type change needs a restart.
+`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so a status-type change needs a restart. After it, the two write tools use the new registry at once, and `vault_list_tasks` shows it for an unchanged note once the re-read pass ([Indexing](#indexing)) reaches that note.
 
 ## MCP Prompts
 
@@ -741,34 +741,41 @@ better-sqlite3 queries are synchronous, so on the main thread a search over a la
 
 ### Indexing
 
-**Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
+**Indexing at startup:** the index survives a restart. Before the server listens, `updateFromVault` (`search/search-index.ts`) reads every new or changed file and every memory file, and removes what is stored for files that are gone. A background pass reads the other files again.
 
-1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
-2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
-3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed, then tasks and tags. Until a note's vectors exist, search finds it by keyword only
-4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
-5. **PDF pass (after the server listens)** — read the PDFs the rebuild and the watcher queued, in the PDF child (see [Files](#files)), while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files)
-6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
+Before the server listens:
 
-**Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
+1. **Compare** — list the vault and compare each file's modified time and size with the stored ones. A failed listing stops the start with the index untouched.
+2. **Remove** — delete everything stored for files that are gone.
+3. **Read** — read the new and changed files and every memory file, then write their rows, with every link resolved against the vault's listing. A PDF gets its file-name row now and its text in the PDF pass.
 
-1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change while the rebuild reads.
-2. **`rebuildFromVault` runs.**
+In the background:
+
+1. **Embedding and body tags** — embed the files read above and parse their body tags in the body-tag worker thread (see **Body tags column**). Until a note's vectors exist, search finds it by keyword only.
+2. **Re-read pass (after the server listens)** — read the rest of each large text file among the files above into [deep parts](#files), then read every unchanged file but the PDFs again and rewrite its rows, pausing for running tool calls. Body tags and vectors follow once every row is written.
+   - A release's parser change reaches an unchanged file only here, and so does an edit that kept both the size and the modified time.
+   - The log line `vault re-read pass complete` marks the last row written, and the last `body-tag pass complete` the last body tags.
+3. **PDF pass (after the server listens)** — read the PDFs in the PDF child (see [Files](#files)), new and changed ones first, while search answers; publish each first read when the file is still the version that was read, then embed the published PDFs while their later pages are read into [deep parts](#files). An unchanged PDF is found by its stored text meanwhile.
+
+**Startup order:** `watchVaultAndUpdateIndex` (`search/file-watcher.ts`) starts the file watcher before `updateFromVault` reads the vault, so a change that lands meanwhile is neither missed nor replaced by an older read:
+
+1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change while `updateFromVault` runs.
+2. **`updateFromVault` runs.**
 3. **The watcher goes live** (`applyHeldChanges`). In the same step it removes each held path whose latest event was a deletion, and marks every held path so the step 4 batch drops its own read of a path that a live change then indexes.
 4. **One batch re-reads the held paths** from disk, 16 at a time (`INDEXING_FILE_READ_CONCURRENCY` in `search-index.ts`). Each held PDF gets its file-name row and joins the PDF pass's queue.
 
 The server accepts requests once the batch has written its non-PDF files, or after 10 s (`DEFAULT_HELD_CHANGES_DEADLINE_MS`) when a Sync backlog makes the batch longer; the batch then finishes in the background, so a live change that indexes a held path can finish just after the server starts.
 
-A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
+A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if `updateFromVault` read it, it stays searchable until the next restart.
 
-**Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
+**Vector persistence:** embedding calls the model only for chunks whose content hash (SHA-256 of the chunk text) has no stored vector in the same note or file, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **Changed embedding settings:** vectors made with different settings can't be compared, so the index records the model (with its commit, when the setting names one), width and passage prefix its vectors were made with. A start with different ones clears every stored vector and chunk, those of tasks and tags included, and the background passes embed the whole vault again.
-- **PDFs:** a restart keeps a PDF's chunks and vectors, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. A PDF that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or whose first read or publication fails, is found by file name only.
+- **PDFs:** a PDF that changed while the server was stopped keeps its chunks and vectors until the PDF pass publishes its new text; one that changes while the server runs loses them until it is embedded again. One over `MAX_FILE_BYTES`, or a new or changed one whose first read or publication fails, is found by file name only.
 
 **Embedding freshness:** a background job that outlived its source writes nothing:
 
-- Every successful write of a source (a note, a file, a memory file) returns a new `sourceVersion`; queued watcher jobs and background rebuild snapshots keep the version they read.
+- Every successful write of a source (a note, a file, a memory file) returns a new `sourceVersion`; queued watcher jobs and the startup passes keep the version they read.
 - Each job checks that version before model work and after each model await, so a deletion or replacement voids earlier work even when the content or modification time repeats. An obsolete job skips derived writes, chunk pruning and later memory batches.
 - The watcher assigns an event token before reading each file and checks it before indexing, so an unlink or a newer event voids the earlier read.
 - The watcher embeds a note or file right after indexing it, queued behind that path's previous embedding, so each reaches the keyword index before its embedding starts; a deletion removes its chunks and vectors.
@@ -776,7 +783,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
 - Before each background model call (a chunk, a task or tag, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
-- The index runs one embedding job at a time for notes, files, tasks and tags, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
+- The index runs one embedding job at a time for notes, files, tasks and tags, whether the watcher or a start queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
@@ -805,15 +812,15 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 ```mermaid
 flowchart TD
-    VF[Vault Files] --> RB[rebuildFromVault]
-    RB --> P1[Pass 1: Index Notes\nFTS5 + metadata]
-    P1 --> P2[Pass 2: Extract Links\nresolve with full path list]
-    P2 --> FC[Index File Content\ncanvas + SVG + HTML + scripts\n+ other text formats; PDF and\nother file names → FTS5]
-    FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
-    P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
-    FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
-    FC --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
-    FC --> PG[After HTTP Listen]
+    VF[Vault Files] --> CMP[updateFromVault\ncompare times and sizes]
+    CMP --> |gone| RSR[Remove stored rows]
+    CMP --> |new or changed| RD[Read and write rows\nFTS5 + metadata + links]
+    RD --> P3[Embed Notes and Files\nchunk → hash → embed → store]
+    RD --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
+    RD --> PG[After HTTP Listen]
+    PG --> RRP[Re-read Pass\nrest of large text files, then\nevery unchanged file, one at a time]
+    RRP --> P3
+    RRP --> BTP
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
     PX --> PP[Publish Every PDF's First Read]
     PP --> PLP[Read Later Pages\nlong PDFs in turn → deep parts]
@@ -865,26 +872,27 @@ flowchart TD
 
 ### Module decomposition
 
-| Module                                                   | Responsibility                                                                                                                                                                                                                                                         |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search-index.ts`                                        | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
-| `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
-| `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for the startup rebuild and the file watcher alike                                                                                                                         |
-| `search-queries.ts`                                      | The read queries for keyword search, tags, properties, links, orphans and vault stats, the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                            |
-| `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                                |
-| `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                           |
-| `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for the index's own connection and the search worker's                                                                                                                                                    |
-| `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                        |
-| `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
-| `task-queries.ts`, `tag-queries.ts`                      | `listTasks` and `searchTasks`, with the task filters and sort keys; `searchTags`, the topic search over tags                                                                                                                                                           |
-| `task-tag-texts.ts`                                      | The stored text of each task and tag, with its keyword row and vector: the tables, their upkeep, the background embedding, and the ranking both topic searches use                                                                                                     |
-| `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
-| `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                                |
-| `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
-| `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
-| `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                         |
-| `file-watcher.ts`                                        | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
-| `body-tag-parser.ts`, `body-tag-worker.ts`               | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
+| Module                                                   | Responsibility                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-index.ts`                                        | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `updateFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
+| `search-row-text.ts`                                     | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for startup and the file watcher alike                                                                                                                   |
+| `vault-comparison.ts`                                    | Lists the vault and compares it with stored paths, times and sizes; selects new, changed and memory files to read before listening                                                                                                                                    |
+| `pdf-later-pages.ts`                                     | The pages a long PDF's first read left out: reads them and stores their text as deep parts, for startup and the file watcher alike                                                                                                                                    |
+| `search-queries.ts`                                      | The read queries for keyword search, tags, properties, links, orphans and vault stats, the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                           |
+| `hybrid-search.ts`                                       | `hybridSearch`: embeds the query, gets the candidates from `retrieveSearchCandidates`, reranks them and logs the search                                                                                                                                               |
+| `search-retrieval.ts`                                    | `retrieveSearchCandidates`: every database read of one hybrid search (the four retrieval legs, RRF fusion, the reranker's texts), with the FTS-only fallback                                                                                                          |
+| `search-statements.ts`                                   | The statements and SQL functions a hybrid search reads with, for the index's own connection and the search worker's                                                                                                                                                   |
+| `search-retrieval-host.ts`, `search-retrieval-worker.ts` | The search worker thread, which runs `retrieveSearchCandidates` on a read-only connection, one search at a time                                                                                                                                                       |
+| `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                          |
+| `task-queries.ts`, `tag-queries.ts`                      | `listTasks` and `searchTasks`, with the task filters and sort keys; `searchTags`, the topic search over tags                                                                                                                                                          |
+| `task-tag-texts.ts`                                      | The stored text of each task and tag, with its keyword row and vector: the tables, their upkeep, the background embedding, and the ranking both topic searches use                                                                                                    |
+| `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                   |
+| `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                               |
+| `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                    |
+| `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                   |
+| `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                        |
+| `file-watcher.ts`                                        | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                    |
+| `body-tag-parser.ts`, `body-tag-worker.ts`               | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                   |
 
 ## Infrastructure
 
@@ -1600,9 +1608,9 @@ Docker hardening, and durability seatbelts above.
 - **Verify-then-preflight-then-commit move** (`mover.ts`): three rules
   keep a move from losing content or links:
   - **The backlink set is settled first.** Under the lock, a move scans
-    notes and Canvas files for backlinks the search index missed, because
-    the index can lag a recent write and leaves out links inside Templater
-    expressions, which a move still rewrites. New linking files join the
+    notes and Canvas files for links to rewrite that the search index missed,
+    because the index can lag a recent write and leaves out links inside
+    Templater expressions, which a move still rewrites. New linking files join the
     lock set and the scan repeats; a set that keeps growing aborts the move
     with nothing written. An unreadable file, or a Canvas whose JSON does
     not parse, is skipped with a warning, and aborts the move only when the
@@ -1679,7 +1687,7 @@ Docker hardening, and durability seatbelts above.
     path so `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
   - The hidden-path predicate (`hasHiddenPathSegment` in
     `obsidian-markdown/vault-paths.ts`) is shared with the listing filter,
-    file watcher, and index rebuild, so one definition of "hidden" holds in
+    file watcher, and startup indexing, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
     `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read

@@ -19,7 +19,7 @@ export const withBodyTags = <Params extends { rawContent: string }>(
   return { ...params, bodyTags: parseBodyTagsInProcess(params.rawContent) }
 }
 
-/** A BodyTagParser that parses on the calling thread, for rebuild and watcher
+/** A BodyTagParser that parses on the calling thread, for startup and watcher
  *  tests that do not exercise the worker. Like the real one, it answers a body
  *  with no tag candidate without parsing. */
 export const inProcessBodyTagParser: BodyTagParser = {

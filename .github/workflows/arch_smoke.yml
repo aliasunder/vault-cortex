@@ -108,7 +108,7 @@ jobs:
       # Two notes across two folders exercise the boot-time index build
       # for real: frontmatter properties, tags, a wikilink pair (link
       # extraction + backlinks), and a task line — all inserted into FTS
-      # by the blocking rebuildFromVault before /healthz can return 200.
+      # by the blocking updateFromVault before /healthz can return 200.
       - name: Create fixture vault
         run: |
           mkdir -p "$RUNNER_TEMP/smoke-vault/Projects" "$RUNNER_TEMP/smoke-vault/Daily"

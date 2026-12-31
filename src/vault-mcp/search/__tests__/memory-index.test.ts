@@ -199,7 +199,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md" },
       logger,
     )
     expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
@@ -225,7 +225,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -249,7 +248,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: withTopAppend,
       },
       logger,
     )
@@ -278,7 +276,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -300,7 +297,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: withEdit,
       },
       logger,
     )
@@ -335,7 +331,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Routines.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Routines.md" },
       logger,
     )
     expect(selectEntryRows(inspect)).toEqual(
@@ -382,7 +378,7 @@ describe("memory entry indexing", () => {
       logger,
     )
     await index.embedNote(
-      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md", rawContent: OPINIONS_V1 },
+      { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md" },
       logger,
     )
     expect(selectEntryRows(inspect)).toEqual(OPINION_ROWS)
@@ -412,7 +408,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: originalSourceVersion,
         notePath: "About Me/Opinions.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -432,7 +427,6 @@ describe("memory entry indexing", () => {
       {
         sourceVersion: updatedSourceVersion,
         notePath: "About Me/Beliefs.md",
-        rawContent: OPINIONS_V1,
       },
       logger,
     )
@@ -517,7 +511,7 @@ describe("memory embedding source versions", () => {
       logger,
     )
     const staleJob = index.embedNote(
-      { notePath: "About Me/Opinions.md", rawContent: content, sourceVersion: originalVersion },
+      { notePath: "About Me/Opinions.md", sourceVersion: originalVersion },
       logger,
     )
     await secondBatchStarted.promise
@@ -564,7 +558,6 @@ describe("memory embedding source versions", () => {
     await index.embedNote(
       {
         notePath: "About Me/Opinions.md",
-        rawContent: replacementContent,
         sourceVersion: replacementVersion,
       },
       logger,
@@ -614,7 +607,7 @@ describe("memory embedding source versions", () => {
         .map((row) => row.id)
       expect(originalIds).toEqual(Array.from({ length: 17 }, (_, entryIndex) => entryIndex + 1))
       const staleJob = index.embedNote(
-        { notePath: "About Me/Opinions.md", rawContent: content, sourceVersion: originalVersion },
+        { notePath: "About Me/Opinions.md", sourceVersion: originalVersion },
         logger,
       )
       await firstBatchStarted.promise
@@ -664,7 +657,6 @@ describe("memory embedding source versions", () => {
       await index.embedNote(
         {
           notePath: "About Me/Opinions.md",
-          rawContent: replacementContent,
           sourceVersion: replacementVersion,
         },
         logger,
@@ -683,7 +675,7 @@ describe("memory embedding source versions", () => {
   )
 })
 
-describe("memory entry rebuild reconciliation", () => {
+describe("memory entries at a start", () => {
   const AGENTS_MD = `---
 title: Agents
 ---
@@ -695,7 +687,7 @@ title: Agents
 - **2026-07-09**: Answer every question explicitly.
 `
 
-  const REBUILT_MEMORY_ROWS: EntryRow[] = [
+  const INDEXED_MEMORY_ROWS: EntryRow[] = [
     {
       file: "Agents",
       section: "Communication (newest first)",
@@ -706,9 +698,9 @@ title: Agents
     ...OPINION_ROWS,
   ]
 
-  /** A vault on disk with two memory files, indexed via rebuildFromVault. */
-  const createRebuiltVault = async () => {
-    const dir = await mkdtemp(join(tmpdir(), "memory-rebuild-"))
+  /** A vault on disk with two memory files, indexed via updateFromVault. */
+  const createIndexedVault = async () => {
+    const dir = await mkdtemp(join(tmpdir(), "memory-update-"))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
     const memoryDirPath = join(dir, "About Me")
     await mkdir(memoryDirPath, { recursive: true })
@@ -726,9 +718,9 @@ title: Agents
     return { dir, memoryDirPath, index, embedder, inspect }
   }
 
-  it("indexes and embeds entries from every memory file during rebuild", async () => {
-    const { dir, index, inspect } = await createRebuiltVault()
-    const { embedding } = await index.rebuildFromVault(
+  it("indexes and embeds entries from every memory file at a start", async () => {
+    const { dir, index, inspect } = await createIndexedVault()
+    const { embedding } = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -750,8 +742,8 @@ title: Agents
   })
 
   it("removes entries for a memory file deleted while the server was down", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
+    const firstBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -762,10 +754,10 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    expect(selectEntryRows(inspect)).toEqual(REBUILT_MEMORY_ROWS)
+    expect(selectEntryRows(inspect)).toEqual(INDEXED_MEMORY_ROWS)
 
     await unlink(join(memoryDirPath, "Agents.md"))
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -782,11 +774,11 @@ title: Agents
   })
 
   // An index built before such names were left out holds their entries under
-  // file "Opinions.md"; the rebuild is what stops recall offering that name
+  // file "Opinions.md"; the start is what stops recall offering that name
   it("removes entries an earlier index held for a memory file whose name ends in .md twice", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
-    const firstBuild = await index.rebuildFromVault(
+    const firstBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -808,7 +800,7 @@ title: Agents
                  '- **2026-06-25**: Sequential over parallel review.', 0, 'stale')`,
       )
       .run()
-    // The stale row is in place, so the rebuild below has something to remove
+    // The stale row is in place, so the start below has something to remove
     expect(selectEntryRows(inspect).map((row) => row.file)).toEqual([
       "Agents",
       "Opinions",
@@ -817,7 +809,7 @@ title: Agents
       "Opinions.md",
     ])
 
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -838,8 +830,8 @@ title: Agents
   })
 
   it("re-indexes a memory note's entries from its body when its block is not valid YAML", async () => {
-    const { dir, memoryDirPath, index, inspect } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+    const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
+    const firstBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -850,7 +842,7 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    expect(selectEntryRows(inspect)).toEqual(REBUILT_MEMORY_ROWS)
+    expect(selectEntryRows(inspect)).toEqual(INDEXED_MEMORY_ROWS)
 
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
@@ -858,7 +850,7 @@ title: Agents
       join(memoryDirPath, "Opinions.md"),
       "---\ntitle: [unclosed\n---\n# Opinions\n\n## Code patterns (newest first)\n\n- **2026-08-01**: Named over positional.\n",
     )
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -910,9 +902,9 @@ title: Agents
     ])
   })
 
-  it("embeds zero entries on a second rebuild with unchanged files", async () => {
-    const { dir, index, embedder } = await createRebuiltVault()
-    const firstBuild = await index.rebuildFromVault(
+  it("embeds zero entries on a second start with unchanged files", async () => {
+    const { dir, index, embedder } = await createIndexedVault()
+    const firstBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,
@@ -925,7 +917,7 @@ title: Agents
     await firstBuild.embedding
     embedder.embedPassages.mockClear()
 
-    const secondBuild = await index.rebuildFromVault(
+    const secondBuild = await index.updateFromVault(
       {
         leadsToServerFolder: () => false,
         vaultPath: dir,

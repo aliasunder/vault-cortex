@@ -215,7 +215,7 @@ the Lightsail budget estimates for next quarter.
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
         logger,
       )
-      await hybridIndex.embedNote({ sourceVersion, notePath: "a.md", rawContent: NOTE_A }, logger)
+      await hybridIndex.embedNote({ sourceVersion, notePath: "a.md" }, logger)
       return { mockEmbedder, hybridIndex }
     }
 
@@ -263,14 +263,8 @@ the Lightsail budget estimates for next quarter.
       )
 
       // Embed both notes (same embedding = both match any query equally)
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       // Query that matches NOTE_A via FTS ("career goals") and both via vector
       const { results, search_mode } = await hybridIndex.hybridSearch(
@@ -297,14 +291,8 @@ the Lightsail budget estimates for next quarter.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       // Query that matches b.md via FTS ("project ideas CLI") and both via vector
       const { results } = await hybridIndex.hybridSearch({ query: "project ideas CLI" }, logger)
@@ -351,14 +339,8 @@ the Lightsail budget estimates for next quarter.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteCSourceVersion, notePath: "c.md", rawContent: NOTE_C },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteCSourceVersion, notePath: "c.md" }, logger)
 
       // Query that doesn't match any note via FTS — results are vector-only
       const { results } = await hybridIndex.hybridSearch({ query: "zzz_no_fts_match" }, logger)
@@ -419,7 +401,6 @@ Content about deployment costs and infrastructure.
         {
           sourceVersion: insideNoteSourceVersion,
           notePath: "Work/inside.md",
-          rawContent: noteInFolder,
         },
         logger,
       )
@@ -427,7 +408,6 @@ Content about deployment costs and infrastructure.
         {
           sourceVersion: outsideNoteSourceVersion,
           notePath: "Personal/outside.md",
-          rawContent: noteOutsideFolder,
         },
         logger,
       )
@@ -463,7 +443,6 @@ Content about deployment costs and infrastructure.
         {
           sourceVersion: insideNoteSourceVersion,
           notePath: "Work/inside.md",
-          rawContent: noteInFolder,
         },
         logger,
       )
@@ -481,7 +460,6 @@ Content about deployment costs and infrastructure.
         {
           sourceVersion: outsideNoteSourceVersion,
           notePath: "Personal/outside.md",
-          rawContent: noteInFolder,
         },
         logger,
       )
@@ -510,14 +488,8 @@ Content about deployment costs and infrastructure.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteCSourceVersion, notePath: "c.md", rawContent: NOTE_C },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteCSourceVersion, notePath: "c.md" }, logger)
 
       const { results } = await hybridIndex.hybridSearch(
         { query: "zzqq", filters: { tags: ["work"] } },
@@ -539,10 +511,7 @@ Content about deployment costs and infrastructure.
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
         logger,
       )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
 
       const damagingConnection = new Database(databasePath)
       onTestFinished(() => {
@@ -572,12 +541,9 @@ Content about deployment costs and infrastructure.
         withBodyTags({ filePath: "tagged.md", rawContent: taggedNote, fileStat: testStat(1000) }),
         logger,
       )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
       await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: taggedSourceVersion, notePath: "tagged.md", rawContent: taggedNote },
+        { sourceVersion: taggedSourceVersion, notePath: "tagged.md" },
         logger,
       )
 
@@ -605,10 +571,7 @@ Content about deployment costs and infrastructure.
           withBodyTags({ filePath: note.path, rawContent: note.content, fileStat: testStat(1000) }),
           logger,
         )
-        await hybridIndex.embedNote(
-          { sourceVersion, notePath: note.path, rawContent: note.content },
-          logger,
-        )
+        await hybridIndex.embedNote({ sourceVersion, notePath: note.path }, logger)
       }
 
       // With no lexical match, the vector leg must enforce both requested tags.
@@ -633,14 +596,8 @@ Content about deployment costs and infrastructure.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteCSourceVersion, notePath: "c.md", rawContent: NOTE_C },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteCSourceVersion, notePath: "c.md" }, logger)
 
       const { results } = await hybridIndex.hybridSearch(
         { query: "zzqq", filters: { type: "meeting" } },
@@ -684,7 +641,6 @@ Content about quarterly planning and roadmaps.
         {
           sourceVersion: onDayNoteSourceVersion,
           notePath: "on-day.md",
-          rawContent: noteCreatedOn("2026-03-10"),
         },
         logger,
       )
@@ -692,7 +648,6 @@ Content about quarterly planning and roadmaps.
         {
           sourceVersion: otherDayNoteSourceVersion,
           notePath: "other-day.md",
-          rawContent: noteCreatedOn("2026-03-11"),
         },
         logger,
       )
@@ -737,14 +692,13 @@ Content about quarterly planning and roadmaps.
       )
 
       await hybridIndex.embedNote(
-        { sourceVersion: duringNoteSourceVersion, notePath: "during.md", rawContent: noteBody },
+        { sourceVersion: duringNoteSourceVersion, notePath: "during.md" },
         logger,
       )
       await hybridIndex.embedNote(
         {
           sourceVersion: dayAfterNoteSourceVersion,
           notePath: "day-after.md",
-          rawContent: noteBody,
         },
         logger,
       )
@@ -839,7 +793,7 @@ Content about quarterly planning and roadmaps.
           return Promise.resolve(note.embedding)
         })
 
-        await hybridIndex.embedNote({ sourceVersion, notePath: note.path, rawContent }, logger)
+        await hybridIndex.embedNote({ sourceVersion, notePath: note.path }, logger)
         expect(embeddedChunks).toEqual([expect.stringMatching(/^Candidate\n/)])
       }
 
@@ -1047,18 +1001,9 @@ Content about quarterly planning and roadmaps.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteCSourceVersion, notePath: "c.md", rawContent: NOTE_C },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteCSourceVersion, notePath: "c.md" }, logger)
 
       const { results } = await hybridIndex.hybridSearch({ query: "project", limit: 1 }, logger)
 
@@ -1098,7 +1043,7 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
         logger,
       )
       await hybridIndex.embedNote(
-        { sourceVersion: longNoteSourceVersion, notePath: "long.md", rawContent: longNote },
+        { sourceVersion: longNoteSourceVersion, notePath: "long.md" },
         logger,
       )
       expect(mockEmbedder.embedPassage.mock.calls.length).toBeGreaterThan(1)
@@ -1225,10 +1170,7 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
             logger,
           )
           mockEmbedder.embedPassage.mockResolvedValueOnce(leg.embedding)
-          await hybridIndex.embedNote(
-            { sourceVersion: noteSourceVersion, notePath, rawContent: leg.noteContent },
-            logger,
-          )
+          await hybridIndex.embedNote({ sourceVersion: noteSourceVersion, notePath }, logger)
 
           const filePath = `files/${leg.name}-${matchNumber}.txt`
           hybridIndex.upsertNonMdFile(filePath, 100)
@@ -1289,7 +1231,7 @@ The main content discusses RESTful API design and GraphQL alternatives.
         logger,
       )
       await hybridIndex.embedNote(
-        { sourceVersion: refNoteSourceVersion, notePath: "ref.md", rawContent: noteWithCallout },
+        { sourceVersion: refNoteSourceVersion, notePath: "ref.md" },
         logger,
       )
 
@@ -1352,14 +1294,8 @@ The main content discusses RESTful API design and GraphQL alternatives.
         logger,
       )
 
-      await hybridIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await hybridIndex.embedNote(
-        { sourceVersion: noteCSourceVersion, notePath: "c.md", rawContent: NOTE_C },
-        logger,
-      )
+      await hybridIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await hybridIndex.embedNote({ sourceVersion: noteCSourceVersion, notePath: "c.md" }, logger)
 
       const { results } = await hybridIndex.hybridSearch(
         {
@@ -1416,7 +1352,6 @@ This project is no longer maintained but had deployment infrastructure.
         {
           sourceVersion: activeNoteSourceVersion,
           notePath: "active.md",
-          rawContent: noteWithProperty,
         },
         logger,
       )
@@ -1424,7 +1359,6 @@ This project is no longer maintained but had deployment infrastructure.
         {
           sourceVersion: archivedNoteSourceVersion,
           notePath: "archived.md",
-          rawContent: noteWithoutProperty,
         },
         logger,
       )
@@ -1468,7 +1402,6 @@ This is a note with many words that should be truncated when using a small snipp
         {
           sourceVersion: verboseNoteSourceVersion,
           notePath: "verbose.md",
-          rawContent: verboseNote,
         },
         logger,
       )
@@ -1551,14 +1484,8 @@ This is a note with many words that should be truncated when using a small snipp
         withBodyTags({ filePath: "b.md", rawContent: NOTE_B, fileStat: testStat(2000) }),
         logger,
       )
-      await rerankedIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await rerankedIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await rerankedIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await rerankedIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       const { reranked } = await rerankedIndex.hybridSearch({ query: "career goals" }, logger)
       expect(reranked).toBe(true)
@@ -1579,10 +1506,7 @@ This is a note with many words that should be truncated when using a small snipp
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
         logger,
       )
-      await rerankIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
+      await rerankIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
       // Not embedded yet, so the reranker reads its keyword snippet, which keeps
       // the one 50,000-character word whole
       rerankIndex.upsertNote(
@@ -1632,7 +1556,7 @@ This is a note with many words that should be truncated when using a small snipp
         logger,
       )
       await noRerankerIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
+        { sourceVersion: noteASourceVersion, notePath: "a.md" },
         logger,
       )
       const noteBSourceVersion = noRerankerIndex.upsertNote(
@@ -1640,7 +1564,7 @@ This is a note with many words that should be truncated when using a small snipp
         logger,
       )
       await noRerankerIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
+        { sourceVersion: noteBSourceVersion, notePath: "b.md" },
         logger,
       )
       const warnSpy = vi.spyOn(logger, "warn")
@@ -1672,14 +1596,8 @@ This is a note with many words that should be truncated when using a small snipp
         withBodyTags({ filePath: "b.md", rawContent: NOTE_B, fileStat: testStat(2000) }),
         logger,
       )
-      await failIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await failIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await failIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await failIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
@@ -1704,14 +1622,8 @@ This is a note with many words that should be truncated when using a small snipp
         withBodyTags({ filePath: "b.md", rawContent: NOTE_B, fileStat: testStat(2000) }),
         logger,
       )
-      await rerankIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await rerankIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await rerankIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await rerankIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       await rerankIndex.hybridSearch({ query: "career goals" }, logger)
 
@@ -1734,14 +1646,8 @@ This is a note with many words that should be truncated when using a small snipp
         withBodyTags({ filePath: "b.md", rawContent: NOTE_B, fileStat: testStat(2000) }),
         logger,
       )
-      await rerankIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
-        logger,
-      )
-      await rerankIndex.embedNote(
-        { sourceVersion: noteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
-        logger,
-      )
+      await rerankIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
+      await rerankIndex.embedNote({ sourceVersion: noteBSourceVersion, notePath: "b.md" }, logger)
 
       // Get RRF-only scores (no reranker)
       const rrfOnlyIndex = createSearchIndex(":memory:", mockEmbedder)
@@ -1754,11 +1660,11 @@ This is a note with many words that should be truncated when using a small snipp
         logger,
       )
       await rrfOnlyIndex.embedNote(
-        { sourceVersion: rrfOnlyNoteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
+        { sourceVersion: rrfOnlyNoteASourceVersion, notePath: "a.md" },
         logger,
       )
       await rrfOnlyIndex.embedNote(
-        { sourceVersion: rrfOnlyNoteBSourceVersion, notePath: "b.md", rawContent: NOTE_B },
+        { sourceVersion: rrfOnlyNoteBSourceVersion, notePath: "b.md" },
         logger,
       )
 
@@ -1805,7 +1711,7 @@ This is a note with many words that should be truncated when using a small snipp
         const embedding = seededEmbedding(0)
         embedding[1] = index / 10
         mockEmbedder.embedPassage.mockResolvedValueOnce(embedding)
-        await tieIndex.embedNote({ sourceVersion, notePath, rawContent }, logger)
+        await tieIndex.embedNote({ sourceVersion, notePath }, logger)
       }
 
       const { results } = await tieIndex.hybridSearch({ query: "zzqq" }, logger)
@@ -1829,7 +1735,7 @@ This is a note with many words that should be truncated when using a small snipp
         logger,
       )
       await singleResultIndex.embedNote(
-        { sourceVersion: noteASourceVersion, notePath: "a.md", rawContent: NOTE_A },
+        { sourceVersion: noteASourceVersion, notePath: "a.md" },
         logger,
       )
 
@@ -1883,7 +1789,6 @@ describe("hybridSearch — file content vector search", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: "---\ntitle: Career\ntags: [personal]\n---\n\nCareer goals and aspirations.\n",
       },
       logger,
     )
@@ -1929,10 +1834,7 @@ describe("hybridSearch — file content vector search", () => {
       }),
       logger,
     )
-    await fileIndex.embedNote(
-      { sourceVersion: noteVersion, notePath: "plan.md", rawContent: "Deployment plan." },
-      logger,
-    )
+    await fileIndex.embedNote({ sourceVersion: noteVersion, notePath: "plan.md" }, logger)
     fileIndex.upsertNonMdFile("guide.txt", 100)
     const fileVersion = fileIndex.upsertFileContent(
       { filePath: "guide.txt", rawContent: "Deployment guide.", fileStat: testStat(1000) },
@@ -2004,7 +1906,6 @@ describe("hybridSearch — file content vector search", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: "---\ntitle: Career\n---\n\nCareer goals and aspirations.\n",
       },
       logger,
     )
@@ -2062,7 +1963,6 @@ describe("hybridSearch — file content vector search", () => {
         {
           sourceVersion: careerNoteSourceVersion,
           notePath: "notes/career.md",
-          rawContent: "---\ntitle: Career\n---\n\nCareer goals and aspirations.\n",
         },
         logger,
       )
@@ -2200,7 +2100,6 @@ describe("hybridSearch — file content vector search", () => {
       {
         sourceVersion: taggedNoteSourceVersion,
         notePath: "notes/tagged.md",
-        rawContent: "---\ntitle: Tagged\ntags: [important]\n---\n\nTagged content here.\n",
       },
       logger,
     )
@@ -2251,7 +2150,6 @@ describe("hybridSearch — file content vector search", () => {
       {
         sourceVersion: taggedNoteSourceVersion,
         notePath: "notes/tagged.md",
-        rawContent: "---\ntitle: Tagged\ntags: [important]\n---\n\nTagged content here.\n",
       },
       logger,
     )
@@ -2404,7 +2302,7 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
         withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
         logger,
       )
-      await hybridIndex.embedNote({ sourceVersion, notePath, rawContent }, logger)
+      await hybridIndex.embedNote({ sourceVersion, notePath }, logger)
     }
     const insideContent = "# Inside\n\nThe one note that lives inside Work.\n"
     const insideNoteSourceVersion = hybridIndex.upsertNote(
@@ -2419,7 +2317,6 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
       {
         sourceVersion: insideNoteSourceVersion,
         notePath: "Work/inside.md",
-        rawContent: insideContent,
       },
       logger,
     )
@@ -2513,7 +2410,6 @@ describe("hybridSearch — ranking tuning", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: NOTE_CONTENT,
       },
       logger,
     )
@@ -2759,7 +2655,6 @@ describe("hybridSearch — ranking tuning", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: NOTE_CONTENT,
       },
       logger,
     )
@@ -2813,7 +2708,6 @@ describe("hybridSearch — ranking tuning", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: NOTE_CONTENT,
       },
       logger,
     )
@@ -2874,7 +2768,6 @@ describe("hybridSearch — ranking tuning", () => {
       {
         sourceVersion: careerNoteSourceVersion,
         notePath: "notes/career.md",
-        rawContent: NOTE_CONTENT,
       },
       logger,
     )
@@ -3291,7 +3184,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
       withBodyTags({ filePath: "note.md", rawContent: noteText, fileStat: testStat(1000) }),
       logger,
     )
-    await fileIndex.embedNote({ sourceVersion, notePath: "note.md", rawContent: noteText }, logger)
+    await fileIndex.embedNote({ sourceVersion, notePath: "note.md" }, logger)
     await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
     fileIndex.upsertFileContent(
       { filePath: "deep.csv", rawContent: DEEP_FILE_TEXT, fileStat: testStat(1000) },
@@ -3369,7 +3262,7 @@ describe("hybridSearch — limits below the ranking minimum", () => {
         logger,
       )
       embedder.embedPassage.mockResolvedValueOnce(embeddingAtAngle(noteNumber / 10))
-      await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+      await index.embedNote({ sourceVersion, notePath }, logger)
     }
     index.upsertNonMdFile("ledger.csv", 20)
     index.upsertFileContent(
@@ -3461,7 +3354,7 @@ describe("hybridSearch — limits below the ranking minimum", () => {
         logger,
       )
       embedder.embedPassage.mockResolvedValueOnce(embeddingAtAngle((place + 1) / 100))
-      await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+      await index.embedNote({ sourceVersion, notePath }, logger)
     }
 
     const { results } = await index.hybridSearch({ query: QUERY, limit: 1 }, logger)
@@ -3555,8 +3448,8 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
       embedPassages: vi.fn(),
     }
     const index = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled: true })
-    const rebuild = () => {
-      return index.rebuildFromVault(
+    const runUpdate = () => {
+      return index.updateFromVault(
         {
           leadsToServerFolder: () => false,
           vaultPath,
@@ -3567,29 +3460,21 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
         logger,
       )
     }
-    return { vaultPath, databasePath, embedder, index, rebuild }
+    return { vaultPath, databasePath, embedder, index, runUpdate }
   }
 
-  it("leaves out a deleted file whose vectors the embedding pass has not removed yet", async () => {
-    const { vaultPath, embedder, index, rebuild } = await createVaultIndex()
+  it("leaves out a file that has vectors but no search row", async () => {
+    const { vaultPath, databasePath, index, runUpdate } = await createVaultIndex()
     await mkdir(join(vaultPath, "docs"))
     await writeFile(join(vaultPath, "docs/gone.txt"), "Planning text.")
     await writeFile(join(vaultPath, "docs/kept.txt"), "Planning text.")
-    await writeFile(join(vaultPath, "note.md"), "First version.")
-    const firstRebuild = await rebuild()
-    await firstRebuild.embedding
-    await rm(join(vaultPath, "docs/gone.txt"))
-    await writeFile(join(vaultPath, "note.md"), "Second version.")
-
-    // The pass removes deleted files' vectors after it embeds the notes, so holding the changed
-    // note's vector keeps gone.txt's
-    const heldVector = Promise.withResolvers<Float32Array>()
-    embedder.embedPassage.mockReturnValueOnce(heldVector.promise)
-    const secondRebuild = await rebuild()
-    onTestFinished(async () => {
-      heldVector.resolve(new Float32Array(384).fill(0.1))
-      await secondRebuild.embedding
+    const firstUpdate = await runUpdate()
+    await firstUpdate.embedding
+    const database = new Database(databasePath)
+    onTestFinished(() => {
+      database.close()
     })
+    database.prepare("DELETE FROM file_content WHERE path = ?").run("docs/gone.txt")
 
     const { results } = await index.hybridSearch(
       { query: "zzqq", filters: { folder: "docs" } },
@@ -3602,12 +3487,12 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     ])
   })
 
-  it("leaves out a note that a rebuild failed to index, though its vectors stay", async () => {
-    const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
+  it("leaves out a note that a start failed to index, though its vectors stay", async () => {
+    const { vaultPath, databasePath, index, runUpdate } = await createVaultIndex()
     await writeFile(join(vaultPath, "failed.md"), "Planning note.")
     await writeFile(join(vaultPath, "kept.md"), "Planning note.")
-    const firstRebuild = await rebuild()
-    await firstRebuild.embedding
+    const firstUpdate = await runUpdate()
+    await firstUpdate.embedding
     const database = new Database(databasePath)
     onTestFinished(() => {
       database.close()
@@ -3619,8 +3504,9 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
         SELECT RAISE(ABORT, 'controlled note write failure');
       END;
     `)
-    const secondRebuild = await rebuild()
-    await secondRebuild.embedding
+    await writeFile(join(vaultPath, "failed.md"), "Planning note, edited.")
+    const secondUpdate = await runUpdate()
+    await secondUpdate.embedding
 
     const { results } = await index.hybridSearch({ query: "zzqq" }, logger)
 

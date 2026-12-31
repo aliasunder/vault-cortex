@@ -1559,23 +1559,20 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
     })
   })
 
-  it("finds an unindexed note by its link inside a Templater expression, but not a Canvas text card", async () => {
+  it("finds an unindexed note and an unindexed Canvas by a link inside a Templater expression", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
-    const canvas = obsidianCanvas([
-      '{"id":"t1","type":"text","text":"<% [[Old]] %>","x":0,"y":0,"width":250,"height":60}',
-    ])
     await writeFixture("Old.md", "content\n")
     await writeFixture("Linker.md", "<% [[Old]] %>\n")
-    await writeFixture("Board.canvas", canvas)
+    await writeFixture("Board.canvas", canvasWithCard("<% [[Old]] %>"))
 
     const result = await moveNote({ oldPath: "Old.md", newPath: "New.md", backlinkSources: [] })
 
     expect(await readNote("Linker.md")).toBe("<% [[New]] %>\n")
-    expect(await readNote("Board.canvas")).toBe(canvas)
+    expect(await readNote("Board.canvas")).toBe(canvasWithCard("<% [[New]] %>"))
     expect(result).toEqual({
       moved_to: "New.md",
-      links_updated: 1,
-      updated_notes: ["Linker.md"],
+      links_updated: 2,
+      updated_notes: ["Board.canvas", "Linker.md"],
       pruned_empty_folders: 0,
     })
   })
@@ -2360,6 +2357,13 @@ const obsidianCanvas = (nodeLines: readonly string[]): string => {
   return `{\n\t"nodes":[\n\t\t${nodeLines.join(",\n\t\t")}\n\t],\n\t"edges":[]\n}`
 }
 
+/** A canvas, as Obsidian saves it, with one text card. */
+const canvasWithCard = (text: string): string => {
+  return obsidianCanvas([
+    `{"id":"t1","type":"text","text":"${text}","x":0,"y":0,"width":250,"height":60}`,
+  ])
+}
+
 describe("moveNote — Canvas sources", () => {
   it("points a Canvas file card at the moved note's new path and rewrites its text-card link", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
@@ -2876,7 +2880,7 @@ describe("moveNote — Canvas sources", () => {
     await writeFixture('Café "Menu".md', "# Menu\n")
     // The file holds Café \"Menu\", as Obsidian writes it, so of the scan's
     // substring checks only the JSON-escaped one can match it: the plain stem
-    // lacks the backslashes, and the fully escaped one writes é as é.
+    // lacks the backslashes, and the fully escaped one writes é as \u00e9.
     await writeFixture(
       "Board.canvas",
       obsidianCanvas([
@@ -4059,6 +4063,72 @@ describe("moveNote — guards", () => {
     expect(await readNote("Bar.md")).toBe("content\n")
   })
 
+  it("keeps backlink locks until every started save finishes after a save fails", async () => {
+    const { vault, logger, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "content\n")
+    await writeFixture("Failed.md", "Links [[Foo]].\n")
+    await writeFixture("Delayed.md", "Links [[Foo]].\n")
+    const delayedSave = Promise.withResolvers<undefined>()
+    const failedSaveStarted = Promise.withResolvers<undefined>()
+    const delayedSaveStarted = Promise.withResolvers<undefined>()
+    const actualVaultFilesystem =
+      await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
+    vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
+      if (writeParams.filePath === join(vault, "Failed.md")) {
+        await delayedSaveStarted.promise
+        failedSaveStarted.resolve(undefined)
+        throw new Error("ENOSPC: no space left")
+      }
+      const isDelayedRewrite =
+        writeParams.filePath === join(vault, "Delayed.md") &&
+        writeParams.content === "Links [[Bar]].\n"
+
+      if (isDelayedRewrite) {
+        delayedSaveStarted.resolve(undefined)
+        await delayedSave.promise
+      }
+      return actualVaultFilesystem.atomicWriteFile(writeParams, writeLogger)
+    })
+    onTestFinished(() => vi.mocked(atomicWriteFile).mockRestore())
+    const rejection = captureRejection(
+      moveNote({
+        oldPath: "Foo.md",
+        newPath: "Bar.md",
+        backlinkSources: ["Failed.md", "Delayed.md"],
+      }),
+    )
+    onTestFinished(async () => {
+      delayedSave.resolve(undefined)
+      await rejection
+    })
+
+    await failedSaveStarted.promise
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await expect(
+      vaultPatcher.patchNote(
+        { vaultPath: vault, path: "Delayed.md", operation: "append", content: "Racing edit." },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("concurrent write in progress"))
+
+    delayedSave.resolve(undefined)
+    expect(await rejection).toEqual(
+      new Error(
+        'move incomplete: failed updating "Failed.md" (0/2 sources written). ' +
+          'Original not deleted — delete "Bar.md", then re-run to finish.',
+      ),
+    )
+    expect(await readNote("Foo.md")).toBe("content\n")
+    expect(await readNote("Bar.md")).toBe("content\n")
+    expect(await readNote("Failed.md")).toBe("Links [[Foo]].\n")
+    expect(await readNote("Delayed.md")).toBe("Links [[Bar]].\n")
+    await vaultPatcher.patchNote(
+      { vaultPath: vault, path: "Delayed.md", operation: "append", content: "After the move." },
+      logger,
+    )
+    expect(await readNote("Delayed.md")).toBe("Links [[Bar]].\nAfter the move.\n")
+  })
+
   it("tells the caller to delete the original when deleting it fails in an ordinary move", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")
@@ -5030,7 +5100,7 @@ describe("moveNote — concurrent write locking", () => {
     // and await can't leave an unhandled rejection or an in-flight move
     // behind the test.
     onTestFinished(async () => {
-      await movePromise.catch(() => {})
+      await Promise.allSettled([movePromise])
     })
     return movePromise
   }
@@ -5614,6 +5684,128 @@ describe("moveNote — filesystem backlink verification", () => {
     )
   })
 
+  it("discovers a property link whose YAML doubles the apostrophe in the name", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Don't Stop.md", "# Song\n")
+    await writeFixture("Linker.md", "---\nup: '[[Don''t Stop]]'\n---\nBody.\n")
+
+    const result = await moveNote({ oldPath: "Don't Stop.md", newPath: "Keep Going.md" })
+
+    expect(await readNote("Linker.md")).toBe("---\nup: '[[Keep Going]]'\n---\nBody.\n")
+    expect(result).toEqual({
+      moved_to: "Keep Going.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("discovers a YAML property link with a bracketed folder before a doubled apostrophe", async () => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Papers [A]/Don't Stop.md", "# Source\n")
+    await writeFixture("Linker.md", "---\nup: '[[Papers [A]/Don''t Stop]]'\n---\nBody.\n")
+
+    const result = await moveNote({ oldPath: "Papers [A]/Don't Stop.md", newPath: "New.md" })
+
+    expect(await readNote("Linker.md")).toBe("---\nup: '[[New]]'\n---\nBody.\n")
+    expect(await noteExists("Papers [A]/Don't Stop.md")).toBe(false)
+    expect(await readNote("New.md")).toBe("# Source\n")
+    expect(result).toEqual({
+      moved_to: "New.md",
+      links_updated: 1,
+      updated_notes: ["Linker.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("stops without writing when a discovered source cannot be rewritten", async () => {
+    const { writeFixture, moveNote, readNote, noteExists, logger } = setupVault()
+    await writeFixture("Foo.md", "# Source\n")
+    await writeFixture("Linker.md", "[[Foo]]\n")
+    const rewriteError = new Error("chooseTarget returned a spelling no destination carries")
+    const rewriteSpy = vi.spyOn(links, "resolveNoteOrAsset").mockImplementationOnce(() => {
+      throw rewriteError
+    })
+    onTestFinished(() => rewriteSpy.mockRestore())
+
+    await expect(moveNote({ oldPath: "Foo.md", newPath: "Bar.md" })).rejects.toThrow(
+      new Error(
+        'move aborted: could not rewrite backlink source "Linker.md". Nothing was written.',
+      ),
+    )
+
+    expect(rewriteSpy).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logger.error)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      "backlink scan: could not rewrite a file",
+      {
+        path: "Linker.md",
+        error: "[Error]: chooseTarget returned a spelling no destination carries",
+      },
+    )
+    expect(await readNote("Foo.md")).toBe("# Source\n")
+    expect(await readNote("Linker.md")).toBe("[[Foo]]\n")
+    expect(await noteExists("Bar.md")).toBe(false)
+  })
+
+  it(
+    "scans unclosed property wikilinks with linear CPU growth",
+    () => {
+      const moverUrl = new URL("../mover.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+      const timingUrl = new URL(
+        "../../obsidian-markdown/__tests__/helpers/linear-timing.ts",
+        import.meta.url,
+      ).href
+      const output = runScriptInChild(String.raw`
+      import assert from "node:assert/strict";
+      import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+      import { tmpdir } from "node:os";
+      import { join } from "node:path";
+      import { mover } from ${JSON.stringify(moverUrl)};
+      import { logger } from ${JSON.stringify(loggerUrl)};
+      import { assertLinearGrowth } from ${JSON.stringify(timingUrl)};
+      const vaultPath = await mkdtemp(join(tmpdir(), "move-property-scan-"));
+      const sizes = [2000, 16000];
+      const samples = sizes.map(() => []);
+      try {
+        for (let round = 0; round < 4; round += 1) {
+          for (const [index, size] of sizes.entries()) {
+            const content = '---\nvalue: "' + "[[".repeat(size) + ']]"\n---\n';
+            await writeFile(join(vaultPath, "Source.md"), "source");
+            await writeFile(join(vaultPath, "Linker.md"), content);
+            await rm(join(vaultPath, "Target.md"), { force: true });
+            const started = process.threadCpuUsage();
+            const result = await mover.moveNote({
+              vaultPath, oldPath: "Source.md", newPath: "Target.md",
+              protectedPaths: [], backlinkSources: [], linksNamingDestination: [],
+              allNotePaths: ["Source.md", "Linker.md"], allAssetPaths: [],
+              pruneEmptyFolders: false, windowsBindMount: false,
+              syncClient: { kind: "unknown" },
+            }, logger);
+            const cpu = process.threadCpuUsage(started);
+            if (round > 0) samples[index].push((cpu.user + cpu.system) / 1000);
+            assert.deepEqual(result, {
+              moved_to: "Target.md", links_updated: 0,
+              updated_notes: [], pruned_empty_folders: 0,
+            });
+            assert.equal(await readFile(join(vaultPath, "Target.md"), "utf8"), "source");
+            assert.equal(await readFile(join(vaultPath, "Linker.md"), "utf8"), content);
+          }
+        }
+        const medians = samples.map(values => values.toSorted((a, b) => a - b)[1]);
+        assertLinearGrowth({ label: "move property scan", sizes, medians, floorMs: 1 });
+        process.stdout.write("passed");
+      } finally {
+        await rm(vaultPath, { recursive: true, force: true });
+      }
+    `)
+
+      expect(output).toBe("passed")
+    },
+    CHILD_DEADLINE_MS,
+  )
+
   it("discovers a markdown-link backlink via percent-encoded pre-filter", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("My Note.md", "# My Note\n")
@@ -5711,6 +5903,7 @@ const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
           newPath: paddedOld ? "y.md" : paddedPath,
           protectedPaths: [],
           backlinkSources: [],
+          linksNamingDestination: [],
           allNotePaths: ["x.md"],
           allAssetPaths: [],
           pruneEmptyFolders: false,
@@ -6773,8 +6966,9 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
       try {
         void withExclusiveFileLock(sourceFullPath, async () => {})
         return false
-      } catch {
-        return true
+      } catch (error) {
+        if (error instanceof Error && error.message === "concurrent write in progress") return true
+        throw error
       }
     }
     vi.mocked(stat).mockImplementation(async (path, options) => {
@@ -7006,6 +7200,9 @@ describe("moveFile — characters in the new name", () => {
   })
 })
 
+/** Logged when the move's own scan finds a file to rewrite, which makes it scan again. */
+const FOUND_BY_SCAN = "backlink verification discovered sources the index missed"
+
 describe("a move among files that share a name", () => {
   it("leaves a link to one note alone when another note of that name moves", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
@@ -7084,9 +7281,9 @@ describe("a move among files that share a name", () => {
       linksUpdated: 2,
     },
   ])(
-    "rewrites another note's link so it keeps its note: $label",
+    "rewrites another note's link so it keeps its note, in one scan when the index lists the link: $label",
     async ({ linkedNote, movedFrom, movedTo, source, written, expected, linksUpdated }) => {
-      const { writeFixture, moveNote, readNote } = setupVault()
+      const { writeFixture, moveNote, readNote, logger } = setupVault()
       await writeFixture(linkedNote, "# Linked\n")
       await writeFixture(movedFrom, "# Moved\n")
       await writeFixture(source, written)
@@ -7104,6 +7301,7 @@ describe("a move among files that share a name", () => {
         updated_notes: [source],
         pruned_empty_folders: 0,
       })
+      expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(FOUND_BY_SCAN, expect.anything())
     },
   )
 
@@ -7313,6 +7511,236 @@ describe("a move among files that share a name", () => {
       expect(await readNote("z/q/real.md")).toBe("# Moved\n")
     },
   )
+})
+
+// The helpers pass no link from the index, so only the move's own scan can find
+// these links. Each one writes the name the moved note or file gets.
+describe("a link the move would redirect that the index has not read", () => {
+  it.each([
+    {
+      label: "when the moved note keeps its name",
+      movedFrom: "z/q/real.md",
+      movedTo: "p/x/q/real.md",
+      written: "See [[real]].\n",
+      expected: "See [[m/real]].\n",
+    },
+    {
+      label: "when the moved note gets the name",
+      movedFrom: "z/draft.md",
+      movedTo: "p/x/real.md",
+      written: "See [[real]].\n",
+      expected: "See [[m/real]].\n",
+    },
+    {
+      label: "in another letter case",
+      movedFrom: "z/draft.md",
+      movedTo: "p/x/real.md",
+      written: "See [[REAL|shown]].\n",
+      expected: "See [[m/real|shown]].\n",
+    },
+    {
+      label: "in a property",
+      movedFrom: "z/draft.md",
+      movedTo: "p/x/real.md",
+      written: '---\nup: "[[real]]"\n---\nBody.\n',
+      expected: '---\nup: "[[m/real]]"\n---\nBody.\n',
+    },
+    {
+      label: "inside a Templater expression",
+      movedFrom: "z/draft.md",
+      movedTo: "p/x/real.md",
+      written: '<% tp.file.include("[[real]]") %>\n',
+      expected: '<% tp.file.include("[[m/real]]") %>\n',
+    },
+  ])("is rewritten $label", async ({ movedFrom, movedTo, written, expected }) => {
+    const { writeFixture, moveNote, readNote, logger } = setupVault()
+    await writeFixture("m/real.md", "# Linked\n")
+    await writeFixture(movedFrom, "# Moved\n")
+    await writeFixture("p/s.md", written)
+
+    const result = await moveNote({ oldPath: movedFrom, newPath: movedTo })
+
+    expect(await readNote("p/s.md")).toBe(expected)
+    expect(result).toEqual({
+      moved_to: movedTo,
+      links_updated: 1,
+      updated_notes: ["p/s.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(FOUND_BY_SCAN, {
+      from: movedFrom,
+      to: movedTo,
+      additionalSources: ["p/s.md"],
+      attempt: 0,
+    })
+  })
+
+  it.each([
+    { label: "with its extension", written: "![[pic.png]]\n", expected: "![[m/pic.png]]\n" },
+    { label: "without its extension", written: "[[pic]]\n", expected: "[[m/pic]]\n" },
+  ])("is rewritten when it names a file $label", async ({ written, expected }) => {
+    const { writeFixture, writeBytes, moveFile, readNote } = setupVault()
+    await writeBytes("m/pic.png", BINARY_BYTES)
+    await writeBytes("z/scan.png", BINARY_BYTES)
+    await writeFixture("p/s.md", written)
+
+    const result = await moveFile({ oldPath: "z/scan.png", newPath: "p/x/pic.png" })
+
+    expect(await readNote("p/s.md")).toBe(expected)
+    expect(result).toEqual({
+      moved_to: "p/x/pic.png",
+      links_updated: 1,
+      updated_notes: ["p/s.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  // Only a YAML parse shows these names
+  it.each([
+    {
+      label: "with a doubled apostrophe",
+      name: "Don't Stop",
+      written: "up: '[[Don''t Stop]]'",
+      expected: "up: '[[m/Don''t Stop]]'",
+    },
+    {
+      label: "with a hexadecimal escape",
+      name: "Caf\u00e9",
+      written: 'up: "[[Caf\\xE9]]"',
+      expected: 'up: "[[m/Caf\u00e9]]"',
+    },
+    {
+      label: "with an escaped opening bracket and name",
+      name: "Caf\u00e9",
+      written: 'up: "\\x5B[Caf\\xE9]]"',
+      expected: 'up: "[[m/Caf\u00e9]]"',
+    },
+    {
+      label: "with brackets before a folded line",
+      name: "Paper [2024] Long Name",
+      written: 'up: "[[Paper [2024] Long\n  Name]]"',
+      expected: 'up: "[[m/Paper [2024] Long Name]]"',
+      advisories: [
+        'Links to "x/Paper [2024] Long Name.md" may not work, because Obsidian uses "[" and "]" in link syntax; a name without them avoids that.',
+      ],
+    },
+    {
+      label: "folded over two lines",
+      name: "A Long Name",
+      written: 'up: "[[A Long\n  Name]]"',
+      expected: 'up: "[[m/A Long Name]]"',
+    },
+    {
+      label: "with a CRLF fold",
+      name: "A Long Name",
+      written: 'up: "[[A Long\r\n  Name]]"',
+      expected: 'up: "[[m/A Long Name]]"',
+    },
+  ])("is rewritten in a property $label", async ({ name, written, expected, advisories }) => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture(`m/${name}.md`, "# Linked\n")
+    await writeFixture("z/draft.md", "# Moved\n")
+    await writeFixture("p/s.md", `---\n${written}\n---\nBody.\n`)
+
+    const result = await moveNote({ oldPath: "z/draft.md", newPath: `p/x/${name}.md` })
+
+    expect(await readNote("p/s.md")).toBe(`---\n${expected}\n---\nBody.\n`)
+    expect(result).toEqual({
+      moved_to: `p/x/${name}.md`,
+      links_updated: 1,
+      updated_notes: ["p/s.md"],
+      pruned_empty_folders: 0,
+      ...(advisories && { advisories }),
+    })
+  })
+
+  it.each([
+    { label: "known to the index", backlinkSources: ["p/s.md"] },
+    { label: "missing from the index", backlinkSources: [] },
+  ])(
+    "leaves a lone carriage return inside a property target when its source is $label",
+    async ({ backlinkSources }) => {
+      const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+      const written = '---\nup: "[[A Long\r  Name]]"\n---\nBody.\n'
+      await writeFixture("m/A Long Name.md", "# Linked\n")
+      await writeFixture("z/draft.md", "# Moved\n")
+      await writeFixture("p/s.md", written)
+
+      const result = await moveNote({
+        oldPath: "z/draft.md",
+        newPath: "p/x/A Long Name.md",
+        backlinkSources,
+      })
+
+      expect(await readNote("p/s.md")).toBe(written)
+      expect(await readNote("p/x/A Long Name.md")).toBe("# Moved\n")
+      expect(await noteExists("z/draft.md")).toBe(false)
+      expect(result).toEqual({
+        moved_to: "p/x/A Long Name.md",
+        links_updated: 0,
+        updated_notes: [],
+        pruned_empty_folders: 0,
+      })
+    },
+  )
+
+  it("is rewritten in a Canvas text card", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("m/real.md", "# Linked\n")
+    await writeFixture("z/draft.md", "# Moved\n")
+    await writeFixture("p/board.canvas", canvasWithCard("[[real]]"))
+
+    const result = await moveNote({ oldPath: "z/draft.md", newPath: "p/x/real.md" })
+
+    expect(await readNote("p/board.canvas")).toBe(canvasWithCard("[[m/real]]"))
+    expect(result).toEqual({
+      moved_to: "p/x/real.md",
+      links_updated: 1,
+      updated_notes: ["p/board.canvas"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("stops the move when its note cannot be saved with the link rewritten", async () => {
+    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+    // The save drops one of the two BOMs, so the --- lines would open the note
+    // with a block the server cannot keep.
+    const twoBoms = String.fromCharCode(0xfeff).repeat(2)
+    const linkingNote = `${twoBoms}---\ntitle: [unclosed\n---\nSee [[real]].\n`
+    await writeFixture("m/real.md", "# Linked\n")
+    await writeFixture("z/draft.md", "# Moved\n")
+    await writeFixture("p/s.md", linkingNote)
+
+    await expect(moveNote({ oldPath: "z/draft.md", newPath: "p/x/real.md" })).rejects.toThrow(
+      new UnkeepableOpeningBlockError(
+        'move aborted: could not rewrite backlink source "p/s.md": the note would open with a properties block the server cannot keep: properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]. Nothing was written.',
+      ),
+    )
+
+    expect(await noteExists("p/x/real.md")).toBe(false)
+    expect(await readNote("p/s.md")).toBe(linkingNote)
+  })
+
+  it.each([
+    { label: "a note that has the name only in its text", written: "The real one.\n" },
+    { label: "a link by a path that still reaches its note", written: "See [[m/real]].\n" },
+  ])("does not count $label", async ({ written }) => {
+    const { writeFixture, moveNote, readNote, logger } = setupVault()
+    await writeFixture("m/real.md", "# Linked\n")
+    await writeFixture("z/draft.md", "# Moved\n")
+    await writeFixture("p/s.md", written)
+
+    const result = await moveNote({ oldPath: "z/draft.md", newPath: "p/x/real.md" })
+
+    expect(await readNote("p/s.md")).toBe(written)
+    expect(result).toEqual({
+      moved_to: "p/x/real.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(FOUND_BY_SCAN, expect.anything())
+  })
 })
 
 describe("a rename that adds or removes a file's last extension", () => {
@@ -7837,7 +8265,7 @@ describe("moveFile — refusals", () => {
       logger,
     )
     onTestFinished(async () => {
-      await movePromise.catch(() => {})
+      await Promise.allSettled([movePromise])
     })
 
     // The lock refuses synchronously, before any operation runs.
