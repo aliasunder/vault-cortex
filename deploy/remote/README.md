@@ -905,7 +905,8 @@ docker restart vault-cortex
 ```
 
 With an install name of your own, use it instead of `vault-cortex`. With a single
-volume, use `/persist/data` instead of `/data`.
+volume, use `/persist/data` instead of `/data`, or the `data` folder under your
+own `STORAGE_ROOT`.
 
 **On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
 instead, which works with version history off too. Versions older than a day are
