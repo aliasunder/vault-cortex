@@ -101,12 +101,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
 - **`obsidian-markdown/`** — pure parsers/transforms over Obsidian's file
   formats (frontmatter, lines, headings, callouts, links). **No fs, no SQLite,
   no MCP**; they take strings/lines and return data or transformed strings, so
-  they're trivially unit-testable. The folder's contract is the dependency
-  profile, not the syntax family: `canvas.ts` parses JSON
-  ([JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/)),
-  but its text nodes and its linearized output are markdown, and it's the same
-  pure parser layer — Obsidian format parsers belong here regardless of whether
-  the format is markdown, JSON, or YAML.
+  they're trivially unit-testable. A pure parser of any Obsidian format belongs
+  here, whether the format is markdown, YAML or JSON: `canvas.ts` parses
+  [JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/).
   - **Fences and comments:** `lines.ts` is the single home of the
     [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
     fence state machine and of the `%%` comment rule for every reader that
@@ -115,11 +112,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
       or `advanceLineState`.
     - Code that reads links calls `classifyLines`, which tracks fences only,
       because Obsidian also stores links inside comments.
-    - `advanceLineState` does not track `$$` math blocks, because a stray `$$`
-      would then hide every heading and task below it. `headings.ts` finds
-      formulas itself (`findFormulaSignLines`).
-    - Body tags (`obsidian-remark-parser.ts`) and embedding text
-      (`plaintext.ts`) are not line walks and find comments on their own.
+    - Never add `$$` math blocks to `advanceLineState`: a stray `$$` would hide
+      every heading and task below it.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
     with side effects: it resolves `pdfjs-dist` paths from disk and sets the
     pdfjs build unpdf uses for the whole process. It stays here as the
@@ -198,17 +192,13 @@ Three rules keep this honest:
   re-allow another pure helper when a parser needs it, rather than copying
   it. `vault-operations/` and `search/` depend on those;
   `mcp-core/` depends on every layer below it and on the types in `uploads/`
-  above it; the wiring depends on everything. A _search_ module importing a
-  _parser_ should read as "uses the shared parser," never as reaching
-  sideways into `vault-operations/`.
+  above it; the wiring depends on everything.
 - **Group operations by shared dependency layer, not by topic.** A domain's
   operations live together only when they share a layer: asset read + browse
   are both filesystem work, so `asset-operations.ts` holds both. Task list
   (a SQL query — lives with the queries in `search/`) and task update (a file
   mutation — `task-mutations.ts`) stay apart, and so do note search and note
-  mutations. A topic-symmetric "one module per domain" grouping that crosses
-  layers is the smell, not the goal — each file answers for one layer's view
-  of its domain.
+  mutations.
 - **Top level is wiring only.** Folders are domains; the only loose files at
   `vault-mcp/` are the entry point (`server.ts`) and its `config.ts` — the
   setup-mode entry point stays inside `setup/`.
@@ -216,15 +206,9 @@ Three rules keep this honest:
 The dependency-direction rule is lint-enforced per folder, type-only imports
 and tests exempt.
 
-**Tool-surface rules are lint-enforced too,** and each error names the fix.
-In `mcp-core/`, lint bans:
-
-- `config.readOnlyMode` outside `tool-definitions.ts`.
-- A local `TOOL_NAMES` in `tools/` or `prompts/`.
-- Runtime imports between `tools/` and `prompts/`.
-
-A helper both need goes in `src/utils/` when it is generic, and otherwise in
-`mcp-core/utils/`.
+**Tool-surface rules are lint-enforced too,** and each error names the fix. In
+`mcp-core/`, lint bans `config.readOnlyMode` outside `tool-definitions.ts`, a
+local `TOOL_NAMES`, and runtime imports between `tools/` and `prompts/`.
 
 Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
@@ -280,9 +264,7 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  **Function count is irrelevant** — `mover` exports a namespace though its
-  two wrappers share one core; "it only has one function" is not the
-  named-export test. Stateful ones use a
+  A module with only one operation still exports a namespace. Stateful ones use a
   **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
 - **Parser, small-helper, and config-reader modules** — the
@@ -291,9 +273,8 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   `task-format-config`, `template-config`, `trash-config`) — export
   **named functions**. The shape tracks whether a module _performs
   operations_ (→ namespace) or _parses/reads configuration_ (→ named),
-  **not** whether it does I/O: the parsers are pure, while the config
-  readers do light I/O, yet both use named exports because neither is an
-  operation surface.
+  **not** whether it does I/O: the config readers read files and still use
+  named exports.
 - **`links.ts` is the deliberate edge case** — a pure parser that nonetheless
   exports a single `links` namespace to keep link recognition private behind
   position-safe methods.
@@ -392,12 +373,9 @@ search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on
 | `info`  | Normal operations (tool calls, reads, writes) | No            |
 | `debug` | Verbose tracing (file watcher, dev only)      | No            |
 
-**info vs debug boundary:** `info` is for **per-request summaries** —
-one log per tool call or lifecycle event (startup, shutdown, an indexing pass).
-`debug` is for **per-file background events** — fired by the file
-watcher or during bulk indexing, with no user-initiated action. If the
-log would produce N lines while a start indexes the vault (one per note), it's
-`debug`; if it produces one summary line, it's `info`.
+**info vs debug boundary:** one summary line per tool call or lifecycle event
+(startup, shutdown, an indexing pass) is `info`. One line per file, from the
+file watcher or while a start indexes the vault, is `debug`.
 
 **Log content and security:**
 
@@ -1007,13 +985,10 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write, delete and move tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
-- **The two link tools take more than notes,** and each checks its path in its
-  handler, not in the data layer:
-  - `vault_get_backlinks` accepts any path with an extension. The check stays
-    out of `getBacklinks`, because `vault_move_file` reads the backlinks of a
-    file with no extension through it.
-  - `vault_get_outgoing_links` accepts `.md` or `.canvas`, the only files whose
-    links the index stores.
+- **The two link tools take more than notes.** `vault_get_backlinks` accepts any
+  path with an extension, and `vault_get_outgoing_links` accepts `.md` or
+  `.canvas`. Their handlers check this, never the data layer: `vault_move_file`
+  calls `getBacklinks` for files with no extension.
 - **A `\` in an input that opens a file is a folder separator,** as
   Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
   so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
@@ -1032,13 +1007,9 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
 - A test that denies file access with `chmod` and expects the access to
   fail can't pass as root, because root ignores file permissions. Mark it
   `it.skipIf(runsAsRoot)`, importing `runsAsRoot` from
-  `src/__tests__/runs-as-root.ts`. CI runs it as a normal user. To run
-  these tests from a root shell, such as a cloud session, use
-  `npm run test:as-nobody`; it takes the same arguments as `vitest run`.
-- Vitest prints a test's console output, `src/logger.ts`'s lines included,
-  only when that test fails (`silent: "passed-only"`, with the log lines
-  routed to the console by `src/__tests__/helpers/route-log-lines-to-console.ts`).
-  To see a passing test's output, run `npm test -- <file> --silent=false`.
+  `src/__tests__/runs-as-root.ts`. In a root shell, such as a cloud session,
+  run these tests with `npm run test:as-nobody`, which takes the same
+  arguments as `vitest run`.
 - Tests read as a behavioral spec: one focused `it()` per behavior, named
   so a failure identifies the regressed behavior without reading the
   body, and matching what is asserted. For every guard or invariant,
@@ -1275,12 +1246,10 @@ its own environment or exit outcome boots its own container.
 ### Embedding tests — when to add
 
 Embedding tests (`src/__tests__/embedding/`) boot the server with the real
-embedding model and reranker over a synthetic vault and check that each
-search ranks its expected result near the top. Unit tests use mock
-embedders with hand-set vectors, so only these tests show whether the real
-models rank the right result above its competitors. Run via
-`npm run test:embedding`, which uses a separate vitest config excluded
-from `npm test`.
+embedding model and reranker. Unit tests use mock embedders with hand-set
+vectors, so only these tests show whether the real models rank the right
+result above its competitors. `npm test` skips them; run
+`npm run test:embedding` ([details](./CONTRIBUTING.md#quick-start)).
 
 Every server release runs them before it tags. Pull-request CI runs them
 only when a PR changes `src/__tests__/embedding/`,
@@ -1319,10 +1288,9 @@ keywords whatever the vectors do.
 ### Upgrade tests — when to add
 
 Upgrade tests (`src/__tests__/upgrade/`) start the last release on a sample
-vault, then the new build on the same volumes, for both images. They fail when
-a vault file or folder differs afterwards, or when a search or an earlier
-sign-in stops working. Run via `npm run test:upgrade`;
-[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives the image builds it needs.
+vault, then the new build on the same volumes. They fail when a vault file or
+folder changed, or when a search or an earlier sign-in stops working.
+[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) says how to run them.
 
 **Always add:**
 
@@ -1527,12 +1495,12 @@ Flag a **breaking change** with a `BREAKING CHANGE:` footer in the PR
 description, so the generated release notes list it (other accepted flags are
 in [`CONTRIBUTING.md`](./CONTRIBUTING.md#breaking-changes)).
 
-Pick a commit's conventional-commit type by what it changes in what this
-repo ships: the server's Docker images and the `vault-cortex` npm CLI.
-Claude Code hooks, dev scripts and other local tooling
-are never `feat` or `fix`: use `chore`, or `ci` or `build` where they fit,
-so they stay out of the changelog's Features and Bug Fixes. A squash merge
-lands the PR title, so the title takes the type of the PR's main purpose.
+A PR title takes its type from the table in
+[CONTRIBUTING.md → Pull Request Process](./CONTRIBUTING.md#pull-request-process).
+Only a change to what this repo ships, the server's Docker images and the
+`vault-cortex` npm CLI, is `feat` or `fix`. Claude Code hooks, dev scripts and
+other local tooling never are, so they stay out of the changelog's Features
+and Bug Fixes.
 
 ### Files that track feature surface
 
@@ -1544,11 +1512,11 @@ surface an end user or registry sees: a count goes stale on the next tool.
 Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
-Several files outside `src/` reflect the project's feature surface and
-need updating alongside code changes. Use the lists below as a checklist,
-not a mandate to touch every file.
-
-Common changes:
+Several files outside `src/` describe what the project does. Before you finish
+or review a PR that changes a feature, a setting, a command, a module's name or
+a deployment, walk the list in
+[CONTRIBUTING.md → Files that track feature surface](./CONTRIBUTING.md#files-that-track-feature-surface).
+The most common changes:
 
 - A new tool in an existing category updates the tool tables in `README.md`
   and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), the Tool Reference page
@@ -1558,30 +1526,20 @@ Common changes:
 - A new CLI command updates `cli/README.md` (its command list and section), the
   README's two "Set up with the CLI?" lines, and every guide step it replaces.
 
-By file:
+Rules for these files:
 
-- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table). The opening and the "What you get" list take only what would change a reader's decision. Fit it into an existing item, or regroup the items to hold it, before adding a bullet
-- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
-- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
-- `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
-- `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
-- `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
-- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules and tools — never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names).
-- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 6 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
-- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
-- `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
-- `.env.example` (root): New env var or changed default for the Lightsail reference deployment
-- `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
-- `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
-- `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
-- `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
-- `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
-- `GOVERNANCE.md`: Access to a sensitive resource changes — a registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. The Access list and Continuity paragraph name concrete credentials, so they must track the workflows' secrets
-- `SECURITY.md`: The attack surface or its protections change — a new endpoint, auth layer, guard, scanner, or credential kind. The scope, hardening, setup-mode, and Secrets Management sections state what the code and CI actually do, and a stale claim here misleads vulnerability reporters
-- `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed.
-- `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` whenever README.md changes. Do not edit manually.
-- `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
+- **The README's opening and its "What you get" list** take only what would
+  change a reader's decision. Fit a new feature into an existing item, or
+  regroup the items to hold it, before adding a bullet.
+- **Never edit generated text by hand.** Run its script when its source
+  changes: `npm run generate:dockerhub-readme` for `DOCKERHUB.md`,
+  `npm run snapshot:update` for the tool-surface snapshots, and
+  `npm run sync:cli-env-blocks` for the optional blocks in
+  `cli/src/rules/env-templates.ts`.
+- **A PR that edits a table under
+  [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
+  says so in its description. No test checks the live template, and only the
+  maintainer can re-publish it.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
