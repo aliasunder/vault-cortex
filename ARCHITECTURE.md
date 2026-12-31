@@ -639,7 +639,7 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 **When something fails.**
 
 - **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
-- **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit.
+- **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit. The copy is deleted once the retention time has passed since its last write.
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file that somebody changed outside the server, in Obsidian for example, since its last recorded change is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
 

@@ -10,6 +10,7 @@ import {
   atomicCreateFile,
   carriedMode,
   checkNewNamesAndCreateParents,
+  resolveSafePath,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
 import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
@@ -97,9 +98,9 @@ const restoreVersion = async (
 ): Promise<RestoreResult> => {
   const { versionHistory, vaultPath, operationId, overwrite, windowsBindMount } = params
   const { changeRecorder } = params
-  const { fullPath, path } = await resolveVersionedPath(params)
 
-  return withExclusiveFileLock(fullPath, async () => {
+  return withExclusiveFileLock(resolveSafePath(vaultPath, params.path), async () => {
+    const { fullPath, path } = await resolveVersionedPath(params)
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
     const currentState = await readFileState(fullPath)

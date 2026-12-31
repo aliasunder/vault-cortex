@@ -385,6 +385,29 @@ describe("restoreVersion", () => {
       expect(await readdir(vaultPath)).toEqual([".trash"])
     })
 
+    it("judges the stored names only while it holds the file's lock", async () => {
+      const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
+      await writeOutside("Work/Plan.md", "first")
+      await deleteFile("Work/Plan.md")
+      await rm(join(vaultPath, "Work"), { recursive: true })
+      await mkdir(join(vaultPath, ".trash"))
+      stubLstatAliases(new Map([[join(vaultPath, "Work"), join(vaultPath, ".trash")]]))
+      const otherWrite = Promise.withResolvers<undefined>()
+      const notePath = join(vaultPath, "Work/Plan.md")
+      const lockedWrite = withExclusiveFileLock(notePath, () => otherWrite.promise)
+
+      // With the names judged first, this would be the refusal of a hidden path
+      await expect(restore({ path: "Work/Plan.md" })).rejects.toThrow(
+        new Error("concurrent write in progress"),
+      )
+
+      otherWrite.resolve(undefined)
+      await lockedWrite
+      await expect(restore({ path: "Work/Plan.md" })).rejects.toThrow(
+        new Error('hidden path blocked: "Work/Plan.md" targets a hidden file or folder'),
+      )
+    })
+
     it.skipIf(tempDiskIgnoresLetterCase)(
       "refuses to create a deleted note beside another spelling of its name",
       async () => {

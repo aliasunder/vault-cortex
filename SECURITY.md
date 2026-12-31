@@ -202,7 +202,9 @@ These effects are by design:
 - For 30 days by default, any signed-in client can read the text a note or text
   file had before a tool changed or deleted it. So a secret removed from a note
   stays readable that long, and in `history.db` up to two days longer, unless the
-  owner [deletes the versions](./deploy/remote/README.md#version-history).
+  owner [deletes the versions](./deploy/remote/README.md#version-history). A
+  damaged `history.db` that the server set aside can hold it twice as long; no
+  client can read that file.
 - A client that makes enough changes can push older versions out before their
   time.
 - A move also rewrites links in other notes and canvases, those in protected
@@ -367,7 +369,7 @@ These gaps are by design:
 - Earlier-version guard: while version history is on, a tool's change is refused
   when the file's current text cannot be stored first, so no tool drops a text
   without a way back. It does not cover images and PDFs, or other non-markdown
-  files over 5 MiB
+  files that are over 5 MiB or not UTF-8 text
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file
