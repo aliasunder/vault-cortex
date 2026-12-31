@@ -662,8 +662,9 @@ the pinned version:
 
 ## Files that track feature surface
 
-Several files outside `src/` describe what the project does. Before you finish a
-PR, walk this list and update each file whose entry names your change.
+Each file in this list describes part of the project or is generated from it,
+so a change elsewhere can leave it out of date. Before you finish a PR, walk
+the list and update each file whose entry names your change.
 [AGENTS.md](./AGENTS.md#files-that-track-feature-surface) names the files for
 the most common changes and holds the rules for editing them.
 

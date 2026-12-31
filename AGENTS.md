@@ -190,7 +190,7 @@ Three rules keep this honest:
   layer). `obsidian-markdown/` imports only the pure `utils/` helpers its lint
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
-  it. `vault-operations/` and `search/` depend on those;
+  it. `vault-operations/` and `search/` depend on those, never on each other;
   `mcp-core/` depends on every layer below it and on the types in `uploads/`
   above it; the wiring depends on everything.
 - **Group operations by shared dependency layer, not by topic.** A domain's
@@ -264,8 +264,8 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  A module with only one operation still exports a namespace. Stateful ones use a
-  **factory-closure** returning that object (`createSearchIndex`,
+  A module with only one operation still exports a namespace. Stateful modules
+  use a **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
@@ -1249,7 +1249,7 @@ Embedding tests (`src/__tests__/embedding/`) boot the server with the real
 embedding model and reranker. Unit tests use mock embedders with hand-set
 vectors, so only these tests show whether the real models rank the right
 result above its competitors. `npm test` skips them; run
-`npm run test:embedding` ([details](./CONTRIBUTING.md#quick-start)).
+`npm run test:embedding`.
 
 Every server release runs them before it tags. Pull-request CI runs them
 only when a PR changes `src/__tests__/embedding/`,
@@ -1289,8 +1289,9 @@ keywords whatever the vectors do.
 
 Upgrade tests (`src/__tests__/upgrade/`) start the last release on a sample
 vault, then the new build on the same volumes. They fail when a vault file or
-folder changed, or when a search or an earlier sign-in stops working.
-[CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) says how to run them.
+folder changes, or when a search or an earlier sign-in stops working. Run via
+`npm run test:upgrade`; [CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives
+the image builds it needs.
 
 **Always add:**
 
@@ -1497,10 +1498,10 @@ in [`CONTRIBUTING.md`](./CONTRIBUTING.md#breaking-changes)).
 
 A PR title takes its type from the table in
 [CONTRIBUTING.md → Pull Request Process](./CONTRIBUTING.md#pull-request-process).
-Only a change to what this repo ships, the server's Docker images and the
-`vault-cortex` npm CLI, is `feat` or `fix`. Claude Code hooks, dev scripts and
-other local tooling never are, so they stay out of the changelog's Features
-and Bug Fixes.
+`feat` and `fix` are only for what this repo ships: the server's Docker images
+and the `vault-cortex` npm CLI. Claude Code hooks, dev scripts and other local
+tooling never take them, so they stay out of the changelog's Features and Bug
+Fixes.
 
 ### Files that track feature surface
 
@@ -1512,9 +1513,9 @@ surface an end user or registry sees: a count goes stale on the next tool.
 Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
-Several files outside `src/` describe what the project does. Before you finish
-or review a PR that changes a feature, a setting, a command, a module's name, a
-deployment, a workflow, a credential or a security protection, walk the list in
+Before you finish or review a PR that changes a feature, a setting, a command, a
+module's name, a deployment, a workflow, a credential or a security protection,
+walk the list in
 [CONTRIBUTING.md → Files that track feature surface](./CONTRIBUTING.md#files-that-track-feature-surface).
 The most common changes:
 
@@ -1533,7 +1534,7 @@ Rules for these files:
   regroup the items to hold it, before adding a bullet.
 - **Never edit generated text by hand:** `DOCKERHUB.md`, the tool-surface
   snapshots, and the optional blocks in `cli/src/rules/env-templates.ts`. When
-  the source changes, run the script that the file's entry in the list names.
+  the source changes, run the script named in the file's CONTRIBUTING.md entry.
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
   says so in its description. No test checks the live template, and only the
