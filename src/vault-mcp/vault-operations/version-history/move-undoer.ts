@@ -49,8 +49,9 @@ export type MoveUndoContext = DecisionContext &
 
 /** Where a moved file is, by the names the vault stores. */
 type MovedFilePlace =
-  /** Only the old path has a file, so nothing is left to move. */
-  | Readonly<{ kind: "at the old path" }>
+  /** Only the old path has a file, so nothing is left to move. `isAsBefore` is false
+   *  for one that was changed since the move, or is another file. */
+  | Readonly<{ kind: "at the old path"; isAsBefore: boolean }>
   | Readonly<{ kind: "at the new path"; keepsLaterEdits: boolean }>
 
 /** Whether a file has the content from before the move. A move leaves a file of
@@ -96,7 +97,10 @@ export const locateMovedFile = async (
       `cannot undo the move, nothing was changed: "${oldPath}" and "${newPath}" both exist; ${wayOn}`,
     )
   }
-  if (isAtOldPath) return { kind: "at the old path" }
+  if (isAtOldPath) {
+    const isAsBefore = hasContentFromBefore({ state: stateAtOldPath, movedFile, context }, logger)
+    return { kind: "at the old path", isAsBefore }
+  }
 
   const pathNow = versionHistory.findPathNow({ path: newPath, afterChangeId: lastChangeId }, logger)
   const whereItWent = describeWhereItWent({ path: newPath, pathNow })
@@ -252,7 +256,8 @@ const readOwnChanges = (
 /** Puts the exact earlier text back into a file of the undone operation. Returns
  *  whether the file has it now.
  *  - Where the move back changed the file, that change has to start from what the
- *    undone operation left. It does not when somebody saved the file in between.
+ *    undone operation left, or from the earlier text. It does not when somebody
+ *    saved the file in between.
  *  - Where it did not, the file has to be as the undone operation left it. */
 const putExactTextBack = async (
   params: {
@@ -272,8 +277,9 @@ const putExactTextBack = async (
   if (!text) return true
   const textBeforeOwnChange =
     ownChange && readEarlierText({ versionHistory, file: ownChange }, logger)
+  const expectedStarts = [file.resultFingerprint, contentFingerprint(text)]
   const wasSavedInBetween =
-    textBeforeOwnChange && contentFingerprint(textBeforeOwnChange) !== file.resultFingerprint
+    textBeforeOwnChange && !expectedStarts.includes(contentFingerprint(textBeforeOwnChange))
 
   if (wasSavedInBetween) return false
   const expectedFingerprint = (ownChange ?? file).resultFingerprint
@@ -343,7 +349,12 @@ export const undoMove = async (
     concurrency: FILE_CONCURRENCY,
     mapper: async ({ file, outcome }): Promise<FileOutcome> => {
       const { path } = file
-      const getsExactText = outcome.kind === "undone" && outcome.file.action === "text_restored"
+      const isTextRestored = outcome.kind === "undone" && outcome.file.action === "text_restored"
+
+      // The mover can change a file that had its earlier text already: a link in it
+      // led to another note of the same name while the moved one was away
+      const isChangedByMoveBack = outcome.kind === "unchanged" && ownChanges.has(path)
+      const getsExactText = isTextRestored || isChangedByMoveBack
 
       if (!getsExactText || (await givesExactText(path, file))) return outcome
       return describeUpdatedLinks(path)

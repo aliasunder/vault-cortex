@@ -306,8 +306,31 @@ describe("undoing one change", () => {
 
     const { notUndone } = await vault.undo(editId)
 
-    expect(notUndone).toEqual([{ path: "Plan", reason: "it was changed since" }])
+    expect(notUndone).toEqual([
+      {
+        path: "Plan",
+        reason: "no version of what is there now would be kept, so it is not replaced",
+      },
+    ])
     expect(await vault.readVault()).toEqual({ "Plan/Inside.md": "inside" })
+  })
+
+  it("leaves a text file alone that the operation replaced with bytes that are no text", async () => {
+    const vault = await createUndoVault({ "data.csv": "a,b" })
+    const editId = await vault.runCall((recorder) => vault.save("data.csv", PNG_BYTES, recorder))
+
+    const result = await vault.undo(editId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      notUndone: [
+        {
+          path: "data.csv",
+          reason: "no version of what is there now would be kept, so it is not replaced",
+        },
+      ],
+    })
+    expect(await vault.readVault()).toEqual({ "data.csv": PNG_BYTES.toString("latin1") })
   })
 
   it("changes nothing with a step the server's owner switched off", async () => {
@@ -611,6 +634,28 @@ describe("undoing a move", () => {
     ])
   })
 
+  it("keeps the earlier text of a note that had it again before the undo", async () => {
+    // While `A/Note.md` is away, `[[Note]]` leads to `C/Note.md`, so the move back
+    // spells that link out
+    const vault = await createUndoVault({
+      "A/Note.md": "The note.\n",
+      "C/Note.md": "Another note of that name.\n",
+      "A/First.md": "[[Note]] first\n",
+    })
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+    await vault.writeOutside("A/First.md", "[[Note]] first\n")
+
+    const result = await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [{ path: "Z/Renamed.md", action: "moved_back", newPath: "A/Note.md" }],
+      unchangedCount: 1,
+    })
+  })
+
   it("moves an image back, also one that was replaced since", async () => {
     const vault = await createUndoVault({
       "photo.png": PNG_BYTES,
@@ -718,6 +763,27 @@ describe("undoing a move", () => {
         ],
         unchangedCount: 1,
       })
+    })
+
+    it("names the old path when another note is there and the moved one is gone", async () => {
+      const vault = await createUndoVault({ "A.md": "the moved one\n", "One.md": "[[A]]\n" })
+      const moveId = await vault.move("A.md", "B.md")
+      await vault.deleteNote("B.md")
+      await vault.writeOutside("A.md", "another note\n")
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [{ path: "One.md", action: "text_restored" }],
+        notUndone: [
+          {
+            path: "A.md",
+            reason: "the file at this path now was changed since, or is another one",
+          },
+        ],
+      })
+      expect(await vault.readVault()).toEqual({ "A.md": "another note\n", "One.md": "[[A]]\n" })
     })
 
     it("refuses when another file has the old path, and changes nothing", async () => {

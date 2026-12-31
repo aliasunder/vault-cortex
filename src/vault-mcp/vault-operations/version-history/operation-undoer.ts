@@ -193,7 +193,10 @@ const undoFiles = async (
 
   if (place.kind === "at the old path") {
     const outcomes = await handleEachFile({ files: otherFiles, handleFile }, logger)
-    const movedOutcome: FileOutcome = { kind: "unchanged" }
+    const reason = "the file at this path now was changed since, or is another one"
+    const movedOutcome: FileOutcome = place.isAsBefore
+      ? { kind: "unchanged" }
+      : { kind: "not undone", file: { path: movedFile.path, reason } }
     return [movedOutcome, ...outcomes.map((outcome) => nameLinksLeftBehind(outcome, movedFile))]
   }
   const { keepsLaterEdits } = place

@@ -130,6 +130,15 @@ const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger
     return { kind: "left alone", reason: describeWhereItWent({ path, pathNow }) }
   }
   if (hasText(state, text)) return { kind: "unchanged" }
+
+  // Every undo can be undone, so content that no version would hold stays. The
+  // operation can have left it, such as an upload of other bytes over a text file.
+  if (state.kind === "other") {
+    return {
+      kind: "left alone",
+      reason: "no version of what is there now would be kept, so it is not replaced",
+    }
+  }
   if (!isAsOperationLeftIt(state, file)) return { kind: "changed since" }
   if (!isStepAllowed({ step: "write", path })) return { kind: "step not allowed", step: "write" }
   return { kind: "write text", text }
