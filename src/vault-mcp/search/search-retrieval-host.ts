@@ -39,7 +39,9 @@ const isRetrievalReply = (message: unknown): message is RetrievalReply => {
  *  apart from other errors, as they do for one thrown on this thread. */
 const fromRetrievalError = ({ name, message, code }: RetrievalError): Error => {
   if (name === "IndexIntegrityError") return new IndexIntegrityError(message)
-  return Object.assign(new Error(message), { name }, code ? { code } : {})
+
+  const errorFields = code ? { name, code } : { name }
+  return Object.assign(new Error(message), errorFields)
 }
 
 /** How long a search may wait for the searches before it and still run. Its caller has most likely
@@ -82,7 +84,7 @@ export const createSearchRetrievalHost = (params: {
 
   /** The error for a search whose worker is gone. The caller's client sees its message, so the
    *  cause goes to the log. */
-  const reportWorkerFailure = (
+  const createWorkerFailureError = (
     failure: { message: string; cause: string },
     logger: Logger,
   ): Error => {
@@ -98,7 +100,7 @@ export const createSearchRetrievalHost = (params: {
       // keeps the code of an error the worker throws, though not of one it posts.
       if (isErrnoException(error) && error.code.startsWith("SQLITE_")) throw error
 
-      throw reportWorkerFailure(
+      throw createWorkerFailureError(
         { message: "search worker failed to start", cause: describeError(error) },
         logger,
       )
@@ -117,12 +119,12 @@ export const createSearchRetrievalHost = (params: {
       case "failed":
         throw fromRetrievalError(requestEnd.error)
       case "crashed":
-        throw reportWorkerFailure(
+        throw createWorkerFailureError(
           { message: stoppedMessage, cause: describeError(requestEnd.error) },
           logger,
         )
       case "exited":
-        throw reportWorkerFailure(
+        throw createWorkerFailureError(
           { message: stoppedMessage, cause: `worker exited with code ${requestEnd.exitCode}` },
           logger,
         )
@@ -133,14 +135,15 @@ export const createSearchRetrievalHost = (params: {
     const queuedAtMs = performance.now()
 
     const runInTurn = async (): Promise<SearchRetrieval & { queueMs: number }> => {
-      const waitedMs = Math.round(performance.now() - queuedAtMs)
+      const waitForTurnMs = Math.round(performance.now() - queuedAtMs)
 
-      if (waitedMs > MAX_QUEUE_WAIT_MS) {
-        logger.warn("search not run after a long wait", { queueMs: waitedMs })
+      if (waitForTurnMs > MAX_QUEUE_WAIT_MS) {
+        logger.warn("search not run after a long wait", { queueMs: waitForTurnMs })
         throw new Error(
-          `the search was not run, because it waited more than ${String(MAX_QUEUE_WAIT_MS / 1000)} s behind other searches; send it again`,
+          `the search was not run, because it waited more than ${MAX_QUEUE_WAIT_MS / 1000} s behind other searches; send it again`,
         )
       }
+
       const readyWorker = await getWorkerForSearch(logger)
       const queueMs = Math.round(performance.now() - queuedAtMs)
 
