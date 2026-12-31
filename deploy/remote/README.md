@@ -901,12 +901,12 @@ docker exec vault-cortex sh -c "rm -f /data/history*.db*"
 docker restart vault-cortex
 ```
 
-- **An install with its own name:** use that name instead of `vault-cortex`.
-- **A single volume (`STORAGE_ROOT`):** use `$STORAGE_ROOT/data` instead of
-  `/data`, such as `/persist/data/history*.db*`.
-- **A one-click host, or no shell:** set `VERSION_HISTORY_RETENTION_DAYS=1`,
-  which works with version history off too. Versions older than a day go when the
-  server restarts, and the rest within two days.
+With an install name of your own, use it instead of `vault-cortex`. With a single
+volume, use `$STORAGE_ROOT/data` instead of `/data`.
+
+**On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
+instead, which works with version history off too. Versions older than a day are
+deleted when the server restarts, and the rest within two days.
 
 **Is every edit refused with "its earlier text could not be kept"?** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
