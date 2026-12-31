@@ -352,34 +352,38 @@ export const isInsideProtectedFolderEntry = async (params: {
 }
 
 /**
- * Removes the note's now-empty parent folders, walking up from the note's
- * directory toward — but never including — `rootPath`, or `keptFolder` when the
- * caller names one. Only a directory with zero entries is removed, so a folder
- * still holding any file (including a hidden one like .DS_Store) is left in
- * place and stops the walk.
+ * Removes the folders a delete or a move left empty, walking up from the folder
+ * that held `path`, and returns how many it removed. Only a directory with zero
+ * entries is removed, so a folder still holding any file (including a hidden one
+ * like .DS_Store) is left in place and stops the walk.
  *
- * The delete/move that triggered the prune has already succeeded, so a failure
- * to remove a folder (permissions, a race, a vanished dir) is logged and ends
- * the walk rather than thrown — it never fails the tool call. An unsafe `path`
- * throws resolveStoredPath's absolute/length/NUL/traversal/hidden error before
- * any folder is touched. `path` is read as a stored name, because the trash
- * sweeper (trash-sweeper.ts) passes names from .trash/, and a "\" in one must
- * not move the walk to another folder. `path` and `keptFolder`, a folder above
- * it, are relative to `rootPath`, as the logged folder is.
- * Returns the number of folders removed.
+ * - `rootPath` is the vault root, or .trash/ for the trash sweeper
+ *   (trash-sweeper.ts). It is never removed.
+ * - `path` is the entry that is gone, relative to `rootPath`. It is read as a
+ *   stored name, because the sweeper passes names from .trash/, and a "\" in one
+ *   must not move the walk to another folder. An unsafe `path` throws
+ *   resolveStoredPath's absolute/length/NUL/traversal/hidden error before any
+ *   folder is touched.
+ * - `keptFolder` is a folder above `path`, also relative to `rootPath`. The walk
+ *   stops there and keeps it.
+ *
+ * The delete or move has already succeeded, so a failure to remove a folder
+ * (permissions, a race, a vanished dir) never fails the tool call. It is logged
+ * with the folder's path below `rootPath`, and the walk ends.
  */
 export const pruneEmptyParents = async (
   params: { rootPath: string; path: string; keptFolder?: string },
   logger: Logger,
 ): Promise<number> => {
   const { rootPath, path, keptFolder = "" } = params
-  const keptDir = resolve(rootPath, keptFolder)
+  const rootDir = resolve(rootPath)
+  const keptDir = resolve(rootDir, keptFolder)
   const start = dirname(resolveStoredPath(rootPath, path))
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
-    // Stop at the kept folder (never remove it) and defend against the
-    // filesystem root where dirname stops shrinking.
-    if (dir === keptDir || dir === dirname(dir)) return removed
+    // The walk always reaches the root, because resolveStoredPath refuses a path
+    // outside it. A kept folder that is not above the path would not stop it.
+    if (dir === keptDir || dir === rootDir) return removed
     try {
       const entries = await readdir(dir)
 
@@ -388,7 +392,7 @@ export const pruneEmptyParents = async (
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
-        folder: relative(resolve(rootPath), dir),
+        folder: relative(rootDir, dir),
         error: describeError(error),
       })
       return removed
@@ -1370,20 +1374,17 @@ type DeleteOptions = {
 
 /** Where the folders a delete empties are pruned (pruneEmptyParents). With a
  *  write limit the listed folder is kept, because removing it, or a folder above
- *  it, would change the vault outside the list. Both paths then come from the
- *  stored names, because the caller and the list can each spell the folder
- *  another way. */
+ *  it, would change the vault outside the list. Both paths come from the stored
+ *  names, because the caller and the list can each spell the folder another
+ *  way. */
 const findPruneRange = (
-  params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
-): { rootPath: string; path: string; keptFolder?: string } => {
-  const { vaultPath, canonicalPath, storedPath, writableFolders } = params
-
-  if (!writableFolders) return { rootPath: vaultPath, path: canonicalPath }
-
-  const pathNames = storedPath.names
+  params: { storedPath: StoredPath } & WriteLimit,
+): { path: string; keptFolder: string } => {
+  const pathNames = params.storedPath.names
+  // With no limit no folder holds the path, so the vault root is the one kept
+  const writableFolders = params.writableFolders ?? []
   const folderDepth = findWritableFolderDepth({ pathNames, writableFolders })
   return {
-    rootPath: vaultPath,
     path: pathNames.join("/"),
     keptFolder: pathNames.slice(0, folderDepth).join("/"),
   }
@@ -1484,7 +1485,13 @@ const deleteCanonicalPath = async (
     }
 
     const prunedFolderCount = params.pruneEmptyFolders
-      ? await pruneEmptyParents(findPruneRange({ ...params, storedPath }), logger)
+      ? await pruneEmptyParents(
+          {
+            rootPath: params.vaultPath,
+            ...findPruneRange({ storedPath, writableFolders: params.writableFolders }),
+          },
+          logger,
+        )
       : 0
 
     // In the logs, trashOption is the only record of whether a trashed entry

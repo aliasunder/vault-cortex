@@ -2744,6 +2744,19 @@ describe("deleteNote", () => {
       expect(pruned.prunedFolderCount).toBe(0)
     })
 
+    it("stops at the root when the kept folder is not above the path", async () => {
+      await mkdir(join(vault, "A/B"), { recursive: true })
+
+      const pruned = await pruneEmptyParents(
+        { rootPath: vault, path: "A/B/gone.md", keptFolder: "Other" },
+        logger,
+      )
+
+      expect(pruned).toBe(2)
+      expect(await folderExists("A")).toBe(false)
+      expect(await folderExists("")).toBe(true)
+    })
+
     it("logs a warning and returns 0 without throwing when a folder cannot be removed", async () => {
       // A plain file where a parent folder is expected makes readdir throw
       // ENOTDIR — a real filesystem failure (no mocking), exercising the catch.
