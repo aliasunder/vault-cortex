@@ -201,7 +201,7 @@ These effects are by design:
   the server's and Sync's, is the recovery path.
 - For 30 days by default, any signed-in client can read the text a note or text
   file had before a tool changed or deleted it. So a secret removed from a note
-  stays readable that long, and in `history.db` up to a day longer, unless the
+  stays readable that long, and in `history.db` up to two days longer, unless the
   owner [deletes the versions](./deploy/remote/README.md#version-history).
 - A client that makes enough changes can push older versions out before their
   time.

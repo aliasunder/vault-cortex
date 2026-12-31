@@ -15,7 +15,8 @@ import type { FileVersion, OperationSummary, VersionHistory } from "./version-hi
 export type HistoryScope = Readonly<{
   versionHistory: VersionHistory
   vaultPath: string
-  /** True when only notes are served (FILE_TOOLS_ENABLED=false). */
+  /** True when only notes are served: with FILE_TOOLS_ENABLED=false, and for a
+   *  restore also while vault_write_file is disabled. */
   notesOnly: boolean
 }>
 

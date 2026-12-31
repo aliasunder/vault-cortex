@@ -4784,6 +4784,26 @@ describe("version history settings", () => {
     )
   })
 
+  it("offers a restore for notes only while vault_write_file is disabled", () => {
+    const env = { DISABLED_TOOLS: "vault_write_file" }
+    const [restoreOpener] = describeTool(env, "vault_restore_version").split("\n")
+    const [readOpener] = describeTool(env, "vault_read_version").split("\n")
+    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+
+    expect(restoreOpener).toBe(
+      "Put back the text a note had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.",
+    )
+    expect(describeTool(env, "vault_restore_version")).toContain(
+      "- path must end in .md — add the extension; only notes are served",
+    )
+    expect(readOpener).toBe(
+      "Read the text a note or text file had just before one operation changed, moved or deleted it.",
+    )
+    expect(deleteFileOpener).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+  })
+
   it("calls a delete final under Obsidian Sync too, apart from Sync's own history, while version history is off", () => {
     const env = { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" }
     const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
@@ -4821,10 +4841,10 @@ describe("version history settings", () => {
 describe("version tool handlers", () => {
   /** Registers the tools over a vault with a history of its own, and returns the
    *  text a version tool answers with. */
-  const setupVersionTools = async () => {
+  const setupVersionTools = async (env: Record<string, string> = {}) => {
     const testHistory = await createTestHistory()
     const { history, vaultPath } = testHistory
-    const registeredCalls = registerWithConfig({}, { vaultPath, versionHistory: history })
+    const registeredCalls = registerWithConfig(env, { vaultPath, versionHistory: history })
     const callVersionTool = async (
       name: string,
       args: Record<string, unknown>,
@@ -4972,6 +4992,32 @@ describe("version tool handlers", () => {
       'Restored Work/Plan.md (5 bytes). The text is from when the file was at "Draft.md", so a relative link in it can lead elsewhere now.',
     )
     expect(await restoreEdit()).toBe("Work/Plan.md has that text already, so nothing was changed")
+  })
+
+  it("vault_restore_version puts back notes only while vault_write_file is disabled", async () => {
+    const { callVersionTool, history, save, vaultPath, writeOutside } = await setupVersionTools({
+      DISABLED_TOOLS: "vault_write_file",
+    })
+    await writeOutside("Data.csv", "a,b")
+    await writeOutside("Plan.md", "first")
+    await save("Data.csv", "c,d")
+    await save("Plan.md", "second")
+    const restoreNewest = (path: string): Promise<string> => {
+      const operationId = history.listVersions(path, logger).at(0)?.operation.operationId
+      return callVersionTool("vault_restore_version", {
+        path,
+        operation_id: operationId,
+        overwrite: false,
+      })
+    }
+
+    await expect(restoreNewest("Data.csv")).rejects.toThrow(
+      new Error('[Error]: path must end in ".md" (received "Data.csv")'),
+    )
+    expect(await restoreNewest("Plan.md")).toBe("Restored Plan.md (5 bytes)")
+    expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("c,d")
+    const listedText = await callVersionTool("vault_list_versions", { path: "Data.csv", limit: 20 })
+    expect(JSON.parse(listedText)).toMatchObject({ total: 1 })
   })
 })
 

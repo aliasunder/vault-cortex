@@ -12,7 +12,7 @@ import type { Logger } from "../../../logger.js"
 import type { ChangeRecorder } from "./change-recorder.js"
 import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
 import { contentFingerprint } from "./file-state.js"
-import { removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
+import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
 import { openHistoryFile } from "./history-file.js"
 import { createHistoryRecorder } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
@@ -129,6 +129,11 @@ export const createVersionHistory = (
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
   const historyFile = openHistoryFile(dbPath, logger)
+  const runExpiry = (expiryLogger: Logger): Promise<unknown> => {
+    return removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
+  }
+
+  const startExpiry = createExpiryStarter(runExpiry)
 
   /** Runs a read. An error of SQLite leaves as an error of the server's disk,
    *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
@@ -170,7 +175,7 @@ export const createVersionHistory = (
 
   return {
     startRecorder: (source) => {
-      return createHistoryRecorder({ vaultRoot, historyFile, maxBytes, source })
+      return createHistoryRecorder({ vaultRoot, historyFile, maxBytes, startExpiry, source })
     },
     listVersions: (path, readLogger) => {
       const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)
@@ -198,7 +203,7 @@ export const createVersionHistory = (
     isAsLastRecorded,
     startExpirySchedule: (expiryLogger) => {
       startDailyExpiry(async () => {
-        await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
+        await runExpiry(expiryLogger)
         return true
       }, expiryLogger)
     },

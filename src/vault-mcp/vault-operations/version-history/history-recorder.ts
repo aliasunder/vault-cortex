@@ -121,24 +121,26 @@ export const createHistoryRecorder = (params: {
   vaultRoot: string
   historyFile: HistoryFile
   maxBytes: number
+  /** Called when a change could not bring the file within its limit. */
+  startExpiry: (logger: Logger) => Promise<void>
   source: OperationSource
 }): ChangeRecorder => {
-  const { vaultRoot, historyFile, maxBytes, source } = params
+  const { vaultRoot, historyFile, maxBytes, startExpiry, source } = params
   const callOperation = createOperation(source)
 
   // Each path this call has changed, with the fingerprint of what was there before
   const fingerprintsBeforeChange = new Map<string, string | null>()
 
-  /** Removes the oldest operations past the size limit. The change's own text is
-   *  kept by then, so a failure here never refuses the change. Damage is thrown
-   *  on, because HistoryFile.run then starts a new file and writes the change's
-   *  record there. */
+  /** Removes the oldest operations past the size limit, and returns whether an
+   *  expiry has to remove more. The change's own text is kept by then, so a failure
+   *  here never refuses the change. Damage is thrown on, because HistoryFile.run
+   *  then starts a new file and writes the change's record there. */
   const makeRoom = (
     params: { store: VersionsStore; exceptOperationId: string },
     logger: Logger,
-  ): void => {
+  ): boolean => {
     try {
-      removeOldestOverLimit({ ...params, maxBytes })
+      return removeOldestOverLimit({ ...params, maxBytes })
     } catch (error) {
       if (isDamagedFileError(error)) throw error
       logger.warn(
@@ -147,6 +149,7 @@ export const createHistoryRecorder = (params: {
           error: describeError(error),
         },
       )
+      return false
     }
   }
 
@@ -161,7 +164,7 @@ export const createHistoryRecorder = (params: {
     const { operationId } = operation
     const { stateBefore, path, pathBefore, pathAfter, resultFingerprint } = plannedChange
     try {
-      return historyFile.run((store) => {
+      const kept = historyFile.run((store) => {
         const changeId = store.inTransaction(() => {
           const now = DateTime.now().toMillis()
           const textId =
@@ -179,9 +182,14 @@ export const createHistoryRecorder = (params: {
             resultFingerprint,
           })
         })
-        makeRoom({ store, exceptOperationId: operationId }, logger)
-        return changeId
+        return {
+          changeId,
+          needsExpiry: makeRoom({ store, exceptOperationId: operationId }, logger),
+        }
       }, logger)
+
+      if (kept.needsExpiry) void startExpiry(logger)
+      return kept.changeId
     } catch (error) {
       const losesText = stateBefore.kind === "text"
       logger.error("version history could not record a change", {

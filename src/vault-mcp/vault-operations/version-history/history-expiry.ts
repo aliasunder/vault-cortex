@@ -19,31 +19,40 @@ const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 const OPERATIONS_PER_RELEASE = 100
 
 /** How many operations one change removes at most. After the limit was lowered a
- *  lot, the first change would otherwise remove the whole backlog by itself and
- *  hold up every request for seconds. The expiry removes the rest. */
+ *  lot, or for a large text after many small ones, a change would otherwise remove
+ *  a long backlog by itself and hold up every request for seconds. */
 const MAX_OPERATIONS_REMOVED_PER_CHANGE = 100
 
 /** Removes the oldest operations until the file is within its limit or a change
  *  has removed its share. It stops at the excepted one, which stays even when it
- *  is larger than the limit by itself or newer ones are left. */
+ *  is larger than the limit by itself or newer ones are left. Returns whether an
+ *  expiry has to remove more. */
 export const removeOldestOverLimit = (params: {
   store: VersionsStore
   maxBytes: number
   exceptOperationId: string
-}): void => {
+}): boolean => {
   const { store, maxBytes, exceptOperationId } = params
 
   for (let removed = 0; removed < MAX_OPERATIONS_REMOVED_PER_CHANGE; removed++) {
-    if (store.getUsedBytes() <= maxBytes) return
+    if (store.getUsedBytes() <= maxBytes) return false
     const oldestOperation = store.findOldestOperation()
 
-    if (!oldestOperation || oldestOperation.operationId === exceptOperationId) return
+    if (!oldestOperation || oldestOperation.operationId === exceptOperationId) return false
     store.removeOperation(oldestOperation.operationId)
   }
+  return store.getUsedBytes() > maxBytes
+}
+
+const isNewestOperation = (store: VersionsStore, operationId: string): boolean => {
+  const [newestOperation] = store.listOperations({ limit: 1, notesOnly: false })
+  return newestOperation?.operationId === operationId
 }
 
 /** Removes the oldest operation when it started before the cutoff or the file is
- *  over its limit. Returns false when there was nothing to remove. */
+ *  over its limit. The newest one leaves only by its age, so the last change can be
+ *  taken back even when its texts are larger than the limit. Returns false when
+ *  there was nothing to remove. */
 const removeOldestIfPastLimits = (
   store: VersionsStore,
   limits: { cutoff: number; maxBytes: number },
@@ -51,11 +60,13 @@ const removeOldestIfPastLimits = (
   const oldestOperation = store.findOldestOperation()
 
   if (!oldestOperation) return false
-  const isExpired = oldestOperation.startedAt < limits.cutoff
-  const isOverLimit = store.getUsedBytes() > limits.maxBytes
+  const { operationId, startedAt } = oldestOperation
+  const isExpired = startedAt < limits.cutoff
+  const isOverLimit =
+    store.getUsedBytes() > limits.maxBytes && !isNewestOperation(store, operationId)
 
   if (!isExpired && !isOverLimit) return false
-  store.removeOperation(oldestOperation.operationId)
+  store.removeOperation(operationId)
   return true
 }
 
@@ -93,6 +104,27 @@ export const removeExpiredOperations = async (
 
   const oldestOperation = historyFile.run((store) => store.findOldestOperation(), logger)
   return { hasOperationsLeft: Boolean(oldestOperation) }
+}
+
+/** Returns a function that starts an expiry, unless one that it started still
+ *  runs. A change calls it when it could not make enough room by itself. */
+export const createExpiryStarter = (
+  runExpiry: (logger: Logger) => Promise<unknown>,
+): ((logger: Logger) => Promise<void>) => {
+  // Set while an expiry runs, so that many large changes in a row start only one
+  let isRunning = false
+
+  return async (logger) => {
+    if (isRunning) return
+    isRunning = true
+    try {
+      await runExpiry(logger)
+    } catch (error) {
+      logger.error("version history expiry failed", { error: describeError(error) })
+    } finally {
+      isRunning = false
+    }
+  }
 }
 
 /** Runs an expiry now, and again each day while it answers that it is needed. One

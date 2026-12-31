@@ -215,8 +215,10 @@ export const registerAssetTools = ({
     : " This is the discovery surface for every file that is not a markdown note."
 
   // An overwrite is called final only where no version is kept: for an image or a
-  // PDF, and for every file while the restore tool is not served.
-  const canRestoreVersions = isToolEnabled("vault_restore_version")
+  // PDF, and for every file while the restore tool is not served. That tool puts
+  // back notes only while vault_write_file is not served (version-tools.ts).
+  const canRestoreVersions =
+    isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
   const replacedFileSentence = canRestoreVersions
     ? `A replaced text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
     : "An overwrite keeps no copy of the replaced file."

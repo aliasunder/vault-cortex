@@ -13,6 +13,7 @@ import { join } from "node:path"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { logger } from "../../../../logger.js"
+import { createExpiryStarter } from "../history-expiry.js"
 import { createVersionHistory } from "../version-history.js"
 import type { VersionHistory } from "../version-history.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -149,7 +150,7 @@ describe("version history expiry", () => {
     expect(statSync(dbPath).size).toBeLessThanOrEqual(maxBytes)
   })
 
-  it("leaves most of a backlog to the expiry when the limit was lowered a lot", async () => {
+  it("removes 100 operations at most with one change, and the rest in an expiry of its own", async () => {
     const { dbPath, save, startCall, vaultPath } = await createTestHistory()
     for (const index of Array.from({ length: 120 }).keys()) {
       await save(`Note ${index}.md`, "text", startCall(`create ${index}`))
@@ -160,20 +161,38 @@ describe("version history expiry", () => {
     )
     const fullPath = join(vaultPath, "New.md")
     const recorder = reopened.startRecorder({ tool: "next", member: undefined, app: undefined })
+    const info = vi.fn()
 
     await recorder.recordChange(
       {
         change: { kind: "saved", fullPath, content: "text" },
         applyChange: () => writeFile(fullPath, "text"),
       },
-      logger,
+      { ...logger, info },
     )
 
-    // One change removes 100 operations at most
-    expect(listTools(reopened)).toHaveLength(21)
-    expect(listTools(reopened).slice(0, 2)).toEqual(["next", "create 119"])
-    await runExpiry(reopened)
-    expect(listTools(reopened)).toEqual([])
+    await vi.waitFor(() => expect(listTools(reopened)).toEqual(["next"]))
+    await vi.waitFor(() => {
+      expect(info).toHaveBeenCalledWith(EXPIRY_LOG_LINE, {
+        retentionDays: 30,
+        removedOperations: 20,
+      })
+    })
+  })
+
+  it("keeps the newest operation until it expires, however large its texts are", async () => {
+    const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory({
+      maxBytes: 1,
+    })
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second", startCall("newest edit"))
+
+    await runExpiry(history)
+    expect(readEarlierTexts("Plan.md")).toEqual(["first"])
+
+    setClock("2026-02-15T12:00:00Z")
+    await runExpiry(history)
+    expect(listTools(history)).toEqual([])
   })
 
   it("never removes the operation it is recording, whatever the limit", async () => {
@@ -249,5 +268,37 @@ describe("version history expiry", () => {
     await runExpiry(history)
     expect(existsSync(copyPath)).toBe(false)
     expect(existsSync(`${copyPath}-wal`)).toBe(false)
+  })
+})
+
+describe("createExpiryStarter", () => {
+  it("starts no second expiry while one runs, and starts one again afterwards", async () => {
+    const firstRun = Promise.withResolvers<undefined>()
+    const runExpiry = vi.fn(() => firstRun.promise)
+    const startExpiry = createExpiryStarter(runExpiry)
+
+    const firstStart = startExpiry(logger)
+    await startExpiry(logger)
+    expect(runExpiry).toHaveBeenCalledTimes(1)
+
+    firstRun.resolve(undefined)
+    await firstStart
+    await startExpiry(logger)
+    expect(runExpiry).toHaveBeenCalledTimes(2)
+  })
+
+  it("logs an expiry that failed, and starts one again afterwards", async () => {
+    const error = vi.fn()
+    const runExpiry = vi.fn(() => Promise.reject(new Error("database or disk is full")))
+    const startExpiry = createExpiryStarter(runExpiry)
+
+    await startExpiry({ ...logger, error })
+    await startExpiry({ ...logger, error })
+
+    expect(runExpiry).toHaveBeenCalledTimes(2)
+    expect(error).toHaveBeenCalledTimes(2)
+    expect(error).toHaveBeenLastCalledWith("version history expiry failed", {
+      error: "[Error]: database or disk is full",
+    })
   })
 })

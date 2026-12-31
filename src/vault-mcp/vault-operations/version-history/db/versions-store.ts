@@ -244,26 +244,14 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     LIMIT 1
   `)
 
-  // `spans` collects the stretches of history that belong to the path. The first
-  // is the path itself, up to now. Each move into a span's path adds another: the
-  // path the file came from, up to the move. A created or a deleted file's row has
-  // one NULL path, which `<>` never matches, so it is no move. Change IDs only fall
-  // along the way, and UNION drops repeats, so files moved in a circle end the
-  // search too.
-  const selectChangesOfPathStmt = db.prepare<[{ path: string }], RecordedChange>(`
-    WITH RECURSIVE spans (path, before_change_id) AS (
-      SELECT @path, ${Number.MAX_SAFE_INTEGER}
-      UNION
-      SELECT moves.path_before, moves.change_id
-      FROM spans
-      JOIN changes AS moves ON moves.path_after = spans.path
-      WHERE moves.change_id < spans.before_change_id AND moves.path_before <> moves.path_after
-    )
-    SELECT DISTINCT ${RECORDED_CHANGE_COLUMNS_SQL}
-    FROM spans
-    JOIN changes ON (changes.path_before = spans.path OR changes.path_after = spans.path)
-      AND changes.change_id < spans.before_change_id
-    ${RECORDED_CHANGE_JOINS_SQL}
+  const selectChangesAtStmt = db.prepare<
+    [{ path: string; fromChangeId: number; beforeChangeId: number }],
+    RecordedChange
+  >(`
+    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
+    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
+    WHERE (changes.path_before = @path OR changes.path_after = @path)
+      AND changes.change_id >= @fromChangeId AND changes.change_id < @beforeChangeId
     ORDER BY changes.change_id DESC
   `)
 
@@ -343,6 +331,34 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       AND NOT EXISTS (SELECT 1 FROM texts AS differences WHERE differences.base_id = @textId)
   `)
 
+  /** Follows a file back through its moves. Each move into a path adds a span: the
+   *  path the file came from, up to that move. Each change of a path is read once,
+   *  however many moves lead there. Otherwise a note that was moved back and forth
+   *  a few thousand times would hold up every request for seconds. */
+  const listChangesOfPath = (path: string): RecordedChange[] => {
+    const changesById = new Map<number, RecordedChange>()
+    // For each path, the change ID up to which its changes have been read
+    const readUpTo = new Map<string, number>()
+    const spans = [{ path, beforeChangeId: Number.MAX_SAFE_INTEGER }]
+
+    // Also reaches the spans that are added on the way
+    for (const span of spans) {
+      const fromChangeId = readUpTo.get(span.path) ?? 0
+
+      if (span.beforeChangeId <= fromChangeId) continue
+      readUpTo.set(span.path, span.beforeChangeId)
+
+      for (const change of selectChangesAtStmt.all({ ...span, fromChangeId })) {
+        const { changeId, pathBefore, pathAfter } = change
+        const isMoveIntoPath = pathAfter === span.path && pathBefore && pathBefore !== pathAfter
+        changesById.set(changeId, change)
+
+        if (isMoveIntoPath) spans.push({ path: pathBefore, beforeChangeId: changeId })
+      }
+    }
+    return [...changesById.values()].toSorted((a, b) => b.changeId - a.changeId)
+  }
+
   const readSizePragma = (pragma: "page_count" | "freelist_count" | "page_size"): number => {
     return Number(db.pragma(pragma, { simple: true }))
   }
@@ -380,7 +396,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     readText: (textId) => selectTextStmt.get(textId),
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
     findNewestChangeAt: (path) => selectNewestChangeAtStmt.get({ path }),
-    listChangesOfPath: (path) => selectChangesOfPathStmt.all({ path }),
+    listChangesOfPath,
     listFirstChangePerFile: ({ operationId, notesOnly }) => {
       return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })
     },

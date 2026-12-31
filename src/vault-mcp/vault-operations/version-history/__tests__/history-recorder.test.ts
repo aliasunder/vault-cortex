@@ -20,6 +20,9 @@ import type { HistoryFile } from "../history-file.js"
 import { createHistoryRecorder } from "../history-recorder.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 
+/** For a recorder in a test that never needs an expiry. */
+const startExpiry = (): Promise<void> => Promise.resolve()
+
 const createFailingHistoryFile = (error: Error): HistoryFile => ({
   run: () => {
     throw error
@@ -206,6 +209,7 @@ describe("history recorder", () => {
         vaultRoot: vaultPath,
         historyFile: createFailingHistoryFile(error),
         maxBytes: 500_000_000,
+        startExpiry,
         source: { tool: "vault_write_note", member: undefined, app: undefined },
       })
       const fullPath = join(vaultPath, "Plan.md")
@@ -258,6 +262,7 @@ describe("history recorder", () => {
         },
       },
       maxBytes: 1,
+      startExpiry,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
 
@@ -287,6 +292,7 @@ describe("history recorder", () => {
         },
       },
       maxBytes: 1,
+      startExpiry,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
 
@@ -328,6 +334,7 @@ describe("history recorder", () => {
         new Database.SqliteError("database or disk is full", "SQLITE_FULL"),
       ),
       maxBytes: 500_000_000,
+      startExpiry,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
     const newNotePath = join(vaultPath, "New.md")
@@ -406,6 +413,7 @@ describe("history recorder", () => {
           },
         },
         maxBytes: 500_000_000,
+        startExpiry,
         source: { tool: "vault_write_note", member: undefined, app: undefined },
       })
 

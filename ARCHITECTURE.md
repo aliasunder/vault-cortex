@@ -633,7 +633,7 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 **Expiry.** Operations leave oldest first, each with everything it changed, because half of one could not be undone. Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode.
 
 - **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
-- **By the file's size** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change.
+- **By the file's size** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
 
 **When something fails.**
 
@@ -642,7 +642,7 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. It refuses a file that is not as the last recorded change left it, because somebody edited it since, until the call sets `overwrite`. It is recorded like any other change, so it can be taken back.
 
-**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false`, the version tools serve only notes.
+**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes, and with `vault_write_file` disabled a restore does.
 
 ## MCP Prompts
 
