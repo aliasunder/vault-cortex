@@ -141,7 +141,8 @@ const GLOB_CHARS = /[*?[]/
  *
  * An empty folder passes here, because a new vault and the `:remote` image's
  * first sync both start empty. `guardImageVaultFolder` refuses the image's own
- * folder, whose notes would be lost with the container.
+ * folder when nothing is mounted at or below it, because its notes would be lost
+ * with the container.
  */
 const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   const vaultStats = await statOrNull(vaultPath)
@@ -180,7 +181,8 @@ export const startServer = async (): Promise<void> => {
   }
   await assertVaultFolder(vaultPath)
   await guardImageVaultFolder(
-    // Only the Dockerfile's `local` target sets IMAGE_VAULT_FOLDER. It is not a user setting.
+    // The Dockerfile's `local` target sets IMAGE_VAULT_FOLDER, and an image built from
+    // it can empty it. It is not a user setting.
     { vaultPath, imageVaultFolder: env.get("IMAGE_VAULT_FOLDER").asString() },
     logger,
   )

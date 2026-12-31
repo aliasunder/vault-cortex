@@ -1,6 +1,6 @@
 /** Global setup of `npm run test:remote-boot`, which boots both images. One test
  *  run owns its images and every Docker object it labels. The upgrade tests'
- *  setup shares the functions exported here, except `prepareImages`.
+ *  setup shares everything exported here, except `prepareImages`.
  *  1. Picks a run ID.
  *  2. Builds the `:remote` and `:latest` images under tags of its own. When
  *     REMOTE_IMAGE or LOCAL_IMAGE names an image the caller built (CI, or a
@@ -36,6 +36,18 @@ export const printLine = (line: string): void => {
   console.log(line)
 }
 
+/** The variable that names an image the caller built, and the command that
+ *  builds it, for each Dockerfile target. */
+export const SUPPLIED_IMAGE_SETTINGS = {
+  remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
+  local: {
+    variableName: "LOCAL_IMAGE",
+    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
+  },
+} as const
+
+type ImageTarget = keyof typeof SUPPLIED_IMAGE_SETTINGS
+
 /** Builds the image with its output on the terminal, so a long or failing
  *  build is visible as it happens. */
 const buildRunImage = async ({
@@ -44,7 +56,7 @@ const buildRunImage = async ({
   repositoryRoot,
 }: {
   /** The Dockerfile stage to build. */
-  target: "remote" | "local"
+  target: ImageTarget
   image: string
   repositoryRoot: string
 }): Promise<void> => {
@@ -169,18 +181,6 @@ export const removeRunObjects = async ({
   }
 }
 
-/** The variable that names an image the caller built, and the command that
- *  builds it, for each Dockerfile target. */
-export const SUPPLIED_IMAGES = {
-  remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
-  local: {
-    variableName: "LOCAL_IMAGE",
-    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
-  },
-} as const
-
-type ImageTarget = keyof typeof SUPPLIED_IMAGES
-
 /** The image the caller named, once Docker can inspect it, or a new build of
  *  the target for this run. */
 const prepareImage = async ({
@@ -192,7 +192,7 @@ const prepareImage = async ({
   runId: string
   repositoryRoot: string
 }): Promise<{ image: string; builtByRun: boolean }> => {
-  const { variableName, buildCommand } = SUPPLIED_IMAGES[target]
+  const { variableName, buildCommand } = SUPPLIED_IMAGE_SETTINGS[target]
   const suppliedImage = process.env[variableName]
 
   if (suppliedImage) {

@@ -8,7 +8,7 @@ import type { TestProject } from "vitest/node"
 import { version } from "../../../../package.json"
 import { dockerOrThrow, runLabel } from "../../docker/docker-harness.js"
 import {
-  SUPPLIED_IMAGES,
+  SUPPLIED_IMAGE_SETTINGS,
   assertSuppliedImagePresent,
   printLine,
   removeRunObjects,
@@ -98,12 +98,15 @@ const printImage = async (image: string): Promise<void> => {
 
 const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const runId = randomUUID()
-  const localImage = suppliedImage(SUPPLIED_IMAGES.local)
-  const remoteImage = suppliedImage(SUPPLIED_IMAGES.remote)
-  await assertSuppliedImagePresent({ image: localImage, ...SUPPLIED_IMAGES.local })
-  await assertSuppliedImagePresent({ image: remoteImage, ...SUPPLIED_IMAGES.remote })
+
+  const localImage = suppliedImage(SUPPLIED_IMAGE_SETTINGS.local)
+  const remoteImage = suppliedImage(SUPPLIED_IMAGE_SETTINGS.remote)
+  await assertSuppliedImagePresent({ image: localImage, ...SUPPLIED_IMAGE_SETTINGS.local })
+  await assertSuppliedImagePresent({ image: remoteImage, ...SUPPLIED_IMAGE_SETTINGS.remote })
+
   const releaseVersion = process.env.RELEASED_VERSION || version
   printLine(`upgrade run ${runId}: ${runLabel(runId)}; starting from release ${releaseVersion}`)
+
   // Pulled at the same time, so a registry that hangs on every attempt still
   // ends in Docker's own error before upgrade_tests.yml's job limit.
   const [releasedLocal, releasedRemote] = await Promise.all([

@@ -163,11 +163,19 @@ describe("local image boot", () => {
     TEST_TIMEOUT_MS,
   )
 
-  it("refuses to start with nothing mounted at the vault folder", async () => {
+  it.each([
+    { label: "with an empty vault folder", scenario: "no-mount", logEnv: {} },
+    {
+      // The server creates LOG_DIR before it checks the mounts, so the folder isn't empty.
+      label: "with LOG_DIR inside the vault folder",
+      scenario: "no-mount-log-dir",
+      logEnv: { LOG_DIR: "/vault/logs" },
+    },
+  ])("refuses to start with nothing mounted, $label", async ({ scenario, logEnv }) => {
     const { name, cleanup } = await runImageContainer({
-      name: uniqueName("no-mount"),
+      name: uniqueName(scenario),
       image: IMAGE,
-      env: BASE_ENV,
+      env: { ...BASE_ENV, ...logEnv },
       volumes: [],
       publishPort: false,
     })

@@ -193,9 +193,6 @@ const OWNERSHIP_LINE = "Ownership IDs changed"
 /** In init-first-sync's warning about synced files gone from the vault folder. */
 const LOST_FILES_TEXT = "are missing from the vault folder"
 
-/** The random suffix gives every boot its own name, even a second boot of one
- *  scenario in the same run (`--retry`). Without it, the retry would collide
- *  with a container the failed attempt left, or reuse that attempt's volumes. */
 const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
 
 const bootedStartedAt = async (name: string): Promise<string> => {

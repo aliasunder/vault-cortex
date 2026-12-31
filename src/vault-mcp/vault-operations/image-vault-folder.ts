@@ -29,8 +29,9 @@ const makeFolderReadOnly = async (folderPath: string, logger: Logger): Promise<v
 }
 
 /** Refuses the start when the vault is the image's own folder and nothing is
- *  mounted at or below it. The folder need not be empty: a LOG_DIR inside it
- *  exists before this check runs. These starts go on:
+ *  mounted at or below it. It refuses a folder that holds files too, because the
+ *  logger creates a LOG_DIR inside the folder before this check runs. These
+ *  starts go on:
  *  - The vault is another folder, or something is mounted at it.
  *  - Only folders below it are mounted. The folder becomes read-only, so that a
  *    note at its top level is refused instead of lost. */
@@ -38,7 +39,8 @@ export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
     /** The real path of the folder the image creates, without a space, which the
-     *  mount list would spell `\040`. Undefined outside that image. */
+     *  mount list would spell `\040`. Undefined outside that image, and empty in an
+     *  image built from it that turns this check off. */
     imageVaultFolder: string | undefined
   },
   logger: Logger,

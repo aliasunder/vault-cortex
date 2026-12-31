@@ -30,12 +30,16 @@ const currentRunId = (): string => inject("dockerRunId")
 export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
 
 /** A new container, volume or image name, which tells a reader of `docker ps` or
- *  the CI dump which run and scenario left it. arch_smoke.yml finds containers by
- *  the suite's prefix, and the run teardown by their label. */
+ *  of arch_smoke.yml's container diagnostics which run and scenario left it.
+ *  arch_smoke.yml finds containers and volumes by the suite's prefix, and the run
+ *  teardown finds them by their label. */
 export const uniqueRunName = (suite: "remote-boot" | "local-boot", scenario: string): string => {
   // The dashes go so that the run is one segment of the dash-separated name.
   // Twelve hex characters keep names short and still tell runs apart.
   const runNamePart = currentRunId().replaceAll("-", "").slice(0, 12)
+  // The random suffix gives a second boot of one scenario in the same run (`--retry`)
+  // its own name. Without it, the retry would collide with a container the failed
+  // attempt left, or reuse that attempt's volumes.
   return `${suite}-${runNamePart}-${scenario}-${randomBytes(4).toString("hex")}`
 }
 
