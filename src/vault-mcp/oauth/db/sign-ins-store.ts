@@ -114,6 +114,7 @@ export type SignInsStore = {
     serverTokenFingerprint: string | undefined
   }) => ReadonlyArray<RenewableSignIn>
   stampSignedInIfStored: (ownerId: string) => boolean
+  getLastSignedInAt: (ownerId: string) => number | undefined
   isStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
   listMemberApprovals: () => ReadonlyArray<{ ownerId: string } & MemberApproval>
@@ -170,8 +171,13 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
     GROUP BY clients.client_id
     ORDER BY newestExpiresAt DESC, ownerId
   `)
+  // A stamp never moves back when the server's clock does, because ending a sign-in
+  // needs the newest time one of its access tokens can carry.
   const stampSignedInStmt = db.prepare<[number, string]>(
-    "UPDATE clients SET signed_in_at = ? WHERE client_id = ?",
+    "UPDATE clients SET signed_in_at = MAX(COALESCE(signed_in_at, 0), ?) WHERE client_id = ?",
+  )
+  const selectSignedInAtStmt = db.prepare<[string], { signed_in_at: number | null }>(
+    "SELECT signed_in_at FROM clients WHERE client_id = ?",
   )
   const selectApprovedByStmt = db.prepare<[string], { approved_by: string | null }>(
     "SELECT approved_by FROM clients WHERE client_id = ?",
@@ -260,6 +266,10 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
     stampSignedInIfStored: (ownerId) => {
       return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
     },
+
+    /** When the app last signed in or renewed, in Unix seconds, or undefined when
+     *  the row is gone or has no stamp. */
+    getLastSignedInAt: (ownerId) => selectSignedInAtStmt.get(ownerId)?.signed_in_at ?? undefined,
 
     /** Whether the row a token names is there. A row without a member counts:
      *  - MCP_AUTH_TOKEN approved it; or

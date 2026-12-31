@@ -42,7 +42,7 @@ export const createAccessTokens = ({
 }: {
   authToken: string
   serverUrl: URL
-  signIns: Pick<SignInsStore, "isStored">
+  signIns: Pick<SignInsStore, "isStored" | "getLastSignedInAt">
   revocations: RevocationsStore
   oauthLogger: Logger
 }): AccessTokens => {
@@ -214,11 +214,15 @@ export const createAccessTokens = ({
    *    refuses one minted before the cutoff, so the cutoff is the next second. No
    *    later token meets it: an ended sign-in gets no more, and signing in again
    *    makes a new one.
+   *  - After the server's clock was set back, a token can carry a later time than
+   *    now, so the cutoff also lies past the last renewal, which minted the newest.
    *  - It does not purge expired revocations as revokeAccessToken does, because one
    *    request can end several sign-ins. The boot cleanup (oauth-provider.ts) and
    *    active-sign-ins.ts both purge once before they end any. */
   const revokeAccessTokensOfSignIn = (signInId: string): void => {
-    revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
+    const now = DateTime.now().toUnixInteger()
+    const newestMintTime = Math.max(now, signIns.getLastSignedInAt(signInId) ?? 0)
+    revocations.setSignInCutoff(signInId, newestMintTime + 1)
   }
 
   return {

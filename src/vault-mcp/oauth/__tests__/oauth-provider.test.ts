@@ -4059,6 +4059,52 @@ describe("OAuth sign-ins", () => {
         )
       })
     })
+
+    // An ended sign-in loses its member's name, and a token without a name has full
+    // access, so a member that MEMBER_ACCESS limits would lose the limit.
+    describe("a token minted before the server's clock was set back", () => {
+      it.each([
+        { label: "five minutes", setBackMs: FIVE_MINUTES_MS },
+        { label: "a day", setBackMs: 24 * 60 * 60 * 1000 },
+      ])("is refused after a sign-out, with the clock $label back", async ({ setBackMs }) => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const { app, accessToken, refreshToken } = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - setBackMs)
+        oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+        await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+      })
+
+      it("is refused after a sign-out that follows a renewal at the earlier time", async () => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const signedIn = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
+        const { app, refreshToken } = refreshSignIn(oauth, signedIn)
+        oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+        await expect(oauth.verifyAccessToken(signedIn.accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+
+      it("is refused after its member is removed", async () => {
+        const signedInAt = freezeClock()
+        const dbPath = await createOAuthDbPath()
+        const firstBoot = bootProvider(dbPath)
+        const { accessToken } = signIn(firstBoot, createApp(firstBoot), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
+        const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
+
+        await expect(oauthWithoutAlice.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+    })
   })
 
   it("keeps the whole sign-in when its cutoff cannot be written", async () => {
