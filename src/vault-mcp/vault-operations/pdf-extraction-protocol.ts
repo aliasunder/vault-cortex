@@ -19,8 +19,6 @@ export const capErrorText = (text: string): string => {
   return truncateToCodePointLimit(text, MAX_ERROR_TEXT_CODE_POINTS - 1) + "…"
 }
 
-// The child's environment holds no vault settings, so the vault path and byte cap travel with each
-// request.
 const requestFields = {
   requestId: requestIdSchema,
   vaultPath: z.string(),

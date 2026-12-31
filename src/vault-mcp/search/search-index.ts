@@ -3576,8 +3576,8 @@ export const createSearchIndex = (
     | { status: "text-written"; sourceVersion: symbol }
     | { status: "nothing-to-embed" }
     // The file changed or went, or a later write or removal replaced its version: the watcher's
-    // event for it decides what the index holds. The rows of a file that became a refused link stay
-    // until the next start, because the watcher skips such a link.
+    // event for it decides what the index holds. The rows of a file that became a refused link can
+    // stay until the next start, because the watcher skips such a link.
     | { status: "left-to-watcher" }
     // Already logged; the stored rows stay, unless the server may no longer read the file
     | { status: "failed" }

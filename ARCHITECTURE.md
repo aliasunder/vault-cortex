@@ -1699,7 +1699,8 @@ Docker hardening, and durability seatbelts above.
   pruning, and `readAsset`, which serves
   PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
   caller's `\` as `/`. PDF indexing calls `readAsset` directly, so the
-  stored-entry checks below do not walk it.
+  only stored-entry check below that covers it is the refusal of links to the
+  server's own folders.
   - Linux stores `\` inside a name, so converting a stray name such as
     `a\..\..\x.png` would fail a whole listing page or a move with a
     traversal error.
