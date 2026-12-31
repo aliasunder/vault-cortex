@@ -1634,44 +1634,35 @@ Docker hardening, and durability seatbelts above.
   - **A failed write leaves the tag renamed in the other notes.** The error
     names the notes that still have the old tag and says how to finish.
 - **Names that are the same on some device** (`utils/case-fold-path.ts`,
-  `vault-filesystem.ts`, `letter-case-renamer.ts`): a Mac or a Windows PC holds
-  `Spec.md` and `spec.md` as one file. When a synced vault has both, even for an
-  instant, Obsidian Sync can delete the note on every device or replace its text.
-  - **One comparison covers every such difference:**
-    - letter case and the form of an accent
-    - a no-break space in place of a plain one, which Obsidian Sync reads as the
-      same
-    - invisible characters, which an Android phone ignores, such as the selector
-      that makes a symbol an emoji
-    - dots and spaces at the end of a name, which a FAT drive drops
+  `letter-case-renamer.ts`): a Mac holds `Spec.md` and `spec.md` as one file, and
+  Obsidian Sync reads a no-break space as a plain one. When a synced vault has two
+  such names, even for an instant, Sync can delete the note on every device or
+  replace its text.
   - **The server refuses to create a second spelling** of a note, file or
-    folder. The per-file lock uses the same comparison, so two calls can't create
-    both at once.
+    folder. One comparison, which the per-file lock shares, leaves out letter
+    case, the form of an accent, the kind of space, invisible characters, and
+    dots and spaces at the end of a name.
   - **A rename to another spelling takes the old name away first.** The note or
-    file waits in a folder in `.vault-cortex-tmp/` until Sync has noticed, and
-    gets its old name back when Sync does not. Sync skips that folder. Other moves
-    are refused meanwhile, because they would miss the links in a waiting note.
+    file waits in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
+    name back when Sync does not. Other moves are refused meanwhile, because they
+    would miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
-    - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
-      takes longer to notice can still delete the note or file on every device;
-      Sync's version history is then the recovery path.
+    - **The `:latest` image** can only wait 5 seconds. A slower Obsidian app can
+      still delete the note or file on every device; Sync's version history is
+      then the recovery path.
 - **Characters in a new name** (`obsidian-markdown/name-characters.ts`): each
-  tool that can add a note, file or folder checks the names it adds.
-  - **A colon or a control character is refused.** Obsidian refuses a colon in
-    a name on every platform, and not every device can store a control
-    character.
+  tool that can add a note, file or folder checks the names it adds, never a name
+  the vault already has.
+  - **A colon or a control character is refused.** Obsidian refuses a colon on
+    every platform, and not every device can store a control character. A move or
+    rename may keep one that the path it leaves already holds.
+  - **The form of a Windows short name is refused,** such as `MEETIN~1.md`, also
+    for a moved note that has it. Windows opens a file under such a name as well
+    as its long one, and each device gives them out itself, so the server can't
+    tell which are taken.
   - **Other characters are allowed,** as in Obsidian on macOS and Linux. The
-    tool's result says when a new name has one of these limits:
-    - Windows and Android can't store `* ? " < > |` in a name.
-    - Links to a name holding one of `# ^ [ ] |` may not work.
-  - **A name the vault already has is never checked,** and a move or rename
-    may keep a colon or a control character that the path it leaves already
-    holds.
-  - **A name in the form of a Windows short name is refused,** such as
-    `MEETIN~1.md`, whatever the folder holds. Windows opens a file under its long
-    name and under a short one that each device gives out itself, so the server
-    can't tell which short names are taken. A moved note that has such a name is
-    refused too, because its new folder can hold the file the name stands for.
+    tool's result says when Windows and Android can't store one
+    (`* ? " < > |`), or when links to the name may not work (`# ^ [ ] |`).
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating

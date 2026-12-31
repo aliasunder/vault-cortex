@@ -321,12 +321,10 @@ These gaps are by design:
   keep is refused, so no write silently drops a block's properties.
   `vault_update_properties` with `replace: true` discards the old block by
   design, its comments included
-- Same-name guard: a new note, file, memory file or folder name is refused when
-  Obsidian Sync or a device it syncs to can take it for an existing one. That
-  is a name that differs from one in the same folder only in letter case, the
-  kind of space, invisible characters, or dots and spaces at the end, and any
-  name in the form of a Windows short name (`MEETIN~1.md`). Names already in the
-  vault are not judged
+- Same-name guard: a new note, file or folder name is refused when Obsidian Sync
+  or a device it syncs to can take it for an existing one, or when it has the
+  form of a Windows short name (`MEETIN~1.md`). Names already in the vault are not
+  judged
 - Renames to another spelling: a rename that changes only letter case, or only
   another of the differences above, takes the new name once the remote image's
   Sync client has dropped the old one. The local image only pauses 5 seconds, so a
