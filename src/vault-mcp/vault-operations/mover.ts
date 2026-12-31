@@ -1311,15 +1311,15 @@ const discoverBacklinksFromFilesystem = async (
   return scanResults.filter((sourcePath) => sourcePath !== null)
 }
 
-/** Also true for every other difference foldPathAsAnyDevice leaves out, such as a
- *  no-break space in place of a plain one, because Obsidian Sync or some device
- *  holds those pairs as one file too. */
-const differOnlyInLetterCase = (params: { oldPath: string; newPath: string }): boolean => {
+/** Whether Obsidian Sync or some device holds both paths as one file
+ *  (foldPathAsAnyDevice). A move between two such paths is a letter-case rename,
+ *  whichever difference it changes (letter-case-renamer.ts). */
+const areSpellingsOfOnePath = (params: { oldPath: string; newPath: string }): boolean => {
   return foldPathAsAnyDevice(params.oldPath) === foldPathAsAnyDevice(params.newPath)
 }
 
 /** Refuses a letter-case rename that changes a folder's name. The caller has
- *  checked that the whole paths pass differOnlyInLetterCase. Two such folders are
+ *  checked that the whole paths are spellings of one path. Two such folders are
  *  one folder on a device that ignores the difference, so the server and that
  *  device keep uploading and deleting each other's copies. This holds whether or
  *  not the other folder exists already. */
@@ -1442,7 +1442,7 @@ const moveNoteOrFile = async (
   // stored under the name asked for.
   if (listedOldPath === newPath) throw new Error("source and destination are the same path")
 
-  const isLetterCaseRename = differOnlyInLetterCase({ oldPath: listedOldPath, newPath })
+  const isLetterCaseRename = areSpellingsOfOnePath({ oldPath: listedOldPath, newPath })
 
   if (isLetterCaseRename) assertKeepsFolderSpelling({ oldPath: listedOldPath, newPath })
 
@@ -1920,7 +1920,7 @@ const runUnlessLetterCaseRenameOverlaps = async <T>(
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {
   const { vaultPath } = params
-  const isLetterCaseRename = differOnlyInLetterCase(params)
+  const isLetterCaseRename = areSpellingsOfOnePath(params)
   const overlapsLetterCaseRename = [...runningMoves].some((running) => {
     return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
   })

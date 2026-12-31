@@ -293,7 +293,7 @@ const linkOrRenameParkedEntry = async (
 }
 
 /** Gives the parked entry a name that must be free in every spelling. */
-const giveParkedEntryName = async (
+const placeParkedEntryAtTarget = async (
   params: ParkedEntryPlacement,
   logger: Logger,
 ): Promise<{ parkedNameRemains: boolean }> => {
@@ -342,7 +342,7 @@ const unparkEntry = async (
 ): Promise<void> => {
   const { parkedPath } = params
   const { vaultPath, hardLinksSupported } = params.rename
-  const { parkedNameRemains } = await giveParkedEntryName(
+  const { parkedNameRemains } = await placeParkedEntryAtTarget(
     {
       parkedFullPath: join(vaultPath, parkedPath),
       targetFullPath: join(vaultPath, params.targetPath),

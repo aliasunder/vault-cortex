@@ -209,29 +209,29 @@ export const findNewNameCollision = async (params: {
   const { names, identities } = params.storedPath
   const opensIgnoredEntry =
     identities.length === names.length && names.at(-1) === params.ignoredName
-  const existingNameCount = opensIgnoredEntry ? identities.length - 1 : identities.length
-  const newName = names[existingNameCount]
+  const comparedNameIndex = opensIgnoredEntry ? names.length - 1 : identities.length
+  const comparedName = names[comparedNameIndex]
 
-  if (!newName) return null
+  if (!comparedName) return null
 
-  const existingFolderNames = names.slice(0, existingNameCount)
-  const foldedNewName = foldPathAsAnyDevice(newName)
-  /** Whether a name in the folder is another spelling of the new name: equal to
-   *  it once both are folded, but neither the new name itself nor the ignored
-   *  one. */
-  const collidesWithNewName = (listedName: string): boolean => {
-    // newName itself can appear after the walk. The caller's own check for an
-    // existing file answers that.
-    const isOtherName = listedName !== newName && listedName !== params.ignoredName
-    return isOtherName && foldPathAsAnyDevice(listedName) === foldedNewName
+  const existingFolderNames = names.slice(0, comparedNameIndex)
+  const foldedComparedName = foldPathAsAnyDevice(comparedName)
+  /** Whether a name in the folder is another spelling of the compared name:
+   *  equal to it once both are folded, but neither the compared name itself nor
+   *  the ignored one. */
+  const collidesWithComparedName = (listedName: string): boolean => {
+    // comparedName itself can appear after the walk. The caller's own check for
+    // an existing file answers that.
+    const isOtherName = listedName !== comparedName && listedName !== params.ignoredName
+    return isOtherName && foldPathAsAnyDevice(listedName) === foldedComparedName
   }
   const folderPath = join(resolve(params.rootPath), ...existingFolderNames)
   const listedNames = await listNamesOrNone(folderPath)
-  const collidingName = listedNames.find(collidesWithNewName)
+  const collidingName = listedNames.find(collidesWithComparedName)
 
   if (!collidingName) return null
   return {
-    newPath: [...existingFolderNames, newName].join("/"),
+    newPath: [...existingFolderNames, comparedName].join("/"),
     existingPath: [...existingFolderNames, collidingName].join("/"),
   }
 }

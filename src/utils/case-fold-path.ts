@@ -57,6 +57,6 @@ const NAME_END_DOTS_AND_SPACES_RE = /(?<![. ])[. ]+(?=\/|$)/g
  *  candidates whose identity is checked next. */
 export const foldPathAsAnyDevice = (path: string): string => {
   const visiblePath = toPlainSpaces(path).replace(INVISIBLE_CHARACTER_RE, "")
-  const caseFoldedPath = visiblePath.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
-  return caseFoldedPath.replace(NAME_END_DOTS_AND_SPACES_RE, "")
+  const caseFoldedExceptDotlessI = visiblePath.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
+  return caseFoldedExceptDotlessI.replace(NAME_END_DOTS_AND_SPACES_RE, "")
 }

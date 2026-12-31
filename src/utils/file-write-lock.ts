@@ -88,8 +88,9 @@ export const withExclusiveMultiFileLock = <T>(
   filePaths: readonly string[],
   operation: () => Promise<T>,
 ): Promise<T> => {
-  const keys = [...new Set(filePaths.map(lockKeyForPath))]
-  const anyFileBusy = keys.some((key) => fileWriteLocks.has(key))
+  const lockKeys = filePaths.map(lockKeyForPath)
+  const uniqueLockKeys = [...new Set(lockKeys)]
+  const anyFileBusy = uniqueLockKeys.some((key) => fileWriteLocks.has(key))
 
   if (anyFileBusy) {
     throw new Error("concurrent write in progress")
@@ -98,7 +99,7 @@ export const withExclusiveMultiFileLock = <T>(
   // otherwise the operation's synchronous prefix could observe its own paths
   // as still unlocked and re-enter another lock helper on them.
   const thisWrite = Promise.resolve().then(operation)
-  for (const key of keys) {
+  for (const key of uniqueLockKeys) {
     fileWriteLocks.set(key, thisWrite)
     cleanupAfterWrite(key, thisWrite)
   }
