@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { links } from "../../../obsidian-markdown/links.js"
 import { wouldLinkElsewhere } from "../earlier-links.js"
 
-/** Asks about the note Home.md, after Plan.md was moved away and back. */
+/** Asks about the note Home.md, after Work/Plan.md was moved away and back. */
 const askAboutHome = (texts: {
   earlierText: string
   textNow: string
@@ -32,6 +32,57 @@ describe("wouldLinkElsewhere", () => {
     expect(wouldLeadElsewhere).toBe(false)
   })
 
+  it("is false when the earlier link leads to the moved file, and the line now does not", () => {
+    const wouldLeadElsewhere = askAboutHome({
+      earlierText: "see [[Plan]]\n",
+      textNow: "see [[Other]]\n",
+      allPaths: ["Home.md", "Other.md", "Work/Plan.md"],
+    })
+
+    expect(wouldLeadElsewhere).toBe(false)
+  })
+
+  it("is false when the earlier link leads to the file that the line leads to now", () => {
+    const wouldLeadElsewhere = askAboutHome({
+      earlierText: "see [[Other]]\n",
+      textNow: "see [[Sub/Other]]\n",
+      allPaths: ["Home.md", "Sub/Other.md", "Work/Plan.md"],
+    })
+
+    expect(wouldLeadElsewhere).toBe(false)
+  })
+
+  it("is true when the earlier link leads to a file that only another line leads to now", () => {
+    const wouldLeadElsewhere = askAboutHome({
+      earlierText: "see [[Plan]]\nand [[Plan]]\n",
+      textNow: "see [[Plan]]\nand [[Work/Plan]]\n",
+      allPaths: ["Home.md", "Plan.md", "Work/Plan.md"],
+    })
+
+    expect(wouldLeadElsewhere).toBe(true)
+  })
+
+  it("compares a Canvas as one line, because its cards can be laid out anew", () => {
+    const allPaths = ["Board.canvas", "Other.md", "Sub/Real.md", "Work/Plan.md"]
+    const askAboutBoard = (paths: string[]): boolean => {
+      return wouldLinkElsewhere({
+        path: "Board.canvas",
+        // The layout of another program, then the one the move writes
+        earlierText: Buffer.from(
+          '{\n"nodes": [\n{"id":"1","type":"text",\n"text":"[[Real]] [[Plan]]","x":0,"y":0,"width":1,"height":1}\n]\n}',
+        ),
+        textNow: Buffer.from(
+          '{\n\t"nodes":[\n\t\t{"id":"1","type":"text","text":"[[Sub/Real]] [[Work/Plan]]","x":0,"y":0,"width":1,"height":1}\n\t]\n}',
+        ),
+        movedFilePath: "Work/Plan.md",
+        vaultPaths: { allPaths: paths, allAssetPaths: [] },
+      })
+    }
+
+    expect(askAboutBoard(allPaths)).toBe(false)
+    expect(askAboutBoard([...allPaths, "Plan.md"])).toBe(true)
+  })
+
   it("is true when the earlier link leads to a note made since", () => {
     const wouldLeadElsewhere = askAboutHome({
       earlierText: "see [[Plan]]\n",
@@ -53,6 +104,8 @@ describe("wouldLinkElsewhere", () => {
     })
 
     expect(wouldLeadElsewhere).toBe(false)
-    expect(extractFromBody.mock.calls).toEqual([["see [[Plan]]"], ["see [[plan]]"]])
+    expect(extractFromBody).toHaveBeenCalledTimes(2)
+    expect(extractFromBody).toHaveBeenCalledWith("see [[plan]]")
+    expect(extractFromBody).toHaveBeenCalledWith("see [[Plan]]")
   })
 })

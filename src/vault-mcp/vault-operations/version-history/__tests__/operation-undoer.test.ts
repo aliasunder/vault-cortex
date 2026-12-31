@@ -17,6 +17,7 @@ import { createVersionHistory } from "../version-history.js"
 import { createRefusingRecorder, textNotKeptMessage } from "./helpers/create-refusing-recorder.js"
 import { createUndoVault } from "./helpers/create-undo-vault.js"
 import type { UndoVault } from "./helpers/create-undo-vault.js"
+import { damageFile } from "./helpers/damage-file.js"
 
 // Pass-through spies, so a test can fail one call or stand in for a disk that
 // opens one entry under two spellings
@@ -36,15 +37,25 @@ const NOTHING = {
   advisories: [],
 }
 
+const HISTORY_UNREADABLE = new Error(
+  "EIO: the server could not read its version history; ask the server's operator to read the server log",
+  { cause: new Error("the change is no longer on record") },
+)
+
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
+
+/** Stops the clock at a time in epoch milliseconds, which the next calls then start at. */
+const startCallsAt = (now: number): void => {
+  vi.useFakeTimers({ toFake: ["Date"], now })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
 
 /** Lets the next calls start five seconds after the files' real times. A note written
  *  in the last two seconds before a move counts as written since. */
 const startCallsLater = (): void => {
-  vi.useFakeTimers({ toFake: ["Date"], now: DateTime.now().plus({ seconds: 5 }).toMillis() })
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
+  startCallsAt(DateTime.now().plus({ seconds: 5 }).toMillis())
 }
 
 /** Makes the saves of one file fail until the returned function is called. By name
@@ -644,6 +655,26 @@ describe("an operation that cannot be undone now", () => {
   })
 })
 
+describe("when the history was replaced after an undo read the operation", () => {
+  it("refuses to move another note that is at the new path now", async () => {
+    const vault = await createUndoVault({ "A.md": "the moved one\n" })
+    const moveId = await vault.move("A.md", "B.md")
+    const operationChanges = vault.history.readOperation(moveId, logger)
+    await vault.move("B.md", "C.md")
+    await vault.writeOutside("B.md", "another note\n")
+    damageFile(vault.dbPath)
+    // Stands for an undo that read the operation just before the damage
+    const versionHistory = { ...vault.history, readOperation: () => operationChanges }
+
+    await expect(vault.undo(moveId, { versionHistory })).rejects.toThrow(HISTORY_UNREADABLE)
+
+    expect(await vault.readVault()).toEqual({
+      "B.md": "another note\n",
+      "C.md": "the moved one\n",
+    })
+  })
+})
+
 describe("the size limit during an undo", () => {
   it("spares the operation that is being undone", async () => {
     // Each text differs from the others, so each is stored whole
@@ -787,6 +818,7 @@ describe("undoing a move", () => {
     const vaultBefore = await vault.readVault()
     const moveId = await vault.move("Draft.md", "Project X.md")
     await vault.writeOutside("Written since.md", "About [[Project X]]\n")
+    // The calls run five seconds ahead, so its real times would lie before the move
     const inAnHour = DateTime.now().plus({ hours: 1 }).toJSDate()
     await utimes(join(vault.vaultPath, "Written since.md"), inAnHour, inAnHour)
 
@@ -802,7 +834,7 @@ describe("undoing a move", () => {
     ])
   })
 
-  it("counts a note as written since when either of its times says so", async () => {
+  it("counts a note as written since when only its modification time says so", async () => {
     const vault = await createUndoVault({
       "Draft.md": "to be renamed\n",
       "Ideas.md": "One day: [[Project X]]\n",
@@ -838,6 +870,50 @@ describe("undoing a move", () => {
     ])
   })
 
+  it("leaves a note as it is whose link led nowhere, also when a note of that name was made since", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    })
+    startCallsLater()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+    await vault.writeOutside("Archive/Project X.md", "Made since\n")
+
+    const { undone } = await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+      "Archive/Project X.md": "Made since\n",
+    })
+    expect(undone).toEqual([{ path: "Project X.md", action: "moved_back", pathNow: "Draft.md" }])
+  })
+
+  it("names a Canvas over 5 MiB whose links the move back changed, because no text of it is kept", async () => {
+    const buildCanvas = (link: string): string => {
+      const text = `${link} ${"x".repeat(5 * 1024 * 1024)}`
+      return JSON.stringify({
+        nodes: [{ id: "1", type: "text", text, x: 0, y: 0, width: 1, height: 1 }],
+        edges: [],
+      })
+    }
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Big.canvas": buildCanvas("[[Project X]]"),
+    })
+    startCallsLater()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+
+    const { undone } = await vault.undo(moveId)
+
+    expect(undone).toEqual([
+      { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
+      { path: "Big.canvas", action: "links_updated" },
+    ])
+    const { "Big.canvas": canvasNow = "" } = await vault.readVault()
+    expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
+  })
+
   it("counts a note as written since whose times lie two seconds before the move", async () => {
     // A FAT disk rounds the time of a write down by up to two seconds, so a note saved
     // right after the move can look like this
@@ -846,10 +922,7 @@ describe("undoing a move", () => {
       "Ideas.md": "One day: [[Project X]]\n",
     })
     const { ctimeMs } = await stat(join(vault.vaultPath, "Ideas.md"))
-    vi.useFakeTimers({ toFake: ["Date"], now: Math.ceil(ctimeMs) + 2_000 })
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
+    startCallsAt(Math.ceil(ctimeMs) + 2_000)
     const moveId = await vault.move("Draft.md", "Project X.md")
 
     const { undone } = await vault.undo(moveId)
@@ -859,6 +932,22 @@ describe("undoing a move", () => {
       { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
       { path: "Ideas.md", action: "links_updated" },
     ])
+  })
+
+  it("leaves a note as it is whose times lie 2.1 seconds before the move", async () => {
+    const vaultBefore = {
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    }
+    const vault = await createUndoVault(vaultBefore)
+    const { ctimeMs } = await stat(join(vault.vaultPath, "Ideas.md"))
+    startCallsAt(Math.ceil(ctimeMs) + 2_100)
+    const moveId = await vault.move("Draft.md", "Project X.md")
+
+    const { undone } = await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    expect(undone).toEqual([{ path: "Project X.md", action: "moved_back", pathNow: "Draft.md" }])
   })
 
   it("keeps the earlier text of a note that had it again before the undo", async () => {
@@ -1294,6 +1383,35 @@ describe("undoing a move that stopped halfway", () => {
     await vault.undo(moveId)
 
     expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
+  it("names a note as changed since whose link an undo that stopped left in another spelling", async () => {
+    const vault = await createUndoVault({ "Note.md": "The note.\n", "One.md": "[[note]] one\n" })
+    const moveId = await vault.move("Note.md", "Renamed.md")
+    const stoppedUndo = vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        await vault.moveBack(...moveArguments)
+        throw new Error("the server stopped here")
+      },
+    })
+    await expect(stoppedUndo).rejects.toThrow(new Error("the server stopped here"))
+
+    const result = await vault.undo(moveId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      notUndone: [
+        {
+          path: "One.md",
+          reason: 'it was changed since; a link in it can still lead to "Renamed.md"',
+        },
+      ],
+      unchangedCount: 1,
+    })
+    expect(await vault.readVault()).toEqual({
+      "Note.md": "The note.\n",
+      "One.md": "[[Note]] one\n",
+    })
   })
 
   it("covers an image of which both files are left", async () => {

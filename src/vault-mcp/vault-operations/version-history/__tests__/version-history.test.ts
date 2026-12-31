@@ -254,6 +254,7 @@ describe("version history", () => {
       await moveFile({ oldPath: "A.md", newPath: "B.md" })
       const refusal = new Error(
         "EIO: the server could not read its version history; ask the server's operator to read the server log",
+        { cause: new Error("the change is no longer on record") },
       )
 
       expect(() => history.findPathNow({ path: "B.md", afterChangeId: 9 }, logger)).toThrow(refusal)
