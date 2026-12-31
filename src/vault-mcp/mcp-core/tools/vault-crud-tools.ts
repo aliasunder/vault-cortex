@@ -160,7 +160,7 @@ const describeExistingNoteHandling = (createOnlyMode: boolean) => {
     return {
       opener: "Create a markdown note.",
       overwriteExample: "",
-      whenToUse: "Creating a new note.",
+      whenToUse: "Saving text as a new note, or starting a note from a template.",
       mergeBehaviorEntry: "",
       noteExistsRemedy: "pass another path",
       brokenBlockErrorEntry: "",

@@ -2495,7 +2495,7 @@ describe("CREATE_ONLY_MODE=true", () => {
     {
       toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
       purpose: "Create a markdown note.",
-      whenToUse: "When to use: Creating a new note.",
+      whenToUse: "When to use: Saving text as a new note, or starting a note from a template.",
     },
     {
       toolName: TOOL_NAMES.VAULT_WRITE_FILE,
