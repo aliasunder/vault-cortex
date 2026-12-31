@@ -572,32 +572,31 @@ folders and the ones below them. The limit holds for every client you connect.
   because they also change notes in other folders.
 - **Memory:** the agent reads the memory files but can't change them. To let it,
   list the memory folder too (`Drafts/Inbox,About Me`).
-- **Symbolic links** (shortcuts on your disk to a file or folder elsewhere): the
-  agent can't write through one inside a listed folder. To allow a linked folder,
-  list its path in the vault too (`Drafts/Shared`).
 
 **Check that the limit is on:** ask the agent to create one note in a listed
-folder and one in another folder. The first is created. The second is refused
-with `write blocked`, or the agent says beforehand that it can't write there.
+folder and one in another folder, and name both folders as Obsidian shows them.
+The first is created. The second is refused with `write blocked`, or the agent
+says beforehand that it can't write there.
 
 - **Both are created:** the server is older than this setting
   ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
   under [Restart](#restart)).
-- **Both are refused:** the listed folder is misspelled, or its name holds a comma
-  or a `#`, where the server cuts it off.
+- **Both are refused:** the listed folder is misspelled, or its name holds a
+  comma, which splits it in two. For a name with a comma, list the folder above
+  it. With Compose, a name is also cut at a `#` that follows a space, unless the
+  value is in quotes.
 
 **What the limit does not stop:**
 
-- The agent can still read and search every note. To keep the rest of the vault away from
-  it, [point the server at one folder](#point-the-server-at-one-folder).
+- The agent can still read and search every note. To keep the rest of the vault
+  away from it, [point the server at one folder](#point-the-server-at-one-folder).
 - In the listed folders it can also replace, edit and
   [delete](#deleting-notes-and-files) the notes that are already there.
   `DISABLED_TOOLS` can hide the edit and delete tools, but `vault_write_note` can
   still replace a note.
-- A note can hold a script, and a script in Obsidian can change any note. To stop
-  that, leave **Enable JavaScript queries** off in Dataview, and add the listed
-  folders to **Excluded folders** in Templater.
-- Obsidian and every other program on your computer change the vault as before.
+- A note can hold a script that a plugin runs in Obsidian, and the script can
+  change any note. In Dataview, leave **Enable JavaScript queries** off. In
+  Templater, add the listed folders to **Excluded folders**.
 
 ## Point the server at one folder
 
@@ -624,8 +623,9 @@ and the agent can't read, search or change anything outside it. With
 
 ## Compare the access settings
 
-What the agent can still do with each setting on. The listed folders are the
-ones you name in that setting.
+This table shows what the agent can still do with each setting on. The listed
+folders are the ones you name in that setting. `PROTECTED_PATHS` starts with the
+memory folder and the daily notes folder.
 
 | Setting                                                           | Read                | Search              | Create                 | Edit                   | Move                          | Delete                 |
 | ----------------------------------------------------------------- | ------------------- | ------------------- | ---------------------- | ---------------------- | ----------------------------- | ---------------------- |
@@ -718,7 +718,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `UPLOAD_LINKS_ENABLED`      | `false`                                       | Set `true` to add `vault_get_upload_link` and `/upload`, one-time links that save a file without sending it through the conversation (see [Upload links](#upload-links)). Needs the file tools and `vault_write_file`; `READONLY_MODE` hides it                                                                                                                                                                                         |
 | `READONLY_MODE`             | `false`                                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                                                        |
 | `DISABLED_TOOLS`            | none hidden                                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                                                               |
-| `WRITABLE_FOLDERS`          | every folder                                  | Comma-separated folders the agent may write in, spelled exactly as in your vault (see [Limit writes to some folders](#limit-writes-to-some-folders)). It refuses every write elsewhere and hides the tools that move notes or files or rename tags. Reading and search stay as they are. A blank value sets no limit.                                                                                                                   |
+| `WRITABLE_FOLDERS`          | every folder                                  | Comma-separated folders the agent may write in, spelled exactly as in your vault (see [Limit writes to some folders](#limit-writes-to-some-folders)). Every write elsewhere is refused, and the tools that move notes or files or rename tags are hidden. Reading and search stay as they are. A blank value sets no limit                                                                                                              |
 | `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder              | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected                                                    |
 | `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR` | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                                                                   |
 | `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                       | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                                                                                           |

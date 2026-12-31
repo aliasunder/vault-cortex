@@ -890,7 +890,8 @@ the description and each parameter's Zod `.describe()` text.
    - an edit of an existing note: `readNoteToEdit` (`vault-filesystem.ts`);
    - any other write: `readWritableStoredPath` (`writable-folders.ts`), which
      also refuses a path outside `WRITABLE_FOLDERS`; add `& WriteLimit` to the
-     function's params. A writer that skips it compiles and ignores the limit;
+     function's params. A writer that never calls the check compiles and ignores
+     the limit;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
@@ -1196,8 +1197,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
   snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead
-  for a setting that changes one tool's words, not just a number, or whose
-  text is the same whatever else is set.
+  for a setting that changes one tool's words, not just a number, or one that
+  adds the same text whatever else is set.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 

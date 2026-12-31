@@ -62,7 +62,7 @@ notes below describe what the maintainer uses.
   file can be moved into one. The hidden-path and protected-folder checks
   both judge a path under any spelling the filesystem opens.
   `READONLY_MODE=true` removes every vault-writing tool from the server
-  entirely
+  entirely, and `WRITABLE_FOLDERS` limits every write to the folders it lists
 - **Docker image** — two targets from one Dockerfile: `local` (`:latest`,
   tini + MCP server) and `remote` (`:remote`, s6-overlay supervising
   obsidian-sync + MCP server in a single container, sharing a `/vault`
@@ -249,8 +249,8 @@ the folders it lists, whichever token or member secret it signed in with:
 - The move tools and `vault_rename_tag` also change notes the caller does not
   name, so they are not served. The memory write tools and the memory template
   bootstrap run only when the memory folder is listed.
-- A list that names no folder, the vault root or a hidden folder stops the server
-  at startup.
+- A list with no folder in it, or one that names the vault root or a hidden
+  folder, stops the server at startup.
 
 These are by design:
 
@@ -743,7 +743,7 @@ accepts a sign-in already made whether the setting is `true` or `false`.
   Reads follow other visible symlinks, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
   folder or outside the vault, matching Obsidian. While `WRITABLE_FOLDERS` is
-  set, a write follows one only down to a listed folder, never below it.
+  set, a write or delete through a symlink below a listed folder is refused.
 - No tool creates a link or changes where one leads. Whoever can place one in
   the vault folder can already read and write the vault's files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to

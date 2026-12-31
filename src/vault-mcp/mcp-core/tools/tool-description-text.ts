@@ -166,7 +166,7 @@ export const describeProtectedPaths = (params: {
  *  leaves them out. */
 export const describeWriteLimitErrorEntry = (config: VaultConfig): string => {
   if (!config.writableFolders) return ""
-  return "\n- write blocked — pass a path inside a folder the message names; a path through a symbolic link is refused too"
+  return "\n- write blocked — only the folders the message names can be written, and never through a symbolic link; ask the vault's owner to make a change elsewhere"
 }
 
 /** The move tools' Errors entry for a case-only rename that Obsidian Sync's own

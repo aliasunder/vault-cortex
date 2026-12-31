@@ -189,12 +189,15 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 - `bytes` — each result's on-disk file size, so agents can decide whether to read a note in full or use `outline`/`heading` mode before committing
 - `leading_callout` — the note's top-of-file callout when present (opt-in via `include_leading_callout` on `vault_search`; automatic on the rest)
 
-**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations), and the served tool set is the registry filtered through one AND-chain of predicates:
+**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations and, for a write tool, where it writes), and the served tool set is the registry filtered through one AND-chain of predicates, each of which only removes tools:
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
-2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
-3. **Writable folders** — `WRITABLE_FOLDERS` keeps a write tool only when it can stay inside the list, by its registry entry's `writeTarget`: a tool that writes the path it is given always, the memory tools when the memory folder is listed, both move tools and `vault_rename_tag` never. The path itself is checked in the data layer ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
-4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
+2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because Obsidian Sync could replace an agent's edit there without keeping a copy.
+3. **Writable folders** — `WRITABLE_FOLDERS` goes by each write tool's `writeTarget`, and the data layer then checks each path ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
+   - A tool that writes only at the path it is given stays.
+   - The memory write tools stay when the memory folder is listed.
+   - Both move tools and `vault_rename_tag` go, because they also change notes the call does not name.
+4. **Per-tool disabling** — `DISABLED_TOOLS` removes individually named tools. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
 Two more rules hold around the predicate chain:
@@ -500,7 +503,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
-`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** item 4 under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
+`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** → Upload links under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
 
 - **The credential:** the code travels as `Authorization: Bearer <code>`, never in the URL, and the store keeps only its SHA-256.
 - **One upload per claim:** the route claims a code before it reads the body, so two requests with one code cannot both be admitted.
