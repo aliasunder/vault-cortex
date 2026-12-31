@@ -4885,6 +4885,22 @@ describe("version history settings", () => {
     expect(moveErrorLine).toBe(expectedLine)
   })
 
+  it("names no move tool for a move that cannot be undone while both move tools are disabled", () => {
+    const registeredCalls = registerWithConfig({
+      DISABLED_TOOLS: "vault_move_note,vault_move_file",
+    })
+
+    const refusedMoveLine = findDescriptionLine({
+      registeredCalls,
+      toolName: "vault_undo_operation",
+      linePrefix: "- cannot undo the move",
+    })
+
+    expect(refusedMoveLine).toBe(
+      "- cannot undo the move, nothing was changed — the message says what stands in the way; when a file is at both the old and the new path, do what it says; when a later call moved or deleted the file, undo that call first",
+    )
+  })
+
   it.each([
     {
       label: "says a tag merge is final while version history is off",

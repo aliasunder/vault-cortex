@@ -889,7 +889,7 @@ describe("undoing a move", () => {
     expect(undone).toEqual([{ path: "Project X.md", action: "moved_back", pathNow: "Draft.md" }])
   })
 
-  it("keeps a save that another program makes to such a note right after the move back", async () => {
+  it("keeps what another program saves, right after the move back, to a note whose link led nowhere before the move", async () => {
     const vault = await createUndoVault({
       "Draft.md": "to be renamed\n",
       "Ideas.md": "One day: [[Project X]]\n",
@@ -898,7 +898,7 @@ describe("undoing a move", () => {
     startCallsLater()
     const moveId = await vault.move("Draft.md", "Project X.md")
 
-    const { undone } = await vault.undo(moveId, {
+    const result = await vault.undo(moveId, {
       moveFile: async (...moveArguments) => {
         const moveResult = await vault.moveBack(...moveArguments)
         await vault.writeOutside("Ideas.md", "saved in Obsidian meanwhile\n")
@@ -911,10 +911,13 @@ describe("undoing a move", () => {
       "Ideas.md": "saved in Obsidian meanwhile\n",
       "Log.md": "Also: [[Project X]]\n",
     })
-    expect(undone).toEqual([
-      { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
-      { path: "Ideas.md", action: "links_updated" },
-    ])
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
+        { path: "Ideas.md", action: "links_updated" },
+      ],
+    })
   })
 
   it("names a Canvas over 5 MiB whose links the move back changed, because no text of it is kept", async () => {
@@ -951,7 +954,7 @@ describe("undoing a move", () => {
     )
     const moveId = await vault.move("Note.md", "Renamed.md")
 
-    const { undone, notUndone } = await vault.undo(moveId, {
+    const result = await vault.undo(moveId, {
       moveFile: async (...moveArguments) => {
         const moveResult = await vault.moveBack(...moveArguments)
         await failSavesOf("One.md", Object.assign(new Error("EIO: i/o error"), { code: "EIO" }))
@@ -959,12 +962,14 @@ describe("undoing a move", () => {
       },
     })
 
-    expect(notUndone).toEqual([])
-    expect(undone).toEqual([
-      { path: "Renamed.md", action: "moved_back", pathNow: "Note.md" },
-      { path: "One.md", action: "links_updated" },
-      { path: "Two.md", action: "text_restored" },
-    ])
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Renamed.md", action: "moved_back", pathNow: "Note.md" },
+        { path: "One.md", action: "links_updated" },
+        { path: "Two.md", action: "text_restored" },
+      ],
+    })
     expect(await vault.readVault()).toEqual({
       "Note.md": "The note.\n",
       "One.md": "[[Note]] one\n",
@@ -1312,6 +1317,24 @@ describe("undoing a move", () => {
       )
     })
 
+    it.each([
+      {
+        label: "move",
+        changeAgain: (vault: UndoVault) => vault.move("Z/Renamed.md", "Archive/C.md"),
+      },
+      { label: "delete", changeAgain: (vault: UndoVault) => vault.deleteNote("Z/Renamed.md") },
+    ])("moves the note back once its later $label is undone", async ({ changeAgain }) => {
+      const vault = await createUndoVault({ "A/Note.md": "note\n", "One.md": "[[A/Note]]\n" })
+      const vaultBefore = await vault.readVault()
+      const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+      const laterId = await changeAgain(vault)
+
+      await vault.undo(laterId)
+      await vault.undo(moveId)
+
+      expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+
     it("does not move another note that has the new path now", async () => {
       const vault = await createUndoVault({ "Inbox/Draft.md": "the moved one\n" })
       const moveId = await vault.move("Inbox/Draft.md", "Projects/Draft.md")
@@ -1490,7 +1513,7 @@ describe("undoing a move that stopped halfway", () => {
 })
 
 describe("undoing a move while another call moves the file", () => {
-  it("names no file to delete, because one of the two is about to go", async () => {
+  it("names no file to delete until the other call ends, because one of the two is about to go", async () => {
     const vault = await createUndoVault({ "Old.md": "text\n" })
     const moveId = await vault.move("Old.md", "New.md")
     // The other call has made the file at its next path and holds both files
