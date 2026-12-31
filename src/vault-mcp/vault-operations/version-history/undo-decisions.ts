@@ -41,7 +41,7 @@ export const describeStepNotAllowed = (step: UndoStep): string => NOT_ALLOWED_RE
 
 /** Reads the file the vault stores under exactly this name. On a disk that ignores
  *  letter case, a second spelling opens a file too, and that one is not at this
- *  path. A link that leads nowhere is a file of another kind. */
+ *  path. */
 export const readFileAt = async (params: {
   vaultPath: string
   path: string
@@ -53,12 +53,7 @@ export const readFileAt = async (params: {
   const hasThisName = storedPath.names.join("/") === path
 
   if (!existsOnDisk || !hasThisName) return { kind: "absent" }
-  const state = await readFileState(fullPath)
-
-  // No recorded change has this fingerprint, so such a link never counts as what the
-  // operation left
-  if (state.kind === "absent") return { kind: "other", mode: 0, fingerprint: "broken link" }
-  return state
+  return readFileState(fullPath)
 }
 
 export const isAsOperationLeftIt = (
@@ -133,14 +128,6 @@ const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger
   }
   if (hasText(state, text)) return { kind: "unchanged" }
 
-  // Every undo can be undone, so content that no version would hold stays. The
-  // operation can have left it, such as an upload of other bytes over a text file.
-  if (state.kind === "other") {
-    return {
-      kind: "left alone",
-      reason: "no version of what is there now would be kept, so it is not replaced",
-    }
-  }
   if (!isAsOperationLeftIt(state, file)) return { kind: "changed since" }
   if (!isStepAllowed({ step: "write", path })) return { kind: "step not allowed", step: "write" }
   return { kind: "write text", text }

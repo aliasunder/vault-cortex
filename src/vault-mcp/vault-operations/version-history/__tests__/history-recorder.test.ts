@@ -433,27 +433,6 @@ describe("history recorder", () => {
     expect(recorder.getOperationId()).toBeNull()
   })
 
-  it("records a file that one call creates, deletes and creates again", async () => {
-    const { deleteFile, history, save, startCall } = await createTestHistory()
-    const recorder = startCall()
-
-    await save("New.md", "first", recorder)
-    await deleteFile("New.md", recorder)
-    await save("New.md", "second", recorder)
-
-    const operationId = recorder.getOperationId() ?? "none"
-    expect(history.readOperation(operationId, logger)?.files).toEqual([
-      {
-        change: "created",
-        path: "New.md",
-        earlierText: null,
-        modeBefore: null,
-        resultFingerprint: contentFingerprint("second"),
-        lastChangeId: 3,
-      },
-    ])
-  })
-
   describe("a file one call saves twice", () => {
     it("is one entry of the call's operation, with the first text and the last result", async () => {
       const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory()

@@ -2,15 +2,14 @@
 
 import { z } from "zod"
 import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
+import { isNotePath } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
-import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
-import { indexedMover } from "../../vault-operations/indexed-mover.js"
-import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import { operationUndoer } from "../../vault-operations/version-history/operation-undoer.js"
 import type { UndoResult } from "../../vault-operations/version-history/operation-undoer.js"
 import type { UndoStep } from "../../vault-operations/version-history/undo-decisions.js"
+import { createUndoSteps } from "../../vault-operations/version-history/undo-steps.js"
 import type {
   FileVersion,
   OperationSummary,
@@ -139,8 +138,6 @@ const STEP_TOOL_NAMES: Readonly<Record<UndoStep, { note: ToolName; otherFile: To
   delete: { note: "vault_delete_note", otherFile: "vault_delete_file" },
   move: { note: "vault_move_note", otherFile: "vault_move_file" },
 }
-
-const isNotePath = (path: string): boolean => path.endsWith(".md")
 
 // ── Registration ───────────────────────────────────────────────
 
@@ -484,37 +481,14 @@ Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app
                 const { note, otherFile } = STEP_TOOL_NAMES[step]
                 return isToolEnabled(isNotePath(path) ? note : otherFile)
               },
-              moveFile: ({ fromPath, toPath }, logger) => {
-                const moveParams = {
-                  vaultPath,
-                  config,
-                  search,
-                  oldPath: fromPath,
-                  newPath: toPath,
-                  pruneEmptyFolders,
-                  changeRecorder,
-                }
-
-                if (isNotePath(fromPath)) return indexedMover.moveNote(moveParams, logger)
-                return indexedMover.moveFile({ ...moveParams, maxTextBytes }, logger)
-              },
-              deleteFile: async ({ path, checkBeforeDelete }, logger) => {
-                const deleteOptions = await resolveDeleteOptions(
-                  { config, vaultPath, search },
-                  logger,
-                )
-                const deleteParams = {
-                  vaultPath,
-                  path,
-                  pruneEmptyFolders,
-                  ...deleteOptions,
-                  checkBeforeDelete,
-                  changeRecorder,
-                }
-
-                if (isNotePath(path)) return vaultFs.deleteNote(deleteParams, logger)
-                return vaultFs.deleteAsset(deleteParams, logger)
-              },
+              ...createUndoSteps({
+                vaultPath,
+                config,
+                search,
+                pruneEmptyFolders,
+                maxTextBytes,
+                changeRecorder,
+              }),
             },
             reqLogger,
           )

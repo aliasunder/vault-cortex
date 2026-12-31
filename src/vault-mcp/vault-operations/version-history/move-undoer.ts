@@ -8,10 +8,7 @@
 
 import type { Logger } from "../../../logger.js"
 import { describeError } from "../../../utils/describe-error.js"
-import {
-  withExclusiveFileLock,
-  withExclusiveMultiFileLock,
-} from "../../../utils/file-write-lock.js"
+import { withExclusiveMultiFileLock, withFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
 import { mapWithConcurrency } from "../../../utils/map-with-concurrency.js"
 import { isCanvasPath } from "../../obsidian-markdown/file-kinds.js"
@@ -273,7 +270,7 @@ const writeOverMoveBack = async (
   const { vaultPath, changeRecorder } = context
   const fullPath = resolveStoredPath(vaultPath, path)
 
-  return withExclusiveFileLock(fullPath, async () => {
+  return withFileLock(fullPath, async () => {
     const state = await readFileAt({ vaultPath, path })
 
     if (state.kind !== "text" || state.fingerprint !== expectedFingerprint) return false

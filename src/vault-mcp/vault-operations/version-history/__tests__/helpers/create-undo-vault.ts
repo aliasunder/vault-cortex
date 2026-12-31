@@ -3,12 +3,13 @@ import { dirname, join, relative } from "node:path"
 import { logger as defaultLogger } from "../../../../../logger.js"
 import type { Logger } from "../../../../../logger.js"
 import { inProcessBodyTagParser } from "../../../../search/__tests__/body-tag-test-helpers.js"
-import { mover } from "../../../mover.js"
+import { loadConfig } from "../../../../config.js"
 import { tagRenamer } from "../../../tag-renamer.js"
 import { vaultFs } from "../../../vault-filesystem.js"
 import type { ChangeRecorder } from "../../change-recorder.js"
 import { operationUndoer } from "../../operation-undoer.js"
 import type { UndoResult } from "../../operation-undoer.js"
+import { createUndoSteps } from "../../undo-steps.js"
 import { createTestHistory } from "./create-test-history.js"
 import type { TestHistory } from "./create-test-history.js"
 
@@ -73,32 +74,22 @@ export const createUndoVault = async (
     })
   }
 
-  const moveWithRecorder = async (params: {
-    oldPath: string
-    newPath: string
-    pruneEmptyFolders?: boolean
-    changeRecorder: ChangeRecorder
-  }): ReturnType<UndoParams["moveFile"]> => {
-    const [allNotePaths, allAssetPaths] = await Promise.all([
-      vaultFs.listNotes({ vaultPath }, logger),
-      vaultFs.listAssets({ vaultPath }, logger),
-    ])
-    const moveParams = {
+  // The index lists no links, so the mover's own scan of the vault finds them
+  const search = {
+    getBacklinks: () => [],
+    getLinksNaming: () => [],
+    recordTrashEntry: () => {},
+    deleteTrashEntry: () => {},
+  }
+  const createSteps = (changeRecorder: ChangeRecorder): ReturnType<typeof createUndoSteps> => {
+    return createUndoSteps({
       vaultPath,
-      protectedPaths: ["About Me"],
-      // The mover's own scan of the vault finds the linking notes
-      backlinkSources: [],
-      linksNamingDestination: [],
-      allNotePaths,
-      allAssetPaths,
+      config: loadConfig({}),
+      search,
       pruneEmptyFolders: false,
-      windowsBindMount: false,
-      syncClient: { kind: "unknown" as const },
-      ...params,
-    }
-    return params.oldPath.endsWith(".md")
-      ? mover.moveNote(moveParams, logger)
-      : mover.moveFile(moveParams, logger)
+      maxTextBytes: undefined,
+      changeRecorder,
+    })
   }
 
   // Set while an undo runs, so that moveBack records in the undo's operation
@@ -118,23 +109,7 @@ export const createUndoVault = async (
             windowsBindMount: false,
             isStepAllowed: () => true,
             changeRecorder,
-            moveFile: ({ fromPath, toPath }) => {
-              return moveWithRecorder({ oldPath: fromPath, newPath: toPath, changeRecorder })
-            },
-            deleteFile: ({ path, checkBeforeDelete }, undoLogger) => {
-              const deleteParams = {
-                vaultPath,
-                path,
-                protectedPaths: ["About Me"],
-                pruneEmptyFolders: false,
-                trashOption: "none" as const,
-                changeRecorder,
-                checkBeforeDelete,
-              }
-              return path.endsWith(".md")
-                ? vaultFs.deleteNote(deleteParams, undoLogger)
-                : vaultFs.deleteAsset(deleteParams, undoLogger)
-            },
+            ...createSteps(changeRecorder),
             ...params,
           },
           logger,
@@ -197,13 +172,13 @@ export const createUndoVault = async (
         )
       }, "vault_rename_tag")
     },
-    moveBack: ({ fromPath, toPath }, _moveLogger, changeRecorder = undoRecorder) => {
+    moveBack: (paths, moveLogger, changeRecorder = undoRecorder) => {
       if (!changeRecorder) throw new Error("no undo runs")
-      return moveWithRecorder({ oldPath: fromPath, newPath: toPath, changeRecorder })
+      return createSteps(changeRecorder).moveFile(paths, moveLogger)
     },
     move: (oldPath, newPath) => {
       return runCall((changeRecorder) => {
-        return moveWithRecorder({ oldPath, newPath, changeRecorder })
+        return createSteps(changeRecorder).moveFile({ fromPath: oldPath, toPath: newPath }, logger)
       }, "vault_move_note")
     },
     undo: (operationId, overrides) => runUndo({ operationId, dryRun: false, ...overrides }),

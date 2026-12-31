@@ -61,7 +61,8 @@ const toNetChange = ({ first, last }: FirstAndLastChange): NetChange => {
  *  for each file, in the order the files were first changed.
  *  - A change belongs to the file that is at its starting path by then. A deleted
  *    file is at none, so a file made later at its path has an entry of its own.
- *  - A file that the operation created and deleted again is left out. */
+ *  - It throws for a file that the operation created and deleted again, which no
+ *    tool does. */
 export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] => {
   // Each file by the ID of its first change
   const files = new Map<number, FirstAndLastChange>()
@@ -78,7 +79,5 @@ export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] =>
     if (pathAfter) fileIdByPath.set(pathAfter, fileId)
   }
 
-  return [...files.values()]
-    .filter(({ first, last }) => first.pathBefore !== null || last.pathAfter !== null)
-    .map(toNetChange)
+  return [...files.values()].map(toNetChange)
 }

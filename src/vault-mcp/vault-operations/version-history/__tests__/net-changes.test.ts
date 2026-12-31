@@ -155,15 +155,6 @@ describe("sumUpChanges", () => {
     ])
   })
 
-  it("leaves out a file that the operation created and deleted again", () => {
-    const changes = [
-      recordChange({ changeId: 1, pathBefore: null, pathAfter: "New.md", resultFingerprint: "1" }),
-      recordChange({ changeId: 2, pathBefore: "New.md", pathAfter: null, textId: 1 }),
-    ]
-
-    expect(sumUpChanges(changes)).toEqual([])
-  })
-
   it("returns nothing for no changes", () => {
     expect(sumUpChanges([])).toEqual([])
   })
