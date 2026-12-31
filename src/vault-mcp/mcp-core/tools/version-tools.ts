@@ -447,7 +447,7 @@ ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.
 - undone_operation: operation_id, changed_at (when it ran), tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked).
-- files_undone, files_not_undone and files_unchanged (already as before the operation): counts.
+- files_undone, files_not_undone and files_unchanged (nothing to put back): counts.
 - not_undone: each with path and reason.
 - undone: each with path (before this undo) and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
 - operation_id: this undo's own, absent from a dry run and when nothing changed.

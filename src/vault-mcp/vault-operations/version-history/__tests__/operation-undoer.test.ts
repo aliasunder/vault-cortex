@@ -957,6 +957,34 @@ describe("undoing a move", () => {
     expect(await vault.readVault()).toEqual(vaultBefore)
   })
 
+  it("names no note that the undone operation left as it was, also when it was edited since", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    })
+    startCallsLater()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+    // This undo updates the link in Ideas.md, then puts the exact text back
+    await vault.undo(moveId)
+    const undoId = vault.findNewestOperationId()
+    await vault.writeOutside("Ideas.md", "One day: [[Project X]], and more\n")
+
+    const planned = await vault.preview(undoId)
+    const result = await vault.undo(undoId)
+
+    const expectedResult = {
+      ...NOTHING,
+      undone: [{ path: "Draft.md", action: "moved_back", pathNow: "Project X.md" }],
+      unchangedCount: 1,
+    }
+    expect(planned).toEqual(expectedResult)
+    expect(result).toEqual(expectedResult)
+    expect(await vault.readVault()).toEqual({
+      "Project X.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]], and more\n",
+    })
+  })
+
   it("keeps what another program saves, right after the move back, to a note whose link led nowhere before the move", async () => {
     const vault = await createUndoVault({
       "Draft.md": "to be renamed\n",

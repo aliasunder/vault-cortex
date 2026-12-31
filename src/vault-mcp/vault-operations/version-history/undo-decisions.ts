@@ -20,7 +20,7 @@ export type DecisionContext = Readonly<{
 }>
 
 export type UndoDecision =
-  /** The file is as it was before the operation. */
+  /** The file is as it was before the operation, or the operation left it as it was. */
   | Readonly<{ kind: "unchanged" }>
   | Readonly<{ kind: "write text"; text: Buffer }>
   | Readonly<{ kind: "create again"; text: Buffer }>
@@ -122,17 +122,20 @@ const decideCreatedFile = (
 const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger): UndoDecision => {
   const { versionHistory, isStepAllowed } = context
   const { path, lastChangeId } = file
+  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
+
+  // The undo of a move can update a link and then put the exact text back. Such a
+  // file has nothing to undo, whatever somebody did to it since.
+  const isLeftAsItWas = text && contentFingerprint(text) === file.resultFingerprint
+
+  if (isLeftAsItWas) return { kind: "unchanged" }
 
   if (state.kind === "absent") {
     const placeNow = versionHistory.findPlaceNow({ path, afterChangeId: lastChangeId }, logger)
     const whereItWent = describeWhereItWent({ path, placeNow })
-    const reason = file.earlierText
-      ? whereItWent
-      : `${whereItWent}, and no earlier version of it is kept`
+    const reason = text ? whereItWent : `${whereItWent}, and no earlier version of it is kept`
     return { kind: "gone", reason }
   }
-  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
-
   if (!text) return { kind: "no earlier version" }
   if (hasText(state, text)) return { kind: "unchanged" }
 
