@@ -196,7 +196,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 3. **Writable folders** — `WRITABLE_FOLDERS` goes by each write tool's `writeTarget`:
    - Tools that write only at the given path stay; [Write limit](#path-traversal--boundary-enforcement) checks the path.
    - Memory write tools stay when the list covers their folder.
-   - Tools that also change other notes go: both move tools and `vault_rename_tag`.
+   - Tools that also change other notes go (moves, `vault_rename_tag`).
 4. **Per-tool disabling** — `DISABLED_TOOLS` removes individually named tools. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
