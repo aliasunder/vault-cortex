@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
 import { SectionEndLostError } from "../vault-patcher.js"
-import { vaultPatcher } from "./helpers/without-write-limit.js"
+import { vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"

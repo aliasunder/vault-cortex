@@ -48,7 +48,7 @@ import {
   trashDomainLockKey,
   vaultFs as limitedVaultFs,
 } from "../vault-filesystem.js"
-import { vaultFs } from "./helpers/without-write-limit.js"
+import { vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"

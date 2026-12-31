@@ -7,7 +7,7 @@ import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
-import { assetOperations, vaultFs } from "./helpers/without-write-limit.js"
+import { assetOperations, vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"

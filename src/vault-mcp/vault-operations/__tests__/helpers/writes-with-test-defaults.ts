@@ -1,6 +1,7 @@
-/** The vault's write functions with no write limit filled in, for tests of what
- *  a write does rather than where it may go. A test of the limit calls the real
- *  function, whose type refuses a call that leaves the limit out. */
+/** The vault's write functions with the settings every write takes filled in,
+ *  for tests of what a write does. The default is no write limit. A test of the
+ *  limit calls the real function, whose type refuses a call that leaves the
+ *  limit out. */
 import type { Logger } from "../../../../logger.js"
 import { assetOperations as limitedAssetOperations } from "../../asset-operations.js"
 import { taskMutations as limitedTaskMutations } from "../../task-mutations.js"

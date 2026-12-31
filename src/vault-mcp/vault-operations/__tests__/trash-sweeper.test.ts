@@ -21,7 +21,7 @@ import { DateTime } from "luxon"
 vi.mock("node:fs/promises", { spy: true })
 import { trashSweeper } from "../trash-sweeper.js"
 import { readTrashFileState } from "../vault-filesystem.js"
-import { vaultFs } from "./helpers/without-write-limit.js"
+import { vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { TrashEntry, TrashEntryStore } from "../../search/search-index.js"
 import { logger } from "../../../logger.js"
