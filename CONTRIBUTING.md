@@ -271,10 +271,12 @@ parameter, a change to what a tool does) starts as a
 [feature request](https://github.com/aliasunder/vault-cortex/issues/new?template=feature_request.yml),
 so the design is agreed with the maintainer before you write code. A bug fix
 can go straight to a PR. A feature PR ships with the tests
-[AGENTS.md](./AGENTS.md) asks for and walks the checklist under
-[Files that track feature surface](#files-that-track-feature-surface),
-updating each doc or generated file the change affects. A new, changed or
-removed setting also walks [Environment variables](#environment-variables).
+[AGENTS.md](./AGENTS.md) asks for.
+
+**Before you finish any PR,** walk the checklist under
+[Files that track feature surface](#files-that-track-feature-surface) and
+update each doc or generated file the change affects. For a new, changed or
+removed setting, also walk [Environment variables](#environment-variables).
 
 1. **Branch from `main`** — use a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `refactor/`, `chore/`)
