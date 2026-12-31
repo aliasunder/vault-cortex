@@ -651,7 +651,7 @@ Both limits pass over a call that is still running and an operation that is bein
 
 - **Each file is compared by its content with what the operation left.** One that differs is left alone and named. Of the others, a created file is deleted, and an edited or deleted one gets its exact earlier bytes back. An added image or PDF stays, because no version of it is kept.
 - **A moved file goes back through the mover,** so later edits stay and links work. The notes nobody has edited since the move get their exact earlier text, unless a link in it would lead to a newer note.
-- **After a move that stopped halfway,** the old and the new file both exist, so the undo refuses and says which one to delete before the next try.
+- **After a move that stopped halfway,** both copies of the file exist, so the undo refuses and says which one to delete first.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
 
