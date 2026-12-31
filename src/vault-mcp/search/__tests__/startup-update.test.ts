@@ -1105,6 +1105,32 @@ describe("the re-read pass", () => {
     expect(readStoredVectors()).toEqual(vectorsBefore)
   })
 
+  it("compacts the memory entry vectors after most entries are deleted", async () => {
+    const factsWith = (entries: readonly string[]): string => {
+      return `## Facts (newest first)\n\n${entries.join("\n")}\n`
+    }
+    const entries = Array.from({ length: 4 * 1_024 }, (_unused, index) => {
+      return `- **2026-01-01**: entry ${String(index)}`
+    })
+    const vault = await createVault({ "About Me/Facts.md": factsWith(entries) })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    const countBlocks = (): unknown => {
+      return database.prepare("SELECT COUNT(*) FROM memory_entry_vectors_chunks").pluck().get()
+    }
+    expect(countBlocks()).toBe(4)
+    // Leaves one vector in each block
+    const keptEntries = entries.filter((_entry, index) => index % 1_024 === 0)
+    await vault.write("About Me/Facts.md", factsWith(keptEntries))
+
+    await startAndFinish(vault)
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+  })
+
   it("leaves the file vectors as they are with file tools off", async () => {
     const vault = await createVault({ "one.md": "firstamber" })
     await startAndFinish(vault)
