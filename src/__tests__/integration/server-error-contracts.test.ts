@@ -3338,7 +3338,7 @@ describe("vault_move_file error contracts", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        '[Error]: EINVAL: "Scratch/data.md." would be saved as a note on FAT and exFAT drives; name the file without .md',
+        '[Error]: EINVAL: "Scratch/data.md." would be saved as a note on some devices; name the file without .md',
       ),
     )
     await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)

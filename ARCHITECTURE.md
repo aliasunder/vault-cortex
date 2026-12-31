@@ -495,7 +495,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - Images and PDFs: the base64 must decode strictly, match the extension's format and reach the end the format declares (`utils/binary-file-format.ts`). A changed byte inside the file passes, so the result returns the size and SHA-256 for the caller to compare.
 3. **Inside the fail-fast write lock:**
    - Items 1 and 2 and the hidden-name check run again on the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
-   - A new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`).
+   - A new name some device would store as a note is refused (`assertNewNameNotSavedAsNote`).
    - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 

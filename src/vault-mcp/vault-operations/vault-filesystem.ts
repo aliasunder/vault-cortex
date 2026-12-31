@@ -60,7 +60,7 @@ import {
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
-import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
 import { toPlainSpaces } from "../../utils/to-plain-spaces.js"
 import {
   hasHiddenPathSegment,
@@ -199,23 +199,19 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
-/** Matches a name ending in ".md", in any letter case, followed by any run of
- *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
-const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
-
-/** Refuses a path whose final name, once a write or a move creates it, FAT and
- *  exFAT drives would store as a note: those drives drop trailing dots and
- *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
- *  filesystem that would keep the name as given.
+/** Refuses a path whose final name, once a write or a move creates it, Obsidian
+ *  Sync or some device would store as a note (foldPathAsAnyDevice). For example,
+ *  a FAT drive drops trailing dots and spaces, so `x.md.` is saved as `x.md`.
+ *  The refusal holds even on a filesystem that would keep the name as given.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "filesystem error code" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
   createdPath: string
   path: string
 }): void => {
-  if (!SAVED_AS_NOTE_NAME_RE.test(params.createdPath)) return
+  if (!foldPathAsAnyDevice(params.createdPath).endsWith(".md")) return
   throw new Error(
-    `EINVAL: "${params.path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+    `EINVAL: "${params.path}" would be saved as a note on some devices; name the file without .md`,
   )
 }
 

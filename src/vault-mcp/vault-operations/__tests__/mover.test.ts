@@ -8367,7 +8367,7 @@ describe("moveFile — refusals", () => {
 
     await expect(moveFile({ oldPath: "photo.png", newPath: "notes/x.md." })).rejects.toThrow(
       new Error(
-        'EINVAL: "notes/x.md." would be saved as a note on FAT and exFAT drives; name the file without .md',
+        'EINVAL: "notes/x.md." would be saved as a note on some devices; name the file without .md',
       ),
     )
     expect(await noteExists("photo.png")).toBe(true)

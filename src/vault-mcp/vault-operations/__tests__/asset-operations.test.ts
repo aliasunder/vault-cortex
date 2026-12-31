@@ -2394,10 +2394,12 @@ describe("guards on the entry a path opens", () => {
   })
 
   it.each([
-    { label: "lowercase", path: "x.md." },
-    { label: "uppercase", path: "x.MD." },
+    { label: "a dot at its end", path: "x.md." },
+    { label: "uppercase letters and a dot at its end", path: "x.MD." },
+    { label: "a no-break space at its end", path: "x.md\u00A0" },
+    { label: "an invisible character in it", path: "x.m\u200Bd" },
   ])(
-    "writeAssetContent refuses a new $label name a FAT drive would save as a note",
+    "writeAssetContent refuses a new note name with $label, which some device would save as a note",
     async ({ path }) => {
       const vaultPath = await makeTempVault()
 
@@ -2408,7 +2410,7 @@ describe("guards on the entry a path opens", () => {
         ),
       ).rejects.toThrow(
         new Error(
-          `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+          `EINVAL: "${path}" would be saved as a note on some devices; name the file without .md`,
         ),
       )
       expect(await readdir(vaultPath)).toEqual([])
