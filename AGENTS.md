@@ -1254,7 +1254,7 @@ which uses a separate vitest config excluded from `npm test`; that config's
 global setup builds each image unless `REMOTE_IMAGE` or `LOCAL_IMAGE` names one.
 
 Tests in a `describe` block share one booted container. A scenario with
-its own environment or exit outcome boots its own container.
+its own environment, mounts or exit outcome boots its own container.
 
 **Always add:**
 

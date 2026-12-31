@@ -85,14 +85,13 @@ report (V8 provider); the `coverage/` output directory is gitignored.
 
 `npm run test:remote-boot` boots the `:remote` image with a stubbed Sync
 client, and the `:latest` image with each way of mounting the vault. It needs
-Docker. Each run builds its own images unless `REMOTE_IMAGE` and `LOCAL_IMAGE`
-name images you built (`npm run build:remote-image` builds
-`vault-cortex:remote-ci`, and `docker build --target local -t vault-cortex:local-ci .`
-the other). The run labels every container and
-named volume it creates with `vault-cortex.test-run=<run ID>` (the ID is
-printed when the run starts), and removes them and any image it built
-when it ends. If a run is killed before it ends, remove what it left with
-its ID (the last command applies only to a run that built its own images):
+Docker. Each run builds its own images unless `LOCAL_IMAGE` and `REMOTE_IMAGE`
+name images you built, as the `npm run test:upgrade` commands below show. The
+run labels every container and named volume it creates with
+`vault-cortex.test-run=<run ID>` (the ID is printed when the run starts), and
+removes them and any image it built when it ends. If a run is killed before it
+ends, remove what it left with its ID (the last command applies only to a run
+that built its own images):
 
 ```bash
 RUN_ID=<run ID>
@@ -313,10 +312,8 @@ removed setting also walks [Environment variables](#environment-variables).
      Node 26, catching APIs too new for the CLI's `engines` range;
      `cli-smoke (22)` also asserts the too-old refusal on Node 20
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
-     and boots it on a native runner for each architecture, runs the upgrade
-     tests (`npm run test:upgrade`), then boots the
-     remote image with a stubbed Sync client to run its init chain
-     end-to-end, and the local image with each way of mounting the vault
+     and boots it on a native runner for each architecture, then runs the
+     upgrade tests (`npm run test:upgrade`) and the image boot tests
      (`npm run test:remote-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
      finding on `main` fails every open PR until it is cleaned up
