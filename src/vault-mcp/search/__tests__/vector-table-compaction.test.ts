@@ -362,10 +362,11 @@ describe("compactVectorTables", () => {
     expect(table.countBlocks()).toBe(2)
   })
 
-  it("waits for tool calls before each block, and lets the event loop turn after it", async () => {
+  it("lets the event loop turn and waits for tool calls before each block", async () => {
     const table = createVectorTable({ blocks: 6 })
     table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
-    const blocksAtEachWait: unknown[] = []
+    const waits: { blocks: unknown; eventLoopTurns: number }[] = []
+    // Both change while the event loop turns, so `let`
     let compactionRuns = true
     let eventLoopTurns = 0
     const countTurn = (): void => {
@@ -380,14 +381,16 @@ describe("compactVectorTables", () => {
 
     await createCompaction(table.db, {
       waitForForegroundWork: async () => {
-        blocksAtEachWait.push(table.countBlocks())
+        waits.push({ blocks: table.countBlocks(), eventLoopTurns })
       },
     }).compactVectorTables(logger)
-    compactionRuns = false
 
-    expect(blocksAtEachWait).toEqual([6, 5, 4, 3])
-    // The turn after the last block comes before the next table's first block
-    expect(eventLoopTurns).toBe(4)
+    expect(waits).toEqual([
+      { blocks: 6, eventLoopTurns: 1 },
+      { blocks: 5, eventLoopTurns: 2 },
+      { blocks: 4, eventLoopTurns: 3 },
+      { blocks: 3, eventLoopTurns: 4 },
+    ])
   })
 
   it("a call while a compaction runs moves nothing itself", async () => {
@@ -401,6 +404,7 @@ describe("compactVectorTables", () => {
     const running = compactVectorTables(logger)
 
     await compactVectorTables(logger)
+    await vi.waitFor(() => expect(waitForForegroundWork).toHaveBeenCalled())
 
     expect(waitForForegroundWork).toHaveBeenCalledTimes(1)
     expect(table.countBlocks()).toBe(6)

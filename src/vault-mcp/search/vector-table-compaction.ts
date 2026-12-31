@@ -128,12 +128,11 @@ export const createVectorTableCompaction = (params: {
     // steps. A listed block that a deletion emptied meanwhile has nothing left to move, and a listed
     // block that became the newest gets its own vectors back.
     for (const blockId of vectorTable.selectOlderBlockIds()) {
+      // While no tool call runs, the wait below never lets the event loop turn, so a request that
+      // arrives would be answered only once every table is compacted
+      await setImmediateAsync()
       await waitForForegroundWork()
       vectorsMoved += vectorTable.emptyBlock(blockId)
-      // While no tool call runs, the wait above never lets the event loop turn, so a request that
-      // arrives would be answered only once every table is compacted. The table's last block needs
-      // the turn too, because the next table's first block follows it.
-      await setImmediateAsync()
 
       if (!vectorTable.isOverBlockLimit()) break
     }
@@ -154,8 +153,8 @@ export const createVectorTableCompaction = (params: {
    *  - It first counts each table's blocks and vectors, which reads no vector, and returns when no
    *    table is over the limit.
    *  - A call while a compaction runs does nothing.
-   *  - It moves one block at a time, so a restart keeps what is done, and a tool call waits for one
-   *    block at most, plus one each time it outlasts the time limit of waitForForegroundWork.
+   *  - It moves one block at a time and lets waiting requests in before each, so a restart keeps what
+   *    is done, and a tool call never waits for a whole table.
    *  - A failure is logged and ends that table's compaction until the next call. The vectors of the
    *    block it was moving stay where they were. */
   const compactVectorTables = async (logger: Logger): Promise<void> => {
