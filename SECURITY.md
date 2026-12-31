@@ -203,8 +203,8 @@ These effects are by design:
   file had before a tool changed or deleted it. So a secret removed from a note
   stays readable that long, and in `history.db` up to two days longer, unless the
   owner [deletes the versions](./deploy/remote/README.md#version-history). A
-  damaged `history.db` that the server set aside can hold it twice as long; no
-  client can read that file.
+  `history.db` that the server could not read and set aside can hold it twice as
+  long; no client can read that file.
 - A client that makes enough changes can push older versions out before their
   time.
 - A move also rewrites links in other notes and canvases, those in protected
