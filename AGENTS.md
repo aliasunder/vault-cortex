@@ -190,7 +190,8 @@ Three rules keep this honest:
   layer). `obsidian-markdown/` imports only the pure `utils/` helpers its lint
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
-  it. `vault-operations/` and `search/` depend on those, never on each other;
+  it. `vault-operations/` and `search/` depend on those, and neither imports the
+  other at runtime;
   `mcp-core/` depends on every layer below it and on the types in `uploads/`
   above it; the wiring depends on everything.
 - **Group operations by shared dependency layer, not by topic.** A domain's
