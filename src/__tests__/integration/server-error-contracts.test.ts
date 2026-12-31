@@ -7061,7 +7061,11 @@ describe("version history refusals", () => {
       await chmod(sealedFolder, 0o000)
       onTestFinished(() => chmod(sealedFolder, 0o755))
 
-      expectToolError(await undoOperation(moveId), "[Error]: EACCES: permission denied")
+      expect(await undoOperation(moveId)).toEqual(
+        toolErrorResult(
+          `[Error]: EACCES: permission denied, lstat 'undo-sealed/new.md'. ${PERMISSIONS_REMEDY}`,
+        ),
+      )
     },
   )
 

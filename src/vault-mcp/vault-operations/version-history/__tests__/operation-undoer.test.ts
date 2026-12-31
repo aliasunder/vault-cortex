@@ -889,6 +889,34 @@ describe("undoing a move", () => {
     expect(undone).toEqual([{ path: "Project X.md", action: "moved_back", pathNow: "Draft.md" }])
   })
 
+  it("keeps a save that another program makes to such a note right after the move back", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+      "Log.md": "Also: [[Project X]]\n",
+    })
+    startCallsLater()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+
+    const { undone } = await vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        const moveResult = await vault.moveBack(...moveArguments)
+        await vault.writeOutside("Ideas.md", "saved in Obsidian meanwhile\n")
+        return moveResult
+      },
+    })
+
+    expect(await vault.readVault()).toEqual({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "saved in Obsidian meanwhile\n",
+      "Log.md": "Also: [[Project X]]\n",
+    })
+    expect(undone).toEqual([
+      { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
+      { path: "Ideas.md", action: "links_updated" },
+    ])
+  })
+
   it("names a Canvas over 5 MiB whose links the move back changed, because no text of it is kept", async () => {
     const buildCanvas = (link: string): string => {
       const text = `${link} ${"x".repeat(5 * 1024 * 1024)}`
