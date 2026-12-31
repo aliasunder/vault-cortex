@@ -5072,11 +5072,20 @@ describe("version tool handlers", () => {
 describe("DISABLED_TOOLS", () => {
   it("hides exactly the named tools and keeps every other tool", () => {
     const registeredCalls = registerWithConfig({
-      DISABLED_TOOLS: "vault_write_note,vault_find_orphans",
+      DISABLED_TOOLS: "vault_patch_note,vault_find_orphans",
     })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
-      return toolName !== TOOL_NAMES.VAULT_WRITE_NOTE && toolName !== TOOL_NAMES.VAULT_FIND_ORPHANS
+      return toolName !== TOOL_NAMES.VAULT_PATCH_NOTE && toolName !== TOOL_NAMES.VAULT_FIND_ORPHANS
+    })
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
+  })
+
+  it("hides vault_restore_version together with vault_write_note", () => {
+    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_write_note" })
+    const registeredNames = registeredCalls.map(([toolName]) => toolName)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
+      return !["vault_write_note", "vault_restore_version"].includes(toolName)
     })
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })

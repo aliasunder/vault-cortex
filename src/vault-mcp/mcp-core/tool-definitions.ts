@@ -30,17 +30,26 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
   return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
 }
 
+/** A restore writes a whole note, as vault_write_note does, so it is served only
+ *  while that tool is not disabled. Restoring any other file also needs
+ *  vault_write_file (tools/version-tools.ts). */
+const restoreServed = (config: VaultConfig): boolean => {
+  return !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_NOTE)
+}
+
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset, version history), the upload-link setting, read-only mode — which keeps
- *  exactly the tools whose own `readOnlyHint` annotation says they don't write — and the
- *  DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable a tool
- *  another predicate removed. */
+ *  (memory, asset, version history), the upload-link setting, the note write tool that
+ *  a restore depends on, read-only mode — which keeps exactly the tools whose own
+ *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS per-tool
+ *  list. Subtractive only: no predicate can re-enable a tool another predicate
+ *  removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.group === "version-history" && !config.versionHistoryEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
+  if (entry.name === TOOL_NAMES.VAULT_RESTORE_VERSION && !restoreServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
   return true

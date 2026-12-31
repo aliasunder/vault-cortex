@@ -213,8 +213,8 @@ These effects are by design:
   do not narrow them. A member secret approves the consent page only and is
   never accepted as a bearer token. The member's name appears on the server's
   log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
-  the agent can override, not verified authorship. Neither is the client's
-  name that a kept version records.
+  the agent can override, not verified authorship. The client name a kept
+  version records is not verified either, because the client states it itself.
 
 ### Read-only mode
 
@@ -227,6 +227,9 @@ These effects are by design:
   index, OAuth database, the expiry of old versions) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
+- Disabling `vault_write_note` hides `vault_restore_version` too, and disabling
+  `vault_write_file` limits it to notes. To keep clients from reading earlier
+  versions, name `vault_list_versions` and `vault_read_version` as well.
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file
@@ -360,10 +363,10 @@ These gaps are by design:
   Obsidian later trashed under a recorded name is kept. It cannot catch a
   note restored by hand and trashed again within a minute, or a file
   swapped in during the instant between the check and the delete
-- Earlier-version guard: while version history is on, a change whose file's
-  current text cannot be kept in it is refused, so no tool drops a text without
-  a way back. It does not cover images, PDFs, or files over 5 MiB that are not
-  notes
+- Earlier-version guard: while version history is on, a tool's change is refused
+  when the file's current text cannot be stored first, so no tool drops a text
+  without a way back. It does not cover images and PDFs, or other non-markdown
+  files over 5 MiB
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

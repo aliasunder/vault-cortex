@@ -715,10 +715,16 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: SERVER_OPTIONS.instructions.replace(
-          "vault_write_note and vault_update_memory for writes.",
-          "vault_update_memory for writes.",
-        ),
+        // A restore is served only while vault_write_note is, so its sentence goes too
+        instructions: SERVER_OPTIONS.instructions
+          .replace(
+            "vault_write_note and vault_update_memory for writes.",
+            "vault_update_memory for writes.",
+          )
+          .replace(
+            " To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
+            "",
+          ),
       })
     })
 

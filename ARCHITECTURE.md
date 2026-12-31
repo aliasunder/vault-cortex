@@ -630,19 +630,19 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 
 **Storage.** `history.db` lies beside the OAuth database in the data folder, outside the vault and the search index. A note's first version in 24 hours is stored whole, compressed with zstd. Each later one is stored as its difference to that text, which takes about 1 to 3 KB for a small edit, even in a note of 1.5 MB. Reading a version therefore touches two rows at most.
 
-**Expiry.** Operations leave oldest first, each with everything it changed, because half of one could not be undone. Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode.
+**Expiry.** The oldest operation expires first, with everything it changed, because half an operation could not be undone. Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode.
 
 - **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
-- **By the file's size** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
+- **By the space the versions take** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
 
 **When something fails.**
 
-- **A text that cannot be kept** refuses its change, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
+- **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
 - **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit.
 
-**Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. It refuses a file that is not as the last recorded change left it, because somebody edited it since, until the call sets `overwrite`. It is recorded like any other change, so it can be taken back.
+**Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file changed outside the server since its last recorded change, in Obsidian for example, is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
 
-**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes. With `vault_write_file` disabled, `vault_restore_version` restores only notes.
+**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes. `vault_restore_version` is served only while `vault_write_note` is, and restores other files only while `vault_write_file` is.
 
 ## MCP Prompts
 
