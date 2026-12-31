@@ -279,8 +279,9 @@ What an upload needs:
  * ignores the setting without a message, and its agents can still change notes.
  */
 export const buildCreateOnlyAdvice = (mode: Mode): string => {
-  return `To check that create-only mode is on, ask your agent to create a note, then to replace its text. The text must stay the same.
-If the text changes, the server is older than this setting. Upgrade it, then check again.
+  return `Once the server runs with create-only mode, ask your agent to use Vault Cortex to create a note, then to replace its text:
+  - The note must appear. If it doesn't, the server may be read-only, which wins over create-only mode.
+  - Its text must stay the same. If it changes, the server is older than this setting. Upgrade it, then check again.
 What the mode does not stop:
   ${SETUP_GUIDE_URLS[mode]}${CREATE_ONLY_SECTION}`
 }

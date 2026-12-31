@@ -84,8 +84,7 @@ export const describeInvalidVaultFolder = (folderName: string): string | undefin
 // The settings users most often want to change.
 // - Every other setting is only documented in the generated .env's comments,
 //   because each extra prompt makes init longer.
-// - A setting added here also joins the lists in settingsGuidance
-//   (messages.ts) and cli/README.md.
+// - A setting added here also joins the list in cli/README.md.
 const OPTIONAL_SETTINGS: OptionalSetting[] = [
   {
     kind: "toggle",

@@ -298,8 +298,9 @@ What an upload needs:
       ])
       expect(overrides).toEqual({ CREATE_ONLY_MODE: "true" })
       expect(scripted.logs).toEqual([
-        `To check that create-only mode is on, ask your agent to create a note, then to replace its text. The text must stay the same.
-If the text changes, the server is older than this setting. Upgrade it, then check again.
+        `Once the server runs with create-only mode, ask your agent to use Vault Cortex to create a note, then to replace its text:
+  - The note must appear. If it doesn't, the server may be read-only, which wins over create-only mode.
+  - Its text must stay the same. If it changes, the server is older than this setting. Upgrade it, then check again.
 What the mode does not stop:
   ${guideUrl}`,
       ])

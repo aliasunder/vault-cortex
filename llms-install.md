@@ -63,14 +63,15 @@ Ask only what you can't find out yourself, and say why you ask.
    Ask this only when the answer to question 2 is yes.
 4. **May the apps change your notes, only add new ones, or only read them?** By default
    they can change them. Apps that only add can create notes and files, but can't change
-   or delete any that exist. So they can't tick off a task, or add one to a note that is
-   already there. Both limits apply only to what goes through Vault Cortex. An app such as
-   Claude Code can still change files on this computer with its own tools.
+   or delete any that exist, not even one they just made. So they can't tick off a task,
+   or add one to a note that is already there. Both limits apply only to what goes
+   through Vault Cortex. An app such as Claude Code can still change files on this
+   computer with its own tools.
 5. **May the server keep a memory folder in your vault?** By default the server creates
    the folder `About Me/` with starter notes, where the apps save what they learn about
    the user. Skip this question when the apps only read, because then the server creates
-   no folder. When the apps only add, suggest no folder, because they can't add to its
-   notes.
+   no folder. Apps that only add can read the folder and create notes in it, but can't
+   add to the notes that are there.
 
 ## 2. Choose
 
@@ -128,7 +129,7 @@ first.
    main settings without the token:
 
    ```bash
-   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|CREATE_ONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
+   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s.trimEnd()+'\n'+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|CREATE_ONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
    ```
 
    - If the apps only read: add `"READONLY_MODE=true"`.
@@ -228,11 +229,16 @@ and reads you what they print. None of them prints a secret.
    `INSTANCE_NAME` is printed, it is `vault-cortex`. Offer to change each of the other
    settings that doesn't match the user's answers.
 3. If you changed a setting, or `list` shows the install as `stopped` or `data only`,
-   run `npx -y vault-cortex@latest restart --dir "<install folder>"`. If the
-   `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
-   `docker-compose.yml` in its folder, run `docker compose up -d` in that folder
-   instead. For such an install, also use that command wherever section 3, step 7 or 8
-   says `restart`.
+   run one of these:
+   - **For most installs:** `npx -y vault-cortex@latest restart --dir "<install folder>"`.
+     If you turned on `CREATE_ONLY_MODE`, run `upgrade` in place of `restart`, because an
+     older server ignores that setting.
+   - **If the `MANAGED BY` column of `list` says `compose`, or a `data only` install has a
+     `docker-compose.yml` in its folder:** `docker compose up -d` in that folder. Also use
+     that command wherever section 3, step 7 or 8 says `restart`. If you turned on
+     `CREATE_ONLY_MODE`, first do two things. Add the line `env_file: .env` to
+     `docker-compose.yml` if it isn't there, as **Changed `.env`?** under **Restart** in
+     the guide for the setup says. Then run `docker compose pull`.
 4. `<address>` is the `PUBLIC_URL` that the settings command printed, with `/mcp` at its
    end. Check the server as in section 3, step 6.
 
@@ -258,9 +264,12 @@ the local guide, in this order:
    timezone. They also set `READONLY_MODE=true` if the apps only read,
    `CREATE_ONLY_MODE=true` if they only add, `MEMORY_ENABLED=false` for no memory
    folder, and `WINDOWS_MODE=true` on Windows. A setting whose line starts with `#` is
-   off, so they also delete the `#` on each line they set. Ask them to read these
-   settings to you, all but the token.
-4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
+   off, so they also delete the `#` on each line they set. If the file has no line for a
+   setting, they add one at the end. Ask them to read these settings to you, all but the
+   token.
+4. For an install that was already here, `docker-compose.yml` needs the line
+   `env_file: .env`, as **Changed `.env`?** under **Restart** in the local guide says.
+   The user runs `docker compose pull` and then `docker compose up -d` in that folder.
    `<address>` is `http://localhost:8000/mcp`, with the user's own port if it
    isn't 8000. For an install that was already here, ask the user for its `PUBLIC_URL`.
    `<address>` is then that URL with `/mcp` at its end. Check the server as in step 6
@@ -287,7 +296,8 @@ below. Steps 1, 2, 3 and 5 are named after the sections of that guide:
    manager, because the setup page and each app ask for it.
 4. **Read only, add only, or no memory folder.** Skip this step if the apps may change
    notes and the user wants the memory folder. The user sets what applies, in the same
-   place as the token, and deploys the change:
+   place as the token, and deploys the change. If a setting isn't in the list, they add
+   it as a new variable:
    - read only: `READONLY_MODE` to `true`
    - add only: `CREATE_ONLY_MODE` to `true`
    - no memory folder: `MEMORY_ENABLED` to `false`
@@ -347,14 +357,14 @@ command to the user. Steps 1 to 3 are named after the sections of the
      `<install folder>`.
    - When `init` asks for the public URL, the user enters `<https address>`.
    - In the list of optional settings, the user picks **Timezone**. If the apps only
-     read, the user also picks **Read-only mode** and turns it on. If they only add, the
-     user picks **Create-only mode** and turns it on. For no memory folder, the user also
-     picks **Memory layer** and turns it off.
+     read, the user also picks **Read-only mode** and turns it on. For no memory folder,
+     the user also picks **Memory layer** and turns it off.
    - At the end, `init` offers to start the server. The user says no, because step 4
      comes first.
 
 4. **Close the port, then start.** The user runs the settings command from section 3,
-   step 4, with `"BIND_ADDRESS=127.0.0.1" "TRUST_PROXY_HOPS=1"`. Then they run
+   step 4, with `"BIND_ADDRESS=127.0.0.1" "TRUST_PROXY_HOPS=1"`. If the apps only add,
+   they also give it `"CREATE_ONLY_MODE=true"`. Then they run
    `docker pull ghcr.io/aliasunder/vault-cortex:remote` and
    `npx vault-cortex@latest start --dir "<install folder>"`. If the tunnel or proxy runs
    in a container of its own, they also connect it to the server's container, as **Close
@@ -429,15 +439,23 @@ command to the user. Steps 1 to 3 are named after the sections of the
    it. You search in the app you run in, and the user searches in the others. An app
    that was open during the install, yours included, may need a new session before it
    can use the server.
-2. **Only if the apps only add: check the limit.** With the user's yes, create a note
-   through Vault Cortex, and then try to replace its text. The text must stay the same.
-   If it changes, the server is older than this setting. Update it as the guide for the
-   setup says under **Updating**, and check again. The user deletes the note in Obsidian.
+2. **Only if the apps only add: check the limit.** Look at the tools that a connected
+   app has from Vault Cortex. If you have none of them yourself, the user asks one of
+   their apps for the names.
+   - `vault_write_note` must be there. If it isn't, `READONLY_MODE` is `true`, and it wins
+     over `CREATE_ONLY_MODE`. Set it to `false`.
+   - `vault_replace_in_note` must not be there. If it is, the limit isn't on. Run
+     `npx -y vault-cortex@latest upgrade --dir "<install folder>"`. Without the CLI, follow
+     **Updating** in the guide for the setup, and with Compose also **Changed `.env`?**
+     under **Restart**. Then check again in a new session of the app.
 3. **On Railway or Render, offer the steps under Security** in that guide, two-factor
    sign-in for the hosting account first. On Railway, one step seals the token, which
    hides it for good. Before that step, make sure that the user has saved the token.
 4. **Tell the user what they have now:**
    - the setup, its address and the connected apps
+   - if the apps only add: what the limit doesn't stop, from **Create-only mode** in the
+     [local guide](./deploy/local/README.md#create-only-mode) for this computer, or in the
+     [remote guide](./deploy/remote/README.md#create-only-mode) for the other setups
    - for this computer or their own server: the install folder, and how to see the token
      again, as in section 6, step 1
    - how to update, stop and change the install:
