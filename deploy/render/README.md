@@ -339,7 +339,9 @@ its sign-in (an app in use does so about every 6 hours).
   you change it under **Environment** and deploy the change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
-  then shows that name, and removing the entry signs out only that device.
+  then shows that name, and removing the entry signs out only that device. Claude's
+  web, desktop and mobile connectors count as one device, because they share one
+  sign-in.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -380,10 +382,14 @@ to send each person and what their names do.
 
 **The server doesn't start after you changed a setting.** It can't start with a
 setting it can't use, such as a `MEMBER_ACCESS` entry for someone you removed from
-`MEMBER_SECRETS`. Open **Logs** and find `failed to start` or `ERROR:`. That line
-says what is wrong, and usually names the setting. If another entry below quotes
-it, follow that one instead. Otherwise correct the setting under **Environment**
-and save — saving redeploys the service.
+`MEMBER_SECRETS`:
+
+1. Open **Logs** and find `failed to start` or `ERROR:`. That line says what is
+   wrong, and usually names the setting. If another entry below quotes it, follow
+   that one instead.
+2. Correct the setting under **Environment**. For someone you removed, delete their
+   entry in `MEMBER_ACCESS` too.
+3. Save — saving redeploys the service.
 
 **The setup page shows an error after signing in.** The page tells you
 what went wrong:
