@@ -650,7 +650,7 @@ Expiry skips a call that is still running and an operation that is being undone,
 **Undoing.** `vault_undo_operation` puts back everything one operation changed. An undo is an operation too, so it can be undone.
 
 - **Each file is compared by its content with what the operation left.** One that differs is left alone and named. Of the others, a created file is deleted, and an edited or deleted one gets its exact earlier bytes back. A file with no kept version, such as an image, stays as it is.
-- **A moved file goes back through the mover,** so later edits stay and links work. The notes nobody has edited since the move get their exact earlier text, unless a link in it would lead to a newer note.
+- **A moved file goes back through the mover,** so later edits stay and links work. The notes that the move changed and nobody has edited since get their exact earlier text, unless a link in it would lead to a newer note.
 - **After a move that stopped halfway,** both copies exist, so the undo refuses and names the one to delete before another try.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.

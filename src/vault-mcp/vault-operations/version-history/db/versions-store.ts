@@ -52,10 +52,12 @@ export type RecordedChange = Change &
  *  from. */
 type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buffer | null }>
 
-type OccupantChange = Readonly<{
+export type OccupantChange = Readonly<{
   changeId: number
   pathBefore: string | null
   pathAfter: string | null
+  textId: number | null
+  resultFingerprint: string | null
 }>
 
 export type VersionsStore = {
@@ -295,7 +297,8 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     OccupantChange
   >(`
     SELECT * FROM (
-      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter
+      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter,
+        text_id AS textId, result_fingerprint AS resultFingerprint
       FROM changes
       WHERE path_before = @path AND path_after IS NOT @path AND change_id > @afterChangeId
       ORDER BY change_id
@@ -303,7 +306,8 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     )
     UNION ALL
     SELECT * FROM (
-      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter
+      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter,
+        text_id AS textId, result_fingerprint AS resultFingerprint
       FROM changes
       WHERE path_after = @path AND path_before IS NOT @path AND change_id > @afterChangeId
       ORDER BY change_id

@@ -11,7 +11,12 @@ import { resolve } from "node:path"
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import type { ChangeRecorder } from "./change-recorder.js"
-import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
+import type {
+  OccupantChange,
+  Operation,
+  RecordedChange,
+  VersionsStore,
+} from "./db/versions-store.js"
 import { contentFingerprint } from "./file-state.js"
 import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
 import { openHistoryFile } from "./history-file.js"
@@ -208,6 +213,18 @@ export const createVersionHistory = (
     return contentFingerprint(readText({ operationId, textId }, readLogger)) === fingerprint
   }
 
+  /** Whether the change after a delete created the file again with its text, as the
+   *  undo of the delete and a restore do. */
+  const isCreatedAgain = (
+    store: VersionsStore,
+    { textId }: OccupantChange,
+    changeAfter: OccupantChange | undefined,
+  ): changeAfter is OccupantChange => {
+    if (textId === null || changeAfter?.pathBefore !== null) return false
+    const deletedText = keptTexts.readText(store, textId)
+    return changeAfter.resultFingerprint === contentFingerprint(deletedText)
+  }
+
   /** Each step looks only at later changes, so the search also ends for a file that
    *  was moved in a circle. */
   const findPlaceNow: VersionHistory["findPlaceNow"] = ({ path, afterChangeId }, readLogger) => {
@@ -225,9 +242,18 @@ export const createVersionHistory = (
         const { pathBefore, pathAfter, changeId } = nextChange
 
         if (pathBefore !== pathNow) return { kind: "unknown" }
-        if (pathAfter === null) return { kind: "deleted" }
-        pathNow = pathAfter
-        nextChange = store.findNextOccupantChange({ path: pathNow, afterChangeId: changeId })
+        pathNow = pathAfter ?? pathNow
+        const changeAfter = store.findNextOccupantChange({ path: pathNow, afterChangeId: changeId })
+
+        if (pathAfter !== null) {
+          nextChange = changeAfter
+          continue
+        }
+        if (!isCreatedAgain(store, nextChange, changeAfter)) return { kind: "deleted" }
+        nextChange = store.findNextOccupantChange({
+          path: pathNow,
+          afterChangeId: changeAfter.changeId,
+        })
       }
       return { kind: "at a path", path: pathNow }
     }, readLogger)

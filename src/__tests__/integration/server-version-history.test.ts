@@ -729,7 +729,7 @@ describe.each(PROTOCOLS)(
         {
           path: "Bare.md",
           reason:
-            "it was changed since, so it keeps its text; its links to the moved file are updated",
+            "it was changed since, so it keeps its text; any link in it to the moved file is updated",
         },
       ])
       expect(undone).toEqual([

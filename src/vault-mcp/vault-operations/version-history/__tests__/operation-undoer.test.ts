@@ -817,7 +817,7 @@ describe("undoing a move", () => {
         {
           path: "Other.md",
           reason:
-            "it was changed since, so it keeps its text; its links to the moved file are updated",
+            "it was changed since, so it keeps its text; any link in it to the moved file is updated",
         },
       ],
     })
@@ -1129,8 +1129,17 @@ describe("undoing a move", () => {
     const moveId = await vault.move("Draft.md", "Plan.md")
     await vault.writeOutside("Log.md", "rewritten without a link\n")
 
+    const planned = await vault.preview(moveId)
     const { notUndone } = await vault.undo(moveId)
 
+    // The preview does not look for the link
+    expect(planned.notUndone).toEqual([
+      {
+        path: "Log.md",
+        reason:
+          "it was changed since, so it keeps its text; any link in it to the moved file is updated",
+      },
+    ])
     expect(notUndone).toEqual([{ path: "Log.md", reason: "it was changed since" }])
   })
 
@@ -1590,6 +1599,39 @@ describe("undoing a move", () => {
         ),
       )
       expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+
+    it("moves a note back that was edited, deleted and brought back by the undo of the delete", async () => {
+      const vault = await createUndoVault({ "A.md": "one\n", "One.md": "[[A]]\n" })
+      const moveId = await vault.move("A.md", "B.md")
+      await vault.writeNote("B.md", "edited since\n")
+      const deleteId = await vault.deleteNote("B.md")
+      await vault.undo(deleteId)
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [
+          { path: "B.md", action: "moved_back", pathNow: "A.md", isAsBefore: false },
+          { path: "One.md", action: "text_restored" },
+        ],
+      })
+      expect(await vault.readVault()).toEqual({ "A.md": "edited since\n", "One.md": "[[A]]\n" })
+    })
+
+    it("does not move another note that a tool created at the path of the deleted one", async () => {
+      const vault = await createUndoVault({ "A.md": "one\n" })
+      const moveId = await vault.move("A.md", "B.md")
+      await vault.deleteNote("B.md")
+      await vault.writeNote("B.md", "another note\n")
+
+      await expect(vault.undo(moveId)).rejects.toThrow(
+        new Error(
+          'cannot undo the move, nothing was changed: another file is at "B.md" now, and of the moved one the history says: it was deleted since',
+        ),
+      )
+      expect(await vault.readVault()).toEqual({ "B.md": "another note\n" })
     })
 
     it("moves a note back that went on, came back and was edited", async () => {

@@ -451,6 +451,29 @@ describe("history recorder", () => {
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(1)
     })
 
+    it("dates another program's text from when the call met it, not from the call's start", async () => {
+      const { history, save, startCall, writeOutside } = await createTestHistory()
+      const callTime = DateTime.fromISO("2026-01-02T03:04:05Z")
+      const laterTime = callTime.plus({ seconds: 30 })
+      vi.useFakeTimers({ toFake: ["Date"], now: callTime.toMillis() })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      await writeOutside("Plan.md", "first")
+      const recorder = startCall()
+      await save("Plan.md", "second", recorder)
+      await writeOutside("Plan.md", "typed in Obsidian")
+      vi.setSystemTime(laterTime.toMillis())
+      await save("Plan.md", "third", recorder)
+
+      const versions = history.listVersions("Plan.md", logger)
+
+      expect(versions.map(({ operation }) => operation.startedAt)).toEqual([
+        laterTime.toMillis(),
+        callTime.toMillis(),
+      ])
+    })
+
     it("gives another program's text in between an operation of its own", async () => {
       const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "first")

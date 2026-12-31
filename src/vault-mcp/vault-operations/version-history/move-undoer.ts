@@ -161,7 +161,7 @@ const describeLinkingFile = (decision: UndoDecision, path: string): FileOutcome 
   switch (decision.kind) {
     case "changed since": {
       const reason =
-        "it was changed since, so it keeps its text; its links to the moved file are updated"
+        "it was changed since, so it keeps its text; any link in it to the moved file is updated"
       return { kind: "not undone", file: { path, reason } }
     }
     case "step not allowed":
