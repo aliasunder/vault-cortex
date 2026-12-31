@@ -130,11 +130,12 @@ export const createVectorTableCompaction = (params: {
     for (const blockId of vectorTable.selectOlderBlockIds()) {
       await waitForForegroundWork()
       vectorsMoved += vectorTable.emptyBlock(blockId)
+      // While no tool call runs, the wait above never lets the event loop turn, so a request that
+      // arrives would be answered only once every table is compacted. The table's last block needs
+      // the turn too, because the next table's first block follows it.
+      await setImmediateAsync()
 
       if (!vectorTable.isOverBlockLimit()) break
-      // While no tool call runs, the wait above never lets the event loop turn, so a request that
-      // arrives would be answered only once the whole table is compacted
-      await setImmediateAsync()
     }
 
     logger.info("vector table compacted", {

@@ -362,7 +362,7 @@ describe("compactVectorTables", () => {
     expect(table.countBlocks()).toBe(2)
   })
 
-  it("waits for tool calls before each block, and lets the event loop turn between blocks", async () => {
+  it("waits for tool calls before each block, and lets the event loop turn after it", async () => {
     const table = createVectorTable({ blocks: 6 })
     table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
     const blocksAtEachWait: unknown[] = []
@@ -386,7 +386,8 @@ describe("compactVectorTables", () => {
     compactionRuns = false
 
     expect(blocksAtEachWait).toEqual([6, 5, 4, 3])
-    expect(eventLoopTurns).toBe(3)
+    // The turn after the last block comes before the next table's first block
+    expect(eventLoopTurns).toBe(4)
   })
 
   it("a call while a compaction runs moves nothing itself", async () => {
