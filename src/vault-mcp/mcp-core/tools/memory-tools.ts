@@ -57,11 +57,12 @@ export const registerMemoryTools = ({
     writableFolders: config.writableFolders,
   })
 
-  // Both write tools are served only when the memory folder can be written, so
-  // what is left to refuse is a link, which the vault's owner made. The entry
+  // Both write tools are served only when the settings list the memory folder.
+  // A write is still refused for a link, or for a folder stored under another
+  // spelling than the settings', and the caller can change neither. The entry
   // starts with a line break because it joins a list mid-way.
   const writeLimitErrorEntry = config.writableFolders
-    ? "\n- write blocked — the memory file, or a folder above it, is a symbolic link; ask the vault's owner to replace it"
+    ? "\n- write blocked — the memory file is outside the folders that can be written, or behind a symbolic link; ask the vault's owner to change that"
     : ""
 
   // A wrong file name's remedy names vault_list_memory_files only while it is
