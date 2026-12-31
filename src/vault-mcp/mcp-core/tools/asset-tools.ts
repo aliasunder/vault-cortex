@@ -322,7 +322,8 @@ Returns: by file type:
           "Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools.",
         readFirstSentence: "",
         replacedFileSentence: "",
-        fileExistsRemedy: "pass another path",
+        fileExistsRemedy:
+          "after a call that got no answer, check the file, which may be yours; otherwise pass another path",
         concurrentWriteErrorEntry: CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
         binaryFileErrorEntry: "",
       }

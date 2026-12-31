@@ -203,7 +203,8 @@ const registerWriteNoteTool = ({
         overwriteExample: "",
         whenToUse: "Saving text as a new note, or starting a note from a template.",
         mergeBehaviorEntry: "",
-        noteExistsRemedy: "pass another path",
+        noteExistsRemedy:
+          "after a call that got no answer, read the note, which may be yours; otherwise pass another path",
         concurrentWriteErrorEntry: CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
         brokenBlockErrorEntry: "",
       }
