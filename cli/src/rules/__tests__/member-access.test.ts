@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { parseMemberAccess as parseMemberAccessOnServer } from "../../../../src/vault-mcp/config.js"
 import {
   describeMemberAccessProblem,
+  findUnreadLimitLine,
   formatMemberAccess,
   splitMemberAccessEntries,
 } from "../member-access.js"
@@ -94,6 +95,58 @@ describe("the MEMBER_ACCESS rule matches the server's parser", () => {
     // Two rules that both accept everything would match too
     expect(serverRead.kind).toBe(isAccepted ? "ok" : "invalid")
     expect(readInCli(setting)).toEqual(serverRead)
+  })
+})
+
+describe("findUnreadLimitLine", () => {
+  it.each([
+    {
+      label: "the rest of a list broken after its comma",
+      lines: ["alex:read-only,", "sam:create-only"],
+    },
+    {
+      label: "the rest of a list broken before its comma",
+      lines: ["alex:read-only", "  sam:create-only,"],
+    },
+    {
+      label: "several entries on the second line",
+      lines: ["alex:read-only,", "sam:create-only,kim:read-only"],
+    },
+  ])("finds $label", ({ lines: [firstLine, secondLine] }) => {
+    const envContent = `# Settings\nMEMBER_ACCESS=${firstLine}\n${secondLine}\nTZ=UTC\n`
+
+    expect(findUnreadLimitLine(envContent)).toBe(3)
+    expect(findUnreadLimitLine(envContent.replaceAll("\n", "\r\n"))).toBe(3)
+  })
+
+  it("finds a setting written with a colon", () => {
+    expect(findUnreadLimitLine("TZ=UTC\nMEMBER_ACCESS:alex:read-only\n")).toBe(2)
+  })
+
+  it.each([
+    { label: "another list", laterLine: "MEMBER_ACCESS=sam:create-only" },
+    { label: "an empty value", laterLine: "MEMBER_ACCESS=" },
+  ])("finds a list that a later line replaces with $label", ({ laterLine }) => {
+    expect(findUnreadLimitLine(`MEMBER_ACCESS=alex:read-only\nTZ=UTC\n${laterLine}\n`)).toBe(1)
+  })
+
+  it.each([
+    {
+      label: "one line with every entry",
+      envContent: "MEMBER_ACCESS=alex:read-only,sam:create-only\n",
+    },
+    {
+      label: "an empty line above the list",
+      envContent: "MEMBER_ACCESS=\nMEMBER_ACCESS=alex:read-only\n",
+    },
+    {
+      label: "a commented example",
+      envContent:
+        "# MEMBER_ACCESS=alex:read-only\n# sam:create-only\nMEMBER_ACCESS=alex:read-only\n",
+    },
+    { label: "no limits", envContent: "MEMBER_SECRETS=alex:secret\nTZ=UTC\n" },
+  ])("finds nothing in a file with $label", ({ envContent }) => {
+    expect(findUnreadLimitLine(envContent)).toBeUndefined()
   })
 })
 

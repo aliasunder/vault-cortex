@@ -31,12 +31,14 @@ import {
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  buildUnreadLimitMessage,
   describeComposeFileStart,
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
   vaultCortexCommand,
   type StartStatus,
 } from "../rules/messages.js"
+import { findUnreadLimitLine } from "../rules/member-access.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
 import type { Deployment } from "./deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
@@ -450,10 +452,17 @@ const start = async (
 
   // docker run would refuse the file only after the removal, and print the line.
   // Podman takes most such lines, but the server never gets the setting.
-  const refusedLineNumber = findLineDockerRefuses(envFile.read(envFilePath) ?? "")
+  const envContent = envFile.read(envFilePath) ?? ""
+  const refusedLineNumber = findLineDockerRefuses(envContent)
 
   if (refusedLineNumber) {
     prompts.error(buildEnvLineRefusedMessage({ lineNumber: refusedLineNumber, targetDir }))
+    return "not-started"
+  }
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
+
+  if (unreadLimitLineNumber) {
+    prompts.error(buildUnreadLimitMessage({ lineNumber: unreadLimitLineNumber, targetDir }))
     return "not-started"
   }
 

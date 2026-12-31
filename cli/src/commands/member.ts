@@ -552,9 +552,9 @@ const removeMemberFromCliInstall = async (
 
   if (!changeWritten) return 1
 
-  const { removedAccess } = removal
+  const { removedLimit } = removal
 
-  if (removedAccess) prompts.log(describeRemovedLimit({ shownName, access: removedAccess }))
+  if (removedLimit) prompts.log(describeRemovedLimit({ shownName, access: removedLimit.access }))
 
   const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({

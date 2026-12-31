@@ -35,6 +35,16 @@ const parseMemberAccessEntry = (text: string, position: number): MemberAccessEnt
   return { position, text, name, access: isWellFormed ? access : undefined }
 }
 
+/** Matches an entry with at most one word after its name, right or wrong. */
+const ONE_PERSON_ENTRY = /^[^:]*(?::\s*[\w-]*)?$/
+
+/** Whether an entry is about one person only. Anything more after the first colon
+ *  can be somebody else's limit, as in "alex:read-only sam:create-only", where the
+ *  comma is missing. */
+export const isAboutOnePerson = ({ text }: MemberAccessEntry): boolean => {
+  return ONE_PERSON_ENTRY.test(text)
+}
+
 /** Splits MEMBER_ACCESS at commas as the server does. A blank entry stays in the
  *  list, because the server refuses it. */
 export const splitMemberAccessEntries = (setting: string | undefined): MemberAccessEntry[] => {
@@ -71,6 +81,39 @@ export const describeMemberAccessProblem = (params: {
     }
   }
   return undefined
+}
+
+/** Matches a .env line that sets MEMBER_ACCESS, blank or not. */
+const MEMBER_ACCESS_LINE = /^[ \t]*MEMBER_ACCESS=/
+
+/** Matches a MEMBER_ACCESS line that holds text. */
+const FILLED_MEMBER_ACCESS_LINE = /^[ \t]*MEMBER_ACCESS=[ \t]*\S/
+
+/** Matches a line that ends as a list of limits does and sets nothing, because it has no "=". */
+const LIMITS_WITHOUT_SETTING = /^[^#=]*:[ \t]*(?:read-only|create-only)[ \t]*,?[ \t]*$/
+
+/**
+ * The number of the first .env line whose limits the server would never get, or
+ * undefined. Whoever such a line names would have full access:
+ * - `docker run --env-file` reads a line without "=" as a variable's name, so it
+ *   drops the rest of a list that was broken over two lines;
+ * - it lets the last of two MEMBER_ACCESS lines win, even an empty one.
+ */
+export const findUnreadLimitLine = (envContent: string): number | undefined => {
+  const lines = envContent.split(/\r?\n/)
+  const unreadIndex = lines.findIndex((line, index) => {
+    const laterLines = lines.slice(index + 1)
+    const isOverridden =
+      FILLED_MEMBER_ACCESS_LINE.test(line) &&
+      laterLines.some((laterLine) => MEMBER_ACCESS_LINE.test(laterLine))
+    return isOverridden || LIMITS_WITHOUT_SETTING.test(line)
+  })
+  return unreadIndex === -1 ? undefined : unreadIndex + 1
+}
+
+/** Why `member add` and `member remove` write nothing while .env holds such a line. */
+export const describeUnreadLimitLine = (lineNumber: number): string => {
+  return `The server would not get the limits on line ${lineNumber}. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries`
 }
 
 /** The MEMBER_ACCESS value for a list of entries, each as it was written. */

@@ -518,15 +518,21 @@ export const describeAdditionNotReady = (params: {
 }
 
 /**
- * What `member remove` says about a limit it deleted from MEMBER_ACCESS. A
+ * What `member remove` says about an entry it deleted from MEMBER_ACCESS. A
  * member who is added again, for example for a new secret, has no limit.
  */
 export const describeRemovedLimit = (params: {
   shownName: string
-  access: MemberAccess
+  /** Undefined when the server refused the entry. */
+  access: MemberAccess | undefined
 }): string => {
-  const entry = `${params.shownName}:${params.access}`
-  return `Removed ${entry} from MEMBER_ACCESS. If you add ${params.shownName} again, put ${entry} back there too. Without it, they get the same access as your MCP token.`
+  const { shownName, access } = params
+
+  if (!access) {
+    return `Removed ${shownName}'s entry from MEMBER_ACCESS, which the server refused. If you add ${shownName} again, limit them there again too. Without a limit, they get the same access as your MCP token.`
+  }
+  const entry = `${shownName}:${access}`
+  return `Removed ${entry} from MEMBER_ACCESS. If you add ${shownName} again, put ${entry} back there too. Without it, they get the same access as your MCP token.`
 }
 
 /**
