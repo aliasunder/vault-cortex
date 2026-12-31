@@ -432,10 +432,11 @@ These gaps are by design:
   (`raw: true`) and image decoding run in one child process the server
   can lose without going down: memory limits, a 20 s deadline per
   request, and a new child for the next request after a crash or a missed
-  deadline. The child
-  receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
-  server's environment, never a token or vault setting. Its limits bound
-  memory and time, not code execution: it runs as the server's user
+  deadline. From the server's settings, the child receives only `PATH`,
+  `HOME`, `TMPDIR`, `TZ`, `LANG`, `INDEX_DB_PATH`, `OBSIDIAN_SYNC` and
+  `XDG_CONFIG_HOME`, never a token.
+  Its limits bound memory and time, not code execution: it runs as the
+  server's user
 - Image decoding uses only libvips' JPEG, PNG, GIF and WebP loaders,
   whatever a file's name; a file in another format fails as undecodable
 - Index extraction stops at 4 MiB of text or 2,000 pages per PDF and
@@ -700,12 +701,16 @@ accepts a sign-in already made whether the setting is `true` or `false`.
 
 ### Symlink safety
 
-- The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes, moves and deletes
+- Tools, listings, search and the watcher refuse links into the server's
+  runtime folders (`/proc`, `/sys`, `/dev`, `/run`), data folder and, with
+  Obsidian Sync, its configuration folder, or to a folder containing them.
+  A server folder that contains the vault is excluded from this check.
+- Hidden-name and protected-folder checks judge a symlink as the link itself.
+  Reads follow other visible symlinks, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
-  access — no tool can create one or change what it points to, and anyone
-  with that access can already read and write those files.
+  folder or outside the vault, matching Obsidian.
+- No tool creates a link or changes where one leads. Whoever can place one in
+  the vault folder can already read and write the vault's files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
   non-file targets from directory listings before indexing or tool output
 - Bounded concurrency (16) prevents resource exhaustion on large

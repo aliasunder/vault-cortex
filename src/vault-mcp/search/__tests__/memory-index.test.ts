@@ -100,6 +100,30 @@ title: Opinions
 - **2026-06-25**: Sequential over parallel review.
 `
 
+const OPINION_ROWS: EntryRow[] = [
+  {
+    file: "Opinions",
+    section: "Code patterns (newest first)",
+    entry_date: "2026-07-02",
+    entry_text: "- **2026-07-02**: Wrap function bodies in braces.",
+    entry_index: 0,
+  },
+  {
+    file: "Opinions",
+    section: "Code patterns (newest first)",
+    entry_date: "2026-05-07",
+    entry_text: "- **2026-05-07**: Immutable over mutable.",
+    entry_index: 1,
+  },
+  {
+    file: "Opinions",
+    section: "Process (newest first)",
+    entry_date: "2026-06-25",
+    entry_text: "- **2026-06-25**: Sequential over parallel review.",
+    entry_index: 2,
+  },
+]
+
 describe("memory entry indexing", () => {
   it("indexes a memory file's dated entries as exact rows", async () => {
     const { index, inspect } = await createInspectableMemoryIndex()
@@ -111,29 +135,7 @@ describe("memory entry indexing", () => {
       }),
       logger,
     )
-    expect(selectEntryRows(inspect)).toEqual([
-      {
-        file: "Opinions",
-        section: "Code patterns (newest first)",
-        entry_date: "2026-07-02",
-        entry_text: "- **2026-07-02**: Wrap function bodies in braces.",
-        entry_index: 0,
-      },
-      {
-        file: "Opinions",
-        section: "Code patterns (newest first)",
-        entry_date: "2026-05-07",
-        entry_text: "- **2026-05-07**: Immutable over mutable.",
-        entry_index: 1,
-      },
-      {
-        file: "Opinions",
-        section: "Process (newest first)",
-        entry_date: "2026-06-25",
-        entry_text: "- **2026-06-25**: Sequential over parallel review.",
-        entry_index: 2,
-      },
-    ])
+    expect(selectEntryRows(inspect)).toEqual(OPINION_ROWS)
   })
 
   it("does not index entries for a note outside the memory dir", async () => {
@@ -302,12 +304,16 @@ describe("memory entry indexing", () => {
     expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
       "Opinions > Code patterns (newest first)\n- **2026-05-07**: Immutable over mutable, always.",
     ])
-    // Still 3 rows and 3 vectors — the old row and its vector are gone, not
-    // orphaned beside the new ones.
-    expect(selectEntryRows(inspect)).toHaveLength(3)
+    expect(selectEntryRows(inspect)).toEqual(
+      OPINION_ROWS.with(1, {
+        file: "Opinions",
+        section: "Code patterns (newest first)",
+        entry_date: "2026-05-07",
+        entry_text: "- **2026-05-07**: Immutable over mutable, always.",
+        entry_index: 1,
+      }),
+    )
     expect(countVectors(inspect)).toBe(3)
-    const editedRow = selectEntryRows(inspect).find((row) => row.entry_date === "2026-05-07")
-    expect(editedRow?.entry_text).toBe("- **2026-05-07**: Immutable over mutable, always.")
   })
 
   it("deletes the row and vector of a pruned entry so recall storage no longer holds it", async () => {
@@ -328,8 +334,9 @@ describe("memory entry indexing", () => {
       { sourceVersion: sourceVersion, notePath: "About Me/Routines.md" },
       logger,
     )
-    // The prune target was present before (the trigger state is real).
-    expect(selectEntryRows(inspect).some((row) => row.entry_date === "2026-05-07")).toBe(true)
+    expect(selectEntryRows(inspect)).toEqual(
+      OPINION_ROWS.map((row) => ({ ...row, file: "Routines" })),
+    )
     expect(countVectors(inspect)).toBe(3)
 
     const withPrune = OPINIONS_V1.replace("- **2026-05-07**: Immutable over mutable.\n", "")
@@ -341,9 +348,22 @@ describe("memory entry indexing", () => {
       }),
       logger,
     )
-    const remainingRows = selectEntryRows(inspect)
-    expect(remainingRows).toHaveLength(2)
-    expect(remainingRows.some((row) => row.entry_date === "2026-05-07")).toBe(false)
+    expect(selectEntryRows(inspect)).toEqual([
+      {
+        file: "Routines",
+        section: "Code patterns (newest first)",
+        entry_date: "2026-07-02",
+        entry_text: "- **2026-07-02**: Wrap function bodies in braces.",
+        entry_index: 0,
+      },
+      {
+        file: "Routines",
+        section: "Process (newest first)",
+        entry_date: "2026-06-25",
+        entry_text: "- **2026-06-25**: Sequential over parallel review.",
+        entry_index: 1,
+      },
+    ])
     expect(countVectors(inspect)).toBe(2)
   })
 
@@ -361,7 +381,7 @@ describe("memory entry indexing", () => {
       { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md" },
       logger,
     )
-    expect(selectEntryRows(inspect)).toHaveLength(3)
+    expect(selectEntryRows(inspect)).toEqual(OPINION_ROWS)
 
     index.removeNote("About Me/Opinions.md")
     expect(selectEntryRows(inspect)).toEqual([])
@@ -429,7 +449,7 @@ describe("memory entry indexing", () => {
       }),
       logger,
     )
-    expect(selectEntryRows(inspect)).toHaveLength(3)
+    expect(selectEntryRows(inspect)).toEqual(OPINION_ROWS)
     const vectorTable = inspect
       .prepare<[], { name: string }>(
         `SELECT name FROM sqlite_master WHERE name = 'memory_entry_vectors'`,
@@ -500,7 +520,15 @@ describe("memory embedding source versions", () => {
         "SELECT entry_id, hex(embedding) AS embedding FROM memory_entry_vectors ORDER BY entry_id",
       )
       .all()
-    expect(firstBatchVectors).toHaveLength(16)
+    const firstBatchEmbedding = Buffer.from(new Float32Array(DIMENSIONS).fill(0.1).buffer)
+      .toString("hex")
+      .toUpperCase()
+    expect(firstBatchVectors).toEqual(
+      Array.from({ length: 16 }, (_, entryIndex) => ({
+        entry_id: entryIndex + 1,
+        embedding: firstBatchEmbedding,
+      })),
+    )
     const replacementText = "- **2026-07-01**: Replacement practice improves recovery."
     const replacementContent = `## Practices\n\n${[...entryTexts.slice(0, 16), replacementText].join("\n")}`
     const replacementVersion = index.upsertNote(
@@ -553,12 +581,10 @@ describe("memory embedding source versions", () => {
       const { index, embedder, inspect } = await createInspectableMemoryIndex()
 
       if (!embedder) throw new Error("embedder required")
-      const content = `# Opinions\n\n## Practices\n\n${Array.from(
-        { length: 17 },
-        (_, entryIndex) => {
-          return `- **2026-07-01**: Practice ${String(entryIndex)} improves reliability.`
-        },
-      ).join("\n")}`
+      const entryTexts = Array.from({ length: 17 }, (_, entryIndex) => {
+        return `- **2026-07-01**: Practice ${String(entryIndex)} improves reliability.`
+      })
+      const content = `# Opinions\n\n## Practices\n\n${entryTexts.join("\n")}`
       const firstBatchStarted = Promise.withResolvers<undefined>()
       const batchModel = Promise.withResolvers<Float32Array[]>()
       embedder.embedPassages.mockImplementationOnce(() => {
@@ -579,7 +605,7 @@ describe("memory embedding source versions", () => {
         .prepare<[], { id: number }>("SELECT id FROM memory_entries ORDER BY id")
         .all()
         .map((row) => row.id)
-      expect(originalIds).toHaveLength(17)
+      expect(originalIds).toEqual(Array.from({ length: 17 }, (_, entryIndex) => entryIndex + 1))
       const staleJob = index.embedNote(
         { notePath: "About Me/Opinions.md", sourceVersion: originalVersion },
         logger,
@@ -609,8 +635,14 @@ describe("memory embedding source versions", () => {
       // Check the stale batch before replacement work can repair its state.
       expect(embedder.embedPassages).toHaveBeenCalledTimes(1)
       expect(countVectors(inspect)).toBe(0)
-      const expectedEntryCounts = { delete: 0, prune: 1, recreate: 17 }
-      expect(selectEntryRows(inspect)).toHaveLength(expectedEntryCounts[mutation])
+      const expectedEntryTexts = {
+        delete: [],
+        prune: ["- **2026-07-01**: Current replacement practice."],
+        recreate: entryTexts,
+      }
+      expect(selectEntryRows(inspect).map((row) => row.entry_text)).toEqual(
+        expectedEntryTexts[mutation],
+      )
       expect(debugSpy).toHaveBeenCalledWith("skipped obsolete embedding", {
         path: "About Me/Opinions.md",
       })
@@ -655,6 +687,17 @@ title: Agents
 - **2026-07-09**: Answer every question explicitly.
 `
 
+  const INDEXED_MEMORY_ROWS: EntryRow[] = [
+    {
+      file: "Agents",
+      section: "Communication (newest first)",
+      entry_date: "2026-07-09",
+      entry_text: "- **2026-07-09**: Answer every question explicitly.",
+      entry_index: 0,
+    },
+    ...OPINION_ROWS,
+  ]
+
   /** A vault on disk with two memory files, indexed via updateFromVault. */
   const createIndexedVault = async () => {
     const dir = await mkdtemp(join(tmpdir(), "memory-update-"))
@@ -679,6 +722,7 @@ title: Agents
     const { dir, index, inspect } = await createIndexedVault()
     const { embedding } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -701,6 +745,7 @@ title: Agents
     const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -709,13 +754,12 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    // The deleted file's entries were present after the first start —
-    // the cleanup below has something real to remove.
-    expect(selectEntryRows(inspect).some((row) => row.file === "Agents")).toBe(true)
+    expect(selectEntryRows(inspect)).toEqual(INDEXED_MEMORY_ROWS)
 
     await unlink(join(memoryDirPath, "Agents.md"))
     const secondBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -725,9 +769,7 @@ title: Agents
     )
     await secondBuild.embedding
 
-    const rows = selectEntryRows(inspect)
-    expect(rows.some((row) => row.file === "Agents")).toBe(false)
-    expect(rows).toHaveLength(3)
+    expect(selectEntryRows(inspect)).toEqual(OPINION_ROWS)
     expect(countVectors(inspect)).toBe(3)
   })
 
@@ -738,6 +780,7 @@ title: Agents
     await writeFile(join(memoryDirPath, "Opinions.md.md"), OPINIONS_V1)
     const firstBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -768,6 +811,7 @@ title: Agents
 
     const secondBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -789,6 +833,7 @@ title: Agents
     const { dir, memoryDirPath, index, inspect } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -797,7 +842,7 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    expect(selectEntryRows(inspect)).toHaveLength(4)
+    expect(selectEntryRows(inspect)).toEqual(INDEXED_MEMORY_ROWS)
 
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
@@ -807,6 +852,7 @@ title: Agents
     )
     const secondBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -842,19 +888,25 @@ title: Agents
         "SELECT note_path, chunk_text FROM note_chunks ORDER BY note_path, chunk_index",
       )
       .all()
-    expect(chunkRows.map((row) => row.note_path)).toEqual([
-      "About Me/Agents.md",
-      "About Me/Opinions.md",
+    expect(chunkRows).toEqual([
+      {
+        note_path: "About Me/Agents.md",
+        chunk_text:
+          "Agents\n\n\nAgents\n\nCommunication (newest first)\n\n- 2026-07-09: Answer every question explicitly.",
+      },
+      {
+        note_path: "About Me/Opinions.md",
+        chunk_text:
+          "Opinions\n\nOpinions\n\nCode patterns (newest first)\n\n- 2026-08-01: Named over positional.",
+      },
     ])
-    expect(chunkRows[1]?.chunk_text).toBe(
-      "Opinions\n\nOpinions\n\nCode patterns (newest first)\n\n- 2026-08-01: Named over positional.",
-    )
   })
 
   it("embeds zero entries on a second start with unchanged files", async () => {
     const { dir, index, embedder } = await createIndexedVault()
     const firstBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
@@ -867,6 +919,7 @@ title: Agents
 
     const secondBuild = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: dir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
