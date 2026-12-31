@@ -410,6 +410,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
     "vault_list_versions",
     "; find the ID with vault_list_versions",
   )
+  const moveByHandRemedy = moveToolNames && `; otherwise move the file back with ${moveToolNames}`
   const moveBackErrorEntry =
     moveToolNames &&
     `\n- move aborted, move incomplete, or another error of ${moveToolNames} — the message says what stopped the move back, and that tool's Errors say what to do`
@@ -434,19 +435,19 @@ Behavior:
 - No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
 - An undo is an operation too, so it can be undone by its own operation_id.
 - The same call again finishes an undo that stopped or left files out, and changes nothing when all is done.
-- After the undo of a move stopped, that second call can name a linking note as changed since although only the spelling of its links differs from before the move.
+- After the undo of a move stopped, making the same call again can name a linking note as changed since although only the spelling of its links differs from before the move.
 - A large undo goes on after a client stops waiting for it.
 
 Errors:
 - no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
 - operation is still running or being undone — wait, then retry
-- cannot undo the move, nothing was changed — the message says what stands in the way; when the file was moved or deleted since, undo that later operation first, and when two files exist, do what the message says${moveBackErrorEntry}
+- cannot undo the move, nothing was changed — the message says what stands in the way; when both files exist, do what it says; when a later call moved or deleted the file, undo that call first${moveByHandRemedy}${moveBackErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.
 - undone_operation: operation_id, changed_at, tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked).
-- files_undone, files_not_undone and files_unchanged (already as before the operation).
+- files_undone, files_not_undone and files_unchanged (already as before the operation): counts.
 - not_undone: each with path and reason.
 - undone: each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
 - operation_id: this undo's own, absent from a dry run and when nothing changed.
