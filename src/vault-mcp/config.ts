@@ -723,9 +723,11 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const embedderSettings = parseEmbedderSettings(env)
 
-  const rerankMode = z
-    .enum(["none", "blended"])
-    .parse(envVar.from(env).get("RERANK_MODE").default("blended").asString())
+  const rerankMode = envVar
+    .from(env)
+    .get("RERANK_MODE")
+    .default("blended")
+    .asEnum(["none", "blended"])
 
   const rerankerSettings = parseRerankerSettings(env)
 

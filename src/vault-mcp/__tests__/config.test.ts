@@ -452,8 +452,10 @@ describe("loadConfig", () => {
       expect(config.rerankMode).toBe("blended")
     })
 
-    it("rejects an invalid value", () => {
-      expect(() => loadConfig({ RERANK_MODE: "aggressive" })).toThrow(/Invalid option/)
+    it("rejects an invalid value, naming the setting", () => {
+      expect(() => loadConfig({ RERANK_MODE: "aggressive" })).toThrow(
+        new EnvVarError('"RERANK_MODE" should be one of [none, blended]'),
+      )
     })
   })
 
