@@ -11,7 +11,6 @@ import { dirname, join } from "node:path"
 import { ProtocolError } from "@modelcontextprotocol/client"
 import type { Client } from "@modelcontextprotocol/client"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { z } from "zod"
 import { TOOL_REGISTRY } from "../../vault-mcp/mcp-core/tool-registry.js"
 import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { listChangedPaths, readFolderTree } from "../helpers/folder-tree.js"
@@ -24,6 +23,7 @@ import {
   startServer,
   textContent,
   toolNames,
+  uploadLinkSchema,
 } from "./test-harness.js"
 
 const NOTE_TEXT = "---\nstatus: open\n---\n## Log\n\n- [ ] First ^first\n\nold text\n"
@@ -306,11 +306,6 @@ const ONE_PIXEL_PNG_ANSWER = `Wrote Inbox/added.png (${PNG_BYTES.length} bytes, 
 
 const UPLOADED_TEXT = "e,f\n5,6\n"
 
-const uploadLinkSchema = z.object({
-  url: z.string(),
-  headers: z.object({ Authorization: z.string() }),
-})
-
 /** Calls a write tool and returns the text it answers with. An upload link writes
  *  nothing by itself, so its file is sent too, and the answer is the upload's. */
 const write = async ({
@@ -428,6 +423,7 @@ describe("CREATE_ONLY_MODE=true", () => {
     expect(await promptNames(client)).toEqual(["daily-review", "vault-orientation"])
   })
 
+  // Runs before the tests that create, because they add files to the same vault
   it("leaves the vault as it was before the start, whatever is called", async () => {
     const { client, readTrees, treeBeforeStart } = getServer()
     const { outside: outsideBefore } = await readTrees()

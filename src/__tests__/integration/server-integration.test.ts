@@ -40,6 +40,7 @@ import {
   mcpInitStatus,
   callTool,
   textContent,
+  uploadLinkSchema,
   readSecurityHeaders,
   EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
@@ -3353,11 +3354,6 @@ describe("UPLOAD_LINKS_ENABLED=true", () => {
     }
   })
 
-  const uploadLinkSchema = z.object({
-    url: z.string(),
-    headers: z.object({ Authorization: z.string() }),
-  })
-
   it("lists the default tools and vault_get_upload_link", async () => {
     expect(await toolNames(client)).toEqual(
       [...DEFAULT_TOOL_NAMES, "vault_get_upload_link"].toSorted(),
@@ -3416,18 +3412,14 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
     }
   })
 
-  const uploadLinkSchema = z.object({
-    url: z.string(),
-    headers: z.object({ Authorization: z.string() }),
-    max_bytes: z.number(),
-  })
+  const limitedLinkSchema = uploadLinkSchema.extend({ max_bytes: z.number() })
 
   it("gives an image link the proxy's limit and refuses a larger image", async () => {
     const path = "Scratch/too-large.png"
     onTestFinished(() => rm(join(vaultPath, path), { force: true }))
 
     const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })
-    const link = uploadLinkSchema.parse(JSON.parse(textContent(linkResult)))
+    const link = limitedLinkSchema.parse(JSON.parse(textContent(linkResult)))
     const uploaded = await fetch(link.url, {
       method: "PUT",
       headers: link.headers,

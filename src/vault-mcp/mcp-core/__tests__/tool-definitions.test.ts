@@ -225,6 +225,14 @@ const requireDescription = (
   return toolConfig.description
 }
 
+/** Everything a client reads about a tool: its description, and its input
+ *  schema as JSON Schema, which carries every .describe() text, nested objects
+ *  included. */
+const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
+  const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
+  return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
+}
+
 /** The part of a tool's description from startMarker up to (not including)
  *  endMarker — one section, so a test can assert it whole. */
 const extractDescriptionSection = (params: {
@@ -2453,13 +2461,6 @@ describe("CREATE_ONLY_MODE=true", () => {
 
   const registerCreateOnly = (extraEnv: Record<string, string> = {}): RegisterToolCall[] => {
     return registerWithConfig({ CREATE_ONLY_MODE: "true", ...extraEnv })
-  }
-
-  /** Everything a client reads about a tool: its description, and its input
-   *  schema with every .describe() text. */
-  const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
-    const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
-    return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
   }
 
   const findToolsNamingOverwrite = (registeredCalls: RegisterToolCall[]): string[] => {
@@ -5196,13 +5197,6 @@ describe("DISABLED_TOOLS", () => {
     { label: "by default", env: {} },
     { label: "in create-only mode", env: { CREATE_ONLY_MODE: "true" } },
   ])("no served tool's text names a tool that is not served, $label", ({ env }) => {
-    // The input schema as JSON Schema carries every .describe() text, nested
-    // objects included, the way a client receives it.
-    const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
-      const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
-      return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
-    }
-
     // Each entry reads "naming tool -> tool that is not served"; \b keeps
     // vault_search from matching inside vault_search_by_tag.
     const findToolsNamingHiddenOnes = (disabledTool: string): string[] => {
@@ -5217,7 +5211,9 @@ describe("DISABLED_TOOLS", () => {
       })
     }
 
-    expect(ALL_TOOL_NAMES.flatMap(findToolsNamingHiddenOnes)).toEqual([])
+    const hiddenToolMentions = new Set(ALL_TOOL_NAMES.flatMap(findToolsNamingHiddenOnes))
+
+    expect([...hiddenToolMentions]).toEqual([])
   })
 
   const listFilesWhenToUse = (disabledTools: string): string | undefined => {
