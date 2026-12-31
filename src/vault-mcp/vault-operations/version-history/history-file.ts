@@ -34,6 +34,11 @@ const damagedCopyPath = (dbPath: string): string => {
   return join(dir, `${name}.damaged${ext}`)
 }
 
+/** True while the data folder holds a history or a damaged copy of one. */
+export const hasHistoryFiles = (dbPath: string): boolean => {
+  return existsSync(dbPath) || existsSync(damagedCopyPath(dbPath))
+}
+
 const removeFiles = (paths: readonly string[]): void => {
   for (const path of paths) rmSync(path, { force: true })
 }

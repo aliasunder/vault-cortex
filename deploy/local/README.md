@@ -575,6 +575,9 @@ and the agent can't read, search or change anything outside it. With
 - **Deletes:** whatever Obsidian is set to, a deleted note or file goes to
   `.trash` inside the folder and is removed after 30 days. To keep it, set
   [`TRASH_RETENTION_DAYS=none`](#deleting-notes-and-files).
+- **Earlier versions:** if this server has worked on your whole vault before, the
+  agent can still read the versions it kept of notes outside the folder.
+  [Version history](#version-history) says how to delete them.
 
 ## Deleting notes and files
 

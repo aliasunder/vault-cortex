@@ -6,7 +6,6 @@
  *    that path had before that operation.
  *  - version-restorer.ts puts a version back. */
 
-import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
@@ -20,7 +19,7 @@ import type {
 } from "./db/versions-store.js"
 import { contentFingerprint, matchesFingerprint } from "./file-state.js"
 import { EXPIRY_INTERVAL_MS, removeExpiredOperations } from "./history-expiry.js"
-import { openHistoryFile } from "./history-file.js"
+import { hasHistoryFiles, openHistoryFile } from "./history-file.js"
 import type { HistoryFile } from "./history-file.js"
 import { createHistoryRecorder } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
@@ -144,7 +143,7 @@ const pickFirstChangePerFile = (changesInOrder: readonly RecordedChange[]): Reco
  *  file that cannot be opened is left alone, because switching the history off is
  *  the way out when it fails, and must not stop the server's start. */
 const openForExpiryOnly = (dbPath: string, logger: Logger): HistoryFile | null => {
-  if (!existsSync(dbPath)) return null
+  if (!hasHistoryFiles(dbPath)) return null
 
   try {
     return openHistoryFile(dbPath, logger)

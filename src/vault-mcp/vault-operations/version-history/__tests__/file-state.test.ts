@@ -28,14 +28,22 @@ describe("readFileState", () => {
     })
   })
 
-  it("fingerprints a file that is no text by its size and modification time", async () => {
-    const fullPath = await createFile("photo.png", Buffer.from([0x89, 0x50, 0x00]))
-    const { mtimeNs } = await stat(fullPath, { bigint: true })
+  it.each([
+    { label: "holds no text", name: "notes.zip", bytes: Buffer.from([0x50, 0x4b, 0x00]) },
+    // Its content reads as text, so only a file that is never read passes
+    { label: "is a PDF, which it does not read", name: "Scan.PDF", bytes: Buffer.from("abc") },
+    { label: "is an image, which it does not read", name: "photo.png", bytes: Buffer.from("abc") },
+  ])(
+    "fingerprints a file that $label by its size and modification time",
+    async ({ name, bytes }) => {
+      const fullPath = await createFile(name, bytes)
+      const { mtimeNs } = await stat(fullPath, { bigint: true })
 
-    expect(await readFileState(fullPath)).toEqual({
-      kind: "other",
-      mode: 0o640,
-      fingerprint: `stat:3:${mtimeNs}`,
-    })
-  })
+      expect(await readFileState(fullPath)).toEqual({
+        kind: "other",
+        mode: 0o640,
+        fingerprint: `stat:3:${mtimeNs}`,
+      })
+    },
+  )
 })

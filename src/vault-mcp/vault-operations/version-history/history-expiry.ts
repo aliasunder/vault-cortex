@@ -17,9 +17,14 @@ export const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
  *  file that step holds up every request for more than four seconds. */
 const OPERATIONS_PER_RELEASE = 100
 
-/** Removes the oldest operations until the file is within its limit. It stops at
- *  the excepted one, which stays even when it is larger than the limit by itself
- *  or newer ones are left. */
+/** How many operations one change removes at most. After the limit was lowered a
+ *  lot, the first change would otherwise remove the whole backlog by itself and
+ *  hold up every request for seconds. The expiry removes the rest. */
+const MAX_OPERATIONS_REMOVED_PER_CHANGE = 100
+
+/** Removes the oldest operations until the file is within its limit or a change
+ *  has removed its share. It stops at the excepted one, which stays even when it
+ *  is larger than the limit by itself or newer ones are left. */
 export const removeOldestOverLimit = (params: {
   store: VersionsStore
   maxBytes: number
@@ -27,7 +32,8 @@ export const removeOldestOverLimit = (params: {
 }): void => {
   const { store, maxBytes, exceptOperationId } = params
 
-  while (store.getUsedBytes() > maxBytes) {
+  for (let removed = 0; removed < MAX_OPERATIONS_REMOVED_PER_CHANGE; removed++) {
+    if (store.getUsedBytes() <= maxBytes) return
     const oldestOperation = store.findOldestOperation()
 
     if (!oldestOperation || oldestOperation.operationId === exceptOperationId) return

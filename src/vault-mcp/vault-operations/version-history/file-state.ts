@@ -7,6 +7,7 @@ import type { BigIntStats } from "node:fs"
 import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { isMissingPathError } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
+import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
 
 /** The largest file, other than a note, whose text is kept. No client can write
  *  a larger text: it is the body limit of POST /mcp and the limit of an upload
@@ -68,9 +69,12 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   const mode = Number(stats.mode) & PERMISSION_BITS
   const isNote = fullPath.endsWith(".md")
-  const isReadable = stats.isFile() && (isNote || stats.size <= MAX_KEPT_FILE_BYTES)
+  // Never kept, so moving or deleting one does not depend on a read, which can
+  // fail for a file that a cloud drive has not downloaded
+  const isImageOrPdf = ["image", "pdf"].includes(getFileKind(fullPath))
+  const needsRead = stats.isFile() && !isImageOrPdf && (isNote || stats.size <= MAX_KEPT_FILE_BYTES)
 
-  if (!isReadable) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
+  if (!needsRead) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
 
   const bytes = await readKeptBytesOrNull(fullPath, isNote)
 

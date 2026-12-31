@@ -365,9 +365,10 @@ These gaps are by design:
   Obsidian later trashed under a recorded name is kept. It cannot catch a
   note restored by hand and trashed again within a minute, or a file
   swapped in during the instant between the check and the delete
-- Earlier-version guard: a change whose file's current text cannot be kept in
-  the version history is refused, so no tool drops a text without a way back. It
-  does not cover images, PDFs, or files over 5 MiB that are not notes
+- Earlier-version guard: while version history is on, a change whose file's
+  current text cannot be kept in it is refused, so no tool drops a text without
+  a way back. It does not cover images, PDFs, or files over 5 MiB that are not
+  notes
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

@@ -8,6 +8,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs"
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { logger } from "../../../../logger.js"
@@ -147,6 +149,33 @@ describe("version history expiry", () => {
     expect(statSync(dbPath).size).toBeLessThanOrEqual(maxBytes)
   })
 
+  it("leaves most of a backlog to the expiry when the limit was lowered a lot", async () => {
+    const { dbPath, save, startCall, vaultPath } = await createTestHistory()
+    for (const index of Array.from({ length: 120 }).keys()) {
+      await save(`Note ${index}.md`, "text", startCall(`create ${index}`))
+    }
+    const reopened = createVersionHistory(
+      { vaultPath, dbPath, enabled: true, retentionDays: 30, maxBytes: 1 },
+      logger,
+    )
+    const fullPath = join(vaultPath, "New.md")
+    const recorder = reopened.startRecorder({ tool: "next", member: undefined, app: undefined })
+
+    await recorder.recordChange(
+      {
+        change: { kind: "saved", fullPath, content: "text" },
+        applyChange: () => writeFile(fullPath, "text"),
+      },
+      logger,
+    )
+
+    // One change removes 100 operations at most
+    expect(listTools(reopened)).toHaveLength(21)
+    expect(listTools(reopened).slice(0, 2)).toEqual(["next", "create 119"])
+    await runExpiry(reopened)
+    expect(listTools(reopened)).toEqual([])
+  })
+
   it("never removes the operation it is recording, whatever the limit", async () => {
     const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory({
       maxBytes: 1,
@@ -240,5 +269,20 @@ describe("version history expiry", () => {
     switchOff().startExpirySchedule(logger)
     await vi.waitFor(() => expect(existsSync(dbPath)).toBe(false))
     expect(existsSync(`${dbPath}-wal`)).toBe(false)
+  })
+
+  it("removes a damaged copy that is left alone when the history is switched off", async () => {
+    const { dbPath, vaultPath } = await createTestHistory({ enabled: false })
+    const copyPath = dbPath.replace(".db", ".damaged.db")
+    writeFileSync(copyPath, "a text somebody removed on purpose")
+
+    const history = createVersionHistory(
+      { vaultPath, dbPath, enabled: false, retentionDays: 30, maxBytes: 500_000_000 },
+      logger,
+    )
+    history.startExpirySchedule(logger)
+
+    await vi.waitFor(() => expect(existsSync(copyPath)).toBe(false))
+    expect(existsSync(dbPath)).toBe(false)
   })
 })

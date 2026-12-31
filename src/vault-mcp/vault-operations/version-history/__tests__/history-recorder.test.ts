@@ -8,6 +8,7 @@ import { DateTime } from "luxon"
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
+import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { UUID_PATTERN } from "../../../../__tests__/helpers/uuid-pattern.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
@@ -26,6 +27,20 @@ const createFailingHistoryFile = (error: Error): HistoryFile => ({
   removeDamagedCopyBefore: () => {},
   remove: () => {},
 })
+
+/** Makes a file open under a second letter case and be listed under the stored one
+ *  only, as on a disk that ignores letter case. On such a disk it already does. */
+const openUnderBothNames = async (params: {
+  vaultPath: string
+  storedName: string
+  otherName: string
+}): Promise<void> => {
+  const { vaultPath, storedName, otherName } = params
+
+  if (tempDiskIgnoresLetterCase) return
+  await link(join(vaultPath, storedName), join(vaultPath, otherName))
+  stubFolderListing({ folderPath: vaultPath, listedNames: [storedName] })
+}
 
 describe("history recorder", () => {
   it("records an edit with its text, its source and its time", async () => {
@@ -174,10 +189,7 @@ describe("history recorder", () => {
   it("keeps an edit through a second spelling in the history of the stored name", async () => {
     const { describeHistory, save, vaultPath, writeOutside } = await createTestHistory()
     await writeOutside("Plan.md", "first")
-    // A disk that ignores letter case opens the note under both names and lists
-    // only the stored one
-    await link(join(vaultPath, "Plan.md"), join(vaultPath, "plan.md"))
-    stubFolderListing({ folderPath: vaultPath, listedNames: ["Plan.md"] })
+    await openUnderBothNames({ vaultPath, storedName: "Plan.md", otherName: "plan.md" })
 
     await save("plan.md", "second")
 
@@ -643,10 +655,7 @@ describe("history recorder", () => {
     it("records a letter-case rename under the spelling that was asked for", async () => {
       const { describeHistory, moveFile, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("plan.md", "text")
-      // A disk that ignores letter case opens the note under both names and lists
-      // only the stored one
-      await link(join(vaultPath, "plan.md"), join(vaultPath, "Plan.md"))
-      stubFolderListing({ folderPath: vaultPath, listedNames: ["plan.md"] })
+      await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
 
       await moveFile({ oldPath: "plan.md", newPath: "Plan.md" })
 
