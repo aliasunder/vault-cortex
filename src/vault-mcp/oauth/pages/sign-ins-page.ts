@@ -300,9 +300,10 @@ const CLI_DIR_NOTE =
 const ON_THE_SERVER = "on the computer that runs the server"
 
 /** What to do about a hidden list when the other secrets in it are lost. The page can't
- *  make a new one for a name the server still has. */
+ *  make a new one for a name the server still has, and with a left-over MEMBER_ACCESS
+ *  entry the server, and so the page, doesn't start. */
 const LOST_SECRETS_NOTE =
-  "If you no longer have someone's secret, leave them out and make them a new one afterwards."
+  "If you no longer have someone's secret, leave them out, with their <code>MEMBER_ACCESS</code> entry if they have one, and make them a new secret afterwards."
 
 const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
   switch (installMethod) {

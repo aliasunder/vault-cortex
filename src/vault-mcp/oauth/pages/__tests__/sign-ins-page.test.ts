@@ -1029,7 +1029,7 @@ describe("the parts of the list page that depend on the install", () => {
 
       const removeWords = readFoldWords(html, "How to remove sam")
       expect(removeWords).toContain(
-        `${hidden}, so enter its whole list again. If you no longer have someone's secret, leave them out and make them a new one afterwards.`,
+        `${hidden}, so enter its whole list again. If you no longer have someone's secret, leave them out, with their MEMBER_ACCESS entry if they have one, and make them a new secret afterwards.`,
       )
       expect(removeWords).not.toContain("If it is the only entry")
     },
@@ -1411,7 +1411,7 @@ describe("the page with a new secret", () => {
   const OTHER_ENTRIES_HINT =
     "If the setting already has entries, keep them, with a comma between entries. If there is one for maya from an earlier try, replace it."
   const LOST_SECRETS_HINT =
-    "If you no longer have someone's secret, leave them out and make them a new one afterwards."
+    "If you no longer have someone's secret, leave them out, with their <code>MEMBER_ACCESS</code> entry if they have one, and make them a new secret afterwards."
   const LIMIT_HINT =
     "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep any entries already there, because anyone left out gets full access."
 
