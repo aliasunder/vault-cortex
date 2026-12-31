@@ -226,7 +226,7 @@ describe("createSearchRetrievalHost", () => {
     )
   })
 
-  it("runs a search that waited just under a minute", async () => {
+  it("runs a search that waited exactly a minute", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
     await indexNote(index, BREAD_NOTE)
     const host = createTestHost(indexDbPath)
