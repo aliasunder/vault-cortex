@@ -128,7 +128,6 @@ const undoFile = ({ file, context }: FileInContext, logger: Logger): Promise<Fil
  *  Node error's text can hold the server's paths, so only its code is given. */
 const describeFailure = (error: unknown): string => {
   // Checked first, because this error carries an error code too
-  // Checked first, because this error carries an error code too
   if (error instanceof EarlierTextNotKeptError) return error.message
   if (isErrnoException(error)) return `it could not be changed (${error.code})`
   return error instanceof Error ? error.message : "it could not be changed"
@@ -204,7 +203,6 @@ const undoFiles = async (
 
   const place = await locateMovedFile({ movedFile, context }, logger)
 
-  // An earlier undo put the file back but left others out, or somebody moved it back
   // An earlier undo put the file back but left others out, or somebody moved it back
   if (place.kind === "at the old path") {
     const outcomes = await handleEachFile({ files: otherFiles, handleFile }, logger)
