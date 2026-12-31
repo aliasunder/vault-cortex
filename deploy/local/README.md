@@ -567,12 +567,15 @@ folders and the ones below them. The limit holds for every client you connect.
 
 - **Spelling:** write each folder exactly as in your vault, letter case included,
   with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
-  no warning, because the first write creates it as a new folder.
-- **`#` or `$` in a name:** Compose cuts the name there, which can open a wider
-  folder to writes, unless the value is in single quotes. A comma always splits a
-  name, so list the folder above it.
-- **Moves and tag renames:** the move tools and `vault_rename_tag` are hidden,
-  because they also change notes in other folders.
+  no warning: the server takes it for a folder that doesn't exist yet, and refuses
+  writes to the one you meant.
+- **`#` or `$` in a name:** with Compose, put the value in single quotes
+  (`WRITABLE_FOLDERS='Work/$Clients,Drafts'`). Unquoted, Compose cuts the name at
+  that character, and the shorter name can open a wider folder to writes. A comma
+  always splits a name, so list the folder above it.
+- **Moves and tag renames:** the agent can't move or rename a note or file, or
+  rename a tag, even inside a listed folder, because that also changes notes in
+  other folders.
 - **Memory:** the agent reads the memory files but can't change them. To let it,
   list the memory folder too (`Drafts/Inbox,About Me`).
 
@@ -592,7 +595,7 @@ says beforehand that it can't write there.
 - The agent can still read and search every note. To keep the rest of the vault
   away from it, [point the server at one folder](#point-the-server-at-one-folder).
 - In the listed folders it can also replace, edit and
-  [delete](#deleting-notes-and-files) the notes that are already there.
+  [delete](#deleting-notes-and-files) the notes and files that are already there.
   `DISABLED_TOOLS` can hide the edit and delete tools, but `vault_write_note` can
   still replace a note.
 - A note can hold a script that a plugin runs in Obsidian, and the script can

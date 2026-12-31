@@ -240,16 +240,16 @@ the folders it lists, whichever token or member secret it signed in with:
 
 - Each write is judged inside its file lock, before anything is read or created,
   by the names its path is stored under.
-- Names are compared exactly, letter case included. Only spellings that Unicode
-  counts as the same text, such as the two encodings of an accented letter, match.
+- Names are compared exactly, letter case included, after Unicode normalization
+  (NFC), so the two encodings of an accented letter match.
 - A path through a symlink below a listed folder is refused. A listed folder may
   be a symlink itself, because the operator named it.
 - An [upload link](#upload-links) is checked when it is made and again when the
   file arrives.
 - The move tools and `vault_rename_tag` also change notes the caller does not
-  name, so they are not served. The memory write tools and the memory template
-  bootstrap run only when the memory folder is listed or lies below a listed
-  folder.
+  name, so they are not served.
+- The memory write tools and the memory template bootstrap run only when the
+  memory folder is listed or lies below a listed folder.
 - A list with no folder in it, or one that names the vault root or a hidden
   folder, stops the server at startup.
 
@@ -259,10 +259,10 @@ These are by design:
 - Inside the listed folders a client can replace, edit and delete existing notes
   and files. A delete can move them to `.trash/`, which no tool can read or
   write.
-- A note can hold code that a plugin runs in Obsidian, such as Dataview when the
-  note is opened, or
+- A note can hold code that a plugin runs in Obsidian, and that code can change
+  any note. Dataview runs it when the note is opened, and
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) as soon as
-  it appears.
+  the note appears.
 - Obsidian Sync, Obsidian and other programs with access to the vault folder
   write as before.
 

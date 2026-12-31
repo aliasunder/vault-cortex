@@ -196,14 +196,15 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 3. **Writable folders** — `WRITABLE_FOLDERS` goes by each write tool's `writeTarget`:
    - Tools that write only at the given path stay; [Write limit](#path-traversal--boundary-enforcement) checks the path.
    - Memory write tools stay when the list covers their folder.
-   - Both move tools and `vault_rename_tag` go.
+   - Tools that also change other notes go: both move tools and `vault_rename_tag`.
 4. **Per-tool disabling** — `DISABLED_TOOLS` removes individually named tools. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
-Two more rules hold around the predicate chain:
+Three more rules hold around the predicate chain:
 
 - **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. A test disables each tool in turn and checks that no served tool's description or input schema still names it.
 - **Unknown parameters are refused.** The gated wrapper builds each tool's input with `createStrictInputObject`, so a parameter the tool does not declare is rejected with an error naming the accepted ones. A tool with no parameters accepts any key.
+- **The `memory-review` prompt follows `vault_update_memory`.** It is registered only while that tool is served.
 
 ### Vault read/write
 
@@ -1729,7 +1730,7 @@ Docker hardening, and durability seatbelts above.
     list under [Files](#files).
 - **Write limit** (`writable-folders.ts`): with `WRITABLE_FOLDERS` set, each
   function that writes at a given path refuses a stored path outside the listed
-  folders, or one with a symlink below the listed folder that holds it.
+  folders, and one inside them with a symlink below its listed folder.
   - The list reaches every such function as a required parameter (`WriteLimit`),
     so a call that leaves it out does not compile.
   - Names are compared exactly, except that the two encodings of an accented
