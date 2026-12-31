@@ -33,8 +33,8 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
 import {
-  isFolderInUse,
-  isPathBeingWritten,
+  assertPathNotBeingWritten,
+  isFolderBeingWrittenTo,
   withExclusiveFileLock,
   withFileLock,
 } from "./file-write-lock.js"
@@ -222,11 +222,12 @@ export const assertNewNameNotSavedAsNote = (params: {
 }
 
 /** Folds each name of a path for the protected-folder check. A name of dots or
- *  invisible characters alone folds to nothing, which would match no folder, so
- *  it keeps its spelling. */
+ *  invisible characters alone folds to nothing, so it keeps its spelling.
+ *  Otherwise isProtectedPath, which drops empty names from a folder setting,
+ *  would read `Journal/...` as `Journal` and protect all of it. */
 const foldNamesForProtectedCheck = (path: string): string[] => {
   return path.split("/").map((name) => {
-    const foldedName = caseFoldPath(foldPathAsAnyDevice(name)).trim()
+    const foldedName = caseFoldPath(foldPathAsAnyDevice(name.trim())).trim()
     return foldedName || toPlainSpaces(caseFoldPath(name)).trim()
   })
 }
@@ -403,7 +404,7 @@ export const pruneEmptyParents = async (
 
       // A non-empty folder means no ancestor can be empty either — stop here.
       if (entries.length > 0) return removed
-      if (isFolderInUse({ folderPath: dir, ownFilePath: removedFullPath })) return removed
+      if (isFolderBeingWrittenTo({ folderPath: dir, ownFilePath: removedFullPath })) return removed
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
@@ -476,16 +477,15 @@ export const checkNewNamesAndCreateParents = async (params: {
     assertNoWindowsShortName(addedPath)
 
     const createsFolder = newNames.length > 1
-    // The folders below the first new one are new as well, so nothing can be on
-    // its way into them.
     const firstNewFolderPath = join(
       vaultPath,
       ...storedPath.names.slice(0, storedPath.identities.length + 1),
     )
 
-    if (createsFolder && isPathBeingWritten(firstNewFolderPath)) {
-      throw new Error("concurrent write in progress")
-    }
+    // Only the first new folder needs the check. A write whose own folder is
+    // still missing has not checked its names yet, so it will find the folders
+    // created here.
+    if (createsFolder) assertPathNotBeingWritten(firstNewFolderPath)
     await mkdir(dirname(fullPath), { recursive: true })
     return describeNewNameLimits({ addedPath, sourcePath })
   })

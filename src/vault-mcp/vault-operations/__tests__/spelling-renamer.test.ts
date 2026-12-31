@@ -58,7 +58,7 @@ const isParkedSpecPath = (fullPath: string): boolean => {
 /** A temp vault holding "Notes/Spec.md", and a rename of it to "Notes/spec.md".
  *  The vault is removed when the test ends. */
 const setupVault = async () => {
-  const vault = mkdtempSync(join(tmpdir(), "letter-case-"))
+  const vault = mkdtempSync(join(tmpdir(), "spelling-rename-"))
   onTestFinished(() => rm(vault, { recursive: true, force: true }))
   await mkdir(join(vault, "Notes"))
   await writeFile(join(vault, "Notes/Spec.md"), "spec text\n", "utf8")
@@ -345,6 +345,18 @@ describe("renameToOtherSpelling when a step fails", () => {
     expect(await readParkingFolders()).toEqual([])
   })
 
+  it("goes on when the disk reports a failure for the park and then cannot look up the parked name", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    failParkAfterCarryingItOut()
+    vi.mocked(lstat).mockRejectedValueOnce(new Error("EIO: i/o error, lstat"))
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
   it("names the parked entry when the folder can never be listed", async () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
@@ -354,6 +366,7 @@ describe("renameToOtherSpelling when a step fails", () => {
       if (String(path) === notesFolder) throw new Error("EIO: i/o error, scandir")
       throw new Error(`unexpected listing of ${String(path)}`)
     })
+    onTestFinished(() => listingFailure.mockRestore())
 
     const failureMessage = await readFailureMessage(renameSpec())
     listingFailure.mockRestore()

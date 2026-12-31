@@ -8420,27 +8420,44 @@ describe("moveFile — refusals", () => {
     },
   )
 
-  it("refuses to add a dot to a file's name on a disk that drops it", async () => {
-    // FAT32 drops the dots at the end of a name, so "board.canvas." opens the
+  it.each([
+    { label: "a dot", newPath: "board.canvas." },
+    { label: "a space", newPath: "board.canvas " },
+  ])("refuses to add $label to a file's name on a disk that drops it", async ({ newPath }) => {
+    // FAT32 drops the dots and spaces at the end of a name, so newPath opens the
     // file itself there; the stub plays that disk
     const { vault, writeFixture, moveFile, readNote } = setupVault()
     await writeFixture("board.canvas", "{}")
     await writeFixture("Hub.md", "[[board.canvas]]\n")
-    stubLstatAliases(new Map([[join(vault, "board.canvas."), join(vault, "board.canvas")]]))
+    stubLstatAliases(new Map([[join(vault, newPath), join(vault, "board.canvas")]]))
 
     await expect(
-      moveFile({
-        oldPath: "board.canvas",
-        newPath: "board.canvas.",
-        backlinkSources: ["Hub.md"],
-      }),
+      moveFile({ oldPath: "board.canvas", newPath, backlinkSources: ["Hub.md"] }),
     ).rejects.toThrow(
       new Error(
-        'ENOENT: "board.canvas." is stored as "board.canvas"; use the spelling a listing returns',
+        `ENOENT: "${newPath}" is stored as "board.canvas"; use the spelling a listing returns`,
       ),
     )
     expect((await readdir(vault)).toSorted()).toEqual(["Hub.md", "board.canvas"])
     expect(await readNote("Hub.md")).toBe("[[board.canvas]]\n")
+  })
+
+  it("changes the letter case of a name that ends in a dot on a disk that ignores letter case", async () => {
+    const { vault, writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("Board v1.", "{}")
+    stubLstatAliases(new Map([[join(vault, "BOARD v1."), join(vault, "Board v1.")]]))
+    stubRenameWait()
+
+    const result = await moveFile({ oldPath: "Board v1.", newPath: "BOARD v1." })
+
+    expect(result).toEqual({
+      moved_to: "BOARD v1.",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "BOARD v1."])
+    expect(await readNote("BOARD v1.")).toBe("{}")
   })
 
   it("refuses a destination name some device would store as a note", async () => {

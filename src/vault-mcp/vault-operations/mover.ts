@@ -876,8 +876,11 @@ const assertMoveWorksWithStoredSpellings = (params: {
 
   const { names, identities } = params.newStoredPath
   const newPathOpensSource = names.join("/") === params.oldPath
+  // A source stored under a name that ends in one shows that the disk keeps them.
+  const addsDotOrSpaceAtEnd =
+    ENDS_IN_DOT_OR_SPACE_RE.test(params.newPath) && !ENDS_IN_DOT_OR_SPACE_RE.test(params.oldPath)
 
-  if (newPathOpensSource && ENDS_IN_DOT_OR_SPACE_RE.test(params.newPath)) {
+  if (newPathOpensSource && addsDotOrSpaceAtEnd) {
     throw new Error(
       storedUnderAnotherNameMessage({ path: params.newPath, storedPath: params.oldPath }),
     )

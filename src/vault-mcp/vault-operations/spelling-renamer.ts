@@ -141,21 +141,25 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
 
 /** Whether the entry has left its old name and reached its parked name. The old
  *  name is looked for in its folder's listing, because a Docker Desktop mount
- *  keeps opening a spelling looked up before. When that listing fails, the entry
- *  at the parked name decides, because placing it lists the folder again and
- *  never puts it beside an old name that is still there. */
+ *  keeps opening a spelling looked up before. */
 const isEntryParked = async (
   params: { oldFullPath: string; parkedFullPath: string },
   logger: Logger,
 ): Promise<boolean> => {
-  const parkedStats = await lstatOrNull(params.parkedFullPath)
-
-  if (!parkedStats) return false
   try {
+    const parkedStats = await lstatOrNull(params.parkedFullPath)
+
+    if (!parkedStats) return false
     const oldFolderNames = await readdir(dirname(params.oldFullPath))
     return !oldFolderNames.includes(basename(params.oldFullPath))
   } catch (error) {
-    logger.warn("could not list the folder a parked entry left", { error: describeError(error) })
+    // The entry can be at its parked name, and a no would report that nothing was
+    // written. With a yes the rename goes on: it lists the folder again, and
+    // never puts the entry beside an old name that is still there.
+    logger.warn("could not tell whether an entry is parked", {
+      path: params.oldFullPath,
+      error: describeError(error),
+    })
     return true
   }
 }

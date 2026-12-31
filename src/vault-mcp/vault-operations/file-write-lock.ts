@@ -50,16 +50,21 @@ const lockKeyForPath = (filePath: string): string => {
   return caseFoldPath(foldPathAsAnyDevice(resolve(filePath)))
 }
 
-/** Whether a write holds this path in any spelling. It has the path from before
- *  its checks until its file is saved, so the path can still be missing from the
- *  disk. */
-export const isPathBeingWritten = (filePath: string): boolean => {
-  return fileWriteLocks.has(lockKeyForPath(filePath))
+/** Throws when a write holds this path in any spelling. It has the path from
+ *  before its checks until its file is saved, so the path can still be missing
+ *  from the disk. */
+export const assertPathNotBeingWritten = (filePath: string): void => {
+  if (fileWriteLocks.has(lockKeyForPath(filePath))) {
+    throw new Error("concurrent write in progress")
+  }
 }
 
 /** Whether a write holds a path inside this folder, other than `ownFilePath`,
  *  the one the caller itself holds. */
-export const isFolderInUse = (params: { folderPath: string; ownFilePath: string }): boolean => {
+export const isFolderBeingWrittenTo = (params: {
+  folderPath: string
+  ownFilePath: string
+}): boolean => {
   const folderKeyPrefix = `${lockKeyForPath(params.folderPath)}/`
   const ownKey = lockKeyForPath(params.ownFilePath)
 
