@@ -450,7 +450,7 @@ export const checkNewNamesAndCreateParents = async (params: {
 
     if (collision) {
       throw new Error(
-        `EEXIST: Obsidian Sync or some devices treat "${collision.newPath}" and the existing "${collision.existingPath}" as one name, because they differ only in letter case, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`,
+        `EEXIST: Obsidian Sync or some devices treat "${collision.newPath}" and the existing "${collision.existingPath}" as one name, because they differ only in letter case, the form of an accent, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`,
       )
     }
 

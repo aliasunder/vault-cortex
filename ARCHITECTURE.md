@@ -1755,7 +1755,7 @@ Docker hardening, and durability seatbelts above.
   - It stores each folder in the spelling the protected-path check
     compares: `./`, `//` and `/./` collapse, and no-break spaces become
     plain spaces, as Obsidian names folders. These spelling rules live in
-    `obsidian-markdown/vault-paths.ts`.
+    `obsidian-markdown/vault-paths.ts` and `utils/to-plain-spaces.ts`.
 - **Memory file name rejection** (`memory-store.ts`): `memoryFilePath()`
   builds paths via `join`, bypassing `resolveSafePath`'s hidden-path guard,
   and rejects three kinds of name:

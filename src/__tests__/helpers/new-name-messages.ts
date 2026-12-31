@@ -7,7 +7,7 @@ export const secondSpellingMessage = (params: {
   newPath: string
   existingPath: string
 }): string => {
-  return `EEXIST: Obsidian Sync or some devices treat "${params.newPath}" and the existing "${params.existingPath}" as one name, because they differ only in letter case, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`
+  return `EEXIST: Obsidian Sync or some devices treat "${params.newPath}" and the existing "${params.existingPath}" as one name, because they differ only in letter case, the form of an accent, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`
 }
 
 /** The refusal of a new name in the form of a Windows short name. */
