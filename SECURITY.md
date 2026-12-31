@@ -241,7 +241,7 @@ note or file that exists, whichever token or member secret it signed in with:
   or a memory entry to a note.
 - `vault_write_note`, `vault_write_file` and `vault_get_upload_link` are served
   without their `overwrite` input. A call that sends it is refused, and so is a
-  call for a path that exists.
+  write to a path that exists, an upload included.
 - The server deletes nothing from `.trash/`.
 - `READONLY_MODE` wins when both are on.
 

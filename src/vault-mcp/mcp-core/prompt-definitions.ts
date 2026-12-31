@@ -43,7 +43,7 @@ export const registerPrompts = (params: {
 
   // memory-review's whole purpose is proposing memory writes, so it follows
   // its write tool: hidden whenever vault_update_memory is — memory layer
-  // off, read-only mode, or the tool individually disabled.
+  // off, read-only or create-only mode, or the tool individually disabled.
   const memoryReviewEnabled = context.isToolEnabled("vault_update_memory")
 
   if (memoryReviewEnabled) {

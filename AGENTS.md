@@ -488,8 +488,8 @@ satisfy it.
   destructured `import { env } from "node:process"`, which `logger.ts` uses
   and `pdf-extractor.ts` uses for the environment allowlist handed to the
   PDF child.
-- The Module layering bans (layer imports, `config.readOnlyMode`, a local
-  `TOOL_NAMES`).
+- The Module layering bans (layer imports, `config.readOnlyMode` and
+  `config.createOnlyMode`, a local `TOOL_NAMES`).
 
 The rest are the author's responsibility at write time.
 
