@@ -1219,7 +1219,7 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   unless only another setting raises the error.
 - `server-oauth-integration.test.ts` holds OAuth flows.
 - `server-version-history.test.ts` holds what each write leaves in version
-  history, and restores.
+  history, restores, and undos of a whole call.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error

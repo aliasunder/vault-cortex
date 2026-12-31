@@ -549,7 +549,7 @@ describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
 `init` asks what the install should do, choose **Give this install its own
 name**. Connect that agent to the second install only.
 
-**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
+**Need finer control?** `DISABLED_TOOLS` hides the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
 keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
@@ -613,8 +613,9 @@ even with Obsidian closed.
 
 The agent can also undo everything one of its changes did, such as a tag merged
 across many notes, or a moved note with every link to it. Ask for a preview
-first. What you have edited since stays, and the agent names those notes. An undo
-and a version put back are changes too, so you can undo them as well.
+first. The text of a note you have edited since is not rolled back: after a tag
+merge, that note still has the merged tag, and the agent names it. An undo and a
+version put back are changes too, so you can undo them as well.
 
 Canvases, Bases and other UTF-8 text files up to 5 MiB are kept the same way.
 Images and PDFs are not, and neither is a change you make in Obsidian, which its
