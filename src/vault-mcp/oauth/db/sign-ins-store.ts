@@ -263,7 +263,7 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
 
     /** Whether the row a token names is there. A row without a member counts,
      *  because MCP_AUTH_TOKEN approved it. */
-    isStored: (ownerId) => selectRowStmt.get(ownerId) !== undefined,
+    isStored: (ownerId) => Boolean(selectRowStmt.get(ownerId)),
 
     /** The name of the member who approved the sign-in, or undefined when
      *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips

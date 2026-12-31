@@ -97,7 +97,7 @@ export const createMcpServerFactory = ({
   config: serverConfig,
   memberAccessByName,
 }: McpServerFactoryOptions): CreateMcpServer => {
-  const unlimitedProfile = configToServerProfile(serverConfig)
+  const serverProfile = configToServerProfile(serverConfig)
   const profileByLimitedMember = new Map(
     [...memberAccessByName].map(([name, access]) => {
       return [name, configToServerProfile(limitConfig(serverConfig, access))]
@@ -105,8 +105,8 @@ export const createMcpServerFactory = ({
   )
 
   const findProfile = (approvedBy: string | undefined): ServerProfile => {
-    if (approvedBy === undefined) return unlimitedProfile
-    return profileByLimitedMember.get(approvedBy) ?? unlimitedProfile
+    if (!approvedBy) return serverProfile
+    return profileByLimitedMember.get(approvedBy) ?? serverProfile
   }
 
   return ({ logger, approvedBy }) => {

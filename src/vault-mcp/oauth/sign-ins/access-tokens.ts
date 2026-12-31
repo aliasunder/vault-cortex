@@ -136,7 +136,8 @@ export const createAccessTokens = ({
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
 
-    const cutoff = revocations.findSignInCutoff(payload.sub)
+    const signInId = payload.sub
+    const cutoff = revocations.findSignInCutoff(signInId)
 
     // A token without a mint time can't be shown to be newer than the cutoff, so
     // it counts as older.
@@ -149,7 +150,7 @@ export const createAccessTokens = ({
     if (mintedBeforeCutoff) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "sign_in_ended",
-        signInId: payload.sub,
+        signInId,
       })
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
     }
@@ -157,20 +158,20 @@ export const createAccessTokens = ({
     // The row is gone after the database was deleted or an older backup was
     // restored. The server could no longer tell which member approved the
     // sign-in, so a member that MEMBER_ACCESS limits would have full access.
-    if (!signIns.isStored(payload.sub)) {
+    if (!signIns.isStored(signInId)) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "sign_in_not_stored",
-        signInId: payload.sub,
+        signInId,
       })
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
     oauthLogger.debug("oauth_token_verified", {
       method: "jwt",
-      signInId: payload.sub,
+      signInId,
     })
     return {
       token,
-      clientId: payload.sub,
+      clientId: signInId,
       scopes: payload.scope ? payload.scope.split(" ") : [],
       expiresAt: payload.exp,
     }

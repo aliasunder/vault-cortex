@@ -37,7 +37,7 @@ export const splitMemberAccessEntries = (setting: string | undefined): MemberAcc
 
   return entryTexts.map((text, index) => {
     const [name = "", access, ...extraParts] = text.split(":").map((part) => part.trim())
-    const isWellFormed = extraParts.length === 0 && isMemberAccess(access)
+    const isWellFormed = Boolean(name) && extraParts.length === 0 && isMemberAccess(access)
     return { position: index + 1, text, name, access: isWellFormed ? access : undefined }
   })
 }
@@ -57,7 +57,7 @@ export const describeMemberAccessProblem = (params: {
   for (const [index, { position, name, access }] of entries.entries()) {
     const entryLabel = `MEMBER_ACCESS entry ${position}`
 
-    if (!name || !access) {
+    if (!access) {
       return `${entryLabel} must be in the form name:read-only or name:create-only`
     }
     if (!memberNames.includes(name)) {

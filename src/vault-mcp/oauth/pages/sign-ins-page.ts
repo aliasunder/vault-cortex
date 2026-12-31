@@ -494,15 +494,17 @@ const renderRemoveMember = ({
   isOpen: boolean
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
-  const deleteEntry = `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`
   const otherEntriesNote =
     memberNames.length > 1 ? listNoteHtml : "If it is the only entry, delete the whole setting."
+  const deleteSecretStepHtml = [
+    `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`,
+    otherEntriesNote,
+  ]
+    .filter(Boolean)
+    .join(" ")
   const limitRemoval = access ? renderLimitRemoval({ memberName, access }) : undefined
   const settingSteps = renderSettingSteps({
-    changesHtml: [
-      [deleteEntry, otherEntriesNote].filter(Boolean).join(" "),
-      ...(limitRemoval ? [limitRemoval.stepHtml] : []),
-    ],
+    changesHtml: [deleteSecretStepHtml, ...(limitRemoval ? [limitRemoval.stepHtml] : [])],
     applyHtml,
   })
   const editSteps = `${settingSteps}

@@ -198,7 +198,7 @@ const warnAboutLoopbackAddress = (
  * The refusal for a MEMBER_SECRETS problem, with where to fix it. The
  * member-secrets rule gives the server's message, which ends without a period.
  */
-const describeMemberSecretsFix = (params: { problem: string; targetDir: string }): string => {
+const describeMemberSettingFix = (params: { problem: string; targetDir: string }): string => {
   return describeEnvFix({ problem: `${params.problem}.`, targetDir: params.targetDir })
 }
 
@@ -226,7 +226,7 @@ const prepareAddition = (
       return undefined
     case "invalid":
       prompts.error(
-        describeMemberSecretsFix({ problem: addition.message, targetDir: install.targetDir }),
+        describeMemberSettingFix({ problem: addition.message, targetDir: install.targetDir }),
       )
       return undefined
     case "ok":
@@ -519,7 +519,7 @@ const removeMemberFromCliInstall = async (
     }
     case "invalid":
       prompts.error(
-        describeMemberSecretsFix({ problem: removal.message, targetDir: install.targetDir }),
+        describeMemberSettingFix({ problem: removal.message, targetDir: install.targetDir }),
       )
       return 1
     case "ok":
@@ -550,9 +550,11 @@ const removeMemberFromCliInstall = async (
   )
 
   if (!changeWritten) return 1
+
   const { removedAccess } = removal
 
   if (removedAccess) prompts.log(describeRemovedLimit({ shownName, access: removedAccess }))
+
   const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({
     outcome,
@@ -632,7 +634,7 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
-    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
+    prompts.error(describeMemberSettingFix({ problem: memberSecretsRead.message, targetDir }))
     return 1
   }
   const { memberSecrets } = memberSecretsRead
@@ -677,7 +679,7 @@ export const runMemberGetSecret = async (
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
-    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
+    prompts.error(describeMemberSettingFix({ problem: memberSecretsRead.message, targetDir }))
     return 1
   }
   const { memberSecrets } = memberSecretsRead

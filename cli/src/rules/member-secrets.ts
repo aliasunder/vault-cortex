@@ -272,6 +272,7 @@ export const addMemberToEnv = (params: {
   })
 
   if (newRead.kind === "invalid") return newRead
+
   const accessProblem = describeMemberAccessProblem({
     entries: splitMemberAccessEntries(readEnvValue(envValues, MEMBER_ACCESS_SETTING)),
     memberNames: newRead.memberSecrets.map(({ name }) => name),
@@ -348,10 +349,10 @@ export const removeMemberFromEnv = (params: {
   const accessEntries = splitMemberAccessEntries(readEnvValue(envValues, MEMBER_ACCESS_SETTING))
   const removedAccessEntries = accessEntries.filter(({ name }) => isNamedMember(name))
   const keptAccessEntries = accessEntries.filter(({ name }) => !isNamedMember(name))
-  const hasSecret = keptEntries.length < currentSplit.memberSecrets.length
-  const hasLimit = removedAccessEntries.length > 0
+  const hasSecretEntry = keptEntries.length < currentSplit.memberSecrets.length
+  const hasAccessEntry = removedAccessEntries.length > 0
 
-  if (!hasSecret && !hasLimit) {
+  if (!hasSecretEntry && !hasAccessEntry) {
     return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(describeListedName) }
   }
   // Each kept entry is checked under its position in .env, the file the refusal
@@ -368,6 +369,7 @@ export const removeMemberFromEnv = (params: {
   })
 
   if (newRead.kind === "invalid") return newRead
+
   const accessProblem = describeMemberAccessProblem({
     entries: keptAccessEntries,
     memberNames: newRead.memberSecrets.map(({ name }) => name),
@@ -378,7 +380,7 @@ export const removeMemberFromEnv = (params: {
     kind: "ok",
     envContent: applyEnvValues(envContent, {
       [MEMBER_SECRETS_SETTING]: newSetting,
-      ...(hasLimit ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
+      ...(hasAccessEntry ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
     }),
     removedAccess: removedAccessEntries.find(({ access }) => access)?.access,
   }

@@ -367,7 +367,7 @@ export type MemberAccess = "read-only" | "create-only"
  *  access as MCP_AUTH_TOKEN. */
 export type MemberAccessByName = ReadonlyMap<string, MemberAccess>
 
-const isMemberAccess = (text: string): text is MemberAccess => {
+const isMemberAccess = (text: string | undefined): text is MemberAccess => {
   return text === "read-only" || text === "create-only"
 }
 
@@ -394,9 +394,10 @@ export const parseMemberAccess = ({
     const entryLabel = `env-var: "MEMBER_ACCESS" entry ${index + 1}`
 
     // A member's name can't hold a colon, so a third part means a wrong entry.
-    const [name, access, ...extraParts] = entry.split(":").map((part) => part.trim())
+    const [name = "", access, ...extraParts] = entry.split(":").map((part) => part.trim())
+    const isWellFormed = Boolean(name) && extraParts.length === 0 && isMemberAccess(access)
 
-    if (!name || !access || extraParts.length > 0 || !isMemberAccess(access)) {
+    if (!isWellFormed) {
       throw new Error(`${entryLabel} must be in the form name:read-only or name:create-only`)
     }
     if (!memberSecrets.some((memberSecret) => memberSecret.name === name)) {
@@ -407,6 +408,7 @@ export const parseMemberAccess = ({
     if (accessByName.has(name)) {
       throw new Error(`${entryLabel} repeats the name of an earlier entry`)
     }
+
     accessByName.set(name, access)
   }
   return accessByName
