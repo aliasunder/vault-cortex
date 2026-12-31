@@ -195,7 +195,7 @@ describe("noteTemplates.createNote", () => {
 
     expect(result).toEqual({
       advisories: [
-        "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+        "The template's Templater commands (<% %>) were written as they are, because the server does not run them.",
       ],
     })
     expect(await readVaultFile({ vaultPath, path: "Today.md" })).toBe(

@@ -34,8 +34,10 @@ export class UnusableTemplateError extends Error {
  *  client can write in one request. */
 const MAX_TEXT_BYTES = 5 * 1024 * 1024
 
-const TEMPLATER_ADVISORY =
-  "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
+/** Says only what happened. The tool adds who can replace the commands, because
+ *  create-only mode leaves the agent no way to edit the new note. */
+export const TEMPLATER_ADVISORY =
+  "The template's Templater commands (<% %>) were written as they are, because the server does not run them."
 
 /** Reads the template note. When it does not exist, the error names the
  *  vault's template folder, because the caller cannot read that setting: every

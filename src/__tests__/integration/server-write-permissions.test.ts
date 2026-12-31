@@ -246,7 +246,10 @@ const startPermissionServer = async (env: Record<string, string>): Promise<Permi
     "moved.csv": ROWS_TEXT,
   })
   await writeFiles(outsideFolder, existingFiles)
-  await writeFiles(sourceVault, { "Templates/Meeting.md": "# {{title}}\n" })
+  await writeFiles(sourceVault, {
+    "Templates/Meeting.md": "# {{title}}\n",
+    "Templates/Scripted.md": "<% tp.date.now() %>\n",
+  })
   await writeFiles(join(sourceVault, "About Me"), {
     "Added.md": FACTS_TEXT,
     "Removed.md": FACTS_TEXT,
@@ -462,6 +465,14 @@ describe("CREATE_ONLY_MODE=true", () => {
       args: { path: "Inbox/from-template.md", body: "", template: "Templates/Meeting.md" },
       answer: "Wrote Inbox/from-template.md",
       fileText: "# from-template\n",
+    },
+    {
+      label: "a note that holds its template's Templater commands",
+      tool: "vault_write_note",
+      args: { path: "Inbox/scripted.md", body: "", template: "Templates/Scripted.md" },
+      answer:
+        "Wrote Inbox/scripted.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Ask the vault's owner to replace them.",
+      fileText: "<% tp.date.now() %>\n",
     },
     {
       label: "a text file",
