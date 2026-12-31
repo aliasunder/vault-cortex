@@ -7,9 +7,9 @@
  *  the safety checks that stop the container. The per-script tests in
  *  `src/vault-mcp/__tests__/` cannot see these cross-script interactions.
  *
- *  Needs Docker; `npm run test:remote-boot` builds an image for the run, runs
- *  the suite and removes what the run created (REMOTE_IMAGE points the tests
- *  at an image you built instead, which the run leaves in place).
+ *  Needs Docker; `npm run test:remote-boot` builds both images for the run,
+ *  runs the suite and removes what the run created (REMOTE_IMAGE and
+ *  LOCAL_IMAGE name images you built instead, which the run leaves in place).
  *
  *  One container per describe block: a boot is the expensive resource that
  *  justifies `beforeAll` over const-per-test. Each test then reads its own
