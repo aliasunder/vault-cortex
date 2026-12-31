@@ -33,7 +33,7 @@ type OAuthRoutesOptions = {
   signInsPageEnabled: boolean
   installMethod: InstallMethod | undefined
   memberAccessByName: MemberAccessByName
-  /** Whether READONLY_MODE is on, for what the sign-ins page says a person can do. */
+  /** Whether the server is read-only, for what the sign-ins page says a person can do. */
   serverIsReadOnly: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger

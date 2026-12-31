@@ -463,7 +463,7 @@ const memberAccessToSentence = ({
       return "Can only read and search (<code>read-only</code>)."
     case "create-only":
       return serverIsReadOnly
-        ? "Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>)."
+        ? "Can only read and search while the server is read-only. Their own limit is <code>create-only</code>."
         : "Can only read, search and add (<code>create-only</code>)."
     case undefined:
       return "Same access as your MCP token."
@@ -750,6 +750,7 @@ export const renderNewSecretPage = ({
   showLocalAddressNote,
   memberNames,
   memberAccessByName,
+  serverIsReadOnly,
   installMethod,
 }: {
   pageId: string
@@ -762,6 +763,7 @@ export const renderNewSecretPage = ({
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   memberAccessByName: MemberAccessByName
+  serverIsReadOnly: boolean
   installMethod: InstallMethod | undefined
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
@@ -776,6 +778,9 @@ export const renderNewSecretPage = ({
     limitEntriesHtml.length > 0
       ? `Keep the entries already there (${formatList([...limitEntriesHtml, "any you haven't applied yet"])})`
       : "Keep any entries already there"
+  const accessNote = serverIsReadOnly
+    ? `${safeName} then has the same access as your MCP token, which can only read and search while the server is read-only.`
+    : `${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets full access.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
@@ -790,7 +795,7 @@ export const renderNewSecretPage = ({
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
-    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets full access.</p>
+    <p class="hint">${accessNote}</p>
   </li>
   <li>${applyHtml}</li>
   <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
@@ -892,7 +897,7 @@ ${nameForm}`,
     }),
   ].join("\n")
   const bodyParts = [
-    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault, unless <code>MEMBER_ACCESS</code> limits its name to <code>read-only</code> or <code>create-only</code>. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
+    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives the same access to the vault as your MCP token, unless <code>MEMBER_ACCESS</code> limits its name to <code>read-only</code> or <code>create-only</code>. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
       ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
       : "",
@@ -922,7 +927,8 @@ type SignInsPageParams = AddMemberParams & {
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   memberAccessByName: MemberAccessByName
-  /** Whether READONLY_MODE is on. No one can add then, whatever MEMBER_ACCESS says. */
+  /** Whether the server is read-only, through READONLY_MODE or a one-way SYNC_MODE. No one
+   *  can add then, whatever MEMBER_ACCESS says. */
   serverIsReadOnly: boolean
   signIns: ReadonlyArray<ListedSignIn>
   lastAction?: LastAction | undefined

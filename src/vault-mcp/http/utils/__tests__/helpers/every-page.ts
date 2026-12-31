@@ -215,6 +215,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
           showLocalAddressNote: true,
           memberNames: [text],
           memberAccessByName: new Map([[text, "read-only"]]),
+          serverIsReadOnly: false,
           installMethod,
         })
       },
@@ -231,6 +232,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
         showLocalAddressNote: false,
         memberNames: [],
         memberAccessByName: new Map(),
+        serverIsReadOnly: false,
         installMethod: undefined,
       })
     },

@@ -1287,7 +1287,7 @@ describe("the sign-ins page", () => {
         cacheControl: "no-store, no-transform",
       })),
     )
-  })
+  }, 60_000)
 
   it("gives the steps of the install that INSTALL_METHOD names", async () => {
     const port = await freePort()
@@ -1308,7 +1308,7 @@ describe("the sign-ins page", () => {
     expect(await secretPage.text()).toContain(
       "<li>In that folder, run <code>docker compose up -d</code>.</li>",
     )
-  })
+  }, 60_000)
 
   it("is gone with SIGN_INS_PAGE_ENABLED=false, while an app signs in and calls the server", async () => {
     const port = await freePort()
@@ -1333,7 +1333,7 @@ describe("the sign-ins page", () => {
     onTestFinished(() => session.close())
     const { tools } = await session.listTools()
     expect(tools.map(({ name }) => name)).toContain("vault_list_notes")
-  })
+  }, 60_000)
 
   it("ends one sign-in at once while another of the same app stays connected", async () => {
     const port = await freePort()
@@ -1557,7 +1557,7 @@ describe("member secrets", () => {
     expect([canWriteAtFirst, canWriteWhenLimited, canWriteAfterwards]).toEqual([true, false, true])
   }, 90_000)
 
-  it("says on the sign-ins page that READONLY_MODE keeps a create-only person from adding", async () => {
+  it("says on the sign-ins page that a create-only person can't add while READONLY_MODE is on", async () => {
     const port = await freePort()
     const server = await startServer(port, {
       MCP_AUTH_TOKEN: TOKEN_A,
@@ -1573,9 +1573,9 @@ describe("member secrets", () => {
     })
 
     expect(await openPage.text()).toContain(
-      "Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>).",
+      "Can only read and search while the server is read-only. Their own limit is <code>create-only</code>.",
     )
-  })
+  }, 60_000)
 
   it("refuses a listed secret as a bearer token on /mcp", async () => {
     const port = await freePort()

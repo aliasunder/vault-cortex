@@ -189,7 +189,7 @@ describe("opening the sign-ins page", () => {
     )
   })
 
-  it("says that a create-only person can only read while the whole server is read-only", async () => {
+  it("says on both pages what a person can do while the server is read-only", async () => {
     const server = await startOAuthServer({
       authToken: LONG_TOKEN,
       memberSecrets: [ALEX],
@@ -197,10 +197,19 @@ describe("opening the sign-ins page", () => {
       serverIsReadOnly: true,
     })
 
-    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const listHtml = await list.text()
+    const pageId = PAGE_ID_PATTERN.exec(listHtml)?.[1] ?? "(no page ID)"
+    const secretPage = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
 
-    expect(await response.text()).toContain(
-      '<p class="muted">Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>).</p>',
+    expect(listHtml).toContain(
+      '<p class="muted">Can only read and search while the server is read-only. Their own limit is <code>create-only</code>.</p>',
+    )
+    expect(await secretPage.text()).toContain(
+      "maya then has the same access as your MCP token, which can only read and search while the server is read-only.",
     )
   })
 

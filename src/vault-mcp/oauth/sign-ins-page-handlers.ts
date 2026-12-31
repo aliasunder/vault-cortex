@@ -117,6 +117,7 @@ export const createSignInsPageHandlers = ({
       showLocalAddressNote,
       memberNames,
       memberAccessByName,
+      serverIsReadOnly,
       installMethod,
     })
   }

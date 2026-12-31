@@ -246,9 +246,10 @@ describe("the list of signed-in apps", () => {
       importerNote: "Can only read, search and add (create-only).",
     },
     {
-      label: "while READONLY_MODE is on",
+      label: "while the server is read-only",
       serverIsReadOnly: true,
-      importerNote: "Can only read and search, because READONLY_MODE is on (create-only).",
+      importerNote:
+        "Can only read and search while the server is read-only. Their own limit is create-only.",
     },
   ])(
     "says under each person's name what their apps can do $label",
@@ -886,6 +887,7 @@ describe("a reload", () => {
         showLocalAddressNote: false,
         memberNames: [],
         memberAccessByName: new Map(),
+        serverIsReadOnly: false,
         installMethod: undefined,
       }),
     },
@@ -903,7 +905,7 @@ describe("a reload", () => {
 describe("the parts of the list page that depend on the install", () => {
   const NAME_FORM_WORDS = "Name Create secret"
   const ADD_INTRO =
-    "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault, unless MEMBER_ACCESS limits its name to read-only or create-only. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
+    "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives the same access to the vault as your MCP token, unless MEMBER_ACCESS limits its name to read-only or create-only. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
   const REMOVE_INTRO = "Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
     "This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Other people sign in again with their own secrets, which stay the same."
@@ -1410,10 +1412,12 @@ describe("the page with a new secret", () => {
   const renderFor = ({
     memberNames = [],
     memberAccessByName = new Map(),
+    serverIsReadOnly = false,
     installMethod,
   }: {
     memberNames?: ReadonlyArray<string>
     memberAccessByName?: MemberAccessByName
+    serverIsReadOnly?: boolean
     installMethod?: InstallMethod | undefined
   } = {}): string => {
     return renderNewSecretPage({
@@ -1424,6 +1428,7 @@ describe("the page with a new secret", () => {
       showLocalAddressNote: false,
       memberNames,
       memberAccessByName,
+      serverIsReadOnly,
       installMethod,
     })
   }
@@ -1543,6 +1548,15 @@ describe("the page with a new secret", () => {
     )
   })
 
+  it("offers no limit while the server is read-only, because nobody can add then", () => {
+    const html = renderFor({ serverIsReadOnly: true })
+
+    expect(html).toContain(
+      '<p class="hint">maya then has the same access as your MCP token, which can only read and search while the server is read-only.</p>',
+    )
+    expect(html).not.toContain("maya:create-only")
+  })
+
   it.each([
     { label: "says", showLocalAddressNote: true },
     { label: "does not say", showLocalAddressNote: false },
@@ -1555,6 +1569,7 @@ describe("the page with a new secret", () => {
       showLocalAddressNote,
       memberNames: [],
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       installMethod: undefined,
     })
 
