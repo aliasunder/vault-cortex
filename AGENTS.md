@@ -266,10 +266,11 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  One operation is enough for a namespace. The `search/` query modules
-  instead export functions that `createSearchIndex` returns. Stateful modules
-  use a **factory-closure** returning that object (`createSearchIndex`,
+  One operation is enough for a namespace. Stateful modules use a
+  **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
+  The `search/` query modules instead export functions that
+  `createSearchIndex` returns.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
   `lines`), `utils/`, and the config readers (`daily-notes`,
@@ -1505,7 +1506,7 @@ A PR title takes its type from the table in
 [CONTRIBUTING.md → Pull Request Process](./CONTRIBUTING.md#pull-request-process).
 `feat` and `fix` are only for what this repo ships: the server's Docker images
 and the `vault-cortex` npm CLI. Claude Code hooks, dev scripts and other local
-tooling never take them, because the changelog lists both types.
+tooling never take them, as the changelog lists both types.
 
 ### Files that track feature surface
 
@@ -1528,7 +1529,8 @@ The most common changes:
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - A new CLI command updates `cli/README.md` (its command list and section), the
   README's two "Set up with the CLI?" lines, and every guide step it replaces.
-- A new endpoint, credential kind or protection updates `SECURITY.md`.
+- A new endpoint or credential kind, or a changed protection, updates
+  `SECURITY.md`.
 
 Rules for these files:
 
@@ -1540,7 +1542,7 @@ Rules for these files:
   the source changes, run the script named in the file's CONTRIBUTING.md entry.
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
-  says so in its description, so that the maintainer re-publishes the template.
+  says so in its description, so the maintainer re-publishes the template.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
