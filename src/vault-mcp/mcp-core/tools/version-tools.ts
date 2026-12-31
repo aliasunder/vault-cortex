@@ -112,11 +112,11 @@ const describeRestore = ({ path, outcome, bytes, advisories }: RestoreResult): s
 
 const formatUndoResult = (result: UndoResult): Record<string, unknown> => {
   const { operation, undone, notUndone, unchangedCount, prunedFolderCount, advisories } = result
-  const undoneEntries = undone.map(({ path, action, newPath, keepsLaterEdits }) => {
+  const undoneEntries = undone.map(({ path, action, pathNow, keepsLaterEdits }) => {
     return {
       path,
       action,
-      ...(newPath && { new_path: newPath }),
+      ...(pathNow && { new_path: pathNow }),
       ...(keepsLaterEdits && { keeps_later_edits: keepsLaterEdits }),
     }
   })
@@ -483,11 +483,18 @@ Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app
                 const { note, otherFile } = STEP_TOOL_NAMES[step]
                 return isToolEnabled(isNotePath(path) ? note : otherFile)
               },
-              moveFile: ({ oldPath, newPath }, logger) => {
-                const move = { oldPath, newPath, pruneEmptyFolders, changeRecorder }
-                const moveParams = { vaultPath, config, search, ...move }
+              moveFile: ({ fromPath, toPath }, logger) => {
+                const moveParams = {
+                  vaultPath,
+                  config,
+                  search,
+                  oldPath: fromPath,
+                  newPath: toPath,
+                  pruneEmptyFolders,
+                  changeRecorder,
+                }
 
-                if (isNotePath(oldPath)) return indexedMover.moveNote(moveParams, logger)
+                if (isNotePath(fromPath)) return indexedMover.moveNote(moveParams, logger)
                 return indexedMover.moveFile({ ...moveParams, maxTextBytes }, logger)
               },
               deleteFile: async ({ path, checkBeforeDelete }, logger) => {
@@ -495,8 +502,14 @@ Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app
                   { config, vaultPath, search },
                   logger,
                 )
-                const target = { vaultPath, path, pruneEmptyFolders, checkBeforeDelete }
-                const deleteParams = { ...target, ...deleteOptions, changeRecorder }
+                const deleteParams = {
+                  vaultPath,
+                  path,
+                  pruneEmptyFolders,
+                  ...deleteOptions,
+                  checkBeforeDelete,
+                  changeRecorder,
+                }
 
                 if (isNotePath(path)) return vaultFs.deleteNote(deleteParams, logger)
                 return vaultFs.deleteAsset(deleteParams, logger)

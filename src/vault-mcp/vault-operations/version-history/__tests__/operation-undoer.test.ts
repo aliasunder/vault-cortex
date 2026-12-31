@@ -559,7 +559,7 @@ describe("undoing a move", () => {
     expect(result).toEqual({
       ...NOTHING,
       undone: [
-        { path: "Z/Renamed.md", action: "moved_back", newPath: "A/Note.md" },
+        { path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md" },
         { path: "A/Bare.md", action: "text_restored" },
         { path: "Board.canvas", action: "text_restored" },
         { path: "Other.md", action: "text_restored" },
@@ -604,7 +604,7 @@ describe("undoing a move", () => {
     expect(result.undone.at(0)).toEqual({
       path: "Z/Renamed.md",
       action: "moved_back",
-      newPath: "A/Note.md",
+      pathNow: "A/Note.md",
       keepsLaterEdits: true,
     })
     expect((await vault.readVault())["A/Note.md"]).toBe("Rewritten since.\n")
@@ -646,7 +646,7 @@ describe("undoing a move", () => {
       "Written since.md": "About [[Draft]]\n",
     })
     expect(undone).toEqual([
-      { path: "Project X.md", action: "moved_back", newPath: "Draft.md" },
+      { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
       { path: "Written since.md", action: "links_updated" },
     ])
   })
@@ -685,7 +685,7 @@ describe("undoing a move", () => {
     expect(await vault.readVault()).toEqual(vaultBefore)
     expect(result).toEqual({
       ...NOTHING,
-      undone: [{ path: "Z/Renamed.md", action: "moved_back", newPath: "A/Note.md" }],
+      undone: [{ path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md" }],
       unchangedCount: 1,
     })
   })
@@ -713,7 +713,7 @@ describe("undoing a move", () => {
     expect(undone.at(0)).toEqual({
       path: "images/page.png",
       action: "moved_back",
-      newPath: "scan.png",
+      pathNow: "scan.png",
       keepsLaterEdits: true,
     })
     expect(await vault.readVault()).toEqual({
@@ -761,7 +761,7 @@ describe("undoing a move", () => {
     expect(undone).toContainEqual({
       path: "Z/Renamed.md",
       action: "moved_back",
-      newPath: "A/Note.md",
+      pathNow: "A/Note.md",
       keepsLaterEdits: true,
     })
   })
@@ -916,7 +916,7 @@ describe("undoing a move that stopped halfway", () => {
     let moveId = "no operation"
     await vault.runCall(async (recorder) => {
       await expect(
-        vault.moveBack({ oldPath: "A/Note.md", newPath: "Z/Renamed.md" }, logger, recorder),
+        vault.moveBack({ fromPath: "A/Note.md", toPath: "Z/Renamed.md" }, logger, recorder),
       ).rejects.toThrow(/^move incomplete/)
       moveId = recorder.getOperationId() ?? moveId
     })
@@ -1012,7 +1012,7 @@ describe("undoing a letter-case rename", () => {
     // The rename is on record as two changes, and the second one is what it left,
     // so the note does not count as edited since
     expect(undone).toEqual([
-      { path: "Plan.md", action: "moved_back", newPath: "plan.md" },
+      { path: "Plan.md", action: "moved_back", pathNow: "plan.md" },
       { path: "Links.md", action: "text_restored" },
     ])
   })
@@ -1029,7 +1029,7 @@ describe("undoing a letter-case rename", () => {
 
       const { undone } = await vault.preview(renameId)
 
-      expect(undone).toEqual([{ path: "Plan.md", action: "moved_back", newPath: "plan.md" }])
+      expect(undone).toEqual([{ path: "Plan.md", action: "moved_back", pathNow: "plan.md" }])
     },
   )
 })

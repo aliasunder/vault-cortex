@@ -49,9 +49,10 @@ export const readFileAt = async (params: {
   const { vaultPath, path } = params
   const fullPath = resolveStoredPath(vaultPath, path)
   const storedPath = await readVisibleStoredPath({ vaultPath, fullPath })
-  const isStoredHere = listNewNames(storedPath).length === 0 && storedPath.names.join("/") === path
+  const existsOnDisk = listNewNames(storedPath).length === 0
+  const hasThisName = storedPath.names.join("/") === path
 
-  if (!isStoredHere) return { kind: "absent" }
+  if (!existsOnDisk || !hasThisName) return { kind: "absent" }
   const state = await readFileState(fullPath)
 
   if (state.kind === "absent") return { kind: "other", mode: 0, fingerprint: "broken link" }
@@ -76,14 +77,14 @@ export const describeWhereItWent = (params: { path: string; pathNow: string | nu
 }
 
 /** Reads the text a file had before the operation; null when none is kept. */
-export const readEarlierText = (
+export const readEarlierTextOrNull = (
   { versionHistory, file }: { versionHistory: VersionHistory; file: NetChange },
   logger: Logger,
 ): Buffer | null => {
   return file.earlierText && versionHistory.readText(file.earlierText, logger)
 }
 
-const hasText = (state: FileState, text: Buffer): boolean => {
+export const hasText = (state: FileState, text: Buffer): boolean => {
   return state.kind !== "absent" && state.fingerprint === contentFingerprint(text)
 }
 
@@ -121,7 +122,7 @@ const decideCreatedFile = (
 const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger): UndoDecision => {
   const { versionHistory, isStepAllowed } = context
   const { path, lastChangeId } = file
-  const text = readEarlierText({ versionHistory, file }, logger)
+  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   if (!text) return NO_EARLIER_VERSION
   if (state.kind === "absent") {
@@ -148,7 +149,7 @@ const decideDeletedFile = (
   logger: Logger,
 ): UndoDecision => {
   const { versionHistory, isStepAllowed } = context
-  const text = readEarlierText({ versionHistory, file }, logger)
+  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   if (!text) return NO_EARLIER_VERSION
   if (hasText(state, text)) return { kind: "unchanged" }

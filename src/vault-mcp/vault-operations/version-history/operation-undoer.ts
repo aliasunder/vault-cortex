@@ -51,7 +51,7 @@ type FileInContext = Readonly<{ file: UnmovedFile; context: UndoContext }>
 
 // ── One file ───────────────────────────────────────────────────
 
-const previewFileUndo = async (
+const decideFileOutcome = async (
   { file, context }: FileInContext,
   logger: Logger,
 ): Promise<FileOutcome> => {
@@ -66,17 +66,23 @@ const deleteCreatedFile = async (
   logger: Logger,
 ): Promise<FileOutcome> => {
   const { path } = file
-  const outcome = await previewFileUndo({ file, context }, logger)
+  const outcome = await decideFileOutcome({ file, context }, logger)
 
   if (outcome.kind !== "undone") return outcome
 
   const checkBeforeDelete = async (): Promise<void> => {
-    const outcomeNow = await previewFileUndo({ file, context }, logger)
+    const outcomeNow = await decideFileOutcome({ file, context }, logger)
 
-    if (outcomeNow.kind === "not undone") throw new Error(outcomeNow.file.reason)
-    // Nothing has this exact name any more, so the delete could only reach another
-    // spelling of it
-    if (outcomeNow.kind === "unchanged") throw new Error("it is no longer at this path")
+    switch (outcomeNow.kind) {
+      case "undone":
+        return
+      case "not undone":
+        throw new Error(outcomeNow.file.reason)
+      case "unchanged":
+        // Nothing has this exact name any more, so the delete could only reach
+        // another spelling of it
+        throw new Error("it is no longer at this path")
+    }
   }
   const { prunedFolderCount } = await context.deleteFile({ path, checkBeforeDelete }, logger)
   return { ...outcome, prunedFolderCount }
@@ -187,7 +193,9 @@ const undoFiles = async (
   const { operation, files, dryRun, context } = params
   const { movedFile, otherFiles } = splitMovedFile(files)
   const handleFile = (file: UnmovedFile): Promise<FileOutcome> => {
-    return dryRun ? previewFileUndo({ file, context }, logger) : undoFile({ file, context }, logger)
+    return dryRun
+      ? decideFileOutcome({ file, context }, logger)
+      : undoFile({ file, context }, logger)
   }
 
   if (!movedFile) return handleEachFile({ files: otherFiles, handleFile }, logger)
@@ -206,7 +214,7 @@ const undoFiles = async (
   const moveToUndo = { movedFile, keepsLaterEdits, otherFiles, context }
   return dryRun
     ? previewMoveUndo(moveToUndo, logger)
-    : undoMove({ ...moveToUndo, operation }, logger)
+    : undoMove({ ...moveToUndo, operationStartedAt: operation.startedAt }, logger)
 }
 
 const sumUpOutcomes = (operation: Operation, outcomes: readonly FileOutcome[]): UndoResult => {

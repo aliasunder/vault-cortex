@@ -9,7 +9,7 @@ export type UndoneFile = Readonly<{
    *  links to a moved file were updated. */
   action: "text_restored" | "created_again" | "deleted" | "moved_back" | "links_updated"
   /** Where a moved file is now. */
-  newPath?: string
+  pathNow?: string
   /** Set for a moved file that was changed since the operation. */
   keepsLaterEdits?: true
 }>

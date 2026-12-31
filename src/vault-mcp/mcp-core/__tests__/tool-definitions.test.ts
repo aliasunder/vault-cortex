@@ -5154,7 +5154,7 @@ describe("version tool handlers", () => {
       const movedNote = {
         path: "New.md",
         action: "moved_back" as const,
-        newPath: "Old.md",
+        pathNow: "Old.md",
         keepsLaterEdits: true as const,
       }
       stubUndo({

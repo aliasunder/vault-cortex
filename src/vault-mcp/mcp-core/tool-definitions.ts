@@ -122,8 +122,9 @@ const createGatedRegisterTool = (params: {
       // seconds at most, until no call is in flight.
       return search.trackForegroundWork(() => {
         return runOperation(name, async (changeRecorder) => {
+          const result = await handler(args, reqLogger, changeRecorder)
           return nameChangesOfFailedCall({
-            result: await handler(args, reqLogger, changeRecorder),
+            result,
             operationId: changeRecorder.getOperationId(),
             isUndoServed: enabledToolNames.has(TOOL_NAMES.VAULT_UNDO_OPERATION),
           })

@@ -69,9 +69,10 @@ const restoreVersion = async (
 ): Promise<RestoreResult> => {
   const { versionHistory, vaultPath, operationId, overwrite, windowsBindMount } = params
   const { changeRecorder } = params
+  const fullPath = resolveSafePath(vaultPath, params.path)
 
-  return withExclusiveFileLock(resolveSafePath(vaultPath, params.path), async () => {
-    const { fullPath, path } = await resolveVersionedPath(params)
+  return withExclusiveFileLock(fullPath, async () => {
+    const path = await resolveVersionedPath(params)
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
     const currentState = await readFileState(fullPath)

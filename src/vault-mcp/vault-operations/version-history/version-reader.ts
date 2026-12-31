@@ -20,21 +20,19 @@ export type HistoryScope = Readonly<{
   notesOnly: boolean
 }>
 
-/** A file a caller asked for. `path` is vault-relative, in the spelling the vault
- *  stores, which is also the one history.db holds. */
-type VersionedPath = Readonly<{ fullPath: string; path: string }>
-
-/** Checks a caller's path as every read of the vault does. The file need not
- *  exist, because a deleted one has versions too. */
+/** Checks a caller's path as every read of the vault does, and returns it
+ *  vault-relative, in the spelling the vault stores, which is also the one
+ *  history.db holds. The file need not exist, because a deleted one has versions
+ *  too. */
 export const resolveVersionedPath = async (
   params: Pick<HistoryScope, "vaultPath" | "notesOnly"> & { path: string },
-): Promise<VersionedPath> => {
+): Promise<string> => {
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const path = storedPath.names.join("/")
 
   if (params.notesOnly) assertPathHasExtension(path, ".md")
-  return { fullPath, path }
+  return path
 }
 
 /** Finds what one operation did to a file. */
@@ -81,7 +79,7 @@ const listFileVersions = async (
   logger: Logger,
 ): Promise<Readonly<{ path: string; versions: FileVersion[]; total: number }>> => {
   const { versionHistory, operationId, limit } = params
-  const { path } = await resolveVersionedPath(params)
+  const path = await resolveVersionedPath(params)
   const allVersions = versionHistory.listVersions(path, logger)
   const versions = operationId
     ? allVersions.filter(({ operation }) => operation.operationId === operationId)
@@ -129,7 +127,7 @@ const readVersion = async (
   logger: Logger,
 ): Promise<AssetTextResult> => {
   const { versionHistory, operationId, startLine, limit } = params
-  const { path } = await resolveVersionedPath(params)
+  const path = await resolveVersionedPath(params)
   const version = findVersion({ versionHistory, path, operationId }, logger)
   const text = readEarlierText({ versionHistory, version }, logger).toString("utf8")
   logger.info("read version", { path, operationId })

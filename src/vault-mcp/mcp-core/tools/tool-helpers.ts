@@ -109,7 +109,7 @@ export const buildLimitedListFields = (
   field: string,
   entries: ReadonlyArray<unknown>,
 ): Record<string, unknown> => {
-  const unlistedCount = entries.slice(MAX_LISTED_RESULT_ENTRIES).length
+  const unlistedCount = entries.length - MAX_LISTED_RESULT_ENTRIES
   return {
     [field]: entries.slice(0, MAX_LISTED_RESULT_ENTRIES),
     ...(unlistedCount > 0 && { [`${field}_not_listed`]: unlistedCount }),

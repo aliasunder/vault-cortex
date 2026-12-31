@@ -40,7 +40,7 @@ export type UndoVault = TestHistory & {
   /** The move an undo makes, for a test that acts around it. Without a recorder it
    *  belongs to the undo that runs. */
   moveBack: (
-    paths: { oldPath: string; newPath: string },
+    paths: { fromPath: string; toPath: string },
     logger: Logger,
     changeRecorder?: ChangeRecorder,
   ) => ReturnType<UndoParams["moveFile"]>
@@ -118,7 +118,9 @@ export const createUndoVault = async (
             windowsBindMount: false,
             isStepAllowed: () => true,
             changeRecorder,
-            moveFile: (paths) => moveWithRecorder({ ...paths, changeRecorder }),
+            moveFile: ({ fromPath, toPath }) => {
+              return moveWithRecorder({ oldPath: fromPath, newPath: toPath, changeRecorder })
+            },
             deleteFile: ({ path, checkBeforeDelete }, undoLogger) => {
               const deleteParams = {
                 vaultPath,
@@ -195,9 +197,9 @@ export const createUndoVault = async (
         )
       }, "vault_rename_tag")
     },
-    moveBack: (paths, _moveLogger, changeRecorder = undoRecorder) => {
+    moveBack: ({ fromPath, toPath }, _moveLogger, changeRecorder = undoRecorder) => {
       if (!changeRecorder) throw new Error("no undo runs")
-      return moveWithRecorder({ ...paths, changeRecorder })
+      return moveWithRecorder({ oldPath: fromPath, newPath: toPath, changeRecorder })
     },
     move: (oldPath, newPath) => {
       return runCall((changeRecorder) => {
