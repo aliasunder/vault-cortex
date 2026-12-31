@@ -18,6 +18,7 @@ import { removeOperationsOverLimit } from "./history-expiry.js"
 import { isDamagedFileError } from "./history-file.js"
 import type { HistoryFile } from "./history-file.js"
 import { keptTexts } from "./kept-texts.js"
+import type { OperationsInUse } from "./operations-in-use.js"
 
 /** An app chooses its own name, so its length is cut. */
 const MAX_APP_NAME_CODE_POINTS = 100
@@ -42,7 +43,7 @@ type PlannedChange = Readonly<{
   resultFingerprint: string | null
 }>
 
-const createOperation = ({ tool, member, app }: OperationSource): Operation => {
+export const createOperation = ({ tool, member, app }: OperationSource): Operation => {
   return {
     operationId: randomUUID(),
     startedAt: DateTime.now().toMillis(),
@@ -51,6 +52,19 @@ const createOperation = ({ tool, member, app }: OperationSource): Operation => {
     app: app ? truncateToCodePointLimit(app, MAX_APP_NAME_CODE_POINTS) : null,
   }
 }
+
+/** An operation of the same caller, for a change that is no part of its call. */
+const copyAsNewOperation = (operation: Operation): Operation => {
+  return { ...operation, operationId: randomUUID(), startedAt: DateTime.now().toMillis() }
+}
+
+/** A path that a call has changed. Fingerprints are null where no file is. */
+type TouchedPath = Readonly<{
+  /** What was there before the call's first change. */
+  firstFingerprint: string | null
+  /** What the call's last change left there. */
+  leftFingerprint: string | null
+}>
 
 const getStateFingerprint = (state: FileState): string | null => {
   return state.kind === "absent" ? null : state.fingerprint
@@ -121,15 +135,19 @@ export const createHistoryRecorder = (params: {
   vaultRoot: string
   historyFile: HistoryFile
   maxBytes: number
+  /** The operations no limit may remove now (operations-in-use.ts). */
+  operationsInUse: Pick<OperationsInUse, "list">
   /** Called when a change could not bring the file within its limit. */
   startExpiry: (logger: Logger) => Promise<void>
-  source: OperationSource
+  /** The operation the call's changes belong to. */
+  callOperation: Operation
 }): ChangeRecorder => {
-  const { vaultRoot, historyFile, maxBytes, startExpiry, source } = params
-  const callOperation = createOperation(source)
+  const { vaultRoot, historyFile, maxBytes, operationsInUse, startExpiry, callOperation } = params
 
-  // Each path this call has changed, with the fingerprint of what was there before
-  const fingerprintsBeforeChange = new Map<string, string | null>()
+  const touchedPaths = new Map<string, TouchedPath>()
+
+  // Set once a change of the call is on record
+  let hasRecordedChange = false
 
   /** Removes the oldest operations past the size limit, never the change's own, and
    *  returns whether an expiry has to remove more. The change's text is kept by
@@ -138,7 +156,10 @@ export const createHistoryRecorder = (params: {
    *  change's record there. */
   const makeRoom = (store: VersionsStore, logger: Logger): boolean => {
     try {
-      return removeOperationsOverLimit(store, maxBytes)
+      return removeOperationsOverLimit(store, {
+        maxBytes,
+        operationsInUse: operationsInUse.list(),
+      })
     } catch (error) {
       if (isDamagedFileError(error)) throw error
       logger.warn(
@@ -211,21 +232,40 @@ export const createHistoryRecorder = (params: {
     }
   }
 
-  /** Takes back the record of a change that threw, unless it was made anyway. The
-   *  caller gets the change's own error, so a failure here is only logged. */
+  /** Takes back the record of a change that threw, unless it was made anyway.
+   *  Returns whether the record stays. The caller gets the change's own error, so a
+   *  failure here is only logged. */
   const dropRecordIfNotMade = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
-  ): Promise<void> => {
+  ): Promise<{ isRecordKept: boolean }> => {
     const { changeId, operationId, plannedChange } = params
     try {
-      if (await wasMadeAnyway(plannedChange)) return
+      if (await wasMadeAnyway(plannedChange)) return { isRecordKept: true }
       historyFile.run((store) => store.removeChange({ changeId, operationId }), logger)
+      return { isRecordKept: false }
     } catch (error) {
       logger.warn("the record of a change that failed could not be removed", {
         path: plannedChange.path,
         error: describeError(error),
       })
+      return { isRecordKept: true }
+    }
+  }
+
+  /** Remembers what a change leaves at its path, and for a move at both paths. */
+  const rememberChange = (plannedChange: PlannedChange): void => {
+    const { path, stateBefore, pathAfter, resultFingerprint } = plannedChange
+    const touchedPath = touchedPaths.get(path)
+    touchedPaths.set(path, {
+      firstFingerprint: touchedPath
+        ? touchedPath.firstFingerprint
+        : getStateFingerprint(stateBefore),
+      leftFingerprint: pathAfter === path ? resultFingerprint : null,
+    })
+
+    if (pathAfter && pathAfter !== path) {
+      touchedPaths.set(pathAfter, { firstFingerprint: null, leftFingerprint: resultFingerprint })
     }
   }
 
@@ -240,32 +280,38 @@ export const createHistoryRecorder = (params: {
 
       if (leavesFileAsItIs) return applyChange()
 
+      const touchedPath = touchedPaths.get(path)
+
       // A move deletes the old file as its last step, and the move's own record
       // holds that text already.
-      const isChangedAlready = fingerprintsBeforeChange.has(path)
       const isSameFileAgain =
-        isChangedAlready && fingerprintsBeforeChange.get(path) === fingerprintBefore
+        fingerprintBefore !== null && touchedPath?.firstFingerprint === fingerprintBefore
 
       if (isSameFileAgain) return applyChange()
 
-      // Somebody saved another text at the old path while the move ran. An
+      // Somebody else saved another text at a path this call has changed. An
       // operation names one text per path, so this one gets its own operation.
-      const operation = isChangedAlready ? createOperation(source) : callOperation
+      const isAnothersText = touchedPath && touchedPath.leftFingerprint !== fingerprintBefore
+      const operation = isAnothersText ? copyAsNewOperation(callOperation) : callOperation
+      const { operationId } = operation
+      const isCallOperation = operation === callOperation
       const changeId = keepChange({ operation, plannedChange }, logger)
       try {
         const result = await applyChange()
 
         // Only now, because the record of a change that failed is taken back
-        fingerprintsBeforeChange.set(path, fingerprintBefore)
+        rememberChange(plannedChange)
+        hasRecordedChange ||= changeId !== null && isCallOperation
         return result
       } catch (error) {
-        const { operationId } = operation
-
         if (changeId !== null) {
-          await dropRecordIfNotMade({ changeId, operationId, plannedChange }, logger)
+          const droppedRecord = { changeId, operationId, plannedChange }
+          const { isRecordKept } = await dropRecordIfNotMade(droppedRecord, logger)
+          hasRecordedChange ||= isRecordKept && isCallOperation
         }
         throw error
       }
     },
+    getOperationId: () => (hasRecordedChange ? callOperation.operationId : null),
   }
 }

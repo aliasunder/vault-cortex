@@ -19,6 +19,7 @@ import type { VersionHistory } from "../version-history.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 import { createVariedText } from "./helpers/create-varied-text.js"
 import { damageFile } from "./helpers/damage-file.js"
+import { startRecorder } from "./helpers/start-recorder.js"
 
 const setClock = (isoTime: string): void => {
   vi.setSystemTime(DateTime.fromISO(isoTime).toJSDate())
@@ -160,7 +161,7 @@ describe("version history expiry", () => {
       logger,
     )
     const fullPath = join(vaultPath, "New.md")
-    const recorder = reopened.startRecorder({ tool: "next", member: undefined, app: undefined })
+    const recorder = startRecorder(reopened, { tool: "next", member: undefined, app: undefined })
     const info = vi.fn()
 
     await recorder.recordChange(
@@ -247,6 +248,68 @@ describe("version history expiry", () => {
     expect(listTools(history)).toEqual(["tag rename"])
     expect(readEarlierTexts("A.md")).toEqual(["a2"])
     expect(readEarlierTexts("B.md")).toEqual(["b"])
+  })
+
+  it("keeps every change of a call that runs while others fill the file", async () => {
+    const { history, readEarlierTexts, save, startCall, writeOutside } = await createTestHistory({
+      maxBytes: 400_000,
+    })
+    await writeOutside("First.md", "first")
+    await writeOutside("Last.md", "last")
+
+    await history.runOperation(
+      { tool: "long rename", member: undefined, app: undefined },
+      async (changeRecorder) => {
+        await save("First.md", "renamed", changeRecorder)
+        for (const index of Array.from({ length: 10 }).keys()) {
+          setClock(`2026-01-01T12:01:0${index}Z`)
+          await save("Busy.md", createVariedText(8_000, index + 1), startCall(`edit ${index}`))
+        }
+        await save("Last.md", "renamed", changeRecorder)
+      },
+    )
+
+    expect(readEarlierTexts("First.md")).toEqual(["first"])
+    expect(readEarlierTexts("Last.md")).toEqual(["last"])
+    // The others lost their oldest operations, so the limit was reached
+    expect(listTools(history)).not.toContain("edit 0")
+  })
+
+  it("lets a call's operation expire once the call has ended", async () => {
+    const { history, save } = await createTestHistory({ retentionDays: 7 })
+    await history.runOperation(
+      { tool: "rename", member: undefined, app: undefined },
+      async (changeRecorder) => {
+        await save("Plan.md", "text", changeRecorder)
+        setClock("2026-01-20T12:00:00Z")
+        await runExpiry(history)
+        expect(listTools(history)).toEqual(["rename"])
+      },
+    )
+
+    await runExpiry(history)
+
+    expect(listTools(history)).toEqual([])
+  })
+
+  it("keeps an operation that is held, whatever its age and the room it takes", async () => {
+    const { history, save, startCall } = await createTestHistory({
+      retentionDays: 7,
+      maxBytes: 1,
+    })
+    const heldCall = startCall("held")
+    await save("Plan.md", "text", heldCall)
+    const heldId = heldCall.getOperationId() ?? "none"
+
+    await history.holdOperation(heldId, async () => {
+      setClock("2026-01-20T12:00:00Z")
+      await save("Other.md", "text", startCall("newer"))
+      await runExpiry(history)
+      expect(listTools(history)).toEqual(["newer", "held"])
+    })
+    await runExpiry(history)
+
+    expect(listTools(history)).toEqual(["newer"])
   })
 
   it("runs again a day later", async () => {

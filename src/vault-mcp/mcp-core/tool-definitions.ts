@@ -62,16 +62,22 @@ export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolNa
   return new Set(enabledEntries.map((entry) => entry.name))
 }
 
+/** Runs one call of a tool with the recorder that keeps what the call changes. */
+type RunOperation = <T>(
+  tool: ToolName,
+  runCall: (changeRecorder: ChangeRecorder) => Promise<T>,
+) => Promise<T>
+
 /** Binds the SDK server and the enabled set into the gate every group module
  *  registers through. See RegisterGatedTool for the contract. */
 const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
-  startRecorder: (tool: ToolName) => ChangeRecorder
+  runOperation: RunOperation
   parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, startRecorder, parentLogger } = params
+  const { server, enabledToolNames, search, runOperation, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -88,7 +94,9 @@ const createGatedRegisterTool = (params: {
       // The index counts the call as in flight and returns the handler's own result. Background
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
       // seconds at most, until no call is in flight.
-      return search.trackForegroundWork(() => handler(args, reqLogger, startRecorder(name)))
+      return search.trackForegroundWork(() => {
+        return runOperation(name, (changeRecorder) => handler(args, reqLogger, changeRecorder))
+      })
     }
 
     server.registerTool(
@@ -143,8 +151,8 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
-      startRecorder: (tool) => {
-        return versionHistory.startRecorder({ tool, member: approvedBy, app: clientName })
+      runOperation: (tool, runCall) => {
+        return versionHistory.runOperation({ tool, member: approvedBy, app: clientName }, runCall)
       },
       parentLogger: params.logger,
     }),

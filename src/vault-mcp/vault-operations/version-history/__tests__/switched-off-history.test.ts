@@ -41,19 +41,17 @@ describe("a history that is switched off", () => {
     const history = switchOff(dbPath)
     const fullPath = join(vaultPath, "Plan.md")
     await writeFile(fullPath, "one")
-    const recorder = history.startRecorder({
-      tool: "vault_write_note",
-      member: undefined,
-      app: undefined,
-    })
+    const source = { tool: "vault_write_note", member: undefined, app: undefined }
 
-    await recorder.recordChange(
-      {
-        change: { kind: "saved", fullPath, content: "two" },
-        applyChange: () => writeFile(fullPath, "two"),
-      },
-      logger,
-    )
+    await history.runOperation(source, (changeRecorder) => {
+      return changeRecorder.recordChange(
+        {
+          change: { kind: "saved", fullPath, content: "two" },
+          applyChange: () => writeFile(fullPath, "two"),
+        },
+        logger,
+      )
+    })
 
     expect(await readFile(fullPath, "utf8")).toBe("two")
     expect(existsSync(dbPath)).toBe(false)

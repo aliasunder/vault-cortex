@@ -50,7 +50,7 @@ describe("removeChange", () => {
 
     expect(store.listChangesOfPath("Plan.md")).toEqual([])
     expect(store.readText(textId)).toBeUndefined()
-    expect(store.findOldestOperation()).toBeUndefined()
+    expect(store.findOldestOperation({ exceptIds: [] })).toBeUndefined()
   })
 
   it("leaves a change of another operation that got the same ID in a new file", async () => {

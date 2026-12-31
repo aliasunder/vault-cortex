@@ -6,12 +6,13 @@ import { readFileState } from "../../file-state.js"
 import { createVersionHistory } from "../../version-history.js"
 import type { FileVersion, VersionHistory } from "../../version-history.js"
 import { createDataFolders } from "./create-data-folders.js"
+import { startRecorder } from "./start-recorder.js"
 
 export type TestHistory = {
   vaultPath: string
   dbPath: string
   history: VersionHistory
-  /** A recorder for one tool call. */
+  /** The recorder of one tool call that has ended already. */
   startCall: (tool?: string) => ChangeRecorder
   /** Writes a file as an outside program does, with no record. */
   writeOutside: (path: string, content: string | Uint8Array) => Promise<void>
@@ -52,7 +53,7 @@ export const createTestHistory = async (
   )
 
   const startCall: TestHistory["startCall"] = (tool = "vault_write_note") => {
-    return history.startRecorder({ tool, member: undefined, app: undefined })
+    return startRecorder(history, { tool, member: undefined, app: undefined })
   }
   const writeOutside: TestHistory["writeOutside"] = async (path, content) => {
     await mkdir(dirname(join(vaultPath, path)), { recursive: true })

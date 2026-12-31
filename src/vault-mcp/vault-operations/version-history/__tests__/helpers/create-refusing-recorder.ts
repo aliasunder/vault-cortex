@@ -15,6 +15,7 @@ export const createRefusingRecorder = (
       cause: undefined,
     })
   },
+  getOperationId: () => null,
 })
 
 /** The refusal's text for a file at the vault's root. */

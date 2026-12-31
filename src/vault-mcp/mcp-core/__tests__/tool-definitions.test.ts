@@ -7,6 +7,7 @@ import type { VersionHistory } from "../../vault-operations/version-history/vers
 import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
 import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import type { TestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
+import { startRecorder } from "../../vault-operations/version-history/__tests__/helpers/start-recorder.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
 import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
@@ -4915,7 +4916,7 @@ describe("version tool handlers", () => {
       vi.useRealTimers()
     })
     await writeOutside("Draft.md", "first")
-    const editRecorder = history.startRecorder({
+    const editRecorder = startRecorder(history, {
       tool: "vault_write_note",
       member: "Robin",
       app: "Test App",

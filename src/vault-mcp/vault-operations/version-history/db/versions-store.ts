@@ -84,11 +84,19 @@ export type VersionsStore = {
    *  made. Only a letter-case rename changes a file twice: it renames the note,
    *  then edits its links at the new name. */
   listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
+  /** Every change of an operation, in the order they were made. */
+  listChangesOfOperation: (operationId: string) => RecordedChange[]
+  /** The next change after a given one that takes the file away from a path: a move
+   *  or a delete. */
+  findNextDeparture: (params: {
+    path: string
+    afterChangeId: number
+  }) => Readonly<{ changeId: number; pathAfter: string | null }> | undefined
   /** The newest operations first. With `notesOnly`, only those that changed a
    *  note. */
   listOperations: (params: { limit: number; notesOnly: boolean }) => Operation[]
   countOperations: (params: { notesOnly: boolean }) => number
-  findOldestOperation: () => Operation | undefined
+  findOldestOperation: (params: { exceptIds: readonly string[] }) => Operation | undefined
   /** The operation that made the newest change. */
   findNewestChangeOperationId: () => string | undefined
   /** Removes an operation with its changes, and each text that no other text
@@ -267,6 +275,22 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
     ORDER BY changes.change_id
   `)
+  const selectChangesOfOperationStmt = db.prepare<[string], RecordedChange>(`
+    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
+    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
+    WHERE changes.operation_id = ?
+    ORDER BY changes.change_id
+  `)
+  const selectNextDepartureStmt = db.prepare<
+    [{ path: string; afterChangeId: number }],
+    { changeId: number; pathAfter: string | null }
+  >(`
+    SELECT change_id AS changeId, path_after AS pathAfter
+    FROM changes
+    WHERE path_before = @path AND path_after IS NOT @path AND change_id > @afterChangeId
+    ORDER BY change_id
+    LIMIT 1
+  `)
   const selectOperationsStmt = db.prepare<[{ limit: number; notesOnly: number }], Operation>(`
     SELECT operation_id AS operationId, started_at AS startedAt, tool, member, app
     FROM operations
@@ -288,9 +312,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
   `,
     )
     .pluck()
-  const selectOldestOperationStmt = db.prepare<[], Operation>(`
+  const selectOldestOperationStmt = db.prepare<[{ exceptIdsJson: string }], Operation>(`
     SELECT operation_id AS operationId, started_at AS startedAt, tool, member, app
     FROM operations
+    WHERE operation_id NOT IN (SELECT value FROM json_each(@exceptIdsJson))
     ORDER BY started_at, rowid
     LIMIT 1
   `)
@@ -405,13 +430,17 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     listFirstChangePerFile: ({ operationId, notesOnly }) => {
       return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })
     },
+    listChangesOfOperation: (operationId) => selectChangesOfOperationStmt.all(operationId),
+    findNextDeparture: (params) => selectNextDepartureStmt.get(params),
     listOperations: ({ limit, notesOnly }) => {
       return selectOperationsStmt.all({ limit, notesOnly: Number(notesOnly) })
     },
     countOperations: ({ notesOnly }) => {
       return countOperationsStmt.get({ notesOnly: Number(notesOnly) }) ?? 0
     },
-    findOldestOperation: () => selectOldestOperationStmt.get(),
+    findOldestOperation: ({ exceptIds }) => {
+      return selectOldestOperationStmt.get({ exceptIdsJson: JSON.stringify(exceptIds) })
+    },
     findNewestChangeOperationId: () => selectNewestChangeOperationIdStmt.get(),
     removeOperation: (operationId) => {
       inTransaction(() => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { mkdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
+import { contentFingerprint } from "../file-state.js"
 import { createVersionHistory } from "../version-history.js"
 import { createDataFolders } from "./helpers/create-data-folders.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -164,6 +165,85 @@ describe("version history", () => {
     expect(listTools({ limit: 20, notesOnly: true })).toEqual({
       tools: ["third", "first"],
       total: 2,
+    })
+  })
+
+  describe("readOperation", () => {
+    it("returns the operation with what it did to each file", async () => {
+      const { history, save, startCall, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("A.md", "a")
+      await chmod(join(vaultPath, "A.md"), 0o640)
+      const recorder = startCall("rename")
+      await save("A.md", "a2", recorder)
+      await save("B.md", "b", recorder)
+      await save("C.md", "another call")
+
+      const operationId = recorder.getOperationId() ?? "none"
+
+      expect(history.readOperation(operationId, logger)).toEqual({
+        operation: {
+          operationId,
+          startedAt: expect.any(Number),
+          tool: "rename",
+          member: null,
+          app: null,
+        },
+        files: [
+          {
+            pathBefore: "A.md",
+            pathAfter: "A.md",
+            earlierTextId: 1,
+            modeBefore: 0o640,
+            resultFingerprint: contentFingerprint("a2"),
+            lastChangeId: 1,
+          },
+          {
+            pathBefore: null,
+            pathAfter: "B.md",
+            earlierTextId: null,
+            modeBefore: null,
+            resultFingerprint: contentFingerprint("b"),
+            lastChangeId: 2,
+          },
+        ],
+      })
+    })
+
+    it("returns null for an operation it does not hold", async () => {
+      const { history } = await createTestHistory()
+
+      expect(history.readOperation("unknown", logger)).toBeNull()
+    })
+  })
+
+  describe("findPathNow", () => {
+    it("follows a file through its later moves", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await moveFile({ oldPath: "B.md", newPath: "C.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("C.md")
+      // From after the first move, the file at A.md is another one
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 2 }, logger)).toBe("A.md")
+    })
+
+    it("ends where a file came back to", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await moveFile({ oldPath: "B.md", newPath: "A.md" })
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("A.md")
+    })
+
+    it("returns null for a file that was deleted after a move", async () => {
+      const { deleteFile, history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      await deleteFile("B.md")
+
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBeNull()
     })
   })
 
