@@ -12544,67 +12544,130 @@ describe("vectors reused by chunk text", () => {
     },
   )
 
+  /** An index whose vector table holds four blocks, each with one short source's vector. The long
+   *  sources that filled the blocks are deleted. */
+  const createIndexWithSparseVectors = async (
+    sourceKind: "note" | "file",
+    embedder: RecordingEmbedder,
+  ) => {
+    const fixture = await createEmbeddingRaceIndex(sourceKind, embedder)
+    const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
+    const countBlocks = (): unknown => {
+      return fixture.inspect.prepare(`SELECT COUNT(*) FROM ${vectorTable}_chunks`).pluck().get()
+    }
+    const embedSource = async (name: string, content: string): Promise<void> => {
+      const source = { rawContent: content, fileStat: testStat(1000) }
+
+      if (sourceKind === "note") {
+        const notePath = `${name}.md`
+        const sourceVersion = fixture.searchIndex.upsertNote(
+          withBodyTags({ filePath: notePath, ...source }),
+          logger,
+        )
+        await fixture.searchIndex.embedNote({ notePath, sourceVersion }, logger)
+        return
+      }
+      const filePath = `${name}.txt`
+      const sourceVersion = fixture.searchIndex.upsertFileContent({ filePath, ...source }, logger)
+      await fixture.searchIndex.embedFileContent({ filePath, sourceVersion }, logger)
+    }
+    const removeSource = (name: string): void => {
+      if (sourceKind === "note") {
+        fixture.searchIndex.removeNote(`${name}.md`)
+        return
+      }
+      fixture.searchIndex.removeFileContent({ filePath: `${name}.txt` }, logger)
+    }
+    // A short source before each long one, so every block of 1,024 vectors keeps one that stays.
+    // The long ones repeat one section, so they call the model twice each.
+    const longContent = Array.from({ length: 1_023 }, () => "## same\nword").join("\n")
+    const names = ["one", "two", "three", "four"]
+    for (const name of names) {
+      await embedSource(`short ${name}`, `the ${name} short text`)
+      await embedSource(`long ${name}`, longContent)
+    }
+    for (const name of names) removeSource(`long ${name}`)
+    expect(countBlocks()).toBe(4)
+    return { ...fixture, countBlocks, embedSource }
+  }
+
   it.each(sourceKinds)(
     "$label: embedding a source compacts a vector table that deletions left almost empty",
     async ({ sourceKind }) => {
-      const embedder = createTextVectorEmbedder()
-      const fixture = await createEmbeddingRaceIndex(sourceKind, embedder)
-      const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
-      const countBlocks = (): unknown => {
-        return fixture.inspect.prepare(`SELECT COUNT(*) FROM ${vectorTable}_chunks`).pluck().get()
-      }
-      const embedSource = async (name: string, content: string): Promise<void> => {
-        const source = { rawContent: content, fileStat: testStat(1000) }
+      const fixture = await createIndexWithSparseVectors(sourceKind, createTextVectorEmbedder())
 
-        if (sourceKind === "note") {
-          const notePath = `${name}.md`
-          const sourceVersion = fixture.searchIndex.upsertNote(
-            withBodyTags({ filePath: notePath, ...source }),
-            logger,
-          )
-          await fixture.searchIndex.embedNote({ notePath, sourceVersion }, logger)
-          return
-        }
-        const filePath = `${name}.txt`
-        const sourceVersion = fixture.searchIndex.upsertFileContent({ filePath, ...source }, logger)
-        await fixture.searchIndex.embedFileContent({ filePath, sourceVersion }, logger)
-      }
-      const removeSource = (name: string): void => {
-        if (sourceKind === "note") {
-          fixture.searchIndex.removeNote(`${name}.md`)
-          return
-        }
-        fixture.searchIndex.removeFileContent({ filePath: `${name}.txt` }, logger)
-      }
-      // A short source before each long one, so every block of 1,024 vectors keeps one that stays.
-      // The long ones repeat one section, so they call the model twice each.
-      const longContent = Array.from({ length: 1_023 }, () => "## same\nword").join("\n")
-      const names = ["one", "two", "three", "four"]
-      for (const name of names) {
-        await embedSource(`short ${name}`, `the ${name} short text`)
-        await embedSource(`long ${name}`, longContent)
-      }
-      for (const name of names) removeSource(`long ${name}`)
-      expect(countBlocks()).toBe(4)
-
-      await embedSource("last", "the last short text")
+      await fixture.embedSource("last", "the last short text")
 
       // Five vectors need one block, so at most two may stay
       await vi.waitFor(() => {
-        expect(countBlocks()).toBe(2)
+        expect(fixture.countBlocks()).toBe(2)
       })
       const rowsAfter = readStoredChunks(fixture, sourceKind)
       expect(rowsAfter.map((row) => row.chunk_text).toSorted()).toEqual([
-        expect.stringContaining("the last short text"),
-        expect.stringContaining("the four short text"),
-        expect.stringContaining("the one short text"),
-        expect.stringContaining("the three short text"),
-        expect.stringContaining("the two short text"),
+        "last\n\nthe last short text",
+        "short four\n\nthe four short text",
+        "short one\n\nthe one short text",
+        "short three\n\nthe three short text",
+        "short two\n\nthe two short text",
       ])
       const { stored, expected } = vectorsAgainstText(rowsAfter)
       expect(stored).toEqual(expected)
     },
   )
+
+  it("a compaction waits while a tool call runs", async () => {
+    const fixture = await createIndexWithSparseVectors("note", createTextVectorEmbedder())
+    const call = Promise.withResolvers<undefined>()
+    const trackedCall = fixture.searchIndex.trackForegroundWork(() => call.promise)
+    onTestFinished(() => {
+      call.resolve(undefined)
+    })
+
+    // A save that changes nothing calls no model, so only the compaction waits for the tool call
+    await fixture.embedSource("short one", "the one short text")
+    await letQueuedWorkRun()
+
+    expect(fixture.countBlocks()).toBe(4)
+
+    call.resolve(undefined)
+    await trackedCall
+
+    await vi.waitFor(() => {
+      expect(fixture.countBlocks()).toBe(2)
+    })
+  })
+
+  it("a compaction moves its next block only after an embedding job that was queued before it", async () => {
+    const embedder = createTextVectorEmbedder()
+    const fixture = await createIndexWithSparseVectors("note", embedder)
+    const call = Promise.withResolvers<undefined>()
+    const modelCall = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => {
+      call.resolve(undefined)
+      modelCall.resolve(vectorForText("late\n\nthe late text"))
+    })
+    embedder.embedPassage.mockClear()
+    embedder.embedPassage.mockReturnValueOnce(modelCall.promise)
+    // The tool call holds the first block's move, so the note's job is queued before the second's
+    const trackedCall = fixture.searchIndex.trackForegroundWork(() => call.promise)
+    await fixture.embedSource("short one", "the one short text")
+    const lateEmbedding = fixture.embedSource("late", "the late text")
+    call.resolve(undefined)
+    await trackedCall
+    await vi.waitFor(() => {
+      expect(embedder.embedPassage).toHaveBeenCalledTimes(1)
+    })
+    await letQueuedWorkRun()
+
+    expect(fixture.countBlocks()).toBe(3)
+
+    modelCall.resolve(vectorForText("late\n\nthe late text"))
+    await lateEmbedding
+
+    await vi.waitFor(() => {
+      expect(fixture.countBlocks()).toBe(2)
+    })
+  })
 
   // Shortening worked before reuse too, so this guards that reuse never keeps the old tail
   it.each(sourceKinds)(

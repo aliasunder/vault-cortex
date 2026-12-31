@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
 import * as sqliteVec from "sqlite-vec"
@@ -17,9 +20,14 @@ const vectorForKey = (key: number): Buffer => {
   return Buffer.from(new Float32Array([key, key * 2, key % 7]).buffer)
 }
 
-/** One vector table in memory, with `blocks` full blocks keyed from 1, and what its tests read. */
+/** One vector table, in memory unless `dbPath` is given, with `blocks` full blocks keyed from 1, and
+ *  what its tests read. `onStatement` gets each SQL statement as it starts. */
 const createVectorTable = (
-  params: { blocks: number } & Partial<VectorTableName>,
+  params: {
+    blocks: number
+    dbPath?: string
+    onStatement?: (sql: string) => void
+  } & Partial<VectorTableName>,
 ): {
   db: Database.Database
   insert: (key: number) => void
@@ -27,9 +35,16 @@ const createVectorTable = (
   countBlocks: () => unknown
   storedVectors: () => unknown[]
   layout: () => unknown[]
+  vectorsPerBlock: () => unknown[]
 } => {
-  const { blocks, tableName = NOTE_TABLE.tableName, keyColumn = NOTE_TABLE.keyColumn } = params
-  const db = new Database(":memory:")
+  const {
+    blocks,
+    dbPath = ":memory:",
+    onStatement = () => {},
+    tableName = NOTE_TABLE.tableName,
+    keyColumn = NOTE_TABLE.keyColumn,
+  } = params
+  const db = new Database(dbPath, { verbose: (sql) => onStatement(String(sql)) })
   onTestFinished(() => {
     db.close()
   })
@@ -59,6 +74,14 @@ const createVectorTable = (
         .all()
     },
     layout: () => db.prepare(`SELECT * FROM ${tableName}_rowids ORDER BY rowid`).all(),
+    vectorsPerBlock: () => {
+      return db
+        .prepare(
+          `SELECT chunk_id AS block, COUNT(*) AS vectors FROM ${tableName}_rowids
+           GROUP BY chunk_id ORDER BY chunk_id`,
+        )
+        .all()
+    },
   }
 }
 
@@ -160,6 +183,93 @@ describe("compactVectorTables", () => {
     expect(table.storedVectors()).toEqual(keptVectors({ blocks: 4, keepEvery: 4 }))
   })
 
+  it("the blocks with the fewest vectors are emptied, and the newest block's own vectors are not moved", async () => {
+    const table = createVectorTable({ blocks: 5 })
+    const vectorsKeptPerBlock = [300, 100, 200, 50, 10]
+    table.deleteKeys(
+      vectorsKeptPerBlock.flatMap((keptCount, blockIndex) => {
+        return Array.from({ length: VECTORS_PER_BLOCK - keptCount }, (_, index) => {
+          return blockIndex * VECTORS_PER_BLOCK + keptCount + index + 1
+        })
+      }),
+    )
+    const infoSpy = vi.spyOn(logger, "info")
+
+    await createCompaction(table.db).compactVectorTables(logger)
+
+    expect(table.vectorsPerBlock()).toEqual([
+      { block: 1, vectors: 300 },
+      { block: 5, vectors: 10 + 50 + 100 + 200 },
+    ])
+    expect(infoSpy).toHaveBeenCalledTimes(1)
+    expect(infoSpy).toHaveBeenCalledWith("vector table compacted", {
+      table: "note_vectors",
+      blocksBefore: 5,
+      blocksAfter: 2,
+      vectorsMoved: 50 + 100 + 200,
+      durationMs: expect.any(Number),
+    })
+  })
+
+  it("a full newest block makes the moved vectors open a new one", async () => {
+    const table = createVectorTable({ blocks: 6 })
+    table.deleteKeys(keysToDelete({ blocks: 5, keepEvery: 32 }))
+    const vectorsBefore = table.storedVectors()
+
+    await createCompaction(table.db).compactVectorTables(logger)
+
+    // 1,184 vectors need two blocks, and four is the most that may hold them (2 × 1.5 + 1)
+    expect(table.vectorsPerBlock()).toEqual([
+      { block: 4, vectors: 32 },
+      { block: 5, vectors: 32 },
+      { block: 6, vectors: 1_024 },
+      { block: 7, vectors: 3 * 32 },
+    ])
+    expect(table.storedVectors()).toEqual(vectorsBefore)
+  })
+
+  it("another connection cannot write between a block's read and its moves", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "vector-table-compaction-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const dbPath = join(directory, "index.db")
+    const otherWriteOutcomes: unknown[] = []
+    const table = createVectorTable({
+      blocks: 6,
+      dbPath,
+      onStatement: (sql) => {
+        // The first vector read follows the read of the block's keys and precedes the first write
+        const isFirstVectorRead =
+          sql.startsWith("SELECT embedding FROM note_vectors") && otherWriteOutcomes.length === 0
+
+        if (!isFirstVectorRead) return
+        try {
+          otherConnection.exec("INSERT INTO other_writes DEFAULT VALUES")
+          otherWriteOutcomes.push("written")
+        } catch (error) {
+          otherWriteOutcomes.push(error)
+        }
+      },
+    })
+    table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
+    // The index's own journal mode, in which a read does not keep another connection from writing
+    table.db.pragma("journal_mode = WAL")
+    table.db.exec("CREATE TABLE other_writes (id INTEGER PRIMARY KEY)")
+    const otherConnection = new Database(dbPath, { timeout: 0 })
+    onTestFinished(() => {
+      otherConnection.close()
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+
+    await createCompaction(table.db).compactVectorTables(logger)
+
+    expect(otherWriteOutcomes).toEqual([
+      expect.objectContaining({ code: "SQLITE_BUSY", message: "database is locked" }),
+    ])
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(table.countBlocks()).toBe(2)
+    expect(table.storedVectors()).toEqual(keptVectors({ blocks: 6, keepEvery: 32 }))
+  })
+
   it("a full disk leaves every vector where it was and is logged", async () => {
     const table = createVectorTable({ blocks: 6 })
     // The newest block stays full, so the first moved vector needs a new block
@@ -206,12 +316,11 @@ describe("compactVectorTables", () => {
 
     await createCompaction(table.db, waitForForegroundWork).compactVectorTables(logger)
 
-    expect(warnSpy.mock.calls).toEqual([
-      [
-        "failed to compact a vector table",
-        { table: "note_vectors", error: "[Error]: controlled failure" },
-      ],
-    ])
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("failed to compact a vector table", {
+      table: "note_vectors",
+      error: "[Error]: controlled failure",
+    })
     expect(table.countBlocks()).toBe(6)
     expect(table.db.prepare("SELECT COUNT(*) FROM file_content_vectors_chunks").pluck().get()).toBe(
       2,
