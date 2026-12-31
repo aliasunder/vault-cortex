@@ -71,8 +71,8 @@ each config combination serves the correct tool surface, that auth
 rejects invalid tokens, that write operations actually mutate the vault
 (read-back verified), and that misconfiguration fails fast at boot.
 
-A test's console output, the server's log lines included, is printed only when
-the test fails. To see it for a passing test, run
+`npm test` prints a test's console output, `src/logger.ts`'s lines included,
+only when the test fails. To see it for a passing test, run
 `npm test -- <file> --silent=false`.
 
 Some tests deny access to a file and expect the access to fail. Root
@@ -666,7 +666,7 @@ Each file in this list describes part of the project or is generated from it,
 so a change elsewhere can leave it out of date. Before you finish a PR, walk
 the list and update each file whose entry names your change.
 [AGENTS.md](./AGENTS.md#files-that-track-feature-surface) names the files for
-the most common changes and holds the rules for editing them.
+the most common changes and holds more rules for editing them.
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.

@@ -208,8 +208,9 @@ The dependency-direction rule is lint-enforced per folder, type-only imports
 and tests exempt.
 
 **Tool-surface rules are lint-enforced too,** and each error names the fix. In
-`mcp-core/`, lint bans `config.readOnlyMode` outside `tool-definitions.ts`, a
-local `TOOL_NAMES`, and runtime imports between `tools/` and `prompts/`.
+`mcp-core/`, lint bans `config.readOnlyMode` outside `tool-definitions.ts`,
+runtime imports between `tools/` and `prompts/`, and a local `TOOL_NAMES` in
+either folder.
 
 Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
@@ -1514,9 +1515,7 @@ surface an end user or registry sees: a count goes stale on the next tool.
 Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
-Before you finish or review a PR that changes a feature, a setting, a command, a
-module's name, a deployment, a workflow, a credential or a security protection,
-walk the list in
+Before you finish or review any PR, walk the list in
 [CONTRIBUTING.md → Files that track feature surface](./CONTRIBUTING.md#files-that-track-feature-surface).
 The most common changes:
 
