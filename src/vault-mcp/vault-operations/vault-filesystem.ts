@@ -77,6 +77,12 @@ import {
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
+import {
+  findWritableFolder,
+  isInsideFolderNames,
+  readWritableStoredPath,
+} from "./writable-folders.js"
+import type { WriteLimit } from "./writable-folders.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -222,18 +228,6 @@ const foldNamesForProtectedCheck = (path: string): string[] => {
   return names.map((name) => name.trim())
 }
 
-/** True when the path's names start with the folder's and go deeper. */
-const isInsideFolderNames = (params: {
-  pathNames: readonly string[]
-  folderNames: readonly string[]
-}): boolean => {
-  const { pathNames, folderNames } = params
-  const namesAFolder = folderNames.length > 0
-  const isDeeperThanFolder = pathNames.length > folderNames.length
-  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
-  return namesAFolder && isDeeperThanFolder && startsWithFolder
-}
-
 /** The first names that put a folder setting in toCanonicalVaultPath's
  *  spelling at the vault root ("" or ".") or above it ("../Journal"). Such a
  *  setting names no folder inside the vault. */
@@ -371,7 +365,8 @@ export const isInsideProtectedFolderEntry = async (params: {
  * throws resolveStoredPath's absolute/length/NUL/traversal/hidden error before
  * any folder is touched. `path` is read as a stored name, because the trash
  * sweeper (trash-sweeper.ts) passes names from .trash/, and a "\" in one must
- * not move the walk to another folder.
+ * not move the walk to another folder. A caller that has to keep a folder below
+ * the vault root passes that folder as `vaultPath`, with `path` starting below it.
  * Returns the number of folders removed.
  */
 export const pruneEmptyParents = async (
@@ -713,24 +708,37 @@ const publishStagedFileExclusive = async (
 export class NoteNotFoundError extends Error {}
 
 /** A missing note throws NoteNotFoundError with the vault-relative path the
- *  caller passed. A path that opens a hidden entry is refused before the
- *  read. A caller that writes holds the note's write lock. */
-export const readExistingNote = async ({
-  vaultPath,
-  fullPath,
-  path,
-}: {
+ *  caller passed. The caller has checked the names the path is stored under. */
+const readCheckedNote = async (params: { fullPath: string; path: string }): Promise<string> => {
+  const content = await readFileOrNull(params.fullPath)
+
+  if (content === null) {
+    throw new NoteNotFoundError(`note not found: "${params.path}"`)
+  }
+  return content
+}
+
+/** Reads a note for a caller that only returns it. A path that opens a hidden
+ *  entry is refused before the read. */
+const readExistingNote = async (params: {
   vaultPath: string
   fullPath: string
   path: string
 }): Promise<string> => {
+  const { vaultPath, fullPath, path } = params
   await assertVisibleStoredPath({ vaultPath, fullPath })
-  const content = await readFileOrNull(fullPath)
+  return readCheckedNote({ fullPath, path })
+}
 
-  if (content === null) {
-    throw new NoteNotFoundError(`note not found: "${path}"`)
-  }
-  return content
+/** Reads a note for an edit that writes it back. Before the read it refuses a
+ *  path that opens a hidden entry or that the write limit does not allow. The
+ *  caller holds the note's write lock. */
+export const readNoteToEdit = async (
+  params: { vaultPath: string; fullPath: string; path: string } & WriteLimit,
+): Promise<string> => {
+  const { vaultPath, fullPath, path, writableFolders } = params
+  await readWritableStoredPath({ vaultPath, fullPath, writableFolders })
+  return readCheckedNote({ fullPath, path })
 }
 
 /** Merges properties into the block of a note an overwrite replaces the body
@@ -987,7 +995,7 @@ const writeNote = async (
     newNoteProperties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
     windowsBindMount: boolean
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<{ advisories: string[] }> => {
   assertPathHasExtension(params.path, ".md")
@@ -995,8 +1003,12 @@ const writeNote = async (
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   const noteExistsMessage = `note already exists: "${params.path}"`
   return withExclusiveFileLock(fullPath, async () => {
-    // The hidden check runs first, so a refused path creates no folders
-    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    // The path checks run first, so a refused path creates no folders
+    await readWritableStoredPath({
+      vaultPath: params.vaultPath,
+      fullPath,
+      writableFolders: params.writableFolders,
+    })
 
     // Runs before the read below, because an edit that Obsidian Sync delivers
     // between the read and the save is lost
@@ -1068,16 +1080,17 @@ const updateProperties = async (
     vaultPath: string
     path: string
     properties: Record<string, unknown>
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<void> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    const existing = await readExistingNote({
+    const existing = await readNoteToEdit({
       vaultPath: params.vaultPath,
       fullPath,
       path: params.path,
+      writableFolders: params.writableFolders,
     })
     const { textBeforeBody, body } = splitNoteKeepingBlock(existing)
     const serialized = joinNoteKeepingBlock({
@@ -1102,16 +1115,17 @@ const replaceProperties = async (
     vaultPath: string
     path: string
     properties: Record<string, unknown>
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<void> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    const existing = await readExistingNote({
+    const existing = await readNoteToEdit({
       vaultPath: params.vaultPath,
       fullPath,
       path: params.path,
+      writableFolders: params.writableFolders,
     })
     const serialized = replacePropertiesBlock(existing, params.properties)
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
@@ -1352,14 +1366,33 @@ type DeleteOptions = {
   /** Drops an earlier occupant's row at the landed trash path when the move
    *  is not recorded. Forwarded to moveToTrash, which says why. */
   clearStaleTrashEntry?: ((trashRelativePath: string) => void) | undefined
+} & WriteLimit
+
+/** Where the folders a delete empties are pruned: pruneEmptyParents removes
+ *  empty ones up to `vaultPath`, which stays. With a write limit that is the
+ *  listed folder, because removing it, or a folder above it, would change the
+ *  vault outside the list. Both parts then come from the stored names: a
+ *  caller's other spelling of the listed folder would not be found in them. */
+const findPruneRange = (
+  params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
+): { vaultPath: string; path: string } => {
+  const { vaultPath, canonicalPath, storedPath, writableFolders } = params
+  const pathNames = storedPath.names
+  const writableFolder = writableFolders && findWritableFolder({ pathNames, writableFolders })
+
+  if (!writableFolder) return { vaultPath, path: canonicalPath }
+
+  const namesBelowFolder = pathNames.slice(writableFolder.split("/").length)
+  return { vaultPath: join(vaultPath, writableFolder), path: namesBelowFolder.join("/") }
 }
 
 /** Deletes or trashes an entry at its canonical path (resolveVaultRelativePath)
  *  depending on the vault's Deleted files setting; deleteNote and deleteAsset
  *  each check their own kind before calling it. `pathKind` is the word in the
  *  not-found error and the completion log. Rejects paths under the configured
- *  protected paths. When pruneEmptyFolders is set, removes any parent folders
- *  the operation empties. */
+ *  protected paths and paths the write limit does not allow. When
+ *  pruneEmptyFolders is set, removes any parent folders the operation empties
+ *  (findPruneRange). */
 const deleteCanonicalPath = async (
   params: DeleteOptions & { canonicalPath: string; pathKind: PathKind },
   logger: Logger,
@@ -1379,7 +1412,11 @@ const deleteCanonicalPath = async (
     // The checks above read the path's spelling. A mount can open a hidden or
     // protected entry under a spelling they pass, so the entry the path opens
     // is judged too.
-    const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    const storedPath = await readWritableStoredPath({
+      vaultPath: params.vaultPath,
+      fullPath,
+      writableFolders: params.writableFolders,
+    })
     const opensProtectedEntry = await isInsideProtectedFolderEntry({
       vaultPath: params.vaultPath,
       storedPath,
@@ -1444,7 +1481,7 @@ const deleteCanonicalPath = async (
     }
 
     const prunedFolderCount = params.pruneEmptyFolders
-      ? await pruneEmptyParents({ vaultPath: params.vaultPath, path: canonicalPath }, logger)
+      ? await pruneEmptyParents(findPruneRange({ ...params, storedPath }), logger)
       : 0
 
     // In the logs, trashOption is the only record of whether a trashed entry

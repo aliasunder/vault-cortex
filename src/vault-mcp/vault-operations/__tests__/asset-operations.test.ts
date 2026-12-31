@@ -7,7 +7,7 @@ import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
-import { assetOperations } from "../asset-operations.js"
+import { assetOperations, vaultFs } from "./helpers/without-write-limit.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
@@ -31,7 +31,7 @@ vi.mock("node:fs/promises", { spy: true })
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
-import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
+import { atomicWriteFileExclusive } from "../vault-filesystem.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import {

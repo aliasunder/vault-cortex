@@ -48,6 +48,7 @@ import {
   NOTE_EXTENSION_ERROR_ENTRY,
   OPENING_BLOCK_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
+  describeWriteLimitErrorEntry,
 } from "./tool-description-text.js"
 
 /** The save rules every body-editing tool opens with. A properties-block
@@ -185,6 +186,7 @@ export const registerVaultCrudTools = ({
   const spanAnchorNotFoundErrorEntry = `- start or end anchor not found — ${anchorNotFoundRemedy}`
 
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
+  const writeLimitErrorEntry = describeWriteLimitErrorEntry(config)
   const dailyNotesConfigErrorEntry = describeDailyNotesConfigErrorEntry(config)
 
   // Incoming and outgoing links are separate tools, so the sentence names
@@ -570,7 +572,7 @@ Errors:
 - template cannot start a note — write the note with body and properties instead
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body or template contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
@@ -627,6 +629,7 @@ Returns: "Wrote <path>".`,
             properties,
             newNoteProperties,
             windowsBindMount: config.windowsBindMount,
+            writableFolders: config.writableFolders,
           }
 
           // overwrite is ignored on purpose: a template only starts a new note, so
@@ -713,7 +716,7 @@ ${EMPTY_HEADING_ERROR_ENTRY}
 - content begins with the heading, which would duplicate it — omit it
 - section has child headings — replace would destroy them; pass include_children: true to confirm, or target the child heading directly
 - heading or note-ending comment would no longer be read as one — close the content's code blocks and %% comments
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -775,6 +778,7 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           return vaultPatcher.patchNote(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               operation,
               content,
@@ -851,7 +855,7 @@ Errors:
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 - text not found in the note body — ${textNotFoundRemedy}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - new_text contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
@@ -888,6 +892,7 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
           return vaultPatcher.replaceInNote(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               oldText: old_text,
               newText: new_text,
@@ -963,7 +968,7 @@ ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${spanAnchorNotFoundErrorEntry}
 ${AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 ${OPENING_BLOCK_ERROR_ENTRY}
@@ -1010,6 +1015,7 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
           return vaultPatcher.deleteSpan(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               startAnchor: start_anchor,
               endAnchor: end_anchor,
@@ -1063,7 +1069,7 @@ ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${spanAnchorNotFoundErrorEntry}
 ${AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -1114,6 +1120,7 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
           return vaultPatcher.replaceSpan(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               startAnchor: start_anchor,
               endAnchor: end_anchor,
@@ -1164,7 +1171,7 @@ ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
 - anchor not found — ${anchorNotFoundRemedy}
 - ambiguous anchor — use a longer fragment or set first_match: true
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -1209,6 +1216,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
           return vaultPatcher.insertAtAnchor(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               anchor,
               position,
@@ -1279,7 +1287,7 @@ Parameters:
 Errors:
 - cannot delete protected path — ${protectedPathRemedy}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${noteNotFoundErrorEntry}${deleteNoteText.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
@@ -1310,7 +1318,13 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           const deleteOptions = await resolveDeleteOptions({ config, vaultPath, search }, reqLogger)
 
           return vaultFs.deleteNote(
-            { vaultPath, path, pruneEmptyFolders, ...deleteOptions },
+            {
+              vaultPath,
+              writableFolders: config.writableFolders,
+              path,
+              pruneEmptyFolders,
+              ...deleteOptions,
+            },
             reqLogger,
           )
         },
@@ -1487,7 +1501,7 @@ Behavior:
 Errors:
 - note not found — ${updatePropertiesNoteNotFoundRemedy}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 - properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag (such as !!timestamp) the write would drop — without replace: true; the error says how to repair it
@@ -1520,7 +1534,12 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
         : { write: vaultFs.updateProperties, outcome: "properties_updated", verb: "Updated" }
       return safeHandler(
         reqLogger,
-        () => propertiesWrite.write({ vaultPath, path, properties }, reqLogger),
+        () => {
+          return propertiesWrite.write(
+            { vaultPath, writableFolders: config.writableFolders, path, properties },
+            reqLogger,
+          )
+        },
         () => {
           reqLogger.info("tool_result", { outcome: propertiesWrite.outcome })
           return `${propertiesWrite.verb} properties on ${path}`

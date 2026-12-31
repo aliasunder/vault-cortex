@@ -216,6 +216,7 @@ const setupHarness = async (
     maxFileBytes: 52_428_800,
     proxyMaxBodyBytes: undefined,
     mcpJsonBodyLimitBytes: 5_242_880,
+    writableFolders: null,
   })
   const tokenVerifier: OAuthTokenVerifier = {
     // The SDK's bearer check is the only caller, and authMiddleware stands in
@@ -696,6 +697,50 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, SERVER_OPTIONS)
+    })
+
+    it("names the folders that can be written when WRITABLE_FOLDERS lists them", async () => {
+      const harness = await setupHarness({
+        config: loadConfig({ WRITABLE_FOLDERS: "Inbox,Drafts/Agent" }),
+      })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
+        instructions: SERVER_OPTIONS.instructions.replace(
+          "Use vault_write_note and vault_update_memory for writes.",
+          'Use vault_write_note for writes. Writes are allowed only in these folders: "Inbox", "Drafts/Agent".',
+        ),
+      })
+    })
+
+    it("names no writable folder in read-only mode, which serves no write tool", async () => {
+      const harness = await setupHarness({
+        config: loadConfig({ WRITABLE_FOLDERS: "Inbox", READONLY_MODE: "true" }),
+      })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(
+        {
+          ...SERVER_INFO,
+          description:
+            "Read and search an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
+        },
+        {
+          ...SERVER_OPTIONS,
+          instructions: `Read and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files.
+
+Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available.`,
+        },
+      )
     })
 
     // The write framing and the sentence naming a write tool have to agree:

@@ -70,7 +70,10 @@ export const registerMemoryReviewPrompt = ({
   whenToolEnabledText,
   formatEnabledToolList,
 }: PromptRegistrationContext): void => {
-  const memoryStore = createMemoryStore({ memoryDir: config.memoryDir })
+  const memoryStore = createMemoryStore({
+    memoryDir: config.memoryDir,
+    writableFolders: config.writableFolders,
+  })
 
   server.registerPrompt(
     PROMPT_NAMES.MEMORY_REVIEW,

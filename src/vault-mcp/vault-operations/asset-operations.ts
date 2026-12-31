@@ -13,6 +13,8 @@ import {
 } from "./vault-filesystem.js"
 import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
+import { readWritableStoredPath } from "./writable-folders.js"
+import type { WriteLimit } from "./writable-folders.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
 import type { PdfExtractor, RenderedPdf } from "./pdf-extractor.js"
@@ -663,8 +665,8 @@ const toSavedContent = (prepared: PreparedWrite): SavedContent => {
 /**
  * Saves checked content at fullPath under its write lock, creating any
  * missing parent folders once the stored names pass. Refuses:
- * - a path that opens a hidden entry, or what assertStoredPathWritable or
- *   checkNewNamesAndCreateParents refuses;
+ * - a path that opens a hidden entry or that the write limit does not allow,
+ *   or what assertStoredPathWritable or checkNewNamesAndCreateParents refuses;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -679,7 +681,7 @@ const saveAsset = async (
     prepared: PreparedWrite
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
   const { path, fullPath, prepared, overwrite } = params
@@ -688,7 +690,11 @@ const saveAsset = async (
   return withExclusiveFileLock(fullPath, async () => {
     // A mount can open an entry under a spelling that passes writeAssetContent's
     // checks, so the names the entries are stored under are judged too.
-    const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    const storedPath = await readWritableStoredPath({
+      vaultPath: params.vaultPath,
+      fullPath,
+      writableFolders: params.writableFolders,
+    })
     assertStoredPathWritable({ storedPath, path, prepared })
     const advisories = await checkNewNamesAndCreateParents({
       vaultPath: params.vaultPath,
@@ -754,14 +760,17 @@ const writeAssetContent = async (
     content: string
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
-  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const { vaultPath, path, overwrite, windowsBindMount, writableFolders } = params
   const fullPath = resolveWritableFilePath({ vaultPath, path })
   const prepared = prepareWrite({ path, kindPath: fullPath, content: params.content })
 
-  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
+  return saveAsset(
+    { vaultPath, path, fullPath, prepared, overwrite, windowsBindMount, writableFolders },
+    logger,
+  )
 }
 
 /** Creates or replaces a non-markdown file from an upload's raw bytes, with
@@ -776,14 +785,17 @@ const writeAssetBytes = async (
     bytes: Uint8Array
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
-  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const { vaultPath, path, overwrite, windowsBindMount, writableFolders } = params
   const fullPath = resolveWritableFilePath({ vaultPath, path })
   const prepared = prepareBytesWrite({ path, kindPath: fullPath, bytes: params.bytes })
 
-  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
+  return saveAsset(
+    { vaultPath, path, fullPath, prepared, overwrite, windowsBindMount, writableFolders },
+    logger,
+  )
 }
 
 // ── Browsing ────────────────────────────────────────────────────

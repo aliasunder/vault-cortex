@@ -31,11 +31,19 @@ const createTestLinks = ({
     maxFileBytes,
     proxyMaxBodyBytes,
     mcpJsonBodyLimitBytes: TEXT_UPLOAD_MAX_BYTES,
+    writableFolders: null,
   })
 }
 
-const createTestLink = (uploadLinks: UploadLinks, path = "attachments/scan.pdf"): string => {
-  return uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger).code
+const createTestLink = async (
+  uploadLinks: UploadLinks,
+  path = "attachments/scan.pdf",
+): Promise<string> => {
+  const link = await uploadLinks.createLink(
+    { path, overwrite: false, approvedBy: undefined },
+    logger,
+  )
+  return link.code
 }
 
 /** Claims a code and fails the test unless the claim succeeds. */
@@ -79,11 +87,11 @@ describe("limits", () => {
 })
 
 describe("createLink", () => {
-  it("returns a 43-character base64url code, and the upload address, expiring in 3 minutes", () => {
+  it("returns a 43-character base64url code, and the upload address, expiring in 3 minutes", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
-    const link = uploadLinks.createLink(
+    const link = await uploadLinks.createLink(
       { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
       logger,
     )
@@ -113,18 +121,21 @@ describe("createLink", () => {
     { label: "a canvas", path: "boards/plan.canvas", maxBytes: TEXT_UPLOAD_MAX_BYTES },
     { label: "an SVG", path: "attachments/diagram.svg", maxBytes: TEXT_UPLOAD_MAX_BYTES },
     { label: "a CSV", path: "data/export.csv", maxBytes: TEXT_UPLOAD_MAX_BYTES },
-  ])("limits a link for $label to $maxBytes bytes", ({ path, maxBytes }) => {
+  ])("limits a link for $label to $maxBytes bytes", async ({ path, maxBytes }) => {
     const uploadLinks = createTestLinks()
 
-    const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+    const link = await uploadLinks.createLink(
+      { path, overwrite: false, approvedBy: undefined },
+      logger,
+    )
 
     expect(link.maxBytes).toBe(maxBytes)
   })
 
-  it("limits a text link to MAX_FILE_BYTES when that is under 5 MiB", () => {
+  it("limits a text link to MAX_FILE_BYTES when that is under 5 MiB", async () => {
     const uploadLinks = createTestLinks({ maxFileBytes: 1_000_000 })
 
-    const link = uploadLinks.createLink(
+    const link = await uploadLinks.createLink(
       { path: "boards/plan.canvas", overwrite: false, approvedBy: undefined },
       logger,
     )
@@ -138,22 +149,25 @@ describe("createLink", () => {
     { label: "a canvas", path: "boards/plan.canvas", maxBytes: TEXT_UPLOAD_MAX_BYTES },
   ])(
     "limits a link for $label to $maxBytes bytes behind a proxy that passes 10 MiB",
-    ({ path, maxBytes }) => {
+    async ({ path, maxBytes }) => {
       const uploadLinks = createTestLinks({ proxyMaxBodyBytes: PROXY_BODY_LIMIT_BYTES })
 
-      const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+      const link = await uploadLinks.createLink(
+        { path, overwrite: false, approvedBy: undefined },
+        logger,
+      )
 
       expect(link.maxBytes).toBe(maxBytes)
     },
   )
 
-  it("limits a PDF link to MAX_FILE_BYTES when the proxy passes more", () => {
+  it("limits a PDF link to MAX_FILE_BYTES when the proxy passes more", async () => {
     const uploadLinks = createTestLinks({
       maxFileBytes: 8_000_000,
       proxyMaxBodyBytes: PROXY_BODY_LIMIT_BYTES,
     })
 
-    const link = uploadLinks.createLink(
+    const link = await uploadLinks.createLink(
       { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
       logger,
     )
@@ -161,100 +175,117 @@ describe("createLink", () => {
     expect(link.maxBytes).toBe(8_000_000)
   })
 
-  it("gives each link a different code", () => {
+  it("gives each link a different code", async () => {
     const uploadLinks = createTestLinks()
 
-    expect(createTestLink(uploadLinks)).not.toBe(createTestLink(uploadLinks))
+    expect(await createTestLink(uploadLinks)).not.toBe(await createTestLink(uploadLinks))
   })
 
-  it("refuses a markdown note path, in any letter case, and records nothing", () => {
+  it("refuses a markdown note path, in any letter case, and records nothing", async () => {
     const uploadLinks = createTestLinks()
 
-    expect(() => createTestLink(uploadLinks, "Projects/Plan.MD")).toThrow(
+    await expect(createTestLink(uploadLinks, "Projects/Plan.MD")).rejects.toThrow(
       new Error('not a file: "Projects/Plan.MD" is a markdown note'),
     )
     // Had the refused call recorded a link, the last link below would find
     // the store full.
     for (let linkNumber = 1; linkNumber <= MAX_OPEN_LINKS; linkNumber += 1) {
-      createTestLink(uploadLinks, `attachments/${linkNumber}.png`)
+      await createTestLink(uploadLinks, `attachments/${linkNumber}.png`)
     }
   })
 
-  it("refuses a path outside the vault", () => {
+  it("refuses a path outside the vault", async () => {
     const uploadLinks = createTestLinks()
 
-    expect(() => createTestLink(uploadLinks, "../outside.png")).toThrow(
+    await expect(createTestLink(uploadLinks, "../outside.png")).rejects.toThrow(
       new Error('path traversal blocked: "../outside.png" escapes vault root'),
     )
   })
 
-  it("refuses a path inside a hidden folder", () => {
+  it("refuses a path inside a hidden folder", async () => {
     const uploadLinks = createTestLinks()
 
-    expect(() => createTestLink(uploadLinks, ".obsidian/plugin.json")).toThrow(
+    await expect(createTestLink(uploadLinks, ".obsidian/plugin.json")).rejects.toThrow(
       new Error('hidden path blocked: ".obsidian/plugin.json" targets a hidden file or folder'),
     )
   })
 
-  it("refuses a link past the 10 already open", () => {
+  it("refuses a link past the 10 already open", async () => {
     const uploadLinks = createTestLinks()
 
     for (let linkIndex = 0; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
-      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+      await createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
 
-    expect(() => createTestLink(uploadLinks)).toThrow(
+    await expect(createTestLink(uploadLinks)).rejects.toThrow(
       new Error(
         "10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
       ),
     )
   })
 
-  it("does not count used links toward the cap of 10", () => {
+  it("holds parallel calls to 10 open links", async () => {
     const uploadLinks = createTestLinks()
-    const firstCode = createTestLink(uploadLinks, "attachments/first.png")
+    const paths = Array.from({ length: MAX_OPEN_LINKS + 2 }, (_entry, linkIndex) => {
+      return `attachments/file-${linkIndex}.png`
+    })
+
+    const outcomes = await Promise.allSettled(
+      paths.map((path) => createTestLink(uploadLinks, path)),
+    )
+
+    expect(outcomes.map((outcome) => outcome.status)).toEqual([
+      ...Array.from({ length: MAX_OPEN_LINKS }, () => "fulfilled"),
+      "rejected",
+      "rejected",
+    ])
+  })
+
+  it("does not count used links toward the cap of 10", async () => {
+    const uploadLinks = createTestLinks()
+    const firstCode = await createTestLink(uploadLinks, "attachments/first.png")
 
     for (let linkIndex = 1; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
-      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+      await createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), outcome: "written" })
 
-    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(await createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
-  it("does not count expired links toward the cap of 10", () => {
+  it("does not count expired links toward the cap of 10", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
     for (let linkIndex = 0; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
-      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+      await createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     vi.advanceTimersByTime(LINK_TTL_MS)
 
-    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(await createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
-  it("counts a link being uploaded toward the cap of 10, since a refusal returns it to waiting", () => {
+  it("counts a link being uploaded toward the cap of 10, since a refusal returns it to waiting", async () => {
     const uploadLinks = createTestLinks()
-    const firstCode = createTestLink(uploadLinks, "attachments/first.png")
+    const firstCode = await createTestLink(uploadLinks, "attachments/first.png")
 
     for (let linkIndex = 1; linkIndex < MAX_OPEN_LINKS; linkIndex += 1) {
-      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+      await createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
     requireClaim(uploadLinks, firstCode)
 
-    expect(() => createTestLink(uploadLinks)).toThrow(
+    await expect(createTestLink(uploadLinks)).rejects.toThrow(
       new Error(
         "10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
       ),
     )
   })
 
-  it("logs the link's path, overwrite and approver under an ID that is not the code", () => {
+  it("logs the link's path, overwrite and approver under an ID that is not the code", async () => {
     const logs: LogCall[] = []
     const uploadLinks = createTestLinks()
 
-    const { code } = uploadLinks.createLink(
+    const { code } = await uploadLinks.createLink(
       { path: "attachments/scan.pdf", overwrite: true, approvedBy: "Robin" },
       recordingLogger(logs),
     )
@@ -276,9 +307,9 @@ describe("createLink", () => {
 })
 
 describe("claimUpload", () => {
-  it("claims a pending link for the path, overwrite and approver it was made for", () => {
+  it("claims a pending link for the path, overwrite and approver it was made for", async () => {
     const uploadLinks = createTestLinks()
-    const { code } = uploadLinks.createLink(
+    const { code } = await uploadLinks.createLink(
       { path: "attachments/photo.jpg", overwrite: true, approvedBy: "Robin" },
       logger,
     )
@@ -296,55 +327,55 @@ describe("claimUpload", () => {
     })
   })
 
-  it("does not find an unknown code", () => {
+  it("does not find an unknown code", async () => {
     const uploadLinks = createTestLinks()
-    createTestLink(uploadLinks)
+    await createTestLink(uploadLinks)
 
     expect(uploadLinks.claimUpload("not-a-code")).toEqual({ status: "not_found" })
   })
 
-  it("does not find a code another request holds", () => {
+  it("does not find a code another request holds", async () => {
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
     requireClaim(uploadLinks, code)
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("does not find a code once its upload is written", () => {
+  it("does not find a code once its upload is written", async () => {
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "written" })
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("does not find a code at its expiry", () => {
+  it("does not find a code at its expiry", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     vi.advanceTimersByTime(LINK_TTL_MS)
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("claims a code a second before its expiry", () => {
+  it("claims a code a second before its expiry", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     vi.advanceTimersByTime(LINK_TTL_MS - 1000)
 
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
 
-  it("answers busy for a third upload while two are claimed, and charges it no attempt", () => {
+  it("answers busy for a third upload while two are claimed, and charges it no attempt", async () => {
     const uploadLinks = createTestLinks()
-    const firstUpload = requireClaim(uploadLinks, createTestLink(uploadLinks, "a.png"))
-    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
-    const thirdCode = createTestLink(uploadLinks, "c.png")
+    const firstUpload = requireClaim(uploadLinks, await createTestLink(uploadLinks, "a.png"))
+    requireClaim(uploadLinks, await createTestLink(uploadLinks, "b.png"))
+    const thirdCode = await createTestLink(uploadLinks, "c.png")
 
     const busyClaim = uploadLinks.claimUpload(thirdCode)
     uploadLinks.settleUpload({ upload: firstUpload, outcome: "written" })
@@ -358,11 +389,11 @@ describe("claimUpload", () => {
     expect(uploadLinks.claimUpload(thirdCode).status).toBe("claimed")
   })
 
-  it("frees a slot when an upload settles", () => {
+  it("frees a slot when an upload settles", async () => {
     const uploadLinks = createTestLinks()
-    const firstUpload = requireClaim(uploadLinks, createTestLink(uploadLinks, "a.png"))
-    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
-    const thirdCode = createTestLink(uploadLinks, "c.png")
+    const firstUpload = requireClaim(uploadLinks, await createTestLink(uploadLinks, "a.png"))
+    requireClaim(uploadLinks, await createTestLink(uploadLinks, "b.png"))
+    const thirdCode = await createTestLink(uploadLinks, "c.png")
 
     uploadLinks.settleUpload({ upload: firstUpload, outcome: "refused" })
 
@@ -371,18 +402,18 @@ describe("claimUpload", () => {
 })
 
 describe("settleUpload", () => {
-  it("returns a link to pending after a refused upload", () => {
+  it("returns a link to pending after a refused upload", async () => {
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "refused" })
 
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
 
-  it("ends a link at its third refused upload", () => {
+  it("ends a link at its third refused upload", async () => {
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "refused" })
@@ -391,9 +422,9 @@ describe("settleUpload", () => {
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("charges no attempt when the server itself fails", () => {
+  it("charges no attempt when the server itself fails", async () => {
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), outcome: "failed" })
@@ -402,10 +433,10 @@ describe("settleUpload", () => {
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
 
-  it("ends a link whose upload was refused after it expired", () => {
+  it("ends a link whose upload was refused after it expired", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks)
+    const code = await createTestLink(uploadLinks)
     const upload = requireClaim(uploadLinks, code)
 
     vi.advanceTimersByTime(LINK_TTL_MS)
@@ -417,16 +448,16 @@ describe("settleUpload", () => {
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("ends the link and frees its slot when an upload admitted before expiry is written after it", () => {
+  it("ends the link and frees its slot when an upload admitted before expiry is written after it", async () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
-    const code = createTestLink(uploadLinks, "a.png")
+    const code = await createTestLink(uploadLinks, "a.png")
     const upload = requireClaim(uploadLinks, code)
-    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
+    requireClaim(uploadLinks, await createTestLink(uploadLinks, "b.png"))
 
     vi.advanceTimersByTime(8 * 60 * 1000)
     uploadLinks.settleUpload({ upload, outcome: "written" })
-    const laterCode = createTestLink(uploadLinks, "c.png")
+    const laterCode = await createTestLink(uploadLinks, "c.png")
     vi.setSystemTime(CLOCK_START_MS)
 
     // With the clock back inside the window, a claimed or pending record would

@@ -21,6 +21,7 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
+import type { WriteLimit } from "./writable-folders.js"
 
 /** Thrown when a template cannot start the new note. */
 export class UnusableTemplateError extends Error {
@@ -188,7 +189,7 @@ const createNote = async (
     /** The DAILY_NOTES_FOLDER setting, when it is set. */
     dailyNotesFolder: string | undefined
     windowsBindMount: boolean
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<{ advisories: string[] }> => {
   const {
@@ -200,6 +201,7 @@ const createNote = async (
     newNoteProperties,
     dailyNotesFolder,
     windowsBindMount,
+    writableFolders,
   } = params
   assertPathHasExtension(path, ".md")
   assertNoControlCharacters(body, "body")
@@ -256,7 +258,7 @@ const createNote = async (
   }
 
   const { advisories } = await vaultFs.writeNote(
-    { vaultPath, path, body: noteText, overwrite: false, windowsBindMount },
+    { vaultPath, path, body: noteText, overwrite: false, windowsBindMount, writableFolders },
     logger,
   )
 

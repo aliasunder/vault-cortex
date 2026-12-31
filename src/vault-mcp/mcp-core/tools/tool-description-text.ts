@@ -159,6 +159,15 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
+/** The Errors entry of every tool that writes at the path it is given, starting
+ *  with a line break because it joins a list mid-way. It is "" with no write
+ *  limit, which never raises it. The refusal and the server's instructions name
+ *  the folders, so the entry leaves them out. */
+export const describeWriteLimitErrorEntry = (config: VaultConfig): string => {
+  if (!config.writableFolders) return ""
+  return "\n- write blocked — pass a path inside a folder the message names; a path through a symbolic link is refused too"
+}
+
 /** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is
  *  "" on a server that runs no Sync client, which never raises these. */

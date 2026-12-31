@@ -132,7 +132,7 @@ export const registerVaultOrientationPrompt = ({
   formatEnabledToolList,
 }: PromptRegistrationContext): void => {
   const memoryStore = config.memoryEnabled
-    ? createMemoryStore({ memoryDir: config.memoryDir })
+    ? createMemoryStore({ memoryDir: config.memoryDir, writableFolders: config.writableFolders })
     : undefined
 
   // This prompt takes no arguments, so it omits argsSchema and the SDK passes the

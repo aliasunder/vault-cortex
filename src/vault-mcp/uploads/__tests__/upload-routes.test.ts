@@ -49,10 +49,13 @@ type UploadServer = {
   uploadLinks: UploadLinks
   logs: LogCall[]
   port: number
-  createLink: (path: string, overwrite?: boolean) => string
+  createLink: (path: string, overwrite?: boolean) => Promise<string>
 }
 
-const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<UploadServer> => {
+const startUploadServer = async (
+  maxFileBytes = TEST_MAX_FILE_BYTES,
+  writableFolders: readonly string[] | null = null,
+): Promise<UploadServer> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "upload-routes-"))
   onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
   const logs: LogCall[] = []
@@ -62,6 +65,7 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
     maxFileBytes,
     proxyMaxBodyBytes: undefined,
     mcpJsonBodyLimitBytes: 5_242_880,
+    writableFolders,
   })
   const app = express()
 
@@ -72,6 +76,7 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
       uploadLinks,
       resolveClientIp: () => "203.0.113.7",
       logger: recordingLogger(logs),
+      writableFolders,
     }),
   )
   const httpServer = app.listen(0)
@@ -86,8 +91,9 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
 
   if (!address || typeof address === "string") throw new Error("server has no port")
 
-  const createLink = (path: string, overwrite = false): string => {
-    return uploadLinks.createLink({ path, overwrite, approvedBy: undefined }, logger).code
+  const createLink = async (path: string, overwrite = false): Promise<string> => {
+    const link = await uploadLinks.createLink({ path, overwrite, approvedBy: undefined }, logger)
+    return link.code
   }
   return { vaultPath, uploadLinks, logs, port: address.port, createLink }
 }
@@ -155,7 +161,7 @@ const listVault = (vaultPath: string): Promise<string[]> => readdir(vaultPath, {
 describe("PUT /upload", () => {
   it("writes a PNG byte-exact and answers with its size and SHA-256", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
 
     const answer = await upload({ port: server.port, code, body: pngBytes })
 
@@ -168,7 +174,7 @@ describe("PUT /upload", () => {
 
   it("adds what a new name's character limits to the answer", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/What is it?.csv")
+    const code = await server.createLink("data/What is it?.csv")
 
     const answer = await upload({ port: server.port, code, body: Buffer.from("a,b\n1,2\n") })
 
@@ -180,7 +186,7 @@ describe("PUT /upload", () => {
 
   it("writes a file sent with no Content-Type", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/rows.csv")
+    const code = await server.createLink("data/rows.csv")
     const csvBytes = Buffer.from("a,b\n1,2\n")
 
     const answer = await upload({ port: server.port, code, body: csvBytes })
@@ -194,7 +200,7 @@ describe("PUT /upload", () => {
 
   it("answers a second upload with the same code with the not-found 404", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     await upload({ port: server.port, code, body: pngBytes })
 
     const secondAnswer = await upload({ port: server.port, code, body: pngBytes })
@@ -207,7 +213,7 @@ describe("PUT /upload", () => {
 
   it("answers an unknown code and a missing header with the same 404, uncached", async () => {
     const server = await startUploadServer()
-    server.createLink("attachments/dot.png")
+    await server.createLink("attachments/dot.png")
 
     const unknownAnswer = await upload({ port: server.port, code: "not-a-code", body: pngBytes })
     const missingAnswer = await upload({ port: server.port, code: undefined, body: pngBytes })
@@ -231,7 +237,7 @@ describe("PUT /upload", () => {
       vi.useRealTimers()
     })
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
 
     vi.advanceTimersByTime(5 * 60 * 1000)
     const answer = await upload({ port: server.port, code, body: pngBytes })
@@ -250,7 +256,7 @@ describe("PUT /upload", () => {
     })
     const server = await startUploadServer()
     const claimUpload = vi.spyOn(server.uploadLinks, "claimUpload")
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const { clientRequest, answer } = openUpload({
       port: server.port,
       code,
@@ -271,7 +277,7 @@ describe("PUT /upload", () => {
     const claimUpload = vi.spyOn(server.uploadLinks, "claimUpload")
     const writeAssetBytes = vi.spyOn(assetOperations, "writeAssetBytes")
     onTestFinished(() => writeAssetBytes.mockRestore())
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const first = openUpload({
       port: server.port,
       code,
@@ -298,7 +304,7 @@ describe("PUT /upload", () => {
 
   it("answers a 404 to a request with the code while that code's save is running", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const realWrite = assetOperations.writeAssetBytes
     const { promise: saveMayFinish, resolve: letSaveFinish } = Promise.withResolvers<undefined>()
     const { promise: saveStarted, resolve: markSaveStarted } = Promise.withResolvers<undefined>()
@@ -326,14 +332,15 @@ describe("PUT /upload", () => {
   it("answers a third concurrent upload with 503 and Retry-After, and takes it once a slot frees", async () => {
     const server = await startUploadServer()
     const claimUpload = vi.spyOn(server.uploadLinks, "claimUpload")
-    const slowUploads = ["a.png", "b.png"].map((path) =>
+    const slowUploadCodes = [await server.createLink("a.png"), await server.createLink("b.png")]
+    const slowUploads = slowUploadCodes.map((code) =>
       openUpload({
         port: server.port,
-        code: server.createLink(path),
+        code,
         headers: { "Content-Length": pngBytes.length },
       }),
     )
-    const thirdCode = server.createLink("c.png")
+    const thirdCode = await server.createLink("c.png")
 
     for (const slowUpload of slowUploads) slowUpload.clientRequest.write(pngBytes.subarray(0, 10))
     await vi.waitFor(() => expect(claimUpload).toHaveBeenCalledTimes(2))
@@ -356,7 +363,7 @@ describe("PUT /upload", () => {
 
   it("leaves a refused upload's link usable until its third refusal", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const jpegBytes = await sharp(pngBytes).jpeg().toBuffer()
 
     const refusals = []
@@ -377,7 +384,7 @@ describe("PUT /upload", () => {
 
   it("answers 413 to a body declared larger than the limit, writes nothing and counts one attempt", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/big.csv")
+    const code = await server.createLink("data/big.csv")
     const oversizedBody = Buffer.alloc(TEST_MAX_FILE_BYTES + 1, "a")
 
     const tooLargeAnswer = await upload({ port: server.port, code, body: oversizedBody })
@@ -409,14 +416,14 @@ describe("PUT /upload", () => {
     // writing 5 MiB then can fail before it reads the 413.
     const { clientRequest, answer } = openUpload({
       port: server.port,
-      code: server.createLink("boards/plan.canvas"),
+      code: await server.createLink("boards/plan.canvas"),
       headers: { "Content-Length": overTextLimit.length },
     })
     clientRequest.flushHeaders()
     const canvasAnswer = await answer
     const imageAnswer = await upload({
       port: server.port,
-      code: server.createLink("attachments/photo.png"),
+      code: await server.createLink("attachments/photo.png"),
       body: overTextLimit,
     })
 
@@ -432,7 +439,7 @@ describe("PUT /upload", () => {
 
   it("answers 413 to a chunked body that grows past the limit", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/big.csv")
+    const code = await server.createLink("data/big.csv")
     const { clientRequest, answer } = openUpload({
       port: server.port,
       code,
@@ -457,7 +464,7 @@ describe("PUT /upload", () => {
 
   it("writes a body of exactly the link's limit", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/full.csv")
+    const code = await server.createLink("data/full.csv")
     const fullBody = Buffer.alloc(TEST_MAX_FILE_BYTES, "a")
 
     const answer = await upload({ port: server.port, code, body: fullBody })
@@ -473,7 +480,7 @@ describe("PUT /upload", () => {
     const server = await startUploadServer()
     const claimUpload = vi.spyOn(server.uploadLinks, "claimUpload")
     const settleUpload = vi.spyOn(server.uploadLinks, "settleUpload")
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const { clientRequest, answer } = openUpload({
       port: server.port,
       code,
@@ -520,7 +527,7 @@ describe("PUT /upload", () => {
         await writeFile(join(server.vaultPath, path), existingBytes)
       }
       const csvBytes = Buffer.from("a,b\n1,2\n")
-      const code = server.createLink(path, Boolean(existingBytes))
+      const code = await server.createLink(path, Boolean(existingBytes))
       const realWrite = assetOperations.writeAssetBytes
       const { clientRequest, answer } = openUpload({
         port: server.port,
@@ -560,7 +567,7 @@ describe("PUT /upload", () => {
     const existingBytes = Buffer.from("old")
     await mkdir(join(server.vaultPath, "data"))
     await writeFile(join(server.vaultPath, "data/rows.csv"), existingBytes)
-    const code = server.createLink("data/rows.csv")
+    const code = await server.createLink("data/rows.csv")
 
     const answer = await upload({ port: server.port, code, body: Buffer.from("a,b\n") })
 
@@ -574,7 +581,7 @@ describe("PUT /upload", () => {
   it("uses the link once the file is written, even when sending the answer throws", async () => {
     const server = await startUploadServer()
     const settleUpload = vi.spyOn(server.uploadLinks, "settleUpload")
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const send = vi.spyOn(express.response, "send").mockImplementationOnce(() => {
       throw new Error("the answer could not be sent")
     })
@@ -591,9 +598,26 @@ describe("PUT /upload", () => {
     expect(await readFile(join(server.vaultPath, "attachments/dot.png"))).toEqual(pngBytes)
   })
 
+  it("refuses an upload when its folder became a link after the link was made", async () => {
+    const server = await startUploadServer(TEST_MAX_FILE_BYTES, ["Inbox"])
+    const outsideFolder = await mkdtemp(join(tmpdir(), "upload-routes-outside-"))
+    onTestFinished(() => rm(outsideFolder, { recursive: true, force: true }))
+    const code = await server.createLink("Inbox/sub/dot.png")
+    await mkdir(join(server.vaultPath, "Inbox"))
+    await symlink(outsideFolder, join(server.vaultPath, "Inbox/sub"))
+
+    const answer = await upload({ port: server.port, code, body: pngBytes })
+
+    expect({ status: answer.status, text: answer.text }).toEqual({
+      status: 400,
+      text: '[Error]: write blocked: "Inbox/sub/dot.png" goes through a symbolic link\n',
+    })
+    expect(await readdir(outsideFolder)).toEqual([])
+  })
+
   it("checks a .canvas upload's JSON", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("Boards/Plan.canvas")
+    const code = await server.createLink("Boards/Plan.canvas")
 
     const answer = await upload({ port: server.port, code, body: Buffer.from("[]") })
 
@@ -606,7 +630,7 @@ describe("PUT /upload", () => {
 
   it("refuses a text file whose bytes are not UTF-8", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("data/latin1.csv")
+    const code = await server.createLink("data/latin1.csv")
 
     const answer = await upload({
       port: server.port,
@@ -623,7 +647,7 @@ describe("PUT /upload", () => {
 
   it("answers 500 with the remedy to a failure of the server's own disk, charging no attempt", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     const diskError = Object.assign(new Error("ENOSPC: no space left on device, write"), {
       code: "ENOSPC",
       syscall: "write",
@@ -651,7 +675,7 @@ describe("PUT /upload", () => {
 
   it("refuses an upload whose parent folder is a file, and the third such refusal ends the link", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
     await writeFile(join(server.vaultPath, "attachments"), "a file, not a folder")
 
     const refusedAnswers = []
@@ -691,7 +715,7 @@ describe("PUT /upload", () => {
     "refuses an upload through $label, and the third such refusal ends the link",
     async ({ path, breakPath, text }) => {
       const server = await startUploadServer()
-      const code = server.createLink(path)
+      const code = await server.createLink(path)
       await breakPath(server.vaultPath)
 
       const refusedAnswers = []
@@ -709,7 +733,7 @@ describe("PUT /upload", () => {
 
   it("takes the Bearer scheme in any letter case", async () => {
     const server = await startUploadServer()
-    const code = server.createLink("attachments/dot.png")
+    const code = await server.createLink("attachments/dot.png")
 
     const answer = await upload({
       port: server.port,
@@ -723,7 +747,7 @@ describe("PUT /upload", () => {
 
   it("logs an upload under its link ID, path, approver and client IP", async () => {
     const server = await startUploadServer()
-    const { code } = server.uploadLinks.createLink(
+    const { code } = await server.uploadLinks.createLink(
       { path: "attachments/dot.png", overwrite: false, approvedBy: "Robin" },
       logger,
     )
@@ -750,7 +774,9 @@ describe("PUT /upload", () => {
     const server = await startUploadServer()
     const claimUpload = vi.spyOn(server.uploadLinks, "claimUpload")
     const settleUpload = vi.spyOn(server.uploadLinks, "settleUpload")
-    const codes = ["a.png", "b.csv", "c.png", "d.png"].map((path) => server.createLink(path))
+    const codes = await Promise.all(
+      ["a.png", "b.csv", "c.png", "d.png"].map((path) => server.createLink(path)),
+    )
     const [writtenCode, tooLargeCode, abortedCode, failedCode] = codes
     const writeAssetBytes = vi.spyOn(assetOperations, "writeAssetBytes")
     onTestFinished(() => writeAssetBytes.mockRestore())

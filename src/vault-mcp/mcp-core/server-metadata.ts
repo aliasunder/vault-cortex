@@ -57,6 +57,11 @@ export const buildServerMetadata = (
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
   }
 
+  if (config.writableFolders && servesWriteTools) {
+    const writableFolderNames = config.writableFolders.map((folder) => `"${folder}"`).join(", ")
+    sentences.push(`Writes are allowed only in these folders: ${writableFolderNames}.`)
+  }
+
   const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""
   const instructions = `${accessDescription} an Obsidian vault.${instructionBody}
 

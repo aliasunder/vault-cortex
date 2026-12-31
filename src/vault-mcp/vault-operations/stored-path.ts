@@ -1,14 +1,15 @@
 /** Reads the names a path's entries are stored under, so the path checks
  *  judge the entry a path opens rather than its spelling.
  *  - The checks are readVisibleStoredPath's hidden check, memory-store's
- *    check of a memory file's stored name, isInsideProtectedFolderEntry and
- *    the file tools' note checks.
+ *    check of a memory file's stored name, isInsideProtectedFolderEntry,
+ *    readWritableStoredPath's folder check and the file tools' note checks.
  *  - findNewNameCollision judges the name a path would create instead.
  *  - Some mounts open one entry under several spellings, and only the folder
  *    listing holds the stored one.
  *  - Identities come from lstat, so a symlink is judged as the link itself
  *    and never by what it points at. */
 import { lstat, readdir } from "node:fs/promises"
+import type { BigIntStats } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
@@ -27,6 +28,9 @@ export type StoredPath = Readonly<{
   /** The identity of each existing segment, in order: the first
    *  `identities.length` names exist. */
   identities: readonly EntryIdentity[]
+  /** How many names deep the path's last symbolic link lies: 1 for the first
+   *  name, and 0 when no existing name is a link. */
+  depthOfLastLink: number
 }>
 
 /** The names a path would add to the vault: every name past its last existing
@@ -41,18 +45,22 @@ export const listNewNames = (storedPath: StoredPath): readonly string[] => {
  *  fails on the same path with its own error. */
 const NO_ENTRY_ERROR_CODES = ["ENOENT", "ENOTDIR", "ENAMETOOLONG"] as const
 
-/** The entry's identity, or null when no entry can be at the path. Any other
- *  error propagates. */
-export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
+const readEntryOrNull = async (path: string): Promise<BigIntStats | null> => {
   try {
-    const stats = await lstat(path, { bigint: true })
-    return { dev: stats.dev, ino: stats.ino }
+    return await lstat(path, { bigint: true })
   } catch (error) {
     const isNoEntryError = NO_ENTRY_ERROR_CODES.some((code) => isErrnoException(error, code))
 
     if (isNoEntryError) return null
     throw error
   }
+}
+
+/** The entry's identity, or null when no entry can be at the path. Any other
+ *  error propagates. */
+export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
+  const stats = await readEntryOrNull(path)
+  return stats ? { dev: stats.dev, ino: stats.ino } : null
 }
 
 /** True when both identities name one entry. Some mounts report inode 0 for
@@ -118,7 +126,7 @@ const toQuotedPath = (params: { rootPath: string; fullPath: string }): string =>
 }
 
 /** Walks a path from `rootPath`, one segment at a time, and returns each
- *  existing segment's stored name and identity.
+ *  existing segment's stored name and identity, and where the last link is.
  *  - `fullPath` lies below `rootPath`, never at it: resolveSafePath and
  *    resolveStoredPath return paths below the vault root, and memoryFilePath
  *    returns paths below the memory folder.
@@ -132,20 +140,28 @@ export const readStoredPath = async (params: {
   const requestedNames = quotedPath.split("/")
   const storedNames: string[] = []
   const identities: EntryIdentity[] = []
+  // Set again at each link, so the walk ends with the last one's depth
+  let depthOfLastLink = 0
 
   // Each stored name sets the folder the next segment is listed in, so the
   // segments are read in order.
   for (const [index, requestedName] of requestedNames.entries()) {
     const folderPath = join(walkRoot, ...storedNames)
-    const identity = await readIdentityOrNull(join(folderPath, requestedName))
+    const entryPath = join(folderPath, requestedName)
+    const entry = await readEntryOrNull(entryPath)
 
-    if (!identity) {
-      return { names: [...storedNames, ...requestedNames.slice(index)], identities }
+    if (!entry) {
+      const names = [...storedNames, ...requestedNames.slice(index)]
+      return { names, identities, depthOfLastLink }
     }
+    if (entry.isSymbolicLink()) depthOfLastLink = index + 1
+
+    const identity = { dev: entry.dev, ino: entry.ino }
+
     storedNames.push(await findStoredName({ folderPath, requestedName, identity, quotedPath }))
     identities.push(identity)
   }
-  return { names: storedNames, identities }
+  return { names: storedNames, identities, depthOfLastLink }
 }
 
 /** A folder's names, or none when no folder is at the path. The write or move

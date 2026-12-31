@@ -9,7 +9,7 @@ import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
-import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
+import type { RegistryEntry, ToolGroup, ToolName, WriteTarget } from "./tool-registry.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
 import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
 import type { RegisterGatedTool, ToolRegistrationContext } from "./tools/tool-helpers.js"
@@ -19,6 +19,7 @@ import { registerMemoryTools } from "./tools/memory-tools.js"
 import { registerDailyNoteTools } from "./tools/daily-note-tools.js"
 import { registerTaskTools } from "./tools/task-tools.js"
 import { registerAssetTools } from "./tools/asset-tools.js"
+import { isFolderWritable } from "../vault-operations/writable-folders.js"
 
 /** Upload links write through vault_write_file's checks, so the link tool is
  *  served only with UPLOAD_LINKS_ENABLED and while vault_write_file is not
@@ -27,17 +28,40 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
   return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
 }
 
+/** Whether a tool can keep its writes inside the folders WRITABLE_FOLDERS
+ *  lists. A read tool has no write target. The memory tools take no path, so
+ *  they are served only when the memory folder itself can be written. */
+const canKeepToWritableFolders = (
+  writeTarget: WriteTarget | undefined,
+  config: VaultConfig,
+): boolean => {
+  const { memoryDir, writableFolders } = config
+
+  if (!writableFolders) return true
+
+  switch (writeTarget) {
+    case undefined:
+    case "given-path":
+      return true
+    case "memory-folder":
+      return isFolderWritable({ folder: memoryDir, writableFolders })
+    case "other-notes":
+      return false
+  }
+}
+
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
  *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
- *  per-tool list. Subtractive only: no predicate can re-enable a tool
+ *  `readOnlyHint` annotation says they don't write — the folders that can be
+ *  written, and the DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable a tool
  *  another predicate removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
+  if (!canKeepToWritableFolders(entry.writeTarget, config)) return false
   if (config.disabledTools.has(entry.name)) return false
   return true
 }

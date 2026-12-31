@@ -14,6 +14,7 @@ import { describeErrorForLog, describeErrorRelativeTo } from "../../utils/descri
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
 import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
+import type { WriteLimit } from "../vault-operations/writable-folders.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
 import { formatAssetWriteResult } from "../mcp-core/utils/write-result-text.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
@@ -117,13 +118,14 @@ export const createUploadRoutes = ({
   uploadLinks,
   resolveClientIp,
   logger,
+  writableFolders,
 }: {
   vaultPath: string
   windowsBindMount: boolean
   uploadLinks: UploadLinks
   resolveClientIp: ClientIpResolver
   logger: Logger
-}): Router => {
+} & WriteLimit): Router => {
   const router = Router()
 
   /** Saves an upload's bytes. An error the server throws itself, or one the
@@ -142,6 +144,7 @@ export const createUploadRoutes = ({
       bytes,
       overwrite: upload.overwrite,
       windowsBindMount,
+      writableFolders,
     }
 
     try {

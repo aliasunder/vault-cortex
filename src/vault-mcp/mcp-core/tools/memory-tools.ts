@@ -52,7 +52,17 @@ export const registerMemoryTools = ({
   search,
   config,
 }: ToolRegistrationContext): void => {
-  const memoryStore = createMemoryStore({ memoryDir: config.memoryDir })
+  const memoryStore = createMemoryStore({
+    memoryDir: config.memoryDir,
+    writableFolders: config.writableFolders,
+  })
+
+  // Both write tools are served only when the memory folder can be written, so
+  // what is left to refuse is a link, which the vault's owner made. The entry
+  // starts with a line break because it joins a list mid-way.
+  const writeLimitErrorEntry = config.writableFolders
+    ? "\n- write blocked — the memory file, or a folder above it, is a symbolic link; ask the vault's owner to replace it"
+    : ""
 
   // A wrong file name's remedy names vault_list_memory_files only while it is
   // served; otherwise it falls back to a check that needs no tool.
@@ -371,7 +381,7 @@ ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
-${FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}${writeLimitErrorEntry}
 ${MEMORY_FOLDER_ERROR_ENTRY}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 
@@ -495,7 +505,7 @@ ${sectionNotFoundErrorEntry}
 - code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${entryLinesRemovalMethod}.
 - refusing memory write, would shrink content — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
 ${memoryFileReadErrorEntry}
-${FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}${writeLimitErrorEntry}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 
 Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,

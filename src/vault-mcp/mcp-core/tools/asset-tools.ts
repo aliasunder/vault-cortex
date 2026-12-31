@@ -41,6 +41,7 @@ import {
   GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
+  describeWriteLimitErrorEntry,
   SEARCHED_FILE_KINDS_TEXT,
 } from "./tool-description-text.js"
 
@@ -158,6 +159,8 @@ export const registerAssetTools = ({
   uploadLinks,
   approvedBy,
 }: ToolRegistrationContext): void => {
+  const writeLimitErrorEntry = describeWriteLimitErrorEntry(config)
+
   // The contrast with the note tools names three of them, so it is kept only
   // while all three are served; otherwise the plain purpose stands.
   const noteDiscoveryToolsServed = [
@@ -332,7 +335,7 @@ Errors:
 - content is not a valid <format> file — the bytes are damaged; send the original
 - file ends early — send the whole file
 - cannot write file, that path is not a file — a folder or a broken symlink already has this name; choose another path
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 - concurrent write in progress — re-read the file and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 - invalid .canvas JSON, JSON or .base YAML — fix what the message names
@@ -365,7 +368,14 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         reqLogger,
         () => {
           return assetOperations.writeAssetContent(
-            { vaultPath, path, content, overwrite, windowsBindMount: config.windowsBindMount },
+            {
+              vaultPath,
+              writableFolders: config.writableFolders,
+              path,
+              content,
+              overwrite,
+              windowsBindMount: config.windowsBindMount,
+            },
             reqLogger,
           )
         },
@@ -392,7 +402,7 @@ Behavior: Prepare the file before asking: the link writes one file at path, once
 
 Errors:
 - path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 - too many upload links are already waiting or being uploaded — use one, or wait for one to expire
 ${FILESYSTEM_ERROR_ENTRY}
 
@@ -476,7 +486,7 @@ Parameters:
 Errors:
 - cannot delete protected path — ask the vault's owner to delete the file in Obsidian
 - path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 - file not found (a folder is not a file) — ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
@@ -507,7 +517,13 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           const deleteOptions = await resolveDeleteOptions({ config, vaultPath, search }, reqLogger)
 
           return vaultFs.deleteAsset(
-            { vaultPath, path, pruneEmptyFolders, ...deleteOptions },
+            {
+              vaultPath,
+              writableFolders: config.writableFolders,
+              path,
+              pruneEmptyFolders,
+              ...deleteOptions,
+            },
             reqLogger,
           )
         },

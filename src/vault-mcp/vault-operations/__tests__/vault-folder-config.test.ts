@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { loadConfig } from "../../config.js"
 import { logger } from "../../../logger.js"
-import { vaultFs } from "../vault-filesystem.js"
+import { vaultFs } from "./helpers/without-write-limit.js"
 import {
   readEffectiveOrphanExcludeFolders,
   resolveEffectiveOrphanExcludeFolders,
