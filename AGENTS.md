@@ -71,7 +71,7 @@ src/
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
   __tests__/integration/ # Server tests over real HTTP through the SDK Client, booted by test-harness over fixtures/vault/; see "Integration tests — when to add"
-  __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
+  __tests__/docker/ # Boot tests of the built images; see "Image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   __tests__/upgrade/ # Upgrade tests; see "Upgrade tests — when to add"
   vault-mcp/
@@ -1237,22 +1237,25 @@ from `npm test`).
 - Prompt branching logic — unit tests cover via scripted answers.
 - Docker interaction — unit tests inject `DockerRunner` stubs.
 
-### Remote image boot tests — when to add
+### Image boot tests — when to add
 
-Remote image boot tests (`src/__tests__/docker/`) boot the built
-`:remote` image with the Sync CLI replaced by the `fixtures/ob` stub.
-They catch what a single script's test file cannot: the ordering of
-init scripts, the `container_environment` files the init chain
-writes, the volume layout, and the guards that stop the container on bad
-state (such as the deletion-storm guard). Run via `npm run test:remote-boot`,
+Image boot tests (`src/__tests__/docker/`) boot both built images. For
+`:latest` (`local-image-boot.test.ts`) they check what the server does with each
+way of mounting `/vault`. For `:remote`, the Sync CLI is replaced by the
+`fixtures/ob` stub, and the tests catch what a single script's test file
+cannot: the ordering of init scripts, the `container_environment` files the init
+chain writes, the volume layout, and the guards that stop the container on bad
+state (such as the deletion-storm guard). Run both via `npm run test:remote-boot`,
 which uses a separate vitest config excluded from `npm test`; that config's
-global setup builds the image unless `REMOTE_IMAGE` names one.
+global setup builds each image unless `REMOTE_IMAGE` or `LOCAL_IMAGE` names one.
 
 Tests in a `describe` block share one booted container. A scenario with
 its own environment or exit outcome boots its own container.
 
 **Always add:**
 
+- Change to the folders, user or mounts of the `:latest` image → a scenario in
+  `local-image-boot.test.ts`.
 - New init script or ordering change → extend the expected `ob` call
   sequence.
 - New variable that `init-derive-env` writes → assert its

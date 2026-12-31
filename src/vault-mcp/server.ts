@@ -12,6 +12,7 @@ import {
 } from "./search/body-tag-parser.js"
 import { createSearchModels } from "./search/search-models.js"
 import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
+import { guardImageVaultFolder } from "./vault-operations/image-vault-folder.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
@@ -133,11 +134,9 @@ const GLOB_CHARS = /[*?[]/
 
 /**
  * Refuses a VAULT_PATH that is missing or names a file, before anything
- * writes to the vault. Without this check:
- * - a run outside Docker with a wrong path has the folder created by the
- *   memory templates' mkdir, and serves an empty vault;
- * - a `:latest` container with no vault mount stops on a permission error from
- *   that mkdir, or, with memory off, serves an empty vault.
+ * writes to the vault. Without this check, a run outside Docker with a wrong
+ * path has the folder created by the memory templates' mkdir, and serves an
+ * empty vault.
  *
  * An empty folder passes, because a new vault and the `:remote` image's first
  * sync both start empty.
@@ -178,6 +177,10 @@ export const startServer = async (): Promise<void> => {
     throw new Error("VAULT_PATH must not contain glob characters (*, ?, [)")
   }
   await assertVaultFolder(vaultPath)
+  await guardImageVaultFolder(
+    { vaultPath, imageVaultFolder: env.get("IMAGE_VAULT_FOLDER").asString() },
+    logger,
+  )
 
   const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
   const { searchDbPath, oauthDbPath, modelCacheDir } = resolveDataPaths(

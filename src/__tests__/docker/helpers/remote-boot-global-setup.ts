@@ -1,12 +1,12 @@
-/** Remote-boot global setup: one test run owns its image and every Docker
+/** Remote-boot global setup: one test run owns its images and every Docker
  *  object it labels.
  *  1. Picks a run ID.
- *  2. Builds the `:remote` image under a tag of its own. When REMOTE_IMAGE
- *     names an image the caller built (CI, or a reused local build), it
- *     checks that the image exists instead.
- *  3. Hands the image and run ID to the tests (`inject`).
+ *  2. Builds the `:remote` and `:latest` images under tags of its own. When
+ *     REMOTE_IMAGE or LOCAL_IMAGE names an image the caller built (CI, or a
+ *     reused local build), it checks that the image exists instead.
+ *  3. Hands the images and run ID to the tests (`inject`).
  *  4. On teardown, prints then removes every container left with the run's
- *     label, removes the run's labelled volumes, then the image it built. */
+ *     label, removes the run's labelled volumes, then the images it built. */
 
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -23,6 +23,7 @@ declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging needs an interface
   export interface ProvidedContext {
     remoteImage: string
+    localImage: string
     dockerRunId: string
   }
 }
@@ -37,13 +38,16 @@ export const printLine = (line: string): void => {
 /** Builds the image with its output on the terminal, so a long or failing
  *  build is visible as it happens. */
 const buildRunImage = async ({
+  target,
   image,
   repositoryRoot,
 }: {
+  /** The Dockerfile stage to build. */
+  target: "remote" | "local"
   image: string
   repositoryRoot: string
 }): Promise<void> => {
-  const build = spawn("docker", ["build", "--target", "remote", "-t", image, "."], {
+  const build = spawn("docker", ["build", "--target", target, "-t", image, "."], {
     cwd: repositoryRoot,
     stdio: "inherit",
   })
@@ -93,16 +97,16 @@ const printContainerDiagnostics = async (containerId: string): Promise<void> => 
   }
 }
 
-/** Removes every container and volume labelled with the run ID, then the image
+/** Removes every container and volume labelled with the run ID, then the images
  *  the run built, and throws when any listing or removal failed. A leftover
  *  container means its scenario's own cleanup never ran, so its diagnostics go
  *  to the log first. */
 export const removeRunObjects = async ({
   runId,
-  ownedImage,
+  ownedImages,
 }: {
   runId: string
-  ownedImage: string | undefined
+  ownedImages: ReadonlyArray<string>
 }): Promise<void> => {
   const runLabelFilter = `label=${runLabel(runId)}`
   // Collected rather than thrown at once, so one failed removal never stops
@@ -128,7 +132,7 @@ export const removeRunObjects = async ({
     removed.push(`leftover container ${containerId}`)
   }
 
-  // Volumes and the image stay in use until the containers that mount or run
+  // Volumes and images stay in use until the containers that mount or run
   // them are gone, so they are removed only after the containers.
   const volumeListing = await docker(["volume", "ls", "-q", "--filter", runLabelFilter])
 
@@ -144,7 +148,7 @@ export const removeRunObjects = async ({
     removed.push(`volume ${volumeName}`)
   }
 
-  if (ownedImage) {
+  for (const ownedImage of ownedImages) {
     const removal = await docker(["image", "rm", ownedImage])
 
     if (removal.code === 0) removed.push(`image ${ownedImage}`)
@@ -161,28 +165,68 @@ export const removeRunObjects = async ({
   }
 }
 
+/** The image the caller named, once Docker can inspect it, or a new build of
+ *  the target for this run. */
+const prepareImage = async ({
+  target,
+  suppliedImage,
+  variableName,
+  buildCommand,
+  runId,
+  repositoryRoot,
+}: {
+  target: "remote" | "local"
+  suppliedImage: string | undefined
+  variableName: string
+  buildCommand: string
+  runId: string
+  repositoryRoot: string
+}): Promise<{ image: string; builtByRun: boolean }> => {
+  if (suppliedImage) {
+    await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildCommand })
+    return { image: suppliedImage, builtByRun: false }
+  }
+
+  const image = `vault-cortex:${target}-boot-${runId}`
+  await buildRunImage({ target, image, repositoryRoot })
+  return { image, builtByRun: true }
+}
+
 const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const runId = randomUUID()
-  const suppliedImage = process.env.REMOTE_IMAGE
-  const buildsOwnImage = !suppliedImage
-  const image = suppliedImage || `vault-cortex:remote-boot-${runId}`
+  const repositoryRoot = project.config.root
 
   printLine(
     `container test run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
   )
 
-  if (buildsOwnImage) await buildRunImage({ image, repositoryRoot: project.config.root })
-  else
-    await assertSuppliedImagePresent({
-      image,
-      variableName: "REMOTE_IMAGE",
-      buildCommand: "npm run build:remote-image",
-    })
+  // One after the other, so the second build reuses the stages the first one made.
+  const remote = await prepareImage({
+    target: "remote",
+    suppliedImage: process.env.REMOTE_IMAGE,
+    variableName: "REMOTE_IMAGE",
+    buildCommand: "npm run build:remote-image",
+    runId,
+    repositoryRoot,
+  })
+  const local = await prepareImage({
+    target: "local",
+    suppliedImage: process.env.LOCAL_IMAGE,
+    variableName: "LOCAL_IMAGE",
+    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
+    runId,
+    repositoryRoot,
+  })
 
-  project.provide("remoteImage", image)
+  project.provide("remoteImage", remote.image)
+  project.provide("localImage", local.image)
   project.provide("dockerRunId", runId)
 
-  return () => removeRunObjects({ runId, ownedImage: buildsOwnImage ? image : undefined })
+  const ownedImages = [remote, local]
+    .filter((prepared) => prepared.builtByRun)
+    .map((prepared) => prepared.image)
+
+  return () => removeRunObjects({ runId, ownedImages })
 }
 
 export default setup

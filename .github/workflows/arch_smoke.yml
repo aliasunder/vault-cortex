@@ -16,7 +16,8 @@ name: Arch Smoke
 #      the same volumes
 #   5. the remote-boot vitest suite boots the remote image with the Sync CLI
 #      stubbed (src/__tests__/docker/fixtures/ob),
-#      so the s6 init chain runs end-to-end without Sync credentials
+#      so the s6 init chain runs end-to-end without Sync credentials, and the
+#      local image with each way of mounting the vault
 #
 # EMBEDDING_ENABLED=false at runtime is fine: onnxruntime-node's dynamic
 # import is never reached, but the deps-stage assertion already executed
@@ -202,23 +203,25 @@ jobs:
           LOCAL_IMAGE: vault-cortex:smoke
           REMOTE_IMAGE: vault-cortex:remote-ci
 
-      # REMOTE_IMAGE names the image the buildx step above built, so the
-      # suite's global setup builds no image of its own and leaves this one.
-      - name: Remote image boot tests (stubbed Sync client)
+      # Both variables name images the buildx steps above built, so the
+      # suite's global setup builds none of its own and leaves these.
+      - name: Image boot tests (stubbed Sync client)
         run: npm run test:remote-boot
         env:
+          LOCAL_IMAGE: vault-cortex:smoke
           REMOTE_IMAGE: vault-cortex:remote-ci
 
       # Fires on any prior step's failure (build included, so the list may
       # be empty) so a red run is diagnosable from the Actions log alone.
-      # Three name filters OR together for smoke, remote-boot and upgrade containers. The suite's
-      # teardown prints and removes its own containers, so one still present
-      # here means the teardown did not run or could not remove it.
+      # The name filters OR together for the smoke, remote-boot, local-boot and
+      # upgrade containers. The suites' teardown prints and removes their own
+      # containers, so one still present here means the teardown did not run or
+      # could not remove it.
       - name: Dump container diagnostics
         if: failure()
         run: |
           docker ps -a
-          for container in $(docker ps -aq --filter name=smoke --filter name=remote-boot- --filter name=upgrade-); do
+          for container in $(docker ps -aq --filter name=smoke --filter name=remote-boot- --filter name=local-boot- --filter name=upgrade-); do
             docker inspect -f '{{.Name}} {{json .State}}' "$container"
             docker logs "$container"
           done
@@ -226,5 +229,5 @@ jobs:
       - name: Remove smoke containers
         if: always()
         run: |
-          docker ps -aq --filter name=smoke --filter name=remote-boot- --filter name=upgrade- | xargs -r docker rm -f -v
-          docker volume ls -q --filter name=remote-boot- --filter name=upgrade- | xargs -r docker volume rm
+          docker ps -aq --filter name=smoke --filter name=remote-boot- --filter name=local-boot- --filter name=upgrade- | xargs -r docker rm -f -v
+          docker volume ls -q --filter name=remote-boot- --filter name=local-boot- --filter name=upgrade- | xargs -r docker volume rm

@@ -25,7 +25,6 @@ const PULL_RETRY_DELAY_MS = 10_000
 declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging needs an interface
   export interface ProvidedContext {
-    localImage: string
     releasedLocalImage: string
     releasedRemoteImage: string
     releasedVersion: string
@@ -131,7 +130,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   project.provide("releasedLocalImage", releasedLocal)
   project.provide("releasedRemoteImage", releasedRemote)
   project.provide("releasedVersion", releaseVersion)
-  return () => removeRunObjects({ runId, ownedImage: undefined })
+  return () => removeRunObjects({ runId, ownedImages: [] })
 }
 
 export default setup

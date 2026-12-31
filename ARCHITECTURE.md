@@ -1490,7 +1490,10 @@ s6-overlay v3 requires, and both platforms above do.
 gives the check.
 
 The local target (`:latest`) skips all of this — no s6, no sync; tini runs
-the MCP server as PID 1's only child.
+the MCP server as PID 1's only child. The image creates `/vault` for the server's
+user, because Docker gives a new, empty volume the owner of the image's folder.
+The server refuses to start on that folder while it is empty and nothing is
+mounted there, because its notes would be lost with the container.
 
 ### Docker runtime hardening
 

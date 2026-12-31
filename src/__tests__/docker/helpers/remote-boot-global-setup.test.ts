@@ -3,7 +3,7 @@
  *    image Docker cannot inspect.
  *  - `removeRunObjects` removes exactly the Docker objects of one run: its
  *    labelled containers with their anonymous volumes, its labelled volumes,
- *    and the image it built. Each test sweeps a run ID of its own, never the
+ *    and the images it built. Each test sweeps a run ID of its own, never the
  *    current run's.
  *  Needs Docker, like the rest of the remote-boot tier. */
 
@@ -141,7 +141,7 @@ describe("removeRunObjects", () => {
     const leftoverState = await dockerOrThrow(["inspect", "-f", "{{json .State}}", leftoverName])
     const printedLines = capturePrintedLines()
 
-    await removeRunObjects({ runId, ownedImage: undefined })
+    await removeRunObjects({ runId, ownedImages: [] })
 
     expect(await containersNamed(decoyName)).toEqual(decoyIds)
     expect(await dockerOrThrow(["ps", "-aq", "--filter", `label=${label}`])).toBe("")
@@ -193,7 +193,7 @@ describe("removeRunObjects", () => {
 
     const printedLines = capturePrintedLines()
 
-    await expect(removeRunObjects({ runId, ownedImage: undefined })).rejects.toThrow(
+    await expect(removeRunObjects({ runId, ownedImages: [] })).rejects.toThrow(
       new Error(
         `container test run ${runId} left Docker objects behind:\nvolume ${heldVolume}: ${premiseRemoval.stderr.trim()}`,
       ),
@@ -214,7 +214,7 @@ describe("removeRunObjects", () => {
     })
     const printedLines = capturePrintedLines()
 
-    await removeRunObjects({ runId, ownedImage })
+    await removeRunObjects({ runId, ownedImages: [ownedImage] })
 
     expect(printedLines).toEqual([
       `container test run ${runId}: removed 1 Docker object(s)`,
@@ -237,7 +237,7 @@ describe("removeRunObjects", () => {
 
     const printedLines = capturePrintedLines()
 
-    await expect(removeRunObjects({ runId, ownedImage })).rejects.toThrow(
+    await expect(removeRunObjects({ runId, ownedImages: [ownedImage] })).rejects.toThrow(
       new Error(
         `container test run ${runId} left Docker objects behind:\nimage ${ownedImage}: ${premiseRemoval.stderr.trim()}`,
       ),

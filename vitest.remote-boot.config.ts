@@ -1,9 +1,10 @@
 import { defineConfig } from "vitest/config"
 
 // The remote-boot tier boots the built `:remote` Docker image with a stubbed
-// Sync client, so it is excluded from `npm test` (it needs Docker). The global setup
-// builds an image for each run unless REMOTE_IMAGE names one (arch_smoke.yml
-// builds via buildx and sets it), and removes what the run created.
+// Sync client, and the built `:latest` image, so it is excluded from `npm test` (it
+// needs Docker). The global setup builds both images for each run unless
+// REMOTE_IMAGE and LOCAL_IMAGE name them (arch_smoke.yml builds via buildx and
+// sets both), and removes what the run created.
 export default defineConfig({
   test: {
     globals: false,

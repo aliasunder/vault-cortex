@@ -84,19 +84,21 @@ on your machine; CI always runs them.
 report (V8 provider); the `coverage/` output directory is gitignored.
 
 `npm run test:remote-boot` boots the `:remote` image with a stubbed Sync
-client and needs Docker. Each run builds its own image unless
-`REMOTE_IMAGE` names an image you built (`npm run build:remote-image`
-builds `vault-cortex:remote-ci`). The run labels every container and
+client, and the `:latest` image with each way of mounting the vault. It needs
+Docker. Each run builds its own images unless `REMOTE_IMAGE` and `LOCAL_IMAGE`
+name images you built (`npm run build:remote-image` builds
+`vault-cortex:remote-ci`, and `docker build --target local -t vault-cortex:local-ci .`
+the other). The run labels every container and
 named volume it creates with `vault-cortex.test-run=<run ID>` (the ID is
 printed when the run starts), and removes them and any image it built
 when it ends. If a run is killed before it ends, remove what it left with
-its ID (the last command applies only to a run that built its own image):
+its ID (the last command applies only to a run that built its own images):
 
 ```bash
 RUN_ID=<run ID>
 for container in $(docker ps -aq --filter "label=vault-cortex.test-run=$RUN_ID"); do docker rm -f -v "$container"; done
 for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_ID"); do docker volume rm -f "$volume"; done
-docker image rm "vault-cortex:remote-boot-$RUN_ID"
+docker image rm "vault-cortex:remote-boot-$RUN_ID" "vault-cortex:local-boot-$RUN_ID"
 ```
 
 `npm run test:upgrade` starts the last release on a sample vault, then your
@@ -314,7 +316,8 @@ removed setting also walks [Environment variables](#environment-variables).
      and boots it on a native runner for each architecture, runs the upgrade
      tests (`npm run test:upgrade`), then boots the
      remote image with a stubbed Sync client to run its init chain
-     end-to-end (`npm run test:remote-boot`)
+     end-to-end, and the local image with each way of mounting the vault
+     (`npm run test:remote-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
@@ -662,7 +665,8 @@ pattern. Not every var goes in every file:
 
 - Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
   hardcoded in compose and skip `.env.example` and the guides' Configuration
-  tables.
+  tables. `IMAGE_VAULT_FOLDER` is set in the `Dockerfile` only, because the
+  compose files always mount the folder it names.
 - A var that `.env` must not change gets a hardcoded line in the deploy compose
   files, even an empty one (`STORAGE_ROOT: ""`), because they pass every line of
   `.env` to the container.
