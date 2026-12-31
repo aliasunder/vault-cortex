@@ -80,8 +80,7 @@ export const readEarlierText = (
   { versionHistory, file }: { versionHistory: VersionHistory; file: NetChange },
   logger: Logger,
 ): Buffer | null => {
-  if (file.earlierTextId === null) return null
-  return versionHistory.readText(file.earlierTextId, logger)
+  return file.earlierText && versionHistory.readText(file.earlierText, logger)
 }
 
 const hasText = (state: FileState, text: Buffer): boolean => {
@@ -163,7 +162,7 @@ const decideDeletedFile = (
 }
 
 /** Decides for one file. A moved file has two paths to look at, which
- *  operation-undoer.ts does. */
+ *  move-undoer.ts does. */
 export const decideFileUndo = async (
   { file, context }: { file: UnmovedFile; context: DecisionContext },
   logger: Logger,

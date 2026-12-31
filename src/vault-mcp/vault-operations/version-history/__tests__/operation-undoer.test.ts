@@ -1,3 +1,4 @@
+import { DateTime } from "luxon"
 import { describe, expect, it, vi } from "vitest"
 import { chmod, link, rm, stat, unlink, utimes } from "node:fs/promises"
 import { join } from "node:path"
@@ -634,6 +635,23 @@ describe("undoing a move", () => {
     ])
   })
 
+  it("counts a note as written since when either of its times says so", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    })
+    // Stands for a FAT disk, whose change time can be the file's creation time
+    const inAnHour = DateTime.now().plus({ hours: 1 }).toJSDate()
+    await utimes(join(vault.vaultPath, "Ideas.md"), inAnHour, inAnHour)
+    await sleep(50)
+    const moveId = await vault.move("Draft.md", "Project X.md")
+
+    const { undone } = await vault.undo(moveId)
+
+    expect((await vault.readVault())["Ideas.md"]).toBe("One day: [[Draft]]\n")
+    expect(undone).toContainEqual({ path: "Ideas.md", action: "links_updated" })
+  })
+
   it("keeps the earlier text of a note that had it again before the undo", async () => {
     // While `A/Note.md` is away, `[[Note]]` leads to `C/Note.md`, so the move back
     // spells that link out
@@ -724,6 +742,12 @@ describe("undoing a move", () => {
     expect(vaultNow["Other.md"]).toBe("Saved in Obsidian, with [[A/Note]].\n")
     expect(vaultNow["A/Note.md"]).toBe("Saved in Obsidian too.\n")
     expect(undone).toContainEqual({ path: "Other.md", action: "links_updated" })
+    expect(undone).toContainEqual({
+      path: "Z/Renamed.md",
+      action: "moved_back",
+      newPath: "A/Note.md",
+      keepsLaterEdits: true,
+    })
   })
 
   it("updates the links of a file whose write the server's owner switched off", async () => {

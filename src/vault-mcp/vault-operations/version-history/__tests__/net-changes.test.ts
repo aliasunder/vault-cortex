@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 import type { RecordedChange } from "../db/versions-store.js"
 import { sumUpChanges } from "../net-changes.js"
 
+const OPERATION_ID = "operation"
+
 /** A recorded change with the fields a sum reads. The other fields are the same in
  *  every change of one operation. */
 const recordChange = (
   change: Pick<RecordedChange, "changeId" | "pathBefore" | "pathAfter"> & Partial<RecordedChange>,
 ): RecordedChange => ({
-  operationId: "operation",
+  operationId: OPERATION_ID,
   startedAt: 1,
   tool: "test",
   member: null,
@@ -38,7 +40,7 @@ describe("sumUpChanges", () => {
       {
         change: "edited",
         path: "B.md",
-        earlierTextId: 1,
+        earlierText: { operationId: OPERATION_ID, textId: 1 },
         modeBefore: 0o600,
         resultFingerprint: "b2",
         lastChangeId: 4,
@@ -46,7 +48,7 @@ describe("sumUpChanges", () => {
       {
         change: "created",
         path: "A.md",
-        earlierTextId: null,
+        earlierText: null,
         modeBefore: null,
         resultFingerprint: "a1",
         lastChangeId: 5,
@@ -54,7 +56,7 @@ describe("sumUpChanges", () => {
       {
         change: "deleted",
         path: "C.md",
-        earlierTextId: 2,
+        earlierText: { operationId: OPERATION_ID, textId: 2 },
         modeBefore: null,
         resultFingerprint: null,
         lastChangeId: 6,
@@ -87,7 +89,7 @@ describe("sumUpChanges", () => {
         change: "moved",
         path: "plan.md",
         newPath: "Plan.md",
-        earlierTextId: 7,
+        earlierText: { operationId: OPERATION_ID, textId: 7 },
         modeBefore: 0o644,
         resultFingerprint: "links saved",
         lastChangeId: 2,
@@ -112,7 +114,7 @@ describe("sumUpChanges", () => {
       {
         change: "created",
         path: "New.md",
-        earlierTextId: null,
+        earlierText: null,
         modeBefore: null,
         resultFingerprint: "2",
         lastChangeId: 2,

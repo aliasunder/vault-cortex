@@ -62,7 +62,10 @@ export const readEarlierText = (
   const { versionHistory, version } = params
   const { earlierText, path, operation } = version
 
-  if (earlierText) return versionHistory.readText(earlierText.textId, logger)
+  if (earlierText) {
+    const { textId } = earlierText
+    return versionHistory.readText({ operationId: operation.operationId, textId }, logger)
+  }
   if (version.change === "created") {
     throw new Error(`no earlier text: operation "${operation.operationId}" created "${path}"`)
   }

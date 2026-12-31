@@ -193,9 +193,11 @@ export const previewMoveUndo = async (
 const CHANGE_TIME_LAG_MS = 20
 
 /** The notes and canvases that nobody has written since a time, in epoch
- *  milliseconds. It reads each file's inode change time, which every write moves
- *  and no program can set back. In doubt a file counts as written: one written just
- *  before that time does, and so does every file of a vault copied since. */
+ *  milliseconds. In doubt a file counts as written: one written just before that
+ *  time does, and so does every file of a vault copied since.
+ *  - A write moves the inode change time, which no program can set back.
+ *  - On a FAT disk that can be the file's creation time, so the modification time
+ *    has to be earlier too. */
 const listFilesUntouchedSince = async (
   { vaultPath, since }: { vaultPath: string; since: number },
   logger: Logger,
@@ -209,7 +211,9 @@ const listFilesUntouchedSince = async (
     concurrency: FILE_CONCURRENCY,
     mapper: async (path) => {
       const stats = await statOrNull(resolveStoredPath(vaultPath, path))
-      return stats && stats.ctimeMs < since - CHANGE_TIME_LAG_MS ? path : null
+      const isUntouched =
+        stats && Math.max(stats.ctimeMs, stats.mtimeMs) < since - CHANGE_TIME_LAG_MS
+      return isUntouched ? path : null
     },
   })
   return new Set(untouchedPaths.filter((path) => path !== null))
@@ -342,7 +346,8 @@ export const undoMove = async (
     return succeeds(path, () => putExactTextBack({ path, file, ownChange, context }, logger))
   }
 
-  if (!keepsLaterEdits) await givesExactText(oldPath, movedFile)
+  // Also true for a file that somebody saved while the move back ran
+  const wentBackWithLaterEdits = keepsLaterEdits || !(await givesExactText(oldPath, movedFile))
 
   const linkingOutcomes = await mapWithConcurrency({
     items: linkingFiles,
@@ -375,7 +380,7 @@ export const undoMove = async (
   })
 
   const movedOutcome = {
-    ...describeMovedBack(movedFile, keepsLaterEdits),
+    ...describeMovedBack(movedFile, wentBackWithLaterEdits),
     prunedFolderCount: moveResult.pruned_empty_folders,
     advisories: moveResult.advisories ?? [],
   }

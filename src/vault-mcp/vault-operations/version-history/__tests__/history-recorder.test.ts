@@ -49,7 +49,7 @@ const openUnderBothNames = async (params: {
 
 describe("history recorder", () => {
   it("records an edit with its text, its source and its time", async () => {
-    const { history, save, writeOutside, vaultPath } = await createTestHistory()
+    const { readEarlierTexts, history, save, writeOutside, vaultPath } = await createTestHistory()
     await writeOutside("Projects/Plan.md", "first")
     await chmod(join(vaultPath, "Projects/Plan.md"), 0o640)
     const callTime = DateTime.fromISO("2026-01-10T12:00:00Z")
@@ -80,7 +80,7 @@ describe("history recorder", () => {
         modeBefore: 0o640,
       },
     ])
-    expect(history.readText(1, logger).toString()).toBe("first")
+    expect(readEarlierTexts("Projects/Plan.md")).toEqual(["first"])
   })
 
   it("cuts a long app name", async () => {
@@ -142,13 +142,15 @@ describe("history recorder", () => {
   })
 
   it("keeps a note with bytes that are not UTF-8 as they are", async () => {
-    const { history, save, writeOutside } = await createTestHistory()
+    const { history, save, startCall, writeOutside } = await createTestHistory()
     const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0d, 0x0a])
     await writeOutside("Plan.md", bytes)
+    const recorder = startCall()
 
-    await save("Plan.md", "café\n")
+    await save("Plan.md", "café\n", recorder)
 
-    expect(history.readText(1, logger)).toEqual(bytes)
+    const operationId = recorder.getOperationId() ?? "none"
+    expect(history.readText({ operationId, textId: 1 }, logger)).toEqual(bytes)
   })
 
   it("keeps a note of any size, and another text file only up to the limit", async () => {

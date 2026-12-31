@@ -58,8 +58,10 @@ it("reads back every version of a note byte for byte, whatever the edits", async
         }
 
         const versions = history.listVersions("Plan.md", logger).toReversed()
-        const readBytes = versions.map(({ earlierText }) => {
-          return earlierText ? history.readText(earlierText.textId, logger) : null
+        const readBytes = versions.map(({ earlierText, operation }) => {
+          if (!earlierText) return null
+          const { operationId } = operation
+          return history.readText({ operationId, textId: earlierText.textId }, logger)
         })
         // The last bytes are in the file, not in a version
         expect(readBytes).toEqual(savedBytes.slice(0, -1))

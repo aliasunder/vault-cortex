@@ -59,8 +59,10 @@ export const createTestHistory = async (
     await mkdir(dirname(join(vaultPath, path)), { recursive: true })
     await writeFile(join(vaultPath, path), content)
   }
-  const readEarlierText = ({ earlierText }: FileVersion): string | null => {
-    return earlierText ? history.readText(earlierText.textId, logger).toString("utf8") : null
+  const readEarlierText = ({ earlierText, operation }: FileVersion): string | null => {
+    if (!earlierText) return null
+    const text = { operationId: operation.operationId, textId: earlierText.textId }
+    return history.readText(text, logger).toString("utf8")
   }
 
   return {

@@ -14,7 +14,7 @@ export type FileChange =
 export type NetChange = FileChange &
   Readonly<{
     /** The text from before the operation; null when none is kept. */
-    earlierTextId: number | null
+    earlierText: Readonly<{ operationId: string; textId: number }> | null
     /** The permission bits from before the operation; null for a created file. */
     modeBefore: number | null
     /** What the operation left, in fingerprint form (file-state.ts); null for a
@@ -47,9 +47,10 @@ export const describeFileChange = ({
 type FirstAndLastChange = Readonly<{ first: RecordedChange; last: RecordedChange }>
 
 const toNetChange = ({ first, last }: FirstAndLastChange): NetChange => {
+  const { operationId, textId } = first
   return {
     ...describeFileChange({ pathBefore: first.pathBefore, pathAfter: last.pathAfter }),
-    earlierTextId: first.textId,
+    earlierText: textId === null ? null : { operationId, textId },
     modeBefore: first.modeBefore,
     resultFingerprint: last.resultFingerprint,
     lastChangeId: last.changeId,

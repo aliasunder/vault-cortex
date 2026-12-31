@@ -82,7 +82,9 @@ export type VersionHistory = {
     params: { limit: number; notesOnly: boolean },
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
-  readText: (textId: number, logger: Logger) => Buffer
+  /** Reads the text a file had before an operation, by the ID that FileVersion or
+   *  NetChange gives. Throws when the operation does not hold it any more. */
+  readText: (text: Readonly<{ operationId: string; textId: number }>, logger: Logger) => Buffer
   /** True when nobody has changed the file at a path in Obsidian or elsewhere
    *  since the server's newest recorded change. Its fingerprint is then the one
    *  that change left, or the one from before a change that was recorded and
@@ -165,8 +167,13 @@ export const createVersionHistory = (
     }
   }
 
-  const readText: VersionHistory["readText"] = (textId, readLogger) => {
-    return readHistory((store) => keptTexts.readText(store, textId), readLogger)
+  const readText: VersionHistory["readText"] = ({ operationId, textId }, readLogger) => {
+    return readHistory((store) => {
+      if (!store.isTextOfOperation({ textId, operationId })) {
+        throw new Error("the earlier text is no longer kept")
+      }
+      return keptTexts.readText(store, textId)
+    }, readLogger)
   }
 
   const isAsLastRecorded: VersionHistory["isAsLastRecorded"] = (
@@ -177,7 +184,7 @@ export const createVersionHistory = (
 
     if (!newestChange) return false
 
-    const { pathBefore, pathAfter, resultFingerprint, textId } = newestChange
+    const { operationId, pathBefore, pathAfter, resultFingerprint, textId } = newestChange
 
     if (pathAfter === path && resultFingerprint === fingerprint) return true
 
@@ -185,7 +192,7 @@ export const createVersionHistory = (
     // stopped in between, or a move failed halfway and left the old file. The
     // file then still has the text from before that change.
     if (pathBefore !== path || textId === null) return false
-    return contentFingerprint(readText(textId, readLogger)) === fingerprint
+    return contentFingerprint(readText({ operationId, textId }, readLogger)) === fingerprint
   }
 
   /** Follows a file through each later move until none is on record or it was

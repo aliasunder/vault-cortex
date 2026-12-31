@@ -70,6 +70,9 @@ export type VersionsStore = {
     data: Uint8Array
   }) => number
   readText: (textId: number) => StoredText | undefined
+  /** Whether an operation's change holds the text. Text IDs start again when a
+   *  damaged file is replaced, so an ID read before can name another text now. */
+  isTextOfOperation: (params: { textId: number; operationId: string }) => boolean
   /** The newest whole text kept for a path, unless it is older than `keptSince`. */
   findNewestWholeText: (params: {
     path: string
@@ -235,6 +238,11 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     LEFT JOIN texts AS base_texts ON base_texts.text_id = texts.base_id
     WHERE texts.text_id = ?
   `)
+  const selectChangeWithTextStmt = db
+    .prepare<[{ textId: number; operationId: string }], number>(
+      "SELECT 1 FROM changes WHERE text_id = @textId AND operation_id = @operationId",
+    )
+    .pluck()
   const selectNewestWholeTextStmt = db.prepare<
     [{ path: string; keptSince: number }],
     { textId: number; data: Buffer }
@@ -418,6 +426,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     },
     addText: (text) => Number(insertTextStmt.run(text).lastInsertRowid),
     readText: (textId) => selectTextStmt.get(textId),
+    isTextOfOperation: (params) => selectChangeWithTextStmt.get(params) !== undefined,
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
     findNewestChangeAt: (path) => {
       return selectChangesAtStmt.get({

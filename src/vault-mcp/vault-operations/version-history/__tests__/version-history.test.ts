@@ -192,7 +192,7 @@ describe("version history", () => {
           {
             change: "edited",
             path: "A.md",
-            earlierTextId: 1,
+            earlierText: { operationId, textId: 1 },
             modeBefore: 0o640,
             resultFingerprint: contentFingerprint("a2"),
             lastChangeId: 1,
@@ -200,7 +200,7 @@ describe("version history", () => {
           {
             change: "created",
             path: "B.md",
-            earlierTextId: null,
+            earlierText: null,
             modeBefore: null,
             resultFingerprint: contentFingerprint("b"),
             lastChangeId: 2,
@@ -326,8 +326,23 @@ describe("version history", () => {
     )
 
     const [version] = reopened.listVersions("Plan.md", logger)
+    const operationId = version?.operation.operationId ?? "none"
     expect(version?.earlierText).toEqual({ textId: 1, bytes: 3 })
-    expect(reopened.readText(1, logger).toString()).toBe("one")
+    expect(reopened.readText({ operationId, textId: 1 }, logger).toString()).toBe("one")
+  })
+
+  // The IDs of texts start again when a damaged file is replaced, so a caller can
+  // hold an ID that names the text of another note by now
+  it("does not read a text under the ID of an operation that does not hold it", async () => {
+    const { history, save, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", "one")
+    await save("Plan.md", "two")
+
+    expect(() => history.readText({ operationId: "replaced", textId: 1 }, logger)).toThrow(
+      new Error(
+        "EIO: the server could not read its version history; ask the server's operator to read the server log",
+      ),
+    )
   })
 
   it("stops the start when the file cannot be opened", async () => {
