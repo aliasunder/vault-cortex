@@ -303,7 +303,7 @@ ${recallReturnsLead} In keyword-only mode search_mode is always "fts" and rerank
           .number()
           .int()
           .min(1)
-          .optional()
+
           .default(50)
           .describe("Cap on returned entries (default 50)."),
       },
@@ -405,7 +405,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
             .describe("ISO YYYY-MM-DD date (defaults to today in the server's timezone)"),
           position: z
             .enum(["top", "bottom"])
-            .optional()
+
             .default("top")
             .describe('Insert position (default "top" = newest first)'),
         })

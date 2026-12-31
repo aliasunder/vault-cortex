@@ -545,7 +545,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           ),
         prune_empty_folders: z
           .boolean()
-          .optional()
+
           .default(false)
           .describe(
             "When true, also remove parent folders the delete leaves empty. Default false.",
@@ -646,7 +646,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
           ),
         prune_empty_folders: z
           .boolean()
-          .optional()
+
           .default(false)
           .describe("When true, also remove parent folders the move leaves empty. Default false."),
       },
@@ -752,7 +752,7 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .number()
           .int()
           .min(1)
-          .optional()
+
           .default(50)
           .describe("Max entries returned (default 50)."),
       },
