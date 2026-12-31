@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Weekly Notes](#weekly-monthly-quarterly-and-yearly-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -568,7 +568,8 @@ and the agent can't read, search or change anything outside it. With
   folder. If your daily notes are in it, set
   [`DAILY_NOTES_FOLDER`](#daily-notes) to their path inside the folder (`Daily`,
   not `Work/Daily`), and `DAILY_NOTES_FORMAT` if their names don't follow
-  `YYYY-MM-DD`.
+  `YYYY-MM-DD`. The agent can't look up weekly, monthly, quarterly or yearly notes
+  by date there.
 - **Templates:** a template has to be in the folder too. Ask for your daily
   template by name, because the server can't see which one is set in Obsidian.
   Dates are written as `YYYY-MM-DD` unless the template sets a format.
@@ -607,24 +608,58 @@ call. When **New file location** is empty, the server uses Obsidian's **Default
 location for new notes**. Daily notes kept there or in the vault root are not
 protected by default ([Data Integrity](../../README.md#data-integrity) says why).
 
-For any other note made from a [template](../../README.md#templates), the
-server reads the date and time formats in Obsidian's Templates options the same
-way, from `.obsidian/templates.json`.
+Any other note made from a [template](../../README.md#templates) takes its date
+and time formats from Obsidian's Templates options, in
+`.obsidian/templates.json`. A weekly, monthly, quarterly or yearly note takes its
+date format from the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin instead.
 
-If you use the
-[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin,
-whose settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER`
-(`Journal`, `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT`
-(Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or
-both in `.env`; a set value wins over `daily-notes.json`.
+If you make your daily notes with the Periodic Notes plugin, the server doesn't
+take their folder and format from it. Set `DAILY_NOTES_FOLDER` (`Journal`,
+`Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date
+format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a
+set value wins over `daily-notes.json`. The template of a new daily note still
+comes from Obsidian's Daily notes options.
 
-The server writes dates as an English-language Obsidian does: month and weekday
-names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
-(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
-format uses names or week numbers, the server looks for your daily notes under
-the wrong names. Change the format in Obsidian to one made of the year, month and
-day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
-match.
+### Names and week numbers
+
+The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
+English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
+Sunday. It looks for the wrong file names in two cases:
+
+- **A note format uses month or weekday names, and your Obsidian isn't in
+  English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
+  `YYYY-MM`.
+- **Your daily format uses `ww` or `gggg`, and your weeks aren't US weeks** — if
+  your Obsidian counts ISO weeks (from Monday, with January 4 in week 1, as in most
+  of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
+  Otherwise, use a format without week numbers.
+
+If you set `DAILY_NOTES_FORMAT`, change it too. Then rename older notes
+the agent should find by date.
+
+## Weekly, monthly, quarterly and yearly notes
+
+`vault_get_daily_note` also finds the notes of each period you turn on in the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, and
+the agent can start a new one from the period's template, filled in as the plugin
+fills it. If your Obsidian isn't in English, read
+[Names and week numbers](#names-and-week-numbers) first.
+
+For weekly notes, the US and most of Europe can give the same week different
+numbers, and the server can't see which numbering your Obsidian uses. Unless one of
+the settings below tells it, the server gives the agent both weeks, and the agent
+asks you which is yours. To settle it for good, do one of these:
+
+- **With the [Calendar](https://community.obsidian.md/plugins/calendar) plugin** —
+  choose your region under **Override locale**. If a note's format uses month or
+  weekday names, choose an English one, such as `en` for US weeks or `en-gb` for
+  ISO weeks: the choice also sets the language of names in Obsidian, and the server
+  writes them in English.
+- **If your Obsidian counts ISO weeks** (they start on Monday, and week 1 is the one
+  with January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly
+  format, and `gggg`, if it is there, to `GGGG`. The default, `gggg-[W]ww`, becomes
+  `GGGG-[W]WW`. Your notes keep their names.
 
 ## Configuration
 

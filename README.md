@@ -368,7 +368,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)   |
 |                 | `vault_move_file`            | Move or rename a non-markdown file, rewriting links across the vault                                                           |
 |                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob               |
-| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note, or the path and template for a day with no note yet                                        |
+| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily, weekly, monthly, quarterly or yearly note, or the path and template when there is none yet      |
 
 ---
 
@@ -434,11 +434,12 @@ The server finds your daily notes the way Obsidian does, by the folder and filen
 
 - **Read any day** — `vault_get_daily_note` returns today's note or any date's, past or future, with its path, so an agent can append to a section of it.
 - **Start a day** — when a day has no note yet, the agent can create it where Obsidian would, from the template set in your Daily notes options if you have one ([Templates](#templates)).
+- **Open the week, month, quarter or year** — with the [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, the agent finds that period's note for today or any date, and starts a missing one from the period's template.
 - **Review a day** — the `daily-review` prompt pulls any day's note together with its tasks, edits and links into one pass over what happened and what's open ([Prompts](#prompts) lists what it gathers).
 - **Links to days not yet written** — a link to next week's daily note, or any day's that doesn't exist yet, is flagged as a daily note not created yet rather than counted as a broken link.
 - **Protected by default** — the daily notes folder is protected (no deletes, no moves in or out) and left out of orphan detection, except when your daily notes sit in the vault root or the **Default location for new notes** folder ([Data Integrity](#data-integrity) says why).
 
-In remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so the Daily notes and Templates settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, and what to change when Obsidian runs in another language.
+In remote mode, turn on **Core plugin settings** and **Installed community plugins** under Obsidian Settings → Sync → **Vault configuration sync** on each device, so the Daily notes, Templates and Periodic Notes settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides cover the Periodic Notes plugin, the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides, how weeks are counted, and what to change when Obsidian runs in another language.
 
 ---
 

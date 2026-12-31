@@ -710,7 +710,7 @@ const publishStagedFileExclusive = async (
 
 /** Thrown when no note exists at the path, so a caller can tell a missing note
  *  from one that cannot be read. */
-export class NoteNotFoundError extends Error {}
+class NoteNotFoundError extends Error {}
 
 /** A missing note throws NoteNotFoundError with the vault-relative path the
  *  caller passed. A path that opens a hidden entry is refused before the
@@ -780,6 +780,19 @@ const readNote = async (
   })
   logger.info("read note", { path: params.path })
   return content
+}
+
+/** The note's content, or null when no note exists at the path. */
+const readNoteOrNull = async (
+  params: { vaultPath: string; path: string },
+  logger: Logger,
+): Promise<string | null> => {
+  try {
+    return await readNote(params, logger)
+  } catch (error) {
+    if (error instanceof NoteNotFoundError) return null
+    throw error
+  }
 }
 
 /** One heading and the exact UTF-8 byte length returned by a section read. */
@@ -1770,6 +1783,7 @@ const statAssets = async (
 
 export const vaultFs = {
   readNote,
+  readNoteOrNull,
   readNoteOutline,
   readNoteSection,
   readNoteProperties,

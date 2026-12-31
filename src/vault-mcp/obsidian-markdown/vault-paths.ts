@@ -7,6 +7,7 @@
  *   vault, so each caller keeps its own safety checks.
  */
 import { posix } from "node:path"
+import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 
 /** Matches every backslash, which Windows paths use as the folder separator. */
 const BACKSLASH_RE = /\\/g
@@ -41,17 +42,23 @@ const SLASH_RUN_RE = /[\\/]+/g
  *  runs are already one slash each. */
 const EDGE_SLASH_RE = /^\/|\/$/g
 
-/** Normalizes a path setting Obsidian saved (the daily notes folder, the
- *  new-note folder, a template) to the spelling two comparisons need: the
- *  delete and move guard's, and the daily template's in findDailyNoteTitle.
+/** Normalizes a path setting that Obsidian or the Periodic Notes plugin saved (a
+ *  notes folder, the new-note folder, a template) to the spelling these
+ *  comparisons need: the delete and move guard's, and those that recognise a
+ *  daily or periodic note's template.
  *  The first and last steps match Obsidian's normalizePath:
  *  - Slash runs (either direction) become one "/", and leading and trailing
  *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".
  *  - `.` and `..` segments collapse, so `./Journal` and `Journal/.` name
  *    `Journal`; a setting that collapses to `.` is the vault root too. A `..`
  *    with no folder before it to cancel stays (`../Journal`).
- *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
+ *  - No-break spaces become plain spaces, and the result is NFC-normalized.
+ *  A setting longer than any path comes back as written. */
 export const normalizePathSetting = (pathSetting: string): string => {
+  // A longer path names nothing on disk, and the steps below can take seconds on
+  // a long run of accents or of ".." segments
+  if (Buffer.byteLength(pathSetting) > MAX_PATH_BYTES) return pathSetting
+
   // The edge slashes go before toCanonicalVaultPath, because posix.normalize
   // reads a leading "/" as the root and drops a ".." after it. "/../Journal"
   // would then name Journal instead of a folder above the vault.
@@ -60,6 +67,18 @@ export const normalizePathSetting = (pathSetting: string): string => {
   const path = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return toPlainSpaces(path).normalize("NFC")
+}
+
+/** The vault-relative path of a template that Obsidian or the Periodic Notes
+ *  plugin has saved. Both save it with or without ".md", and read either. Null
+ *  when no template is set. */
+export const parseTemplateSetting = (templateSetting: unknown): string | null => {
+  if (typeof templateSetting !== "string") return null
+
+  const templatePath = normalizePathSetting(templateSetting)
+
+  if (!templatePath) return null
+  return templatePath.endsWith(".md") ? templatePath : `${templatePath}.md`
 }
 
 /** Matches a name whose first character outside the Unicode

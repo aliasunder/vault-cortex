@@ -11,16 +11,22 @@ import {
 } from "../obsidian-markdown/frontmatter.js"
 import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-edits.js"
 import {
-  expandTemplatePlaceholders,
+  expandPeriodPlaceholders,
+  expandCorePluginPlaceholders,
   hasTemplaterCommands,
   TooManyPlaceholdersError,
 } from "../obsidian-markdown/template-placeholders.js"
-import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
+import type {
+  PeriodTemplateValues,
+  TemplateValues,
+} from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { findDailyNoteTitle } from "./daily-notes.js"
+import { findDailyNoteTitle, mayBeDailyNotePath, readDailyNotesConfig } from "./daily-notes.js"
+import type { DailyNotesConfig, DailyNotesEnvSettings } from "./daily-notes.js"
+import { findPeriodTemplateValues, findPeriodUsingTemplate } from "./periodic-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
-import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
+import { resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
 
 /** Thrown when a template cannot start the new note. */
 export class UnusableTemplateError extends Error {
@@ -46,17 +52,17 @@ const readTemplate = async (
 ): Promise<string> => {
   const { vaultPath, templatePath, templateFolder } = params
 
-  try {
-    return await vaultFs.readNote({ vaultPath, path: templatePath }, logger)
-  } catch (error) {
-    if (!(error instanceof NoteNotFoundError)) throw error
+  const templateText = await vaultFs.readNoteOrNull({ vaultPath, path: templatePath }, logger)
 
+  if (templateText === null) {
     const folderHint = templateFolder ? ` (the vault's template folder is "${templateFolder}")` : ""
-    throw new Error(`template not found: "${templatePath}"${folderHint}`, { cause: error })
+    throw new Error(`template not found: "${templatePath}"${folderHint}`)
   }
+  return templateText
 }
 
-/** The placeholder values for the new note, as Obsidian gives them:
+/** The placeholder values for any note except a weekly, monthly, quarterly or yearly
+ *  one, as Obsidian gives them:
  *  - An ordinary note gets its file name as the title, and the Templates plugin's
  *    date and time formats.
  *  - A daily note, made from the template in the daily note settings, keeps the
@@ -64,28 +70,19 @@ const readTemplate = async (
  *    Obsidian's default formats, because the Daily notes plugin ignores the
  *    Templates plugin's.
  *  - `{{date}}` is always today, even in a daily note for another day. */
-const resolveTemplateValues = async (
-  params: {
-    vaultPath: string
-    canonicalNotePath: string
-    canonicalTemplatePath: string
-    dailyNotesFolder: string | undefined
-    templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
-  },
-  logger: Logger,
-): Promise<TemplateValues> => {
-  const { vaultPath, canonicalNotePath, canonicalTemplatePath, dailyNotesFolder, templateFormats } =
-    params
+const buildCorePluginValues = (params: {
+  dailyNotesConfig: DailyNotesConfig
+  canonicalNotePath: string
+  canonicalTemplatePath: string
+  templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
+}): TemplateValues => {
+  const { dailyNotesConfig, canonicalNotePath, canonicalTemplatePath, templateFormats } = params
   const now = DateTime.now()
-  const dailyNoteTitle = await findDailyNoteTitle(
-    {
-      vaultPath,
-      canonicalNotePath,
-      canonicalTemplatePath,
-      dailyNotesFolder,
-    },
-    logger,
-  )
+  const dailyNoteTitle = findDailyNoteTitle({
+    dailyNotesConfig,
+    canonicalNotePath,
+    canonicalTemplatePath,
+  })
 
   // Null means an ordinary note
   if (dailyNoteTitle !== null) {
@@ -94,6 +91,72 @@ const resolveTemplateValues = async (
 
   const { dateFormat, timeFormat } = templateFormats
   return { title: posix.basename(canonicalNotePath, ".md"), now, dateFormat, timeFormat }
+}
+
+/** What the placeholders of the template stand for in the new note. A `period` note
+ *  is a week's, month's, quarter's or year's, and is filled in as the Periodic
+ *  Notes plugin does it. A `corePlugin` note is any other, a daily note included,
+ *  and is filled in as Obsidian's core Templates and Daily notes plugins do it. */
+type PlaceholderValues =
+  { kind: "period"; values: PeriodTemplateValues } | { kind: "corePlugin"; values: TemplateValues }
+
+/** Finds what the template's placeholders stand for. A call with `periodStart`
+ *  makes a period's note. Throws when the template starts a period's notes and the
+ *  call names no first day, because today's date would stand in for the period's.
+ *  A note at a daily note's path needs no first day, because daily notes can start
+ *  from the same template. */
+const resolvePlaceholderValues = async (
+  params: {
+    vaultPath: string
+    canonicalNotePath: string
+    canonicalTemplatePath: string
+    periodStart: string | undefined
+    dailyNotesEnvSettings: DailyNotesEnvSettings
+    templateFormats: Pick<TemplateValues, "dateFormat" | "timeFormat">
+  },
+  logger: Logger,
+): Promise<PlaceholderValues> => {
+  const { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart } = params
+
+  if (periodStart) {
+    const values = await findPeriodTemplateValues(
+      { vaultPath, canonicalNotePath, canonicalTemplatePath, periodStart },
+      logger,
+    )
+    return { kind: "period", values }
+  }
+
+  const period = await findPeriodUsingTemplate({ vaultPath, canonicalTemplatePath }, logger)
+  const dailyNotesConfig = await readDailyNotesConfig(
+    { vaultPath, envSettings: params.dailyNotesEnvSettings },
+    logger,
+  )
+
+  if (period && !mayBeDailyNotePath({ dailyNotesConfig, canonicalNotePath })) {
+    throw new Error(
+      `"${canonicalTemplatePath}" is the template of the ${period} notes, so it needs the first day of the note's period`,
+    )
+  }
+
+  const values = buildCorePluginValues({
+    dailyNotesConfig,
+    canonicalNotePath,
+    canonicalTemplatePath,
+    templateFormats: params.templateFormats,
+  })
+  return { kind: "corePlugin", values }
+}
+
+const fillInPlaceholders = (params: {
+  templateText: string
+  placeholderValues: PlaceholderValues
+}): string => {
+  const { templateText, placeholderValues } = params
+
+  if (placeholderValues.kind === "period") {
+    return expandPeriodPlaceholders({ templateText, values: placeholderValues.values })
+  }
+  return expandCorePluginPlaceholders({ templateText, values: placeholderValues.values })
 }
 
 /** Puts the body below the filled-in template's text, and the properties into the
@@ -136,15 +199,15 @@ const addPropertiesAndBody = (params: {
 const composeNoteFromTemplate = (params: {
   templatePath: string
   templateText: string
-  templateValues: TemplateValues
+  placeholderValues: PlaceholderValues
   properties: Record<string, unknown>
   body: string
 }): string => {
-  const { templatePath, templateText, templateValues, properties, body } = params
+  const { templatePath, templateText, placeholderValues, properties, body } = params
 
   try {
     return addPropertiesAndBody({
-      templateText: expandTemplatePlaceholders({ templateText, values: templateValues }),
+      templateText: fillInPlaceholders({ templateText, placeholderValues }),
       properties,
       body,
     })
@@ -185,8 +248,10 @@ const createNote = async (
     body: string
     properties?: Record<string, unknown> | undefined
     newNoteProperties?: Record<string, unknown> | undefined
-    /** The DAILY_NOTES_FOLDER setting, when it is set. */
-    dailyNotesFolder: string | undefined
+    /** The first day of the period the note is for, in YYYY-MM-DD form, when the
+     *  template is a period's in the Periodic Notes plugin. */
+    periodStart?: string | undefined
+    dailyNotesEnvSettings: DailyNotesEnvSettings
     windowsBindMount: boolean
   },
   logger: Logger,
@@ -198,7 +263,8 @@ const createNote = async (
     body,
     properties,
     newNoteProperties,
-    dailyNotesFolder,
+    periodStart,
+    dailyNotesEnvSettings,
     windowsBindMount,
   } = params
   assertPathHasExtension(path, ".md")
@@ -228,12 +294,13 @@ const createNote = async (
   // that the template holds
   assertNoControlCharacters(templateText, `template "${canonicalTemplatePath}"`)
 
-  const templateValues = await resolveTemplateValues(
+  const placeholderValues = await resolvePlaceholderValues(
     {
       vaultPath,
       canonicalNotePath: resolveVaultRelativePath({ vaultPath, notePath: path }),
       canonicalTemplatePath,
-      dailyNotesFolder,
+      periodStart,
+      dailyNotesEnvSettings,
       templateFormats: templateConfig,
     },
     logger,
@@ -241,7 +308,7 @@ const createNote = async (
   const noteText = composeNoteFromTemplate({
     templatePath: canonicalTemplatePath,
     templateText,
-    templateValues,
+    placeholderValues,
     properties: { ...newNoteProperties, ...properties },
     body,
   })

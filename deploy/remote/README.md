@@ -23,7 +23,7 @@ commands on your computer:
 Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Weekly Notes](#weekly-monthly-quarterly-and-yearly-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -879,17 +879,18 @@ is on at both ends:
 - **Server side** — `SYNC_CONFIGS` defaults to
   `core-plugin-data,community-plugin-data,app`: the Daily notes and
   Templates options (Obsidian's **Core plugin settings**), community plugin
-  settings such as the [Tasks plugin](https://publish.obsidian.md/tasks/)'s
-  format (**Installed community plugins**), and the new-note location (**Main
-  settings**); the
-  [Configuration](#configuration) row lists the other categories.
+  settings such as those of the [Tasks](https://publish.obsidian.md/tasks/) and
+  [Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugins
+  (**Installed community plugins**), and the new-note location (**Main
+  settings**); the [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server itself opens only four of the synced files (`daily-notes.json`,
-`templates.json`, the Tasks plugin's settings and `app.json`), and no tool can
-read `.obsidian/`, so a community plugin's API keys sit unread on the server. A
-change in Obsidian applies on the next call once it syncs, with no restart.
+Of the synced files, the server itself opens only `daily-notes.json`,
+`templates.json`, `app.json` and the settings of the Tasks, Periodic Notes and
+Calendar plugins, and no tool can read `.obsidian/`, so a community plugin's API
+keys sit unread on the server. A change in Obsidian applies on the next call once
+it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
 `YYYY-MM-DD`. Until `templates.json` does, a note made from a
@@ -900,20 +901,54 @@ settings** has synced and the vault root until then. Daily notes kept there or
 in the vault root are not protected by default
 ([Data Integrity](../../README.md#data-integrity) says why).
 
-If the settings can't sync, or you use the
-[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, whose
-settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
-`Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
-date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
-`.env`; a set value wins over `daily-notes.json`.
+If the settings can't sync, or you make your daily notes with the Periodic Notes
+plugin, the server can't take their folder and format from Obsidian. Set
+`DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/` for the vault root),
+`DAILY_NOTES_FORMAT` (Obsidian's date format tokens, such as `YYYY-MM-DD-dddd` or
+`YYYY/MM/DD`), or both in `.env`; a set value wins over `daily-notes.json`. The
+template of a new daily note still comes from Obsidian's Daily notes options.
 
-The server writes dates as an English-language Obsidian does: month and weekday
-names (`MMMM`, `MMM`, `dddd`, `ddd`) in English, and weeks that start on Sunday
-(`ww`, `gggg`). If your Obsidian runs in another language and your daily note
-format uses names or week numbers, the server looks for your daily notes under
-the wrong names. Change the format in Obsidian to one made of the year, month and
-day numbers, such as `YYYY-MM-DD`. If you set `DAILY_NOTES_FORMAT`, change it to
-match.
+### Names and week numbers
+
+The server writes month and weekday names (`MMMM`, `MMM`, `dddd`, `ddd`) in
+English, and in daily notes it counts weeks (`ww`, `gggg`) as the US does, from
+Sunday. It looks for the wrong file names in two cases:
+
+- **A note format uses month or weekday names, and your Obsidian isn't in
+  English** — change the format in Obsidian to numbers, such as `YYYY-MM-DD` or
+  `YYYY-MM`.
+- **Your daily format uses `ww` or `gggg`, and your weeks aren't US weeks** — if
+  your Obsidian counts ISO weeks (from Monday, with January 4 in week 1, as in most
+  of Europe), change them to `WW` and `GGGG`, and your notes keep their names.
+  Otherwise, use a format without week numbers.
+
+If you set `DAILY_NOTES_FORMAT`, change it too. Then rename older notes
+the agent should find by date.
+
+## Weekly, monthly, quarterly and yearly notes
+
+`vault_get_daily_note` also finds the notes of each period you turn on in the
+[Periodic Notes](https://community.obsidian.md/plugins/periodic-notes) plugin, and
+the agent can start a new one from the period's template, filled in as the plugin
+fills it. The settings of that plugin, and of the
+[Calendar](https://community.obsidian.md/plugins/calendar) plugin if you use it,
+must sync to the server first: turn on **Installed community plugins** as
+[Daily notes](#daily-notes) describes. If your Obsidian isn't in English, read
+[Names and week numbers](#names-and-week-numbers) first.
+
+For weekly notes, the US and most of Europe can give the same week different
+numbers, and the server can't see which numbering your Obsidian uses. Unless one of
+the settings below tells it, the server gives the agent both weeks, and the agent
+asks you which is yours. To settle it for good, do one of these:
+
+- **With the Calendar plugin** — choose your region under **Override locale**. If
+  a note's format uses month or weekday names, choose an English one, such as `en`
+  for US weeks or `en-gb` for ISO weeks: the choice also sets the language of names
+  in Obsidian, and the server writes them in English.
+- **If your Obsidian counts ISO weeks** (they start on Monday, and week 1 is the one
+  with January 4 in it) — in Periodic Notes, change `ww` to `WW` in the weekly
+  format, and `gggg`, if it is there, to `GGGG`. The default, `gggg-[W]ww`, becomes
+  `GGGG-[W]WW`. Your notes keep their names.
 
 ## Configuration
 

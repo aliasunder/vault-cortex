@@ -4,8 +4,13 @@ import moment from "moment"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   dailyNoteFormatToNameFormat,
+  findLocaleWeekRule,
   formatObsidianDate,
+  ISO_WEEK_RULE,
   matchesDailyNoteName,
+  parseFormatSetting,
+  canNameDecemberLikeJanuary,
+  usesOnlyIsoWeeks,
 } from "../moment-format.js"
 import { fixedRuns } from "./helpers/property-test-settings.js"
 
@@ -206,6 +211,145 @@ describe("formatObsidianDate on random formats", () => {
     // Moment has 79 tokens besides the localized ones, and the 27 letters that
     // are no token count too
     expect(formatsKept.size).toBeLessThan(120)
+  })
+})
+
+describe("formatObsidianDate with a week rule", () => {
+  it("numbers weeks by the rule and writes the rest of the date in English", () => {
+    const date = DateTime.local(2026, 12, 28)
+
+    expect(
+      formatObsidianDate({
+        dateTime: date,
+        momentFormat: "gggg-[W]ww MMMM Do",
+        weekRule: ISO_WEEK_RULE,
+      }),
+    ).toBe("2026-W53 December 28th")
+  })
+
+  it("leaves a later date without a rule on weeks that start on Sunday", () => {
+    // A rule with no other user in these tests, so this call defines its locale
+    formatObsidianDate({
+      dateTime: DateTime.local(2026, 12, 28),
+      momentFormat: "ww",
+      weekRule: { firstWeekday: 5, firstWeekOffset: 9 },
+    })
+
+    expect(
+      formatObsidianDate({ dateTime: DateTime.local(2026, 12, 28), momentFormat: "gggg-[W]ww" }),
+    ).toBe("2027-W01")
+    expect(moment.locale()).toBe("en")
+  })
+})
+
+describe("findLocaleWeekRule", () => {
+  it.each([
+    { localeName: "en-gb", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "en-GB", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "de", expected: { firstWeekday: 1, firstWeekOffset: 4 } },
+    { localeName: "en-au", expected: { firstWeekday: 0, firstWeekOffset: 4 } },
+    { localeName: "en", expected: { firstWeekday: 0, firstWeekOffset: 6 } },
+    { localeName: "en-us", expected: { firstWeekday: 0, firstWeekOffset: 6 } },
+  ])("gives the rule of $localeName", ({ localeName, expected }) => {
+    expect(findLocaleWeekRule(localeName)).toEqual(expected)
+  })
+
+  it("gives a region that Moment lacks the rule of its language", () => {
+    expect(moment.localeData("de-lu")).toBe(moment.localeData("de"))
+    expect(findLocaleWeekRule("de-lu")).toEqual({ firstWeekday: 1, firstWeekOffset: 4 })
+  })
+
+  it.each([
+    { localeName: "system-default" },
+    { localeName: "xx" },
+    { localeName: "" },
+    { localeName: "../locale/de" },
+    { localeName: "__proto__" },
+  ])('is null for "$localeName", which Moment does not know', ({ localeName }) => {
+    expect(findLocaleWeekRule(localeName)).toBeNull()
+  })
+
+  it("gives a name of 35 characters the rule of its language", () => {
+    const longestName = "de".padEnd(35, "-x")
+
+    expect(findLocaleWeekRule(longestName)).toEqual({ firstWeekday: 1, firstWeekOffset: 4 })
+  })
+
+  it("is null for a name longer than any locale's, instead of its first part's rule", () => {
+    expect(findLocaleWeekRule("de".padEnd(36, "-x"))).toBeNull()
+  })
+
+  it("leaves a week rule working after its locale's own name is looked up", () => {
+    // No other test uses this rule, so its locale is not defined yet. Weeks start on
+    // Wednesday and January 4 is in week 1, so week 1 of 2027 ends on January 5.
+    const weekRule = { firstWeekday: 3, firstWeekOffset: 6 }
+
+    expect(findLocaleWeekRule("en-week-3-6")).toEqual({ firstWeekday: 0, firstWeekOffset: 6 })
+    expect(
+      formatObsidianDate({
+        dateTime: DateTime.local(2027, 1, 5),
+        momentFormat: "gggg-[W]ww",
+        weekRule,
+      }),
+    ).toBe("2027-W01")
+  })
+
+  it("keeps writing dates in English after a locale is looked up", () => {
+    findLocaleWeekRule("fr")
+
+    expect(
+      formatObsidianDate({ dateTime: DateTime.local(2026, 12, 28), momentFormat: "MMMM" }),
+    ).toBe("December")
+  })
+})
+
+describe("parseFormatSetting", () => {
+  const longestFormat = "YYYY".padEnd(500, "-")
+
+  it.each([
+    { label: "a format", setting: "gggg-[W]ww", expected: "gggg-[W]ww" },
+    { label: "the longest format allowed", setting: longestFormat, expected: longestFormat },
+    { label: "a longer one", setting: `${longestFormat}-`, expected: "YYYY-MM-DD" },
+    { label: "an empty one", setting: "", expected: "YYYY-MM-DD" },
+    { label: "a missing one", setting: undefined, expected: "YYYY-MM-DD" },
+    { label: "one that is not text", setting: 5, expected: "YYYY-MM-DD" },
+  ])("reads $label", ({ setting, expected }) => {
+    expect(parseFormatSetting({ formatSetting: setting, defaultFormat: "YYYY-MM-DD" })).toBe(
+      expected,
+    )
+  })
+})
+
+describe("usesOnlyIsoWeeks", () => {
+  it.each([
+    { format: "GGGG-[W]WW", expected: true },
+    { format: "YYYY-[w]WW", expected: true },
+    { format: "gggg-[W]ww", expected: false },
+    { format: "gggg-[W]WW", expected: false },
+    { format: "YYYY-[Week]", expected: false },
+    { format: String.raw`YYYY-MM-DD \W`, expected: false },
+  ])("is $expected for $format", ({ format, expected }) => {
+    expect(usesOnlyIsoWeeks(format)).toBe(expected)
+  })
+})
+
+describe("canNameDecemberLikeJanuary", () => {
+  it.each([
+    { format: "YYYY-[W]ww", expected: true },
+    { format: "yyyy-[W]ww", expected: true },
+    { format: "YYYY-[Monday]-[W]WW", expected: true },
+    { format: "YYYY-[W]ww-ddd", expected: true },
+    { format: String.raw`YYYY-\M-[W]ww`, expected: true },
+    { format: "YYYY-MM-[w]ww", expected: false },
+    { format: "YYYY-DDDD-[w]ww", expected: false },
+    { format: "YYYY-[Q]Q-[W]ww", expected: false },
+    { format: "YYYY/gggg-[W]ww", expected: false },
+    { format: "YYYY/GGGG-[W]WW", expected: false },
+    { format: "YYYY/[W]ww ll", expected: false },
+    { format: "YYYY/[W]ww L", expected: false },
+    { format: "[W]ww", expected: false },
+  ])("is $expected for $format", ({ format, expected }) => {
+    expect(canNameDecemberLikeJanuary(format)).toBe(expected)
   })
 })
 

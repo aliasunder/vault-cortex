@@ -73,6 +73,7 @@ import {
 
 const {
   readNote,
+  readNoteOrNull,
   readNoteOutline,
   readNoteSection,
   readNoteProperties,
@@ -1391,6 +1392,24 @@ describe("readNote", () => {
     await mkdir(join(vault, "Archive.md"))
     await expect(readNote({ vaultPath: vault, path: "Archive.md" }, logger)).rejects.toThrow(
       new Error('note not found: "Archive.md"'),
+    )
+  })
+})
+
+describe("readNoteOrNull", () => {
+  it("gives an empty note's text, which is not the answer for a missing one", async () => {
+    await writeFile(join(vault, "empty.md"), "", "utf8")
+
+    expect(await readNoteOrNull({ vaultPath: vault, path: "empty.md" }, logger)).toBe("")
+  })
+
+  it("gives null for a path without a note", async () => {
+    expect(await readNoteOrNull({ vaultPath: vault, path: "missing.md" }, logger)).toBeNull()
+  })
+
+  it("throws for a path outside the vault, instead of counting the note as missing", async () => {
+    await expect(readNoteOrNull({ vaultPath: vault, path: "../plan.md" }, logger)).rejects.toThrow(
+      new Error('path traversal blocked: "../plan.md" escapes vault root'),
     )
   })
 })

@@ -933,6 +933,120 @@ describe("template refusals", () => {
   })
 })
 
+// ── Periodic notes ───────────────────────────────────────────
+
+describe("periodic notes", () => {
+  const SETTINGS_NOT_FOUND =
+    "[Error]: periodic notes settings not found: .obsidian/plugins/periodic-notes/data.json"
+  const SETTINGS_UNREADABLE =
+    "[Error]: cannot read periodic notes settings from .obsidian/plugins/periodic-notes/data.json"
+
+  /** Saves the plugin's settings file, and a template note, until the test ends. */
+  const plantPeriodicNotes = async (settingsFile: string | null): Promise<void> => {
+    const pluginPath = join(serverVaultPath, ".obsidian", "plugins", "periodic-notes")
+    const templatePath = join(serverVaultPath, "weekly-template.md")
+    onTestFinished(async () => {
+      await rm(pluginPath, { recursive: true, force: true })
+      await rm(templatePath, { force: true })
+    })
+    await writeFile(templatePath, "{{date}}\n", "utf8")
+
+    if (settingsFile === null) return
+    await mkdir(pluginPath, { recursive: true })
+    await writeFile(join(pluginPath, "data.json"), settingsFile, "utf8")
+  }
+
+  const WEEKLY_SETTINGS = JSON.stringify({
+    weekly: { enabled: true, folder: "Scratch", template: "weekly-template" },
+    monthly: { enabled: false },
+  })
+
+  it.each([
+    {
+      label: "of a period that is turned off",
+      settingsFile: WEEKLY_SETTINGS,
+      expected: "[Error]: monthly notes are not turned on in the Periodic Notes plugin",
+    },
+    {
+      label: "in a vault without the plugin's settings",
+      settingsFile: null,
+      expected: SETTINGS_NOT_FOUND,
+    },
+    {
+      label: "with settings it cannot parse",
+      settingsFile: "{broken",
+      expected: SETTINGS_UNREADABLE,
+    },
+  ])("vault_get_daily_note for the note $label", async ({ settingsFile, expected }) => {
+    await plantPeriodicNotes(settingsFile)
+
+    const result = await callTool({
+      client,
+      name: "vault_get_daily_note",
+      args: { period: "monthly", date: "2027-03-10" },
+    })
+
+    expect(result).toEqual(toolErrorResult(expected))
+  })
+
+  it.each([
+    {
+      label: "without its period's first day",
+      settingsFile: WEEKLY_SETTINGS,
+      periodStart: undefined,
+      expected:
+        '[Error]: "weekly-template.md" is the template of the weekly notes, so it needs the first day of the note\'s period',
+    },
+    {
+      label: "with a day no period starts on",
+      settingsFile: WEEKLY_SETTINGS,
+      periodStart: "2027-03-10",
+      expected:
+        '[Error]: 2027-03-10 is not the first day of a period that uses "weekly-template.md"; the first day is 2027-03-07 (weekly) or 2027-03-08 (weekly)',
+    },
+    {
+      label: "with a first day not in YYYY-MM-DD form",
+      settingsFile: WEEKLY_SETTINGS,
+      periodStart: "March 7",
+      expected: '[Error]: invalid date "March 7" — use YYYY-MM-DD format (e.g. "2026-05-13")',
+    },
+    {
+      label: "that belongs to no period, with a first day",
+      settingsFile: "{}",
+      periodStart: "2027-03-07",
+      expected:
+        '[Error]: "weekly-template.md" is not the template of a period that is turned on in the Periodic Notes plugin',
+    },
+    {
+      label: "with a first day in a vault without the plugin's settings",
+      settingsFile: null,
+      periodStart: "2027-03-07",
+      expected: SETTINGS_NOT_FOUND,
+    },
+    {
+      label: "with a first day and settings it cannot parse",
+      settingsFile: "{broken",
+      periodStart: "2027-03-07",
+      expected: SETTINGS_UNREADABLE,
+    },
+  ])("vault_write_note with a template $label", async ({ settingsFile, periodStart, expected }) => {
+    await plantPeriodicNotes(settingsFile)
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: {
+        path: "Scratch/2027-W11.md",
+        template: "weekly-template.md",
+        body: "",
+        ...(periodStart && { period_start: periodStart }),
+      },
+    })
+
+    expect(result).toEqual(toolErrorResult(expected))
+  })
+})
+
 // ── Path is not a file ───────────────────────────────────────
 
 describe("path is not a file", () => {

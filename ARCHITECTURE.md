@@ -206,7 +206,7 @@ Two more rules hold around the predicate chain:
 | Tool                      | Input                                                                                                              | Annotation       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `vault_read_note`         | `path, properties_only?, outline?, heading_depth?, heading_prefix?, heading?, heading_level?, start_line?, limit?` | readOnlyHint     |
-| `vault_write_note`        | `path, body, properties?, overwrite?, template?`                                                                   | destructiveHint  |
+| `vault_write_note`        | `path, body, properties?, overwrite?, template?, period_start?`                                                    | destructiveHint  |
 | `vault_patch_note`        | `path, operation, content, heading?, heading_level?, include_children?`                                            | destructiveHint  |
 | `vault_replace_in_note`   | `path, old_text, new_text, replace_all_occurrences?`                                                               | destructiveHint  |
 | `vault_delete_span`       | `path, start_anchor, end_anchor?, first_match?`                                                                    | destructiveHint  |
@@ -260,12 +260,14 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 `vault_write_note` with `template` starts a new note from a template note (`vault-operations/note-templates.ts`):
 
 - **Placeholders:** `{{title}}`, `{{date}}` and `{{time}}` are filled in as Obsidian's Templates plugin does, in the formats `.obsidian/templates.json` sets, with month and weekday names in English.
-- **Daily notes:** a note made from the daily template in the daily notes folder is filled in as Obsidian's Daily notes plugin does it instead. `{{date}}` and `{{time}}` take Obsidian's default formats whatever `templates.json` sets, and `{{title}}` is the note's path below that folder, so a date format with folders keeps them (`2026/05/2026-05-13`).
+- **Daily notes:** a note made from the daily template in the daily notes folder is filled in as the Daily notes plugin does it instead: Obsidian's default formats whatever `templates.json` sets, and the note's path below that folder as `{{title}}` (`2026/05/2026-05-13`).
+- **Weekly to yearly notes:** a note made from a period's template is filled in as the Periodic Notes plugin does it instead, offsets (`{{date+4d}}`) and weekdays (`{{monday:…}}`) included. Dates count from the period's first day, which the call passes as `period_start`, because a week's name alone fits two different weeks.
 - **Properties:** a property the call passes wins over the `AUTHOR_PROPERTY` default, which wins over the template's.
 - **Templater commands** stay as text, because the server never runs vault content, and the result says so.
 - **Refused:**
   - an existing note, even with `overwrite`
-  - a template whose filled-in properties block is not valid YAML, because the server could not read the new note's properties
+  - a period's template without `period_start`, unless the new note is a daily one
+  - a template whose filled-in properties block is not valid YAML
   - a template with over 1,000 placeholders, and a template or a new note over 5 MB
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
@@ -313,7 +315,7 @@ Tag inputs share these rules:
 
 | Tool                         | Input                         | Annotation   |
 | ---------------------------- | ----------------------------- | ------------ |
-| `vault_get_daily_note`       | `date?`                       | readOnlyHint |
+| `vault_get_daily_note`       | `date?, period?`              | readOnlyHint |
 | `vault_list_property_keys`   | `folder?`                     | readOnlyHint |
 | `vault_list_property_values` | `key, folder?, limit?`        | readOnlyHint |
 | `vault_search_by_property`   | `key, value, folder?, limit?` | readOnlyHint |
@@ -354,6 +356,17 @@ Three further rules follow from the resolved folder and format:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
   - **Bare date:** the target has no folder, and its name, less a trailing `.md`, is a date written exactly as the format's file-name part writes it, ignoring letter case; that part must hold a year plus a month and day, or a day of the year
 - **Shared folder:** a vault-root or blank folder setting puts daily notes beside other notes, so it adds no folder to the delete and move guard, the orphan exclusion, or the forward-reference folder rule; the bare-date rule still applies
+
+**Other periodic notes:** with `period`, `vault_get_daily_note` finds a week's, month's, quarter's or year's note (`vault-operations/periodic-notes.ts`) from the folder, format and template in the Periodic Notes plugin's `data.json`.
+
+- **Settings shapes:** the released plugin's, and the calendar sets of its 1.0 beta, where the active set counts
+- **Named from the period's first day,** as the released plugin does. The beta names a weekly note from the day the user opened it, so with its settings the week's other days are tried too
+- **No fallback:** a period that is turned off, or settings that are missing or unparseable, is an error, because a guessed folder would send the next write to the wrong place
+- **Week rule:** a week's first day and number follow the user's system, which no vault file names. The first rule that applies decides, and the Calendar plugin's first weekday replaces the one in rule 2 or 3:
+  1. an ISO-only format (`GGGG-[W]WW`): [ISO 8601](https://en.wikipedia.org/wiki/ISO_week_date) weeks
+  2. the Calendar plugin's locale
+  3. US weeks, with the ISO week as `alternative`
+- **Template:** the result names the period's template, when one is set, and the period's first day as `period_start`. `vault_write_note` takes both to create the note ([Vault read/write](#vault-readwrite))
 
 ### Memory
 
@@ -1690,7 +1703,8 @@ Docker hardening, and durability seatbelts above.
     file watcher, and startup indexing, so one definition of "hidden" holds in
     every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `template-config.ts`, `trash-config.ts`) read
+    `periodic-notes.ts`, `task-format-config.ts`, `template-config.ts`,
+    `trash-config.ts`) read
     fixed paths the server composes itself, never a caller's path, so they
     call `readFile` directly without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with

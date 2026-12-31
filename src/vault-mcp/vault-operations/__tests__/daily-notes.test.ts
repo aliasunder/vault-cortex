@@ -8,7 +8,9 @@ import {
   readProtectedDailyNotesFolder,
   getDailyNotePath,
   getDailyNote,
+  mayBeDailyNotePath,
 } from "../daily-notes.js"
+import { PathTooLongError } from "../../../utils/assert-path-within-max-length.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
@@ -323,6 +325,21 @@ describe("readDailyNotesConfig", () => {
     })
   })
 
+  it("uses the default format in place of one too long to be real", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, {
+      folder: "Journal",
+      format: "YYYY".padEnd(501, "-"),
+    })
+
+    expect(await readDailyNotesConfig({ vaultPath: vaultDir }, logger)).toEqual({
+      folder: "Journal",
+      format: "YYYY-MM-DD",
+      dedicatedFolder: "Journal",
+      templatePath: null,
+    })
+  })
+
   it("follows a folder and format change between two reads", async () => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: "Journal", format: "YYYY-MM-DD" })
@@ -544,6 +561,17 @@ describe("readProtectedDailyNotesFolder", () => {
     expect(folder).toBe("Daily Notes")
   })
 
+  it("refuses a folder longer than any path, which it could not compare", async () => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: "a".repeat(4_096) })
+
+    await expect(readProtectedDailyNotesFolder(vaultDir, logger)).rejects.toThrow(
+      new Error("cannot read daily notes config from .obsidian/daily-notes.json", {
+        cause: new PathTooLongError(`ENAMETOOLONG: name too long, '${"a".repeat(4_096)}'`),
+      }),
+    )
+  })
+
   it.each([
     { label: "the vault root", config: { folder: "/" } },
     { label: "a blank folder (Obsidian's new-note location)", config: { folder: "" } },
@@ -683,6 +711,65 @@ describe("getDailyNotePath", () => {
     const config = { ...JOURNAL_CONFIG, format }
 
     expect(getDailyNotePath({ config, date: "2026-05-13" })).toBe(expected)
+  })
+})
+
+// ── mayBeDailyNotePath ──────────────────────────────────────────────
+
+describe("mayBeDailyNotePath", () => {
+  it.each([
+    {
+      label: "a date in the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal/2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a date in a folder of the format",
+      settings: { folder: "Journal", format: "YYYY/MM/YYYY-MM-DD" },
+      path: "Journal/2026/05/2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a date in the vault root, when daily notes are there",
+      settings: { folder: "", format: "YYYY-MM-DD" },
+      path: "2026-05-13.md",
+      expected: true,
+    },
+    {
+      label: "a name that is no date, in the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal/2026-W20.md",
+      expected: false,
+    },
+    {
+      label: "a date outside the daily notes folder",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Projects/2026-05-13.md",
+      expected: false,
+    },
+    {
+      label: "a date in a folder whose name only starts like the daily notes folder's",
+      settings: { folder: "Journal", format: "YYYY-MM-DD" },
+      path: "Journal Archive/2026-05-13.md",
+      expected: false,
+    },
+    {
+      label: "any name in the folder, when the format's names hold no whole date",
+      settings: { folder: "Journal", format: "YYYY/MM/DD" },
+      path: "Journal/2026-W20.md",
+      expected: true,
+    },
+    {
+      label: "a name outside the folder, when the format's names hold no whole date",
+      settings: { folder: "Journal", format: "YYYY/MM/DD" },
+      path: "Projects/13.md",
+      expected: false,
+    },
+  ])("is $expected for $label", ({ settings, path, expected }) => {
+    const config = { ...settings, dedicatedFolder: null, templatePath: null }
+
+    expect(mayBeDailyNotePath({ dailyNotesConfig: config, canonicalNotePath: path })).toBe(expected)
   })
 })
 

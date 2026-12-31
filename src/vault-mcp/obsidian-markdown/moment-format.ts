@@ -1,11 +1,88 @@
-/** Writes dates in Obsidian's date formats, and tells whether a note name is a
- *  date as a daily-note format writes it. A format is a Moment.js format string,
- *  so Moment itself writes and reads the dates here. Every other date in the
- *  server is a Luxon DateTime. */
+/** Reads a date-format setting, writes dates in Obsidian's date formats, and tells
+ *  whether a note name is a date as a daily-note format writes it. A format is a
+ *  Moment.js format string, so Moment itself writes and reads the dates here, and
+ *  its locales say how a region numbers weeks. Every other date in the server is a
+ *  Luxon DateTime. */
 
 import { isDeepStrictEqual } from "node:util"
 import type { DateTime } from "luxon"
 import moment from "moment"
+
+/** The longest format a settings file may set. The server works through the whole
+ *  format again for every link or placeholder that uses it, so a very long format
+ *  would be slow. Real formats stay below 50 characters. */
+const MAX_FORMAT_SETTING_LENGTH = 500
+
+/** The format a settings file holds, or the default when the setting is missing,
+ *  empty, not text or too long to be a real format. */
+export const parseFormatSetting = (params: {
+  formatSetting: unknown
+  defaultFormat: string
+}): string => {
+  const { formatSetting, defaultFormat } = params
+  const isUsable =
+    typeof formatSetting === "string" &&
+    formatSetting.length > 0 &&
+    formatSetting.length <= MAX_FORMAT_SETTING_LENGTH
+  return isUsable ? formatSetting : defaultFormat
+}
+
+/** How weeks are numbered, in the two values Moment keeps for it
+ *  (https://momentjs.com/docs/#/customization/dow-doy/):
+ *  - `firstWeekday` is the day a week starts on, where 0 is Sunday. Moment calls it
+ *    `dow`.
+ *  - `firstWeekOffset` sets which week is the year's first: the one that holds
+ *    January `7 + firstWeekday - firstWeekOffset`. Moment calls it `doy`. */
+export type WeekRule = Readonly<{ firstWeekday: number; firstWeekOffset: number }>
+
+/** Weeks start on Sunday, and January 1 is in the first week. English Obsidian
+ *  counts this way on a US system. */
+export const US_WEEK_RULE: WeekRule = { firstWeekday: 0, firstWeekOffset: 6 }
+
+/** Weeks start on Monday, and January 4 is in the first week (ISO 8601). */
+export const ISO_WEEK_RULE: WeekRule = { firstWeekday: 1, firstWeekOffset: 4 }
+
+/** Longer than every locale name Moment has. For a name it does not know, Moment
+ *  looks for a file for each dash-separated part and remembers every miss, so a
+ *  long name could fill the server's memory. */
+const MAX_LOCALE_NAME_LENGTH = 35
+
+/** The week rule of a locale Moment knows, in any letter case, or null for any
+ *  other name. A regional name Moment lacks gets its language's rule. */
+export const findLocaleWeekRule = (localeName: string): WeekRule | null => {
+  if (localeName.length > MAX_LOCALE_NAME_LENGTH) return null
+
+  const locale = moment.localeData(localeName)
+  // Moment answers a name it does not know with the locale in use, English. For an
+  // English name, that answer is right.
+  const isUnknownName = locale === moment.localeData() && !/^en(?:[-_]|$)/i.test(localeName)
+
+  if (isUnknownName) return null
+  return { firstWeekday: locale.firstDayOfWeek(), firstWeekOffset: locale.firstDayOfYear() }
+}
+
+/** The locales getOrDefineWeekRuleLocale has defined. Moment's own list cannot show
+ *  which those are, because it also holds every name Moment was asked for and did
+ *  not know, and a settings file can hold any name. */
+const definedWeekRuleLocales = new Set<string>()
+
+/** The name of an English locale that numbers weeks by the rule. Each rule's
+ *  locale is defined in Moment once and kept, and there are only a few rules. */
+const getOrDefineWeekRuleLocale = ({ firstWeekday, firstWeekOffset }: WeekRule): string => {
+  const localeName = `en-week-${firstWeekday}-${firstWeekOffset}`
+
+  if (definedWeekRuleLocales.has(localeName)) return localeName
+
+  const localeInUse = moment.locale()
+  moment.defineLocale(localeName, {
+    parentLocale: "en",
+    week: { dow: firstWeekday, doy: firstWeekOffset },
+  })
+  // defineLocale also switches every later date to the new locale
+  moment.locale(localeInUse)
+  definedWeekRuleLocales.add(localeName)
+  return localeName
+}
 
 /** The tokens that stand for a whole format of the locale, such as `L` for
  *  `MM/DD/YYYY`. */
@@ -106,14 +183,17 @@ const luxonToMoment = (dateTime: DateTime): moment.Moment => {
 }
 
 /** Writes a date the way Obsidian writes it for the format, with month and
- *  weekday names in English. An empty format gives no text, so callers pass their
- *  default format instead. */
+ *  weekday names in English and weeks numbered by the rule. Without a rule, weeks
+ *  are US weeks, which is how the server names daily notes. An empty format gives
+ *  no text, so callers pass their default format instead. */
 export const formatObsidianDate = (params: {
   dateTime: DateTime
   momentFormat: string
+  weekRule?: WeekRule
 }): string => {
-  const { dateTime, momentFormat } = params
-  return formatWithoutCaching({ date: luxonToMoment(dateTime), momentFormat })
+  const { dateTime, momentFormat, weekRule = US_WEEK_RULE } = params
+  const date = luxonToMoment(dateTime).locale(getOrDefineWeekRuleLocale(weekRule))
+  return formatWithoutCaching({ date, momentFormat })
 }
 
 /** Matches Moment.js [literal] escape groups, such as [Daily Note]. Moment runs
@@ -144,6 +224,35 @@ const findFileNameFormat = (momentFormat: string): string => {
   return literalEndsAtSlash ? fileNameFormat.slice(1) : `[${fileNameFormat}`
 }
 
+/** The tokens of a format, without the text between them. */
+const listTokens = (momentFormat: string): string[] => {
+  return splitFormat(momentFormat).flatMap((part) => (part.kind === "token" ? [part.token] : []))
+}
+
+/** Whether the format numbers weeks by ISO 8601 alone: with `W` or `G` tokens,
+ *  and without the `w` and `g` tokens that follow the week rule. */
+export const usesOnlyIsoWeeks = (momentFormat: string): boolean => {
+  const tokens = listTokens(momentFormat)
+  const hasIsoWeekToken = tokens.some((token) => /^[WG]/.test(token))
+  const hasWeekRuleToken = tokens.some((token) => /^[wg]/.test(token))
+  return hasIsoWeekToken && !hasWeekRuleToken
+}
+
+/** Whether the format can give the last days of a year the name of its first week.
+ *  In US weeks, `YYYY-[W]ww` gives both January 1 and December 31, 2026 the name
+ *  `2026-W01`.
+ *  - A month, a day of the month or year, a quarter or the week's own year (`gggg`)
+ *    tells the two apart. A weekday does not: `YYYY-[W]ww-ddd` gives both days
+ *    `2026-W01-Thu`.
+ *  - A format without a year counts as false, because its names repeat every year,
+ *    whichever day names the note. */
+export const canNameDecemberLikeJanuary = (momentFormat: string): boolean => {
+  const tokens = listTokens(momentFormat)
+  const hasYear = tokens.some((token) => /^y/i.test(token))
+  const tellsJanuaryFromDecember = tokens.some((token) => /^[MDQgG]/.test(token))
+  return hasYear && !tellsJanuaryFromDecember
+}
+
 /** Whether the format's tokens fix one calendar day: a year, plus a month and a
  *  day of the month, or a day of the year. Moment fills a missing unit from
  *  today's date, so a format without one would match names such as "07" or
@@ -151,7 +260,8 @@ const findFileNameFormat = (momentFormat: string): string => {
  *  `ll` is not counted, so a link to a day not yet written in such a format
  *  counts as broken. */
 const namesCompleteDate = (momentFormat: string): boolean => {
-  // "|" is no Moment token, so tokens on either side of a literal stay apart
+  // listTokens would expand a localized token, so the format's own text is searched.
+  // "|" is no Moment token, so tokens on either side of a literal stay apart.
   const formatOutsideLiterals = momentFormat.replace(MOMENT_ESCAPE_RE, "|")
   // Moment writes the same year for "yyyy" as for "YYYY"
   const hasYear = /y/i.test(formatOutsideLiterals)

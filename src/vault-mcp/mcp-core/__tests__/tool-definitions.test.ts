@@ -1320,6 +1320,7 @@ describe("optional selector params reject an empty string", () => {
     { tool: TOOL_NAMES.VAULT_LIST_NOTES, field: "glob", validValue: "*.md" },
     { tool: TOOL_NAMES.VAULT_LIST_FILES, field: "glob", validValue: "*.png" },
     { tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE, field: "date", validValue: "2026-05-13" },
+    { tool: TOOL_NAMES.VAULT_WRITE_NOTE, field: "period_start", validValue: "2027-03-08" },
   ])("$tool $field rejects an empty string and accepts a value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
     const fieldSchema = config.inputSchema.shape[field]
@@ -4084,6 +4085,7 @@ describe("file tool handlers", () => {
         body: "Agenda",
         properties: { status: "new" },
         template: "Templates/Meeting.md",
+        period_start: "2027-03-08",
         overwrite: true,
       },
       requestContext,
@@ -4103,7 +4105,8 @@ describe("file tool handlers", () => {
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
         templatePath: "Templates/Meeting.md",
-        dailyNotesFolder: "Journal",
+        periodStart: "2027-03-08",
+        dailyNotesEnvSettings: { folder: "Journal", format: "DD-MM-YYYY" },
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -6158,7 +6161,8 @@ describe("vault_write_note author property", () => {
   const BEHAVIOR_WITHOUT_AUTHOR = `Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
-- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.`
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.
+- With the template of a weekly, monthly, quarterly or yearly note, period_start is required, unless the new note is a daily note. With period_start, dates count from it instead of now.`
 
   it("describes no author default when AUTHOR_PROPERTY is unset", () => {
     expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)
