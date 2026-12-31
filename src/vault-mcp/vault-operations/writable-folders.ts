@@ -53,14 +53,15 @@ export const findWritableFolderDepth = (params: {
   return Math.max(0, ...holdingFolderDepths)
 }
 
-/** True when notes can be written in the folder: it is listed, or lies inside a
- *  listed one. It compares the setting's spelling and reads no disk, so it
- *  decides which tools to serve, never whether one write may go ahead. */
-export const isFolderWritable = (params: {
-  folder: string
-  writableFolders: readonly string[]
-}): boolean => {
+/** True when notes can be written in the folder: no limit is set, or the folder
+ *  is listed or lies inside a listed one. It compares the folder's spelling and
+ *  reads no disk, so it decides which tools to serve and which writes a text may
+ *  suggest, never whether one write may go ahead. */
+export const isFolderWritable = (params: { folder: string } & WriteLimit): boolean => {
   const { folder, writableFolders } = params
+
+  if (!writableFolders) return true
+
   const anyNoteNames = [...folder.split("/"), "note.md"]
   return findWritableFolderDepth({ pathNames: anyNoteNames, writableFolders }) > 0
 }

@@ -2526,6 +2526,33 @@ describe("WRITABLE_FOLDERS", () => {
     )
   })
 
+  it.each([
+    {
+      label: "the owner when the memory folder is not listed",
+      writableFolders: "Inbox",
+      remedy: `ask the vault's owner to add the H2's "(newest first)"`,
+    },
+    {
+      label: "the note editor when the memory folder is listed",
+      writableFolders: "About Me",
+      remedy: `add the H2's "(newest first)" with vault_replace_in_note`,
+    },
+  ])("vault_get_memory's missing heading remedy names $label", ({ writableFolders, remedy }) => {
+    const getMemoryCall = registerWithConfig({ WRITABLE_FOLDERS: writableFolders }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_MEMORY,
+    )
+
+    if (!getMemoryCall) throw new Error("vault_get_memory is not registered")
+    const descriptionLines = requireDescription(
+      getMemoryCall[1],
+      TOOL_NAMES.VAULT_GET_MEMORY,
+    ).split("\n")
+
+    expect(descriptionLines.filter((line) => line.startsWith("- section not found"))).toEqual([
+      `- section not found — check the H2s the message lists; ${remedy}.`,
+    ])
+  })
+
   it("names no hidden tool in any served text", () => {
     const registeredCalls = registerWithConfig({ WRITABLE_FOLDERS: "Inbox" })
     const servedNames = new Set(registeredCalls.map(([toolName]) => toolName))

@@ -3814,6 +3814,61 @@ describe("write blocked", () => {
       toolErrorResult('[Error]: write blocked: "About Me/Linked.md" goes through a symbolic link'),
     )
   }, 30_000)
+
+  const MEMORY_WRITE_CALLS = [
+    {
+      name: "vault_update_memory",
+      args: { file: "Facts", section: "Home (newest first)", entry: "text" },
+    },
+    {
+      name: "vault_delete_memory",
+      args: {
+        file: "Facts",
+        section: "Home (newest first)",
+        date: "2026-01-02",
+        entry: "text",
+      },
+    },
+  ]
+
+  it("both memory write tools on a memory file that links to the data folder", async () => {
+    const server = await startServer(await freePort(), { WRITABLE_FOLDERS: "About Me" })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+    const target = join(server.dataDir, "facts.md")
+    const memoryText = "# Facts\n\n## Home (newest first)\n\n- **2026-01-02**: text\n"
+    await writeFile(target, memoryText)
+    await symlink(target, join(server.vaultPath, "About Me/Facts.md"))
+
+    for (const call of MEMORY_WRITE_CALLS) {
+      expect(await callTool({ client: limitedClient, ...call })).toEqual(
+        toolErrorResult(
+          '[Error]: path traversal blocked: "About Me/Facts.md" follows a link to the server\'s own files',
+        ),
+      )
+    }
+    await expect(readFile(target, "utf8")).resolves.toBe(memoryText)
+  }, 30_000)
+
+  it("both memory write tools in a hidden memory folder below a listed one", async () => {
+    const server = await startServer(await freePort(), {
+      WRITABLE_FOLDERS: "Projects",
+      MEMORY_DIR: "Projects/.memory",
+    })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+
+    for (const call of MEMORY_WRITE_CALLS) {
+      expect(await callTool({ client: limitedClient, ...call })).toEqual(
+        toolErrorResult(
+          '[Error]: hidden path blocked: "Projects/.memory/Facts.md" targets a hidden file or folder',
+        ),
+      )
+    }
+    await expect(readdir(join(server.vaultPath, "Projects"))).resolves.not.toContain(".memory")
+  }, 30_000)
 })
 
 // ── Trash collisions ─────────────────────────────────────────

@@ -6,6 +6,7 @@
  *  in-note) is surfaced from the task index so the agent sees structured
  *  results instead of hand-parsing checkboxes. */
 
+import { dirname } from "node:path"
 import { DateTime } from "luxon"
 import { z } from "zod"
 import {
@@ -15,6 +16,7 @@ import {
   readDailyNotesConfig,
 } from "../../vault-operations/daily-notes.js"
 import type { DailyNoteResult } from "../../vault-operations/daily-notes.js"
+import { isFolderWritable } from "../../vault-operations/writable-folders.js"
 import { describeErrorForLog } from "../../../utils/describe-error.js"
 import type { OutgoingLinkEntry, TaskEntry } from "../../search/search-index.js"
 import {
@@ -55,15 +57,15 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
  *  missing one. */
 const formatDailyNoteLine = (params: {
   dailyNote: DailyNoteResult
-  canWriteNotes: boolean
+  canCreateDailyNote: boolean
 }): string => {
-  const { dailyNote, canWriteNotes } = params
+  const { dailyNote, canCreateDailyNote } = params
 
   if (dailyNote.exists) return `Daily note: \`${dailyNote.path}\``
 
   const missingNoteSentence = `No daily note found at \`${dailyNote.path}\`.`
 
-  if (!canWriteNotes) return missingNoteSentence
+  if (!canCreateDailyNote) return missingNoteSentence
 
   const templateClause = dailyNote.template ? `, from the template \`${dailyNote.template}\`` : ""
   return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
@@ -171,6 +173,28 @@ export const registerDailyReviewPrompt = ({
   whenToolEnabledText,
   formatEnabledToolList,
 }: PromptRegistrationContext): void => {
+  /** WRITABLE_FOLDERS leaves the note tools served, so a tool can be there and
+   *  still refuse the daily note. */
+  const canChangeDailyNote = (params: {
+    toolName: "vault_write_note" | "vault_patch_note"
+    dailyNotePath: string
+  }): boolean => {
+    const { toolName, dailyNotePath } = params
+    return (
+      isToolEnabled(toolName) &&
+      isFolderWritable({
+        folder: dirname(dailyNotePath),
+        writableFolders: config.writableFolders,
+      })
+    )
+  }
+
+  // The tasks come from the whole vault, so with a write limit the update tools
+  // refuse some of them.
+  const refusedTasksSentence = config.writableFolders
+    ? " Only tasks in the folders you may write to can be changed; flag the others so I can change them in Obsidian."
+    : ""
+
   server.registerPrompt(
     PROMPT_NAMES.DAILY_REVIEW,
     {
@@ -365,10 +389,10 @@ export const registerDailyReviewPrompt = ({
         const rescheduleTools = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
         const describeTaskUpdate = (): string => {
           if (isToolEnabled("vault_update_task")) {
-            return "Update status, priority, or dates with vault_update_task."
+            return `Update status, priority, or dates with vault_update_task.${refusedTasksSentence}`
           }
           if (rescheduleTools.length > 0) {
-            return `Reschedule by editing the date with ${rescheduleTools}.`
+            return `Reschedule by editing the date with ${rescheduleTools}.${refusedTasksSentence}`
           }
           return ""
         }
@@ -389,7 +413,9 @@ export const registerDailyReviewPrompt = ({
           : []
         const reviewSection = [
           "**Reconcile the day** — what got done, what's still open, what changed — cross-referencing the notes and links above.",
-          formatFollowUpsStep(isToolEnabled("vault_patch_note")),
+          formatFollowUpsStep(
+            canChangeDailyNote({ toolName: "vault_patch_note", dailyNotePath: dailyNote.path }),
+          ),
           memoryStep,
           taskReviewStep,
           ...noteContextSteps,
@@ -403,7 +429,10 @@ export const registerDailyReviewPrompt = ({
           "",
           formatDailyNoteLine({
             dailyNote,
-            canWriteNotes: isToolEnabled("vault_write_note"),
+            canCreateDailyNote: canChangeDailyNote({
+              toolName: "vault_write_note",
+              dailyNotePath: dailyNote.path,
+            }),
           }),
           "",
           "## Daily note",

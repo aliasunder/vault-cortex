@@ -3,6 +3,7 @@
 import { z } from "zod"
 import { describeNewNameLimits } from "../../obsidian-markdown/name-characters.js"
 import { createMemoryStore } from "../../vault-operations/memory-store.js"
+import { isFolderWritable } from "../../vault-operations/writable-folders.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -58,11 +59,12 @@ export const registerMemoryTools = ({
   })
 
   // Both write tools are served only when the settings list the memory folder or
-  // a folder above it. A write is still refused for a link, or for a folder
-  // stored under another spelling than the settings', and the caller can change
-  // neither. The entry starts with a line break because it joins a list mid-way.
+  // a folder above it. A write is still refused for a link, for a hidden name,
+  // or for a folder stored under another spelling than the settings', and the
+  // caller can change none of them. The entry starts with a line break because
+  // it joins a list mid-way.
   const writeLimitErrorEntry = config.writableFolders
-    ? "\n- write blocked — the memory file is outside the folders that can be written, or behind a symbolic link; ask the vault's owner to change that"
+    ? "\n- write, path traversal or hidden path blocked — the memory file is outside the folders that can be written, hidden, or behind a symbolic link; ask the vault's owner to change that"
     : ""
 
   // A wrong file name's remedy names vault_list_memory_files only while it is
@@ -80,8 +82,15 @@ export const registerMemoryTools = ({
   const memoryFileReadErrorEntry = `- cannot read memory file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
 
   // A heading without "(newest first)" is fixed in the note itself, so the
-  // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  // remedy names the note editor while it is served. With the memory folder left
+  // out of WRITABLE_FOLDERS, no tool can fix it.
+  const memoryFolderWritable = isFolderWritable({
+    folder: config.memoryDir,
+    writableFolders: config.writableFolders,
+  })
+  const addMissingSuffixRemedy = memoryFolderWritable
+    ? `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+    : `ask the vault's owner to add the H2's "(newest first)"`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —

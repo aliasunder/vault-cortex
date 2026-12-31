@@ -13,6 +13,7 @@ import {
   rename,
   symlink,
   link,
+  rmdir,
 } from "node:fs/promises"
 import { writeFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
@@ -2680,6 +2681,24 @@ describe("deleteNote", () => {
         expect(await folderExists(`${storedFolder}/2026`)).toBe(false)
         expect(await folderExists(storedFolder)).toBe(true)
         expect(pruned.prunedFolderCount).toBe(1)
+      })
+
+      it("logs a folder it could not remove by its path in the vault", async () => {
+        await mkdir(join(vault, "Drafts/Inbox/2026"), { recursive: true })
+        await writeFile(join(vault, "Drafts/Inbox/2026/only.md"), "body", "utf8")
+        vi.mocked(rmdir).mockRejectedValueOnce(new Error("folder is in use"))
+        const warnSpy = vi.spyOn(logger, "warn")
+        onTestFinished(() => warnSpy.mockRestore())
+
+        const pruned = await deleteWithLimit("Drafts/Inbox/2026/only.md")
+
+        expect(await folderExists("Drafts/Inbox/2026/only.md")).toBe(false)
+        expect(pruned.prunedFolderCount).toBe(0)
+        expect(warnSpy).toHaveBeenCalledTimes(1)
+        expect(warnSpy).toHaveBeenCalledWith("could not remove empty folder", {
+          folder: "Drafts/Inbox/2026",
+          error: "[Error]: folder is in use",
+        })
       })
 
       it("keeps the listed folder when the path spells it another way", async () => {

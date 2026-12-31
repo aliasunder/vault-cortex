@@ -356,9 +356,10 @@ export const isInsideProtectedFolderEntry = async (params: {
 
 /**
  * Removes the note's now-empty parent folders, walking up from the note's
- * directory toward — but never including — `rootPath`. Only a directory
- * with zero entries is removed, so a folder still holding any file (including a
- * hidden one like .DS_Store) is left in place and stops the walk.
+ * directory toward — but never including — `rootPath`, or `keptFolder` when the
+ * caller names one. Only a directory with zero entries is removed, so a folder
+ * still holding any file (including a hidden one like .DS_Store) is left in
+ * place and stops the walk.
  *
  * The delete/move that triggered the prune has already succeeded, so a failure
  * to remove a folder (permissions, a race, a vanished dir) is logged and ends
@@ -366,21 +367,22 @@ export const isInsideProtectedFolderEntry = async (params: {
  * throws resolveStoredPath's absolute/length/NUL/traversal/hidden error before
  * any folder is touched. `path` is read as a stored name, because the trash
  * sweeper (trash-sweeper.ts) passes names from .trash/, and a "\" in one must
- * not move the walk to another folder. `rootPath` is the vault root, or a folder
- * below it that the caller has to keep; `path` is relative to it.
+ * not move the walk to another folder. `path` and `keptFolder`, a folder above
+ * it, are relative to `rootPath`, as the logged folder is.
  * Returns the number of folders removed.
  */
 export const pruneEmptyParents = async (
-  params: { rootPath: string; path: string },
+  params: { rootPath: string; path: string; keptFolder?: string },
   logger: Logger,
 ): Promise<number> => {
-  const pruneRoot = resolve(params.rootPath)
-  const start = dirname(resolveStoredPath(params.rootPath, params.path))
+  const { rootPath, path, keptFolder = "" } = params
+  const keptDir = resolve(rootPath, keptFolder)
+  const start = dirname(resolveStoredPath(rootPath, path))
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
-    // Stop at rootPath (never remove it) and defend against the
+    // Stop at the kept folder (never remove it) and defend against the
     // filesystem root where dirname stops shrinking.
-    if (dir === pruneRoot || dir === dirname(dir)) return removed
+    if (dir === keptDir || dir === dirname(dir)) return removed
     try {
       const entries = await readdir(dir)
 
@@ -389,7 +391,7 @@ export const pruneEmptyParents = async (
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
-        folder: relative(pruneRoot, dir),
+        folder: relative(resolve(rootPath), dir),
         error: describeError(error),
       })
       return removed
@@ -1369,14 +1371,14 @@ type DeleteOptions = {
   clearStaleTrashEntry?: ((trashRelativePath: string) => void) | undefined
 } & WriteLimit
 
-/** Where the folders a delete empties are pruned: pruneEmptyParents removes
- *  empty ones up to `rootPath`, which stays. With a write limit that is the
- *  listed folder, because removing it, or a folder above it, would change the
- *  vault outside the list. Both parts then come from the stored names, because
- *  the caller and the list can each spell the folder another way. */
+/** Where the folders a delete empties are pruned (pruneEmptyParents). With a
+ *  write limit the listed folder is kept, because removing it, or a folder above
+ *  it, would change the vault outside the list. Both paths then come from the
+ *  stored names, because the caller and the list can each spell the folder
+ *  another way. */
 const findPruneRange = (
   params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
-): { rootPath: string; path: string } => {
+): { rootPath: string; path: string; keptFolder?: string } => {
   const { vaultPath, canonicalPath, storedPath, writableFolders } = params
 
   if (!writableFolders) return { rootPath: vaultPath, path: canonicalPath }
@@ -1384,8 +1386,9 @@ const findPruneRange = (
   const pathNames = storedPath.names
   const folderDepth = findWritableFolderDepth({ pathNames, writableFolders })
   return {
-    rootPath: join(vaultPath, ...pathNames.slice(0, folderDepth)),
-    path: pathNames.slice(folderDepth).join("/"),
+    rootPath: vaultPath,
+    path: pathNames.join("/"),
+    keptFolder: pathNames.slice(0, folderDepth).join("/"),
   }
 }
 

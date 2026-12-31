@@ -364,6 +364,12 @@ describe("findWritableFolderDepth", () => {
 
 describe("isFolderWritable", () => {
   it.each([
+    {
+      label: "any folder with no limit",
+      folder: "About Me",
+      writableFolders: null,
+      writable: true,
+    },
     { label: "a listed folder", folder: "About Me", writableFolders: ["About Me"], writable: true },
     {
       label: "a folder inside a listed one",

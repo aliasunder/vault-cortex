@@ -238,8 +238,8 @@ These effects are by design:
 While `WRITABLE_FOLDERS` is set, no client can write, create or delete outside
 the folders it lists, whichever token or member secret it signed in with:
 
-- Each write is judged inside its file lock, before anything is read or created,
-  by the names its path is stored under.
+- Each write is judged inside its file lock, before anything is created or
+  changed, by the names its path is stored under.
 - Names are compared exactly, letter case included, after Unicode normalization
   (NFC), so the two encodings of an accented letter match.
 - A path through a symlink below a listed folder is refused. A listed folder may

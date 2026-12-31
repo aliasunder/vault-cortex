@@ -1313,3 +1313,103 @@ describe("daily-review with DISABLED_TOOLS", () => {
     expect(reviewLeadLine(text)).toBe("No daily note found at `Daily Notes/2020-01-01.md`.")
   })
 })
+
+// ── WRITABLE_FOLDERS ────────────────────────────────────────────
+
+// The note tools stay served while a limit is set, so each case asserts what the
+// review suggests writing, not which tools exist.
+describe("daily-review with WRITABLE_FOLDERS", () => {
+  const taskNote = {
+    path: "todo.md",
+    content: "---\ntitle: Todo\n---\n# Todo\n\n- [ ] Urgent fix 📅 2026-06-16\n",
+  }
+
+  it("suggests no write to a daily note outside the listed folders", async () => {
+    const { calls } = await setupDailyReviewVault({
+      date: "2026-06-16",
+      config: loadConfig({ WRITABLE_FOLDERS: "Inbox" }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const existingNoteText = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
+    const missingNoteText = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewSection(existingNoteText, "How to review")).toBe(
+      expectedSteps([
+        STEP.reconcile,
+        STEP.followUpsInConversation,
+        STEP.memoryInConversation,
+        STEP.scanForTasks,
+        STEP.followLinks,
+        STEP.patterns,
+      ]),
+    )
+    expect(reviewLeadLine(missingNoteText)).toBe(
+      "No daily note found at `Daily Notes/2020-01-01.md`.",
+    )
+  })
+
+  it("suggests the same writes as without a limit when the daily notes folder is listed", async () => {
+    const { calls } = await setupDailyReviewVault({
+      date: "2026-06-16",
+      config: loadConfig({ WRITABLE_FOLDERS: "Daily Notes,About Me" }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const existingNoteText = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
+    const missingNoteText = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewSection(existingNoteText, "How to review")).toBe(
+      expectedSteps(STEPS_FOR_NOTE_WITHOUT_TASKS),
+    )
+    expect(reviewLeadLine(missingNoteText)).toBe(
+      "No daily note found at `Daily Notes/2020-01-01.md`. If you'd like one, create it at that path with vault_write_note.",
+    )
+  })
+
+  it("does not suggest a write to a daily note at the vault root", async () => {
+    const { vault, calls } = await setupVault({
+      config: loadConfig({ WRITABLE_FOLDERS: "Inbox" }),
+    })
+    await mkdir(join(vault, ".obsidian"), { recursive: true })
+    await writeFile(
+      join(vault, ".obsidian", "daily-notes.json"),
+      JSON.stringify({ folder: "/" }),
+      "utf8",
+    )
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewLeadLine(text)).toBe("No daily note found at `2020-01-01.md`.")
+  })
+
+  it.each([
+    {
+      label: "vault_update_task",
+      disabledTools: "",
+      directive: "Update status, priority, or dates with vault_update_task.",
+    },
+    {
+      label: "the note editors",
+      disabledTools: "vault_update_task",
+      directive: "Reschedule by editing the date with vault_patch_note or vault_replace_in_note.",
+    },
+  ])("asks to flag the tasks that $label cannot change", async ({ disabledTools, directive }) => {
+    const { calls } = await setupDailyReviewVault({
+      date: "2026-06-16",
+      config: loadConfig({ WRITABLE_FOLDERS: "Inbox", DISABLED_TOOLS: disabledTools }),
+      extraNotes: [taskNote],
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
+
+    expect(reviewSection(text, "How to review")).toBe(
+      expectedSteps([
+        STEP.reconcile,
+        STEP.followUpsInConversation,
+        STEP.memoryInConversation,
+        `**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? ${directive} Only tasks in the folders you may write to can be changed; flag the others so I can change them in Obsidian.`,
+        STEP.followLinks,
+        STEP.patterns,
+      ]),
+    )
+  })
+})
