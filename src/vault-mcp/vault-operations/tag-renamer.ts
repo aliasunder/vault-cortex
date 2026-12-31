@@ -37,7 +37,7 @@ import {
 import { foldTag, parseFrontmatterTags } from "../obsidian-markdown/tags.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { describeError } from "../../utils/describe-error.js"
-import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveMultiFileLock } from "./file-write-lock.js"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"

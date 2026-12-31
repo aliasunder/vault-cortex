@@ -1653,11 +1653,11 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
   })
 })
 
-describe("the image's Sync engine, run while a synced note changes letter case", () => {
-  // A device that ignores letter case holds both names as one file, so it
-  // keeps the note only when the old name's deletion arrives first. The second
-  // result is the control that shows the engine pushes the other order when
-  // the new name appears first.
+describe("the image's Sync engine, run while a synced note takes another spelling", () => {
+  // Obsidian Sync or a device that ignores the difference holds both names as
+  // one file, so it keeps the note only when the old name's deletion arrives
+  // first. The last result is the control that shows the engine pushes the other
+  // order when the new name appears first.
   it("pushes the old name's deletion before the new name's upload", async () => {
     const renameResults = (await runRenameOracle(IMAGE))
       .trim()
@@ -1669,6 +1669,12 @@ describe("the image's Sync engine, run while a synced note changes letter case",
         label: "the server's letter-case rename",
         pushes: ["delete Notes/Spec.md", "upload Notes/spec.md"],
         files: { "spec.md": "renamed note\n" },
+      },
+      {
+        // The engine pushes a no-break space as a plain one
+        label: "the server's rename to a plain space",
+        pushes: ["delete Notes/Team plan.md", "upload Notes/Team plan.md"],
+        files: { "Team plan.md": "renamed note\n" },
       },
       {
         label: "new name first",

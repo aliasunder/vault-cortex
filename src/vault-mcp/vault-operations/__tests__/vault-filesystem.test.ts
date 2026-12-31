@@ -52,7 +52,7 @@ import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
-import { withFileLock } from "../../../utils/file-write-lock.js"
+import { withFileLock } from "../file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,
@@ -69,7 +69,13 @@ import {
   controlCharacterNameMessage,
   deviceAdvisory,
   linkAdvisory,
+  secondSpellingMessage,
+  windowsShortNameMessage,
 } from "../../../__tests__/helpers/new-name-messages.js"
+import {
+  LOOK_ALIKE_FOLDER_NAMES,
+  LOOK_ALIKE_NOTE_NAMES,
+} from "../../../__tests__/helpers/look-alike-names.js"
 
 const {
   readNote,
@@ -215,11 +221,9 @@ const reservationTargetExistsError = (target: string): Error => {
   })
 }
 
-/** The refusal of a name that differs from an existing one only in letter case. */
+/** The refusal of a name that is another spelling of an existing one. */
 const secondSpellingError = (params: { newPath: string; existingPath: string }): Error => {
-  return new Error(
-    `EEXIST: a device that ignores letter case can't keep "${params.newPath}" apart from the existing "${params.existingPath}"; use that spelling, or a name that differs in more than letter case`,
-  )
+  return new Error(secondSpellingMessage(params))
 }
 
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
@@ -2044,6 +2048,118 @@ describe("writeNote", () => {
     expect(await readFile(join(vault, "Findings.md"), "utf8")).toBe("first\n")
   })
 
+  it.each(
+    LOOK_ALIKE_NOTE_NAMES.flatMap((pair) => [
+      { ...pair, overwrite: false },
+      { ...pair, overwrite: true },
+    ]),
+  )(
+    "refuses a name that differs from an existing note only in $label (overwrite: $overwrite)",
+    async ({ name, lookAlike, overwrite }) => {
+      await writeFile(join(vault, name), "first\n", "utf8")
+
+      await expect(
+        writeNote(
+          {
+            vaultPath: vault,
+            path: lookAlike,
+            body: "second\n",
+            overwrite,
+            windowsBindMount: false,
+          },
+          logger,
+        ),
+      ).rejects.toThrow(secondSpellingError({ newPath: lookAlike, existingPath: name }))
+      expect(await readdir(vault)).toEqual([name])
+      expect(await readFile(join(vault, name), "utf8")).toBe("first\n")
+    },
+  )
+
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "refuses a new folder that differs from an existing one only in $label",
+    async ({ name, lookAlike }) => {
+      await mkdir(join(vault, name))
+
+      await expect(
+        writeNote(
+          {
+            vaultPath: vault,
+            path: `${lookAlike}/Sub/plan.md`,
+            body: "plan\n",
+            windowsBindMount: false,
+          },
+          logger,
+        ),
+      ).rejects.toThrow(secondSpellingError({ newPath: lookAlike, existingPath: name }))
+      expect(await readdir(vault, { recursive: true })).toEqual([name])
+    },
+  )
+
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "creates a note in either of two existing folders that differ only in $label",
+    async ({ name, lookAlike }) => {
+      await mkdir(join(vault, name))
+      await mkdir(join(vault, lookAlike))
+
+      for (const folder of [name, lookAlike]) {
+        await writeNote(
+          {
+            vaultPath: vault,
+            path: `${folder}/plan.md`,
+            body: "plan\n",
+            windowsBindMount: false,
+          },
+          logger,
+        )
+      }
+
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual(
+        [name, `${name}/plan.md`, lookAlike, `${lookAlike}/plan.md`].toSorted(),
+      )
+    },
+  )
+
+  it.each(LOOK_ALIKE_NOTE_NAMES)(
+    "creates one note when two calls ask for names that differ only in $label at once",
+    async ({ name, lookAlike }) => {
+      const outcomes = await Promise.allSettled(
+        [name, lookAlike].map((path) => {
+          return writeNote(
+            { vaultPath: vault, path, body: `${path}\n`, windowsBindMount: false },
+            logger,
+          )
+        }),
+      )
+
+      expect(outcomes).toEqual([
+        { status: "fulfilled", value: { advisories: [] } },
+        { status: "rejected", reason: new Error("concurrent write in progress") },
+      ])
+      expect(await readdir(vault)).toEqual([name])
+    },
+  )
+
+  it("replaces and edits an existing note whose name holds a no-break space", async () => {
+    const name = "Meeting\u00A0notes.md"
+    await writeFile(join(vault, name), "first\n", "utf8")
+
+    const result = await writeNote(
+      {
+        vaultPath: vault,
+        path: name,
+        body: "second\n",
+        overwrite: true,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+    await updateProperties({ vaultPath: vault, path: name, properties: { status: "done" } }, logger)
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readdir(vault)).toEqual([name])
+    expect(await readFile(join(vault, name), "utf8")).toBe("---\nstatus: done\n---\nsecond\n")
+  })
+
   it.skipIf(tempDiskIgnoresLetterCase)(
     "refuses a note in a second spelling of a folder and creates no folder",
     async () => {
@@ -2080,6 +2196,16 @@ describe("writeNote", () => {
       path: "Meeting 10:30/notes.md",
       message: colonNameMessage("Meeting 10:30/notes.md"),
     },
+    {
+      label: "the form of a Windows short name",
+      path: "NOTES~1.md",
+      message: windowsShortNameMessage("NOTES~1.md"),
+    },
+    {
+      label: "that form in a new folder in the middle of the path",
+      path: "Work/MEETIN~1/Sub/plan.md",
+      message: windowsShortNameMessage("MEETIN~1"),
+    },
   ])("refuses a new name holding $label and creates nothing", async ({ path, message }) => {
     await expect(
       writeNote({ vaultPath: vault, path, body: "text\n", windowsBindMount: false }, logger),
@@ -2103,6 +2229,35 @@ describe("writeNote", () => {
 
     expect(result).toEqual({ advisories: [] })
     expect(await readFile(join(vault, "Q: A | B.md"), "utf8")).toBe("second\n")
+  })
+
+  it("replaces an existing note in the form of a Windows short name", async () => {
+    await writeFile(join(vault, "NOTES~1.md"), "first\n", "utf8")
+
+    const result = await writeNote(
+      {
+        vaultPath: vault,
+        path: "NOTES~1.md",
+        body: "second\n",
+        overwrite: true,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ advisories: [] })
+    expect(await readFile(join(vault, "NOTES~1.md"), "utf8")).toBe("second\n")
+  })
+
+  it("creates a note in an existing folder in the form of a Windows short name", async () => {
+    await mkdir(join(vault, "MEETIN~1"))
+
+    await writeNote(
+      { vaultPath: vault, path: "MEETIN~1/plan.md", body: "plan\n", windowsBindMount: false },
+      logger,
+    )
+
+    expect(await readdir(vault, { recursive: true })).toEqual(["MEETIN~1", "MEETIN~1/plan.md"])
   })
 
   it("checks the names before it reads the note it overwrites", async () => {
@@ -2254,6 +2409,54 @@ describe("checkNewNamesAndCreateParents", () => {
     expect(await readdir(vault)).toEqual(["C#"])
   })
 
+  it.each([
+    { label: "in the same spelling", folder: "Plan.md" },
+    { label: "in another letter case", folder: "PLAN.md" },
+    { label: "with an invisible character", folder: "Pl\u200Ban.md" },
+  ])("refuses a new folder named $label as a note being written", async ({ folder }) => {
+    await mkdir(join(vault, "Notes"))
+    // The write has its lock and has not saved the note yet
+    const refusal = await withFileLock(join(vault, "Notes/Plan.md"), async () => {
+      const [outcome] = await Promise.allSettled([
+        checkNewNamesAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, `Notes/${folder}/a.md`),
+        }),
+      ])
+      return outcome
+    })
+
+    expect(refusal).toEqual({
+      status: "rejected",
+      reason: new Error("concurrent write in progress"),
+    })
+    expect(await readdir(vault, { recursive: true })).toEqual(["Notes"])
+  })
+
+  it("refuses a new folder with another new folder in it, named as a note being written", async () => {
+    await withFileLock(join(vault, "Plan.md"), async () => {
+      await expect(
+        checkNewNamesAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "plan.md/Sub/a.md"),
+        }),
+      ).rejects.toThrow(new Error("concurrent write in progress"))
+    })
+
+    expect(await readdir(vault)).toEqual([])
+  })
+
+  it("creates a folder while a note with another name is being written beside it", async () => {
+    await withFileLock(join(vault, "Plan.md"), async () => {
+      await checkNewNamesAndCreateParents({
+        vaultPath: vault,
+        fullPath: join(vault, "Plans/a.md"),
+      })
+    })
+
+    expect(await readdir(vault)).toEqual(["Plans"])
+  })
+
   it("leaves a path whose names all exist alone", async () => {
     await mkdir(join(vault, "Notes"))
     await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
@@ -2268,6 +2471,72 @@ describe("checkNewNamesAndCreateParents", () => {
 })
 
 const DEFAULT_PROTECTED = ["About Me", "Daily Notes"]
+
+describe("a note and a folder of the same name, created at once", () => {
+  it.each([
+    { label: "first", paths: ["Plan.md", "plan.md/a.md"], statuses: ["fulfilled", "rejected"] },
+    { label: "second", paths: ["plan.md/a.md", "Plan.md"], statuses: ["rejected", "fulfilled"] },
+  ])("creates only the note when its call comes $label", async ({ paths, statuses }) => {
+    const outcomes = await Promise.allSettled(
+      paths.map((path) => {
+        return writeNote(
+          { vaultPath: vault, path, body: "text\n", windowsBindMount: false },
+          logger,
+        )
+      }),
+    )
+
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(statuses)
+    expect(await readdir(vault, { recursive: true })).toEqual(["Plan.md"])
+  })
+})
+
+describe("pruneEmptyParents", () => {
+  it("keeps an empty folder that a write is about to fill", async () => {
+    await mkdir(join(vault, "Projects"))
+
+    const pruned = await withFileLock(join(vault, "Projects/New.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(0)
+    expect(await readdir(vault)).toEqual(["Projects"])
+  })
+
+  it("keeps an empty folder that a write is about to fill through a new subfolder", async () => {
+    await mkdir(join(vault, "Projects/2026"), { recursive: true })
+
+    const pruned = await withFileLock(join(vault, "Projects/2027/New.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/2026/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(1)
+    expect(await readdir(vault, { recursive: true })).toEqual(["Projects"])
+  })
+
+  it("removes an empty folder while its own deleted note is still locked", async () => {
+    await mkdir(join(vault, "Projects"))
+
+    const pruned = await withFileLock(join(vault, "Projects/Old.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(1)
+    expect(await readdir(vault)).toEqual([])
+  })
+
+  it("removes an empty folder while a write runs in a folder whose name starts the same", async () => {
+    await mkdir(join(vault, "Projects"))
+    await mkdir(join(vault, "Projects 2"))
+
+    const pruned = await withFileLock(join(vault, "Projects 2/New.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(1)
+    expect(await readdir(vault)).toEqual(["Projects 2"])
+  })
+})
 
 describe("deleteNote", () => {
   it("deletes an existing file", async () => {
@@ -2747,6 +3016,23 @@ describe("isProtectedPath", () => {
     const protectedResults = paths.map((path) => isProtectedPath({ path, protectedPaths: [" "] }))
 
     expect(protectedResults).toEqual([true, false, false])
+  })
+
+  it.each([
+    ...LOOK_ALIKE_FOLDER_NAMES,
+    {
+      label: "an invisible character and a space at its start",
+      name: "Team Notes",
+      lookAlike: "\u200B Team Notes",
+    },
+    { label: "a tab after the dot at its end", name: "Team Notes.", lookAlike: "Team Notes.\t" },
+  ])("protects a folder whose name differs only in $label", ({ name, lookAlike }) => {
+    const protectedResults = [
+      isProtectedPath({ path: `${lookAlike}/x.md`, protectedPaths: [name] }),
+      isProtectedPath({ path: `${name}/x.md`, protectedPaths: [lookAlike] }),
+    ]
+
+    expect(protectedResults).toEqual([true, true])
   })
 
   it("leaves a file named like a protected folder unprotected", () => {

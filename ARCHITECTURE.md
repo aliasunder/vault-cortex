@@ -275,7 +275,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Canvas files:** links in text cards are rewritten like note links. A file card or a group background that holds the moved path gets its new path. Obsidian opens a file card, and draws a background, by its exact path, so one that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
-- **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
+- **Letter case:** a move can change the letter case of a file name, or another difference that some device ignores, but never that of a folder (see **Names that are the same on some device** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
 `vault_rename_tag` renames a tag and the tags nested under it in every note, in the `tags` property and as `#tag` in the text, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-rename-rules.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. These choices are the server's own:
@@ -495,7 +495,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - Images and PDFs: the base64 must decode strictly, match the extension's format and reach the end the format declares (`utils/binary-file-format.ts`). A changed byte inside the file passes, so the result returns the size and SHA-256 for the caller to compare.
 3. **Inside the fail-fast write lock:**
    - Items 1 and 2 and the hidden-name check run again on the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
-   - A new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`).
+   - A new name some device would store as a note is refused (`assertNewNameNotSavedAsNote`).
    - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
@@ -1558,7 +1558,7 @@ Docker hardening, and durability seatbelts above.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
-- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
+- **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
   append/delete must read inside the lock. `withExclusiveFileLock`
@@ -1621,8 +1621,8 @@ Docker hardening, and durability seatbelts above.
     mutates no file.
   - **The source goes last.** The destination is written first by exclusive
     create and the source deleted last, so a failure at any step leaves both
-    copies rather than losing content. A rename that changes only letter case
-    is the exception (see **Names that differ only in letter case**).
+    copies rather than losing content. A rename to another spelling of the
+    same name is the exception (see **Names that are the same on some device**).
 - **Plan-then-write tag rename** (`tag-renamer.ts`): a tag rename can change
   hundreds of notes in one call, and three rules keep it from losing an edit or
   ending half-done without saying so:
@@ -1633,32 +1633,36 @@ Docker hardening, and durability seatbelts above.
     the plan is kept and gets the rename too.
   - **A failed write leaves the tag renamed in the other notes.** The error
     names the notes that still have the old tag and says how to finish.
-- **Names that differ only in letter case** (`vault-filesystem.ts`,
-  `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
-  as one file. When a synced vault has both, even for an instant, Obsidian Sync
-  can delete the note on every device or replace its text.
+- **Names that are the same on some device**
+  (`obsidian-markdown/vault-paths.ts`, `spelling-renamer.ts`): a Mac or a Windows
+  PC holds `Spec.md` and `spec.md` as one file. When a synced vault has both, even
+  for an instant, Obsidian Sync can delete the note on every device or replace its
+  text.
   - **The server refuses to create a second spelling** of a note, file or
-    folder.
-  - **A case-only rename takes the old name away first.** The note or file waits
-    in a folder in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
-    name back when Sync does not. Sync skips that folder. Other moves are refused
-    meanwhile, because they would miss the links in a waiting note.
+    folder. One comparison, which the per-file lock shares, ignores letter case,
+    the form of an accent, the kind of space, invisible characters, and dots and
+    spaces at the end of a name.
+  - **A rename to another spelling takes the old name away first.** The note or
+    file waits in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
+    name back when Sync does not. Other moves are refused meanwhile, because they
+    would miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
-    - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
-      takes longer to notice can still delete the note or file on every device;
-      Sync's version history is then the recovery path.
+    - **The `:latest` image** can only wait 5 seconds. A slower Obsidian app can
+      still delete the note or file on every device; Sync's version history is
+      then the recovery path.
 - **Characters in a new name** (`obsidian-markdown/name-characters.ts`): each
-  tool that can add a note, file or folder checks the names it adds.
-  - **A colon or a control character is refused.** Obsidian refuses a colon in
-    a name on every platform, and not every device can store a control
-    character.
+  tool that can add a note, file or folder checks the names it adds, never a name
+  the vault already has.
+  - **A colon or a control character is refused.** Obsidian refuses a colon on
+    every platform, and not every device can store a control character. A move or
+    rename may keep one that the path it leaves already holds.
+  - **The form of a Windows short name is refused,** such as `MEETIN~1.md`, and
+    a moved note or file can't keep one. Windows gives a long name a second,
+    short one and opens the file under both. Each device picks its own, so the
+    server can't tell which are taken.
   - **Other characters are allowed,** as in Obsidian on macOS and Linux. The
-    tool's result says when a new name has one of these limits:
-    - Windows and Android can't store `* ? " < > |` in a name.
-    - Links to a name holding one of `# ^ [ ] |` may not work.
-  - **A name the vault already has is never checked,** and a move or rename
-    may keep a colon or a control character that the path it leaves already
-    holds.
+    tool's result says when Windows and Android can't store one
+    (`* ? " < > |`), or when links to the name may not work (`# ^ [ ] |`).
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating
@@ -1767,8 +1771,10 @@ Docker hardening, and durability seatbelts above.
     `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem
       is refused too;
-    - no-break spaces, which read as plain spaces;
-    - whitespace at either end of each name, which is ignored.
+    - the other differences that make two names the same on some device (see
+      **Names that are the same on some device** under
+      [Data Integrity](#data-integrity));
+    - whitespace at either end of each name.
   - Inside their locks, delete and move also run
     `isInsideProtectedFolderEntry()`, so a spelling the fold keeps apart is
     refused too. It runs the name check on the stored path's names, and

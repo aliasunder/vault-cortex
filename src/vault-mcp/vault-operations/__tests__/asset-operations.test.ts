@@ -17,7 +17,10 @@ import {
   controlCharacterNameMessage,
   deviceAdvisory,
   linkAdvisory,
+  secondSpellingMessage,
+  windowsShortNameMessage,
 } from "../../../__tests__/helpers/new-name-messages.js"
+import { LOOK_ALIKE_FOLDER_NAMES } from "../../../__tests__/helpers/look-alike-names.js"
 
 // Every vault-filesystem export becomes a pass-through spy: the read tests
 // stub vaultFs, and the write tests run on a real temporary vault.
@@ -33,7 +36,7 @@ import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identi
 
 import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "../file-write-lock.js"
 import {
   MALFORMED_GIF_BYTES,
   MINIMAL_PDF_TEXT,
@@ -1577,12 +1580,41 @@ describe("writeAssetContent — refusals before any file is written", () => {
         logger,
       ),
     ).rejects.toThrow(
-      new Error(
-        'EEXIST: a device that ignores letter case can\'t keep "data.csv" apart from the existing "Data.csv"; use that spelling, or a name that differs in more than letter case',
-      ),
+      new Error(secondSpellingMessage({ newPath: "data.csv", existingPath: "Data.csv" })),
     )
     expect(await readdir(vaultPath)).toEqual(["Data.csv"])
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("first\n")
+  })
+
+  it.each(LOOK_ALIKE_FOLDER_NAMES)(
+    "refuses a file name that differs from an existing one only in $label",
+    async ({ name, lookAlike }) => {
+      const vaultPath = await makeTempVault()
+      await writeFile(join(vaultPath, name), "first\n", "utf8")
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path: lookAlike, content: "second\n", overwrite: true },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(secondSpellingMessage({ newPath: lookAlike, existingPath: name })),
+      )
+      expect(await readdir(vaultPath)).toEqual([name])
+      expect(await readFile(join(vaultPath, name), "utf8")).toBe("first\n")
+    },
+  )
+
+  it("refuses a new name in the form of a Windows short name and creates no folder", async () => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "exports/BOARD~1.CAN", content: "{}" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(windowsShortNameMessage("BOARD~1.CAN")))
+    expect(await readdir(vaultPath)).toEqual([])
   })
 
   it("refuses a new name holding a colon and creates no folder", async () => {
@@ -2362,10 +2394,12 @@ describe("guards on the entry a path opens", () => {
   })
 
   it.each([
-    { label: "lowercase", path: "x.md." },
-    { label: "uppercase", path: "x.MD." },
+    { label: "a dot at its end", path: "x.md." },
+    { label: "uppercase letters and a dot at its end", path: "x.MD." },
+    { label: "a no-break space at its end", path: "x.md\u00A0" },
+    { label: "an invisible character in it", path: "x.m\u200Bd" },
   ])(
-    "writeAssetContent refuses a new $label name a FAT drive would save as a note",
+    "writeAssetContent refuses a new note name with $label, which some device would save as a note",
     async ({ path }) => {
       const vaultPath = await makeTempVault()
 
@@ -2376,12 +2410,29 @@ describe("guards on the entry a path opens", () => {
         ),
       ).rejects.toThrow(
         new Error(
-          `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+          `EINVAL: "${path}" would be saved as a note on some devices; name the file without .md`,
         ),
       )
       expect(await readdir(vaultPath)).toEqual([])
     },
   )
+
+  it.each([
+    { label: "a longer extension than .md", path: "x.mdx" },
+    { label: "another extension after .md", path: "x.md.txt" },
+    { label: "md at its end and no dot before it", path: "xmd" },
+    { label: "a folder that ends in .md and a dot", path: "x.md./data.txt" },
+  ])("writeAssetContent accepts a new path with $label", async ({ path }) => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path, content: "x" },
+        logger,
+      ),
+    ).resolves.toEqual({ kind: "text", advisories: [] })
+    expect(await readFile(join(vaultPath, path), "utf8")).toBe("x")
+  })
 
   it("writeAssetContent replaces an existing file whose name a FAT drive would save as a note", async () => {
     const vaultPath = await makeTempVault()

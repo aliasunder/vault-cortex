@@ -40,7 +40,12 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
-import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
+import {
+  colonNameMessage,
+  controlCharacterNameMessage,
+  secondSpellingMessage,
+  windowsShortNameMessage,
+} from "../helpers/new-name-messages.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
@@ -3322,7 +3327,7 @@ describe("vault_move_file error contracts", () => {
     expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
   })
 
-  it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
+  it("refuses a destination name some device would store as a note", async () => {
     const fileBefore = await readVaultFile("test-data.txt")
 
     const result = await callTool({
@@ -3333,7 +3338,7 @@ describe("vault_move_file error contracts", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        '[Error]: EINVAL: "Scratch/data.md." would be saved as a note on FAT and exFAT drives; name the file without .md',
+        '[Error]: EINVAL: "Scratch/data.md." would be saved as a note on some devices; name the file without .md',
       ),
     )
     await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
@@ -3538,7 +3543,7 @@ describe("new-name error contracts", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        '[Error]: cannot change only the letter case of the folder "Cased": a synced device that ignores letter case can\'t keep the two spellings apart; keep "Cased", or move to a folder with a different name',
+        '[Error]: cannot change only the spelling of the folder "Cased": Obsidian Sync or some devices can\'t keep the two spellings apart; keep "Cased", or move to a folder with a clearly different name',
       ),
     )
     await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
@@ -3578,6 +3583,102 @@ describe("new-name error contracts", () => {
       await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
     },
   )
+
+  it.each([
+    {
+      name: "vault_write_note",
+      args: { path: "Cased/Sp\u200Bec.md", body: "refused", overwrite: true },
+      collision: { newPath: "Cased/Sp\u200Bec.md", existingPath: "Cased/Spec.md" },
+    },
+    {
+      name: "vault_write_file",
+      args: { path: "Cased/Data.csv.", content: "refused", overwrite: true },
+      collision: { newPath: "Cased/Data.csv.", existingPath: "Cased/Data.csv" },
+    },
+    {
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Ca\u200Bsed/Moved.md" },
+      collision: { newPath: "Ca\u200Bsed", existingPath: "Cased" },
+    },
+    {
+      name: "vault_move_file",
+      args: { old_path: "Cased/Data.csv", new_path: "Cased /Moved.csv" },
+      collision: { newPath: "Cased ", existingPath: "Cased" },
+    },
+  ])(
+    "$name refuses a new name that some device treats as an existing one and changes nothing",
+    async ({ name, args, collision }) => {
+      const { readFolder } = await plantCaseFolder(serverVaultPath)
+      const rootNamesBefore = await readdir(serverVaultPath)
+
+      const result = await callTool({ client, name, args })
+
+      expect(result).toEqual(toolErrorResult(`[Error]: ${secondSpellingMessage(collision)}`))
+      await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+      await expect(readdir(serverVaultPath)).resolves.toEqual(rootNamesBefore)
+    },
+  )
+
+  it.each([
+    {
+      name: "vault_write_note",
+      args: { path: "Cased/MEETIN~1/plan.md", body: "refused" },
+      shortName: "MEETIN~1",
+    },
+    {
+      name: "vault_write_file",
+      args: { path: "Cased/BOARD~1.CAN", content: "refused" },
+      shortName: "BOARD~1.CAN",
+    },
+    {
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/SPEC~1.md" },
+      shortName: "SPEC~1.md",
+    },
+    {
+      name: "vault_move_file",
+      args: { old_path: "Cased/Data.csv", new_path: "Cased/DATAFI~1/Data.csv" },
+      shortName: "DATAFI~1",
+    },
+  ])(
+    "$name refuses a new name in the form of a Windows short name and changes nothing",
+    async ({ name, args, shortName }) => {
+      const { readFolder } = await plantCaseFolder(serverVaultPath)
+
+      const result = await callTool({ client, name, args })
+
+      expect(result).toEqual(toolErrorResult(`[Error]: ${windowsShortNameMessage(shortName)}`))
+      await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    },
+  )
+
+  it.each([
+    {
+      label: "that some device treats as an existing one",
+      file: "Pref\u00ADerences",
+      message: secondSpellingMessage({
+        newPath: "About Me/Pref\u00ADerences.md",
+        existingPath: "About Me/Preferences.md",
+      }),
+    },
+    {
+      label: "in the form of a Windows short name",
+      file: "PREFER~1",
+      message: windowsShortNameMessage("PREFER~1.md"),
+    },
+  ])("vault_update_memory refuses a new file name $label", async ({ file, message }) => {
+    const memoryFolder = join(serverVaultPath, "About Me")
+    const namesBefore = await readdir(memoryFolder)
+
+    const result = await callTool({
+      client,
+      name: "vault_update_memory",
+      args: { file, section: "Notes", entry: "refused" },
+    })
+
+    expect(result).toEqual(toolErrorResult(`[Error]: ${message}`))
+    await expect(readdir(memoryFolder)).resolves.toEqual(namesBefore)
+  })
 
   it("vault_update_memory refuses a new file name holding a colon", async () => {
     const memoryFolder = join(serverVaultPath, "About Me")
@@ -3620,9 +3721,7 @@ describe("new-name error contracts", () => {
       const result = await callTool({ client, name, args })
 
       expect(result).toEqual(
-        toolErrorResult(
-          `[Error]: EEXIST: a device that ignores letter case can't keep "${newPath}" apart from the existing "${existingPath}"; use that spelling, or a name that differs in more than letter case`,
-        ),
+        toolErrorResult(`[Error]: ${secondSpellingMessage({ newPath, existingPath })}`),
       )
       await expect(lstat(join(serverVaultPath, newPath))).rejects.toThrow("ENOENT")
     },
@@ -3689,7 +3788,7 @@ describe("new-name error contracts", () => {
       })
       expect(result).toEqual(
         toolErrorResult(
-          `[Error]: move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of "${oldPath}" is safe. Nothing was written. Ask the server's operator to restart the server.`,
+          `[Error]: move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming "${oldPath}" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.`,
         ),
       )
     }
@@ -6536,31 +6635,51 @@ describe("a damaged index row carries the index remedy", () => {
 
 // ── Upload links ─────────────────────────────────────────────
 
-// It runs on its own server: a refused upload leaves its link open, and the
-// tests below count the open links.
-it("answers an upload to a new name holding a colon with the refusal", async () => {
-  const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
-  onTestFinished(() => server.cleanup())
-  const client = await createTestClient(server.port)
-  onTestFinished(() => client.close())
-  const namesBefore = await readdir(server.vaultPath)
-  const linkResult = await callTool({
-    client,
-    name: "vault_get_upload_link",
-    args: { path: "Uploads/scan 10:30.csv" },
-  })
-  const link = z
-    .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
-    .parse(JSON.parse(textContent(linkResult)))
+// They run on a server of their own: a refused upload leaves its link open, and
+// the tests below count the open links.
+it.each([
+  {
+    label: "holding a colon",
+    path: "Uploads/scan 10:30.csv",
+    message: colonNameMessage("Uploads/scan 10:30.csv"),
+  },
+  {
+    label: "that some device treats as an existing one",
+    path: "Proj\u200Bects/scan.csv",
+    message: secondSpellingMessage({ newPath: "Proj\u200Bects", existingPath: "Projects" }),
+  },
+  {
+    label: "in the form of a Windows short name",
+    path: "Uploads/SCAN20~1.CSV",
+    message: windowsShortNameMessage("SCAN20~1.CSV"),
+  },
+])(
+  "answers an upload to a new name $label with the refusal",
+  async ({ path, message }) => {
+    const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    const namesBefore = await readdir(server.vaultPath)
+    const linkResult = await callTool({
+      client,
+      name: "vault_get_upload_link",
+      args: { path },
+    })
+    const link = z
+      .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
+      .parse(JSON.parse(textContent(linkResult)))
 
-  const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
+    const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
 
-  expect({ status: answer.status, text: await answer.text() }).toEqual({
-    status: 400,
-    text: `[Error]: ${colonNameMessage("Uploads/scan 10:30.csv")}\n`,
-  })
-  await expect(readdir(server.vaultPath)).resolves.toEqual(namesBefore)
-}, 30_000)
+    expect({ status: answer.status, text: await answer.text() }).toEqual({
+      status: 400,
+      text: `[Error]: ${message}\n`,
+    })
+    await expect(readdir(server.vaultPath)).resolves.toEqual(namesBefore)
+  },
+  30_000,
+)
 
 describe("refusals on a server that serves upload links", () => {
   let linkClient: Client

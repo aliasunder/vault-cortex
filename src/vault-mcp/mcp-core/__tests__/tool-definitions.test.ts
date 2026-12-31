@@ -4478,7 +4478,7 @@ describe("the move tools while another move runs", () => {
     "$toolName refuses a case-only rename before it reads the vault",
     async ({ toolName, oldPath, newPath }) => {
       const { promise: otherMove, resolve: resolveOtherMove } = Promise.withResolvers<string>()
-      const runningMove = mover.runUnlessLetterCaseRenameOverlaps(
+      const runningMove = mover.runUnlessSpellingRenameOverlaps(
         { vaultPath: "/test-vault", oldPath: "Solo.md", newPath: "Renamed.md" },
         () => otherMove,
       )
@@ -5361,7 +5361,7 @@ describe("DISABLED_TOOLS", () => {
       linePrefix: "- cannot create memory folder",
     })
     expect(folderEntry).toBe(
-      "- cannot create memory folder — a file, or the folder in another letter case, is in its place; ask the vault's owner to rename it",
+      "- cannot create memory folder — a file, or the folder in another spelling, is in its place; ask the vault's owner to rename it",
     )
   })
 
@@ -5379,7 +5379,7 @@ describe("DISABLED_TOOLS", () => {
 
     it("lists the Sync client's errors when the server runs one", () => {
       expect(findSyncErrorEntry({ OBSIDIAN_SYNC: "true" })).toBe(
-        "- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.",
+        "- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a rename to another spelling) — nothing was renamed; the message says what to do.",
       )
     })
 

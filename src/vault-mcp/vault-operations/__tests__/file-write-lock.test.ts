@@ -438,7 +438,7 @@ describe("withExclusiveMultiFileLock", () => {
   })
 })
 
-describe("case- and normalization-folded lock keys", () => {
+describe("folded lock keys", () => {
   const testDir = join(tmpdir(), `folded-keys-${randomUUID()}`)
 
   it("serializes two casings of the same path in queue order", async () => {
@@ -525,6 +525,24 @@ describe("case- and normalization-folded lock keys", () => {
     )
 
     expect(differentNameResult).toBe("second")
+    expect(await heldWrite).toBe("first")
+  })
+
+  it.each([
+    { label: "a no-break space", first: "My plan.md", second: "My\u00A0plan.md" },
+    { label: "an invisible character", first: "Plan.md", second: "Pl\u200Ban.md" },
+    { label: "a dot at the end", first: "Board.canvas", second: "Board.canvas." },
+    { label: "a folder's space at the end", first: "Work/a.md", second: "Work /a.md" },
+    { label: "a dotless i", first: "Sinir.md", second: "Sınır.md" },
+  ])("rejects a second write to a name that differs only in $label", async ({ first, second }) => {
+    const heldWrite = withExclusiveFileLock(join(testDir, first), async () => {
+      await delay(20)
+      return "first"
+    })
+
+    expect(() => withExclusiveFileLock(join(testDir, second), async () => "second")).toThrow(
+      new Error("concurrent write in progress"),
+    )
     expect(await heldWrite).toBe("first")
   })
 

@@ -1,5 +1,19 @@
-/** The exact texts a caller gets for the characters in a name it adds, written
- *  out here so a test compares production's wording with its own copy. */
+/** The exact texts a caller gets for a name it adds, written out here so a test
+ *  compares production's wording with its own copy. */
+
+/** The refusal of a new name that Obsidian Sync or some device treats as an
+ *  existing one. Both paths end at the name in question. */
+export const secondSpellingMessage = (params: {
+  newPath: string
+  existingPath: string
+}): string => {
+  return `EEXIST: Obsidian Sync or some devices treat "${params.newPath}" and the existing "${params.existingPath}" as one name, because they differ only in letter case, the form of an accent, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`
+}
+
+/** The refusal of a new name in the form of a Windows short name. */
+export const windowsShortNameMessage = (name: string): string => {
+  return `EINVAL: "${name}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name without the "~" and the number`
+}
 
 /** The refusal of a new name holding a colon. `addedPath` is the part of the
  *  path that did not exist. */

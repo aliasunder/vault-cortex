@@ -4,8 +4,13 @@ import {
   controlCharacterNameMessage,
   deviceAdvisory,
   linkAdvisory,
+  windowsShortNameMessage,
 } from "../../../__tests__/helpers/new-name-messages.js"
-import { assertNewNameCharactersAllowed, describeNewNameLimits } from "../name-characters.js"
+import {
+  assertNewNameCharactersAllowed,
+  assertNoWindowsShortName,
+  describeNewNameLimits,
+} from "../name-characters.js"
 
 /** Names that are allowed and get no advisory. */
 const PLAIN_NAMES = [
@@ -101,6 +106,54 @@ describe("assertNewNameCharactersAllowed", () => {
     expect(() => {
       assertNewNameCharactersAllowed({ addedPath: "a:b.md", sourcePath: "a\nb.md" })
     }).toThrow(new Error(colonNameMessage("a:b.md")))
+  })
+})
+
+describe("assertNoWindowsShortName", () => {
+  it.each([
+    { label: "a short name with an extension", name: "MEETIN~1.md" },
+    { label: "a short name with a hash", name: "MEEAE9~1.MD" },
+    { label: "a short name in lowercase", name: "meetin~1.md" },
+    { label: "a short name without an extension", name: "DAILYN~1" },
+    { label: "one character before the tilde", name: "A~1.md" },
+    { label: "an extension of three characters", name: "BOARD~1.CAN" },
+    { label: "a number of two digits, eight characters in all", name: "NOTES~10.md" },
+    { label: "a dot at the end", name: "DAILYN~1." },
+    { label: "a space at the end", name: "DAILYN~1 " },
+    { label: "a no-break space at the end", name: "DAILYN~1\u00A0" },
+    { label: "a narrow no-break space after its extension", name: "BOARD~1.CAN\u202F" },
+    { label: "letters outside ASCII", name: "会議録~1.md" },
+    // Ten code points, and eight once Sync has composed the accents
+    { label: "decomposed accents", name: "Re\u0301sume\u0301~1.md" },
+  ])("refuses $label", ({ name }) => {
+    expect(() => assertNoWindowsShortName(name)).toThrow(new Error(windowsShortNameMessage(name)))
+  })
+
+  it.each([
+    { label: "nothing before the tilde", name: "~1.md" },
+    { label: "nine characters before the extension", name: "NOTES~100.md" },
+    { label: "an extension of four characters", name: "PHOTO~1.jpeg" },
+    { label: "a longer extension", name: "NOTES~1.canvas" },
+    { label: "two extensions", name: "NOTES~1.tar.gz" },
+    { label: "a space before the tilde", name: "Week 1~4.md" },
+    { label: "a no-break space before the tilde", name: "Week\u00A01~4.md" },
+    { label: "a dot before the tilde", name: "v1.2~3.md" },
+    { label: "a number that starts with 0", name: "NOTES~0.md" },
+    { label: "a letter after the number", name: "NOTES~1a.md" },
+    { label: "a tilde without a number", name: "NOTES~.md" },
+    { label: "a tilde between letters", name: "a~b.md" },
+  ])("allows $label", ({ name }) => {
+    expect(() => assertNoWindowsShortName(name)).not.toThrow()
+  })
+
+  it("names the new folder that has the form, not the whole path", () => {
+    expect(() => assertNoWindowsShortName("Work/MEETIN~1/plan.md")).toThrow(
+      new Error(windowsShortNameMessage("MEETIN~1")),
+    )
+  })
+
+  it("allows a path that adds no name", () => {
+    expect(() => assertNoWindowsShortName("")).not.toThrow()
   })
 })
 

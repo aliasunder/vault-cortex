@@ -321,11 +321,15 @@ These gaps are by design:
   keep is refused, so no write silently drops a block's properties.
   `vault_update_properties` with `replace: true` discards the old block by
   design, its comments included
-- Letter-case guard: a second letter-case spelling of a note, file, memory
-  file or folder name is refused. A case-only rename takes the new name once
-  the remote image's Sync client has dropped the old one. The local image only
-  pauses 5 seconds, so a slower Obsidian app can still delete the note or file
-  on every device; Sync's version history keeps it
+- Same-name guard: a new note, file or folder name is refused when Obsidian Sync
+  or a device it syncs to can take it for an existing one, or when it has the
+  form of a Windows short name (`MEETIN~1.md`). Names already in the vault are not
+  judged
+- Renames to another spelling: when Obsidian Sync or a device can't tell the new
+  name from the old one, as after a change of letter case only, the server
+  creates the new name only once the remote image's Sync client has dropped the
+  old one. The local image only pauses 5 seconds, so a slower Obsidian app can
+  still delete the note or file on every device; Sync's version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so memory bootstrap can never race an
   incoming sync

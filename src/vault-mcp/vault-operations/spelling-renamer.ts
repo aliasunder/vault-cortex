@@ -1,9 +1,10 @@
-/** Renames a note or file whose new name differs from its old one only in letter
- *  case, without losing it on a synced device.
+/** Renames a note or file to another spelling of its own name, without losing it
+ *  on a synced device. In a spelling rename, the two names differ only in what
+ *  foldPathAsAnyDevice leaves out, such as letter case or an invisible character.
  *
  *  Why a plain rename does not do:
  *  - Obsidian Sync uploads a new name at once and reports a removed one only
- *    after it checks again. A device that ignores letter case then saves the
+ *    after it checks again. A device that ignores the difference then saves the
  *    new file into the old one, and the old name's deletion removes it, there
  *    and everywhere.
  *  - On a Docker Desktop mount, and on a FAT disk, a rename between the two
@@ -26,7 +27,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
-import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
@@ -41,7 +42,7 @@ import type { Logger } from "../../logger.js"
 export type SyncClient =
   { kind: "in-container"; stateDbPath: string | undefined } | { kind: "unknown" }
 
-type LetterCaseRename = {
+type SpellingRename = {
   vaultPath: string
   /** Both paths are vault-relative and have the same folder. */
   oldPath: string
@@ -61,8 +62,9 @@ const PARKING_FOLDER = ".vault-cortex-tmp"
 const UNOBSERVED_PAUSE_MS = 5_000
 
 /** The wait for the list to drop the old name, UNOBSERVED_PAUSE_MS included when
- *  it comes first. The server's shutdown gives a running call 10 seconds, and
- *  the move still has to place the entry and update the links. */
+ *  it comes first. The server's shutdown gives a running call 10 seconds
+ *  (`forceExitMs` in server.ts), and the move still has to place the entry and
+ *  update the links. */
 const LIST_WAIT_MS = 6_000
 
 const LIST_POLL_INTERVAL_MS = 50
@@ -103,7 +105,7 @@ const openSyncObservation = (params: {
  *  and it cannot be read, before anything moves, because the rename would then
  *  be as unsafe as a plain one. */
 const openSyncObservationOrNull = (
-  params: LetterCaseRename,
+  params: SpellingRename,
   logger: Logger,
 ): SyncObservation | null => {
   const { syncClient, oldPath } = params
@@ -112,12 +114,12 @@ const openSyncObservationOrNull = (
   try {
     return openSyncObservation({ stateDbPath: syncClient.stateDbPath, oldPath })
   } catch (error) {
-    logger.error("letter-case rename refused: the Sync client's record is unreadable", {
+    logger.error("spelling rename refused: the Sync client's record is unreadable", {
       path: oldPath,
       error: describeError(error),
     })
     throw new Error(
-      `move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of "${oldPath}" is safe. Nothing was written. Ask the server's operator to restart the server.`,
+      `move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming "${oldPath}" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.`,
       { cause: error },
     )
   }
@@ -130,7 +132,7 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
   try {
     await rmdir(parkingFolder)
   } catch (error) {
-    logger.warn(`could not remove a letter-case rename's folder in ${PARKING_FOLDER}/`, {
+    logger.warn(`could not remove a spelling rename's folder in ${PARKING_FOLDER}/`, {
       path: parkingFolder,
       error: describeError(error),
     })
@@ -140,16 +142,26 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
 /** Whether the entry has left its old name and reached its parked name. The old
  *  name is looked for in its folder's listing, because a Docker Desktop mount
  *  keeps opening a spelling looked up before. */
-const isEntryParked = async (params: {
-  oldFullPath: string
-  parkedFullPath: string
-}): Promise<boolean> => {
-  const parkedStats = await lstatOrNull(params.parkedFullPath)
+const isEntryParked = async (
+  params: { oldFullPath: string; parkedFullPath: string },
+  logger: Logger,
+): Promise<boolean> => {
+  try {
+    const parkedStats = await lstatOrNull(params.parkedFullPath)
 
-  if (!parkedStats) return false
-
-  const oldFolderNames = await readdir(dirname(params.oldFullPath))
-  return !oldFolderNames.includes(basename(params.oldFullPath))
+    if (!parkedStats) return false
+    const oldFolderNames = await readdir(dirname(params.oldFullPath))
+    return !oldFolderNames.includes(basename(params.oldFullPath))
+  } catch (error) {
+    // The entry can be at its parked name, and a no would report that nothing was
+    // written. With a yes the rename goes on: it lists the folder again, and
+    // never puts the entry beside an old name that is still there.
+    logger.warn("could not tell whether an entry is parked", {
+      path: params.oldFullPath,
+      error: describeError(error),
+    })
+    return true
+  }
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -170,7 +182,7 @@ const moveIntoParkingFolder = async (
     // Some disks report a failure for a rename they carried out. The entry is
     // then parked, so the rename goes on from there instead of reporting that
     // nothing was written.
-    if (await isEntryParked({ oldFullPath, parkedFullPath })) {
+    if (await isEntryParked({ oldFullPath, parkedFullPath }, logger)) {
       logger.warn("the disk reported a failure for a rename it carried out", {
         path: params.oldPath,
         error: describeError(error),
@@ -186,7 +198,7 @@ const moveIntoParkingFolder = async (
 /** Takes the old name away by parking the entry, and returns its vault-relative
  *  path in PARKING_FOLDER. Any failure is a "move aborted" error, because the
  *  entry is then still under its old name. */
-const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<string> => {
+const parkEntry = async (params: SpellingRename, logger: Logger): Promise<string> => {
   const { oldPath, newPath } = params
   try {
     return await moveIntoParkingFolder({ vaultPath: params.vaultPath, oldPath }, logger)
@@ -208,9 +220,10 @@ const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<stri
  *  - When the list did not hold the entry, the client may not have noticed it yet
  *    and can still add it. So the pause comes first, and the list is read after
  *    it.
- *  - The first poll that finds the name gone decides, with no second poll to
- *    confirm it, because an upload that is already running can write the row
- *    back after the client has stopped syncing the file.
+ *  - The first poll that finds the name gone decides, because the client drops
+ *    its own entry for the file in the same step (sync-client-record.ts). No
+ *    second poll confirms it, because an upload that is already running can write
+ *    the row back afterwards.
  *  - A list that stops being readable proves nothing, so it resolves false. */
 const waitForOldNameToLeave = async (
   params: { observation: SyncObservation | null; oldPath: string },
@@ -235,7 +248,7 @@ const waitForOldNameToLeave = async (
       await sleep(LIST_POLL_INTERVAL_MS)
     }
   } catch (error) {
-    logger.error("letter-case rename: the Sync client's record became unreadable", {
+    logger.error("spelling rename: the Sync client's record became unreadable", {
       path: oldPath,
       error: describeError(error),
     })
@@ -244,12 +257,12 @@ const waitForOldNameToLeave = async (
 }
 
 /** Throws SpellingTakenError when the folder's listing holds the name in any
- *  letter case. It reads the listing rather than looking the name up, because a
+ *  spelling. It reads the listing rather than looking the name up, because a
  *  Docker Desktop mount keeps opening a spelling looked up before. */
 const assertNoSpellingListed = async (fullPath: string): Promise<void> => {
-  const foldedName = foldPathAsMacDisk(basename(fullPath))
+  const foldedName = foldPathAsAnyDevice(basename(fullPath))
   const listedNames = await readdir(dirname(fullPath))
-  const takenName = listedNames.find((name) => foldPathAsMacDisk(name) === foldedName)
+  const takenName = listedNames.find((name) => foldPathAsAnyDevice(name) === foldedName)
 
   if (takenName) throw new SpellingTakenError(takenName)
 }
@@ -291,15 +304,15 @@ const linkOrRenameParkedEntry = async (
 }
 
 /** Gives the parked entry a name that must be free in every spelling. */
-const giveParkedEntryName = async (
+const placeParkedEntryAtTarget = async (
   params: ParkedEntryPlacement,
   logger: Logger,
 ): Promise<{ parkedNameRemains: boolean }> => {
   const { targetFullPath } = params
 
-  // Another call can prune the folder while the entry is parked. The folder's
-  // own name is not checked for a second spelling, because a refusal here would
-  // leave the entry in PARKING_FOLDER.
+  // Another program can remove the folder while the entry is parked. The
+  // folder's own name is not checked for a second spelling, because a refusal
+  // here would leave the entry in PARKING_FOLDER.
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
   return linkOrRenameParkedEntry(params, logger)
@@ -330,7 +343,7 @@ const cleanUpParkingFolder = async (
 }
 
 /** `parkedPath` is the entry's vault-relative path in PARKING_FOLDER. */
-type ParkedEntry = { rename: LetterCaseRename; parkedPath: string }
+type ParkedEntry = { rename: SpellingRename; parkedPath: string }
 
 /** Gives the parked entry `targetPath`, the new spelling or the old one, then
  *  removes what parking left. */
@@ -340,7 +353,7 @@ const unparkEntry = async (
 ): Promise<void> => {
   const { parkedPath } = params
   const { vaultPath, hardLinksSupported } = params.rename
-  const { parkedNameRemains } = await giveParkedEntryName(
+  const { parkedNameRemains } = await placeParkedEntryAtTarget(
     {
       parkedFullPath: join(vaultPath, parkedPath),
       targetFullPath: join(vaultPath, params.targetPath),
@@ -429,7 +442,7 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
  *  - "move incomplete": parked in PARKING_FOLDER. */
-const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
+const renameToOtherSpelling = async (params: SpellingRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)
   try {
@@ -450,4 +463,4 @@ const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promi
   }
 }
 
-export const letterCaseRenamer = { renameLetterCase }
+export const spellingRenamer = { renameToOtherSpelling }

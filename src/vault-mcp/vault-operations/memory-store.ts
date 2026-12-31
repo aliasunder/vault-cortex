@@ -24,7 +24,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError } from "../../utils/describe-error.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
-import { withFileLock } from "../../utils/file-write-lock.js"
+import { withFileLock } from "./file-write-lock.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import {
   isDoubledMarkdownFileName,
@@ -360,7 +360,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
   // Builds the path an update or delete locks and writes, and refuses a
   // memory path longer than any filesystem accepts:
-  // - withFileLock (utils/file-write-lock.ts) case-folds its key, which takes
+  // - withFileLock (file-write-lock.ts) case-folds its key, which takes
   //   more than linear time on some crafted names, so the check runs before
   //   the lock sees the path;
   // - memoryFilePath's refusals and join run first, in linear time, so a
@@ -375,8 +375,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     return filePath
   }
 
-  /** The folder the vault already has in place of a missing memory folder,
-   *  when the two names differ only in letter case. */
+  /** The folder the vault already has in place of a missing memory folder, in
+   *  another spelling of its name (findNewNameCollision). */
   const findMemoryFolderCollision = async (vaultPath: string): Promise<NewNameCollision | null> => {
     const storedPath = await readStoredPath({
       rootPath: vaultPath,
@@ -1207,7 +1207,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // The templates would land in a second spelling of a folder the vault has,
     // and Obsidian Sync would save them over that folder's same-named notes.
     if (folderCollision) {
-      logger.warn("memory templates not written: the vault has the folder in another letter case", {
+      logger.warn("memory templates not written: the vault has the folder in another spelling", {
         memoryDir,
         existingFolder: folderCollision.existingPath,
       })

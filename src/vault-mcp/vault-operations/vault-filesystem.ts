@@ -32,7 +32,12 @@ import {
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
-import { withExclusiveFileLock, withFileLock } from "../../utils/file-write-lock.js"
+import {
+  assertPathNotBeingWritten,
+  isFolderBeingWrittenTo,
+  withExclusiveFileLock,
+  withFileLock,
+} from "./file-write-lock.js"
 import {
   findBodyStartLine,
   joinNoteKeepingBlock,
@@ -54,6 +59,7 @@ import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { splitIntoLines, trimBlankEdgeLines } from "../obsidian-markdown/lines.js"
 import {
   assertNewNameCharactersAllowed,
+  assertNoWindowsShortName,
   describeNewNameLimits,
 } from "../obsidian-markdown/name-characters.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
@@ -61,6 +67,7 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import {
+  foldPathAsAnyDevice,
   hasHiddenPathSegment,
   toCanonicalVaultPath,
   toForwardSlashes,
@@ -198,29 +205,31 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
-/** Matches a name ending in ".md", in any letter case, followed by any run of
- *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
-const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
-
-/** Refuses a path whose final name, once a write or a move creates it, FAT and
- *  exFAT drives would store as a note: those drives drop trailing dots and
- *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
- *  filesystem that would keep the name as given.
+/** Refuses a path whose final name some device would store as a note
+ *  (foldPathAsAnyDevice), once a write or a move creates it. For example, a FAT
+ *  drive drops trailing dots and spaces, so `x.md.` is saved as `x.md`.
+ *  The refusal holds even on a filesystem that would keep the name as given.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "filesystem error code" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
   createdPath: string
   path: string
 }): void => {
-  if (!SAVED_AS_NOTE_NAME_RE.test(params.createdPath)) return
+  if (!foldPathAsAnyDevice(params.createdPath).endsWith(".md")) return
   throw new Error(
-    `EINVAL: "${params.path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+    `EINVAL: "${params.path}" would be saved as a note on some devices; name the file without .md`,
   )
 }
 
+/** Folds each name of a path for the protected-folder check. A name of dots or
+ *  invisible characters alone folds to nothing, so it keeps its spelling.
+ *  Otherwise isProtectedPath, which drops empty names from a folder setting,
+ *  would read `Journal/...` as `Journal` and protect all of it. */
 const foldNamesForProtectedCheck = (path: string): string[] => {
-  const names = toPlainSpaces(caseFoldPath(path)).split("/")
-  return names.map((name) => name.trim())
+  return path.split("/").map((name) => {
+    const foldedName = caseFoldPath(foldPathAsAnyDevice(name.trim())).trim()
+    return foldedName || toPlainSpaces(caseFoldPath(name)).trim()
+  })
 }
 
 /** True when the path's names start with the folder's and go deeper. */
@@ -250,11 +259,12 @@ const namesRootOrAbove = (folder: string): boolean => {
  *  notes). Both sides are folded the same way, name by name:
  *  - Letter case is folded, so a case-aliased spelling can't slip past the
  *    guard on a case-insensitive filesystem (macOS/Windows bind mounts).
- *  - No-break spaces compare as plain spaces, and whitespace at either end of
- *    each name is ignored. The env readers trim their settings and every
- *    reader returns plain spaces, as Obsidian names folders, so a folder whose
- *    stored name holds either still matches its setting. A sibling whose name
- *    differs from a protected folder's only in that whitespace is protected too.
+ *  - Every other difference foldPathAsAnyDevice leaves out is ignored too, and
+ *    so is whitespace at either end of a name. The env readers trim their
+ *    settings and every reader returns plain spaces, as Obsidian names folders,
+ *    so a folder whose stored name holds either still matches its setting. A
+ *    sibling whose name differs from a protected folder's only in these ways is
+ *    protected too, because some device can hold both as one folder.
  *  - A setting can carry a whitespace-only name its folder on disk lacks: a
  *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
  *    folder's names are tried as written and again with the empty names
@@ -364,7 +374,10 @@ export const isInsideProtectedFolderEntry = async (params: {
  * Removes the note's now-empty parent folders, walking up from the note's
  * directory toward — but never including — the vault root. Only a directory
  * with zero entries is removed, so a folder still holding any file (including a
- * hidden one like .DS_Store) is left in place and stops the walk.
+ * hidden one like .DS_Store) is left in place and stops the walk. So is an empty
+ * folder that another write still needs: a new note about to be saved there, or
+ * a note a spelling rename has taken out for a moment. Without the folder,
+ * another call could create a second spelling of it before that note is back.
  *
  * The delete/move that triggered the prune has already succeeded, so a failure
  * to remove a folder (permissions, a race, a vanished dir) is logged and ends
@@ -380,7 +393,7 @@ export const pruneEmptyParents = async (
   logger: Logger,
 ): Promise<number> => {
   const vaultRoot = resolve(params.vaultPath)
-  const start = dirname(resolveStoredPath(params.vaultPath, params.path))
+  const removedFullPath = resolveStoredPath(params.vaultPath, params.path)
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
     // Stop at the vault root (never remove it) and defend against the
@@ -391,6 +404,7 @@ export const pruneEmptyParents = async (
 
       // A non-empty folder means no ancestor can be empty either — stop here.
       if (entries.length > 0) return removed
+      if (isFolderBeingWrittenTo({ folderPath: dir, ownFilePath: removedFullPath })) return removed
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
@@ -402,7 +416,7 @@ export const pruneEmptyParents = async (
     return pruneFrom(dirname(dir), removed + 1)
   }
 
-  return pruneFrom(start, 0)
+  return pruneFrom(dirname(removedFullPath), 0)
 }
 
 /** The serializing-lock key that every checkNewNamesAndCreateParents
@@ -414,19 +428,22 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
 /** Checks the names a path would add to the vault, then creates the path's
  *  missing folders. Returns the advisories for the allowed names, which the
  *  tool's result adds (describeNewNameLimits). Two kinds of new name are refused:
- *  - A second spelling of an existing name. Obsidian Sync loses one of two names
- *    that differ only in letter case: a device that ignores letter case saves
- *    both into one file and uploads it over the first.
- *  - A name holding a character name-characters.ts refuses. The second spelling
- *    is judged first, because its message names the spelling to use.
+ *  - A second spelling of an existing name, which Obsidian Sync or a device it
+ *    syncs to can't keep apart from it (foldPathAsAnyDevice).
+ *  - A name that name-characters.ts refuses. The second spelling is judged
+ *    first, because its message names the spelling to use.
  *
  *  How it works:
- *  - The checks and the folder creation share one lock per vault. "Notes/a.md"
- *    and "notes/b.md" have separate file locks, so two calls could otherwise
- *    both pass the checks and create both folders.
- *  - The caller must hold the file lock on `fullPath`. That lock's key is
- *    case-folded, so two spellings of one whole path are never checked at once,
- *    and this lock can end before the file is created.
+ *  - Two locks keep two calls from creating two spellings at once:
+ *    - For a folder, the checks and its creation share one lock per vault,
+ *      because "Notes/a.md" and "notes/b.md" have separate file locks.
+ *    - For the note or file itself, the caller must hold the file lock on
+ *      `fullPath`. That lock's key is folded as the names are here, so the
+ *      vault's lock can end before the file is created.
+ *  - A new folder can also share its name with a note or file that another call
+ *    is about to create, or that a spelling rename has taken out for a moment.
+ *    No listing shows that name, so the folder is refused while its own path is
+ *    being written.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - `sourcePath` is the vault path a move takes its note or file from, whose
  *    characters its new names may keep.
@@ -450,12 +467,25 @@ export const checkNewNamesAndCreateParents = async (params: {
 
     if (collision) {
       throw new Error(
-        `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+        `EEXIST: Obsidian Sync or some devices treat "${collision.newPath}" and the existing "${collision.existingPath}" as one name, because they differ only in letter case, the form of an accent, the kind of space, invisible characters, or dots and spaces at the end; copy the existing spelling, or use a clearly different name`,
       )
     }
 
-    const addedPath = listNewNames(storedPath).join("/")
+    const newNames = listNewNames(storedPath)
+    const addedPath = newNames.join("/")
     assertNewNameCharactersAllowed({ addedPath, sourcePath })
+    assertNoWindowsShortName(addedPath)
+
+    const createsFolder = newNames.length > 1
+    const firstNewFolderPath = join(
+      vaultPath,
+      ...storedPath.names.slice(0, storedPath.identities.length + 1),
+    )
+
+    // Only the first new folder needs the check. A write whose own folder is
+    // still missing has not checked its names yet, so it will find the folders
+    // created here.
+    if (createsFolder) assertPathNotBeingWritten(firstNewFolderPath)
     await mkdir(dirname(fullPath), { recursive: true })
     return describeNewNameLimits({ addedPath, sourcePath })
   })

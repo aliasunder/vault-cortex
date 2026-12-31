@@ -16,8 +16,8 @@ import {
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { letterCaseRenamer } from "../letter-case-renamer.js"
-import type { SyncClient } from "../letter-case-renamer.js"
+import { spellingRenamer } from "../spelling-renamer.js"
+import type { SyncClient } from "../spelling-renamer.js"
 import { logger } from "../../../logger.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
 import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
@@ -58,7 +58,7 @@ const isParkedSpecPath = (fullPath: string): boolean => {
 /** A temp vault holding "Notes/Spec.md", and a rename of it to "Notes/spec.md".
  *  The vault is removed when the test ends. */
 const setupVault = async () => {
-  const vault = mkdtempSync(join(tmpdir(), "letter-case-"))
+  const vault = mkdtempSync(join(tmpdir(), "spelling-rename-"))
   onTestFinished(() => rm(vault, { recursive: true, force: true }))
   await mkdir(join(vault, "Notes"))
   await writeFile(join(vault, "Notes/Spec.md"), "spec text\n", "utf8")
@@ -66,7 +66,7 @@ const setupVault = async () => {
   const renameSpec = (
     params: { syncClient?: SyncClient; hardLinksSupported?: boolean } = {},
   ): Promise<void> => {
-    return letterCaseRenamer.renameLetterCase(
+    return spellingRenamer.renameToOtherSpelling(
       {
         vaultPath: vault,
         oldPath: "Notes/Spec.md",
@@ -128,6 +128,19 @@ const refuseHardLinks = (): void => {
   onTestFinished(() => vi.mocked(link).mockRestore())
 }
 
+/** Makes the next rename, which parks the entry, report a failure after the disk
+ *  carried it out. */
+const failParkAfterCarryingItOut = (): void => {
+  vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
+    await actualFs.rename(source, destination)
+    throw Object.assign(new Error("EIO: i/o error, rename"), {
+      errno: -5,
+      code: "EIO",
+      syscall: "rename",
+    })
+  })
+}
+
 /** Makes a rename to a refused destination fail, as a full or failing disk
  *  would. */
 const refuseRenamesTo = (isRefused: (destinationFullPath: string) => boolean): void => {
@@ -144,7 +157,7 @@ const refuseRenamesTo = (isRefused: (destinationFullPath: string) => boolean): v
   onTestFinished(() => vi.mocked(rename).mockRestore())
 }
 
-describe("renameLetterCase", () => {
+describe("renameToOtherSpelling", () => {
   it("takes the old name away before the wait and creates the new one after it", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     const filesDuringWait: Record<string, string>[] = []
@@ -295,7 +308,7 @@ describe("renameLetterCase", () => {
   })
 })
 
-describe("renameLetterCase when a step fails", () => {
+describe("renameToOtherSpelling when a step fails", () => {
   it("changes nothing when the old name cannot be taken away", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     refuseRenamesTo(isParkedSpecPath)
@@ -312,19 +325,56 @@ describe("renameLetterCase when a step fails", () => {
   it("goes on when the disk reports a failure for the park it carried out", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     stubRenameWait()
-    vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
-      await actualFs.rename(source, destination)
-      throw Object.assign(new Error("EIO: i/o error, rename"), {
-        errno: -5,
-        code: "EIO",
-        syscall: "rename",
-      })
-    })
+    failParkAfterCarryingItOut()
 
     await renameSpec()
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
     expect(await readParkingFolders()).toEqual([])
+  })
+
+  it("goes on when the disk reports a failure for the park and then cannot list the folder", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    failParkAfterCarryingItOut()
+    vi.mocked(readdir).mockRejectedValueOnce(new Error("EIO: i/o error, scandir"))
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
+  it("goes on when the disk reports a failure for the park and then cannot look up the parked name", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    failParkAfterCarryingItOut()
+    vi.mocked(lstat).mockRejectedValueOnce(new Error("EIO: i/o error, lstat"))
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
+  it("names the parked entry when the folder can never be listed", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    failParkAfterCarryingItOut()
+    const notesFolder = join(vault, "Notes")
+    const listingFailure = vi.mocked(readdir).mockImplementation(async (path) => {
+      if (String(path) === notesFolder) throw new Error("EIO: i/o error, scandir")
+      throw new Error(`unexpected listing of ${String(path)}`)
+    })
+    onTestFinished(() => listingFailure.mockRestore())
+
+    const failureMessage = await readFailureMessage(renameSpec())
+    listingFailure.mockRestore()
+
+    expect(failureMessage).toBe(
+      'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    expect(await readVaultFiles()).toEqual({ ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" })
   })
 
   it("puts the entry back when the new name cannot be created", async () => {
@@ -358,6 +408,7 @@ describe("renameLetterCase when a step fails", () => {
     { label: "the old spelling", createdPath: "Notes/Spec.md" },
     { label: "the new spelling", createdPath: "Notes/spec.md" },
     { label: "a third spelling", createdPath: "Notes/SPEC.md" },
+    { label: "a name with an invisible character", createdPath: "Notes/Sp\u200Bec.md" },
   ])(
     "leaves both alone when another program creates $label during the wait",
     async ({ createdPath }) => {
@@ -413,7 +464,7 @@ describe("renameLetterCase when a step fails", () => {
   })
 })
 
-describe("renameLetterCase with the container's own Sync client", () => {
+describe("renameToOtherSpelling with the container's own Sync client", () => {
   it("creates the new name as soon as the client's list drops the old one", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     const { syncClient, dropPath } = createSyncList(["Notes/Spec.md"])
@@ -434,6 +485,32 @@ describe("renameLetterCase with the container's own Sync client", () => {
     ])
     expect(vi.mocked(sleep).mock.calls).toEqual([[50], [50], [50]])
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+  })
+
+  it("finds a name with a no-break space in the client's list, which stores a plain one", async () => {
+    const { vault, readVaultFiles } = await setupVault()
+    await rm(join(vault, "Notes/Spec.md"))
+    await writeFile(join(vault, "Notes/Team\u00A0plan.md"), "plan text\n", "utf8")
+    const { syncClient, dropPath } = createSyncList(["Notes/Team plan.md"])
+    stubRenameWait(async () => {
+      if (vi.mocked(sleep).mock.calls.length === 2) dropPath("Notes/Team plan.md")
+    })
+
+    await spellingRenamer.renameToOtherSpelling(
+      {
+        vaultPath: vault,
+        oldPath: "Notes/Team\u00A0plan.md",
+        newPath: "Notes/Team plan.md",
+        kind: "note",
+        hardLinksSupported: true,
+        syncClient,
+      },
+      logger,
+    )
+
+    // Two polls of the list, and no fixed pause of 5 seconds
+    expect(vi.mocked(sleep).mock.calls).toEqual([[50], [50]])
+    expect(await readVaultFiles()).toEqual({ "Notes/Team plan.md": "plan text\n" })
   })
 
   it("puts the entry back when the client never drops the old name", async () => {
@@ -546,7 +623,7 @@ describe("renameLetterCase with the container's own Sync client", () => {
 
     await expect(renameSpec({ syncClient: { kind: "in-container", stateDbPath } })).rejects.toThrow(
       new Error(
-        "move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of \"Notes/Spec.md\" is safe. Nothing was written. Ask the server's operator to restart the server.",
+        "move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming \"Notes/Spec.md\" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.",
       ),
     )
     expect(await readdir(vault)).toEqual(["Notes"])

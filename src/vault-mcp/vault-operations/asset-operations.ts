@@ -33,7 +33,7 @@ import {
   decodeUtf8OrNull,
   NUL_SEARCH_WINDOW_BYTES,
 } from "../../utils/decode-text-buffer.js"
-import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "./file-write-lock.js"
 import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
@@ -608,9 +608,8 @@ const saveNewFile = async (
 /** Refuses a write judged by the names the path's entries are stored under,
  *  as writeAssetContent judges the path's spelling before the lock: a note, a
  *  stored name of another kind than the content, or text that would break the
- *  stored file's format. Also refuses a new file whose name FAT and exFAT
- *  drives would store as a note, even on a filesystem that would keep such a
- *  name as given. */
+ *  stored file's format. Also refuses a new file whose name some device would
+ *  store as a note, even on a filesystem that would keep such a name as given. */
 const assertStoredPathWritable = (params: {
   storedPath: StoredPath
   path: string
@@ -629,7 +628,7 @@ const assertStoredPathWritable = (params: {
   }
 
   // An existing file keeps the name its folder lists, which the note check
-  // above has judged, so the FAT and exFAT check applies only to a name the
+  // above has judged, so assertNewNameNotSavedAsNote applies only to a name the
   // save creates.
   const finalNameExists = listNewNames(storedPath).length === 0
 

@@ -424,6 +424,7 @@ export default defineConfig(
           "!**/utils/apply-text-edits.js",
           "!**/utils/assert-path-within-max-length.js",
           "!**/utils/batched-text.js",
+          "!**/utils/case-fold-path.js",
           "!**/utils/compare-utf8-bytes.js",
           "!**/utils/find-first-index.js",
           "!**/utils/is-record.js",

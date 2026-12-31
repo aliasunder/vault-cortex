@@ -28,7 +28,7 @@ const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
 /** The memory store words this failure itself, since the folder is server
  *  configuration and what stands in its way is the vault owner's. */
 const MEMORY_FOLDER_ERROR_ENTRY =
-  "- cannot create memory folder — a file, or the folder in another letter case, is in its place; ask the vault's owner to rename it"
+  "- cannot create memory folder — a file, or the folder in another spelling, is in its place; ask the vault's owner to rename it"
 
 /** How every memory tool's section name matches a heading. One string keeps
  *  the three tools' parameter text in step. */

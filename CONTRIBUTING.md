@@ -553,7 +553,7 @@ lines for each input.
 
 The Sync CLI's [documentation](https://obsidian.md/help/sync/headless)
 covers usage, not internals, so the `:remote` init chain and the server's
-letter-case renames depend on behaviour observed in the pinned `cli.js`.
+renames to another spelling depend on behaviour observed in the pinned `cli.js`.
 Treat every bump of `obsidian-headless/package.json` as a potential
 regression and re-verify each contract against the new source before merging:
 
@@ -588,10 +588,11 @@ regression and re-verify each contract against the new source before merging:
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
-- A rename that changes only letter case (`letter-case-renamer.ts`) waits for
-  that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
-  runs the rename against the engine. It does not cover these three, so
-  re-check them by hand:
+- A rename to another spelling of the same name, such as one that changes only
+  letter case, waits for that row's removal (`spelling-renamer.ts`). The
+  remote-boot oracle (`fixtures/sync-engine-oracle.ts`) runs two such renames
+  against the engine and checks that the old name's deletion is uploaded before
+  the new name. It does not cover these three, so re-check them by hand:
   1. The engine removes a file's row and its own in-memory entry for the file
      in one step.
   2. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F

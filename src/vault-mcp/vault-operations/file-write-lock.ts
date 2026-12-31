@@ -2,13 +2,14 @@
  *  paths are aware of each other regardless of which mode they use.
  *
  *  - `withFileLock` — **serializing.** Queues behind the previous write so
- *    each operation runs against the latest state. Used by memory-store,
- *    whose append/delete operations read inside the lock.
+ *    each operation runs against the latest state. Used where the operation
+ *    reads inside the lock: memory-store's appends and deletes, the trash moves
+ *    and sweep, and the checks on new names.
  *  - `withExclusiveFileLock` — **fail-fast.** Rejects immediately when a
  *    write is already in progress, so the caller knows to re-read and retry
- *    rather than executing a write planned against stale state. Used by
- *    vault-patcher and vault-filesystem, where the caller's intent (e.g.
- *    old_text for replace) was formed from an earlier read.
+ *    rather than executing a write planned against stale state. Used by the
+ *    note, file and task edits, where the caller's intent (e.g. old_text for
+ *    replace) was formed from an earlier read.
  *  - `withExclusiveMultiFileLock` — **fail-fast over a set of files.** Locks
  *    every path all-or-nothing: if any is busy, rejects without locking the
  *    rest. Used by the mover, whose move writes the moved note or file's new
@@ -20,12 +21,12 @@
  *  process share it, so a vault_update_memory and a vault_replace_in_note
  *  targeting the same file correctly block/reject each other.
  *
- *  Lock keys are case- and Unicode-normalization-folded (see lockKeyForPath),
- *  so two spellings of the same file mutually exclude on the filesystems
- *  where they ARE the same file (macOS/Windows bind mounts). */
+ *  Lock keys are folded (see lockKeyForPath), so two spellings that the vault's
+ *  disk, Obsidian Sync or another device treats as one name mutually exclude. */
 
 import { resolve } from "node:path"
-import { caseFoldPath } from "./case-fold-path.js"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 
 // The map holds one promise per file path — that file's most recent write.
 // An entry is removed once the file's writes settle and no later write is
@@ -33,15 +34,43 @@ import { caseFoldPath } from "./case-fold-path.js"
 // in flight.
 const fileWriteLocks = new Map<string, Promise<unknown>>()
 
-/** The key is case-folded on every platform.
+/** The key is folded on every platform, for two reasons:
+ *  - Where the vault's disk opens one file under both spellings (macOS and
+ *    Windows bind mounts), they must share a key, or concurrent writes lose
+ *    updates.
+ *  - A new name is checked against the names its folder already has. Two calls
+ *    that create two spellings at once must share a key, or neither check sees
+ *    the other's note.
  *
- *  - case-insensitive filesystems (macOS/Windows bind mounts) — two spellings
- *    of one file must share a lock key, or concurrent writes lose updates
- *  - case-sensitive filesystems — the fold costs nothing; keys never touch
- *    disk, and genuinely distinct case-colliding files at worst hit a
- *    spurious fail-fast rejection or a harmless queue */
+ *  caseFoldPath runs on top, so "ı" and "i" share a key too, in case some disk
+ *  joins them. Joining too much costs little, because keys never touch disk. Two
+ *  files under one key at worst hit a spurious fail-fast rejection or a harmless
+ *  queue. */
 const lockKeyForPath = (filePath: string): string => {
-  return caseFoldPath(resolve(filePath))
+  return caseFoldPath(foldPathAsAnyDevice(resolve(filePath)))
+}
+
+/** Throws when a write holds this path in any spelling. It has the path from
+ *  before its checks until its file is saved, so the path can still be missing
+ *  from the disk. */
+export const assertPathNotBeingWritten = (filePath: string): void => {
+  if (fileWriteLocks.has(lockKeyForPath(filePath))) {
+    throw new Error("concurrent write in progress")
+  }
+}
+
+/** Whether a write holds a path inside this folder, other than `ownFilePath`,
+ *  the one the caller itself holds. */
+export const isFolderBeingWrittenTo = (params: {
+  folderPath: string
+  ownFilePath: string
+}): boolean => {
+  const folderKeyPrefix = `${lockKeyForPath(params.folderPath)}/`
+  const ownKey = lockKeyForPath(params.ownFilePath)
+
+  return [...fileWriteLocks.keys()].some((key) => {
+    return key !== ownKey && key.startsWith(folderKeyPrefix)
+  })
 }
 
 /** Removes the map entry once the write settles, but only if no later write
@@ -85,8 +114,9 @@ export const withExclusiveMultiFileLock = <T>(
   filePaths: readonly string[],
   operation: () => Promise<T>,
 ): Promise<T> => {
-  const keys = [...new Set(filePaths.map(lockKeyForPath))]
-  const anyFileBusy = keys.some((key) => fileWriteLocks.has(key))
+  const lockKeys = filePaths.map(lockKeyForPath)
+  const uniqueLockKeys = [...new Set(lockKeys)]
+  const anyFileBusy = uniqueLockKeys.some((key) => fileWriteLocks.has(key))
 
   if (anyFileBusy) {
     throw new Error("concurrent write in progress")
@@ -95,7 +125,7 @@ export const withExclusiveMultiFileLock = <T>(
   // otherwise the operation's synchronous prefix could observe its own paths
   // as still unlocked and re-enter another lock helper on them.
   const thisWrite = Promise.resolve().then(operation)
-  for (const key of keys) {
+  for (const key of uniqueLockKeys) {
     fileWriteLocks.set(key, thisWrite)
     cleanupAfterWrite(key, thisWrite)
   }

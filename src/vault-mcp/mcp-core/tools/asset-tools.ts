@@ -27,7 +27,7 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   describeDailyNotesConfigErrorEntry,
-  describeLetterCaseSyncErrorEntry,
+  describeSpellingRenameSyncErrorEntry,
   describeProtectedPaths,
   TRASH_COLLISION_ERROR_ENTRY,
   MOVE_INDEX_ERROR_ENTRY,
@@ -37,7 +37,7 @@ import {
   TRASH_CONFIG_ERROR_ENTRY,
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
-  FOLDER_LETTER_CASE_ERROR_ENTRY,
+  FOLDER_SPELLING_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
@@ -566,11 +566,11 @@ ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
 - cannot move symlinked file — its target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_SPELLING_ERROR_ENTRY}.
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
-- move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
+- move aborted: could not write or rename to new_path — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeSpellingRenameSyncErrorEntry(config)}
 - move incomplete — no data is lost; the message names what failed and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 ${MOVE_INDEX_ERROR_ENTRY}.
@@ -614,7 +614,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
           const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
           const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
 
-          return mover.runUnlessLetterCaseRenameOverlaps(
+          return mover.runUnlessSpellingRenameOverlaps(
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(
