@@ -7088,8 +7088,8 @@ describe("moveFile — an image or PDF over the text limit given another kind", 
   const OVER_LIMIT_BYTES = Buffer.alloc(TEXT_LIMIT_BYTES + 1, "x")
 
   it("refuses a spelling that is no image name but opens a stored image", async () => {
-    // "ı" (dotless i) upper-cases to "I", so a disk that compares names in upper
-    // case (NTFS) opens "big.gif" for "big.gıf"; the stub plays that disk
+    // "ı" (dotless i) upper-cases to "I", so a disk that compares names by that
+    // rule opens "big.gif" for "big.gıf"; the stub plays that disk
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("big.gif", OVER_LIMIT_BYTES)
     stubLstatAliases(new Map([[join(vault, "big.gıf"), join(vault, "big.gif")]]))

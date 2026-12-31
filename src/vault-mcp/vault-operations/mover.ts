@@ -1884,8 +1884,8 @@ const moveFile = async (
     const storedOldPath = source.oldStoredPath.names.join("/")
     assertNotMarkdownNote({ resolvedPath: storedOldPath.toLowerCase(), path: oldPath })
     // A mount that folds letter case can open an image under a spelling that is
-    // no image name ("big.gıf" opens "big.gif" on NTFS), so the stored name
-    // counts as well as the one sent.
+    // no image name, such as "big.gıf" for "big.gif", so the stored name counts as
+    // well as the one sent.
     const sourceIsImageOrPdf =
       assetOperations.isImageOrPdfPath(canonicalOldPath) ||
       assetOperations.isImageOrPdfPath(storedOldPath)
