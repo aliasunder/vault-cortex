@@ -2417,6 +2417,23 @@ describe("guards on the entry a path opens", () => {
     },
   )
 
+  it.each([
+    { label: "a longer extension than .md", path: "x.mdx" },
+    { label: "another extension after .md", path: "x.md.txt" },
+    { label: "md and no dot before it at its end", path: "xmd" },
+    { label: "a folder that ends in .md and a dot", path: "x.md./data.txt" },
+  ])("writeAssetContent accepts a new path with $label", async ({ path }) => {
+    const vaultPath = await makeTempVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path, content: "x" },
+        logger,
+      ),
+    ).resolves.toEqual({ kind: "text", advisories: [] })
+    expect(await readFile(join(vaultPath, path), "utf8")).toBe("x")
+  })
+
   it("writeAssetContent replaces an existing file whose name a FAT drive would save as a note", async () => {
     const vaultPath = await makeTempVault()
     await writeFile(join(vaultPath, "x.md."), "old", "utf8")

@@ -1,12 +1,13 @@
 /**
- * Holds Obsidian's rules for reading a path inside a vault, the canonical
- * spelling the server's guards compare (toCanonicalVaultPath), and the
- * comparison that finds two names some device holds as one
- * (foldPathAsAnyDevice).
- * - Obsidian reads `\` as a folder separator and a no-break space as a plain
- *   space, and hides dot-prefixed names.
- * - The functions are lexical and never check that a path stays inside the
- *   vault, so each caller keeps its own safety checks.
+ * How a path inside a vault is spelled, and which spellings name one entry:
+ * - Obsidian's rules for reading a path. It reads `\` as a folder separator and
+ *   a no-break space as a plain space, and hides dot-prefixed names.
+ * - The canonical spelling the server's guards compare (toCanonicalVaultPath).
+ * - The fold that gives two spellings one result when Obsidian Sync or some
+ *   device holds them as one entry (foldPathAsAnyDevice).
+ *
+ * The functions are lexical and never check that a path stays inside the vault,
+ * so each caller keeps its own safety checks.
  */
 import { posix } from "node:path"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
@@ -35,7 +36,7 @@ const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
 
 /** Turns no-break spaces into plain spaces, as Obsidian's normalizePath does,
  *  so a name matches the folder or file Obsidian created. */
-export const toPlainSpaces = (name: string): string => name.replace(NO_BREAK_SPACE_RE, " ")
+export const toPlainSpaces = (path: string): string => path.replace(NO_BREAK_SPACE_RE, " ")
 
 /** Matches each run of forward or back slashes in a path setting. */
 const SLASH_RUN_RE = /[\\/]+/g
@@ -111,10 +112,12 @@ const NAME_END_DOTS_AND_SPACES_RE = /(?<![. ])[. ]+(?=\/|$)/g
  *    which FAT drives and many Windows programs drop.
  *
  *  Use it to refuse or classify a name, where joining too much would reject two
- *  names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits the
- *  protected-folder check, which joins "ı" and "i" as well and must not empty a
- *  name made of dots, and a search for candidates whose identity is checked
- *  next. */
+ *  names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits two
+ *  other checks:
+ *  - The protected-folder check. Joining "ı" and "i" as well is the safe side
+ *    there, and a folder named only with dots must not fold to an empty name,
+ *    which would protect nothing.
+ *  - A search for candidates whose identity is checked next. */
 export const foldPathAsAnyDevice = (path: string): string => {
   const visiblePath = toPlainSpaces(path).replace(INVISIBLE_CHARACTER_RE, "")
   const caseFoldedExceptDotlessI = visiblePath.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)

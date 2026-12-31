@@ -66,7 +66,7 @@ const setupVault = async () => {
   const renameSpec = (
     params: { syncClient?: SyncClient; hardLinksSupported?: boolean } = {},
   ): Promise<void> => {
-    return spellingRenamer.renameSpelling(
+    return spellingRenamer.renameToOtherSpelling(
       {
         vaultPath: vault,
         oldPath: "Notes/Spec.md",
@@ -144,7 +144,7 @@ const refuseRenamesTo = (isRefused: (destinationFullPath: string) => boolean): v
   onTestFinished(() => vi.mocked(rename).mockRestore())
 }
 
-describe("renameSpelling", () => {
+describe("renameToOtherSpelling", () => {
   it("takes the old name away before the wait and creates the new one after it", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     const filesDuringWait: Record<string, string>[] = []
@@ -295,7 +295,7 @@ describe("renameSpelling", () => {
   })
 })
 
-describe("renameSpelling when a step fails", () => {
+describe("renameToOtherSpelling when a step fails", () => {
   it("changes nothing when the old name cannot be taken away", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     refuseRenamesTo(isParkedSpecPath)
@@ -414,7 +414,7 @@ describe("renameSpelling when a step fails", () => {
   })
 })
 
-describe("renameSpelling with the container's own Sync client", () => {
+describe("renameToOtherSpelling with the container's own Sync client", () => {
   it("creates the new name as soon as the client's list drops the old one", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     const { syncClient, dropPath } = createSyncList(["Notes/Spec.md"])
@@ -446,7 +446,7 @@ describe("renameSpelling with the container's own Sync client", () => {
       if (vi.mocked(sleep).mock.calls.length === 2) dropPath("Notes/Team plan.md")
     })
 
-    await spellingRenamer.renameSpelling(
+    await spellingRenamer.renameToOtherSpelling(
       {
         vaultPath: vault,
         oldPath: "Notes/Team\u00A0plan.md",

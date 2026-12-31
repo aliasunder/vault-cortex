@@ -59,13 +59,13 @@ import type { Logger } from "../../../logger.js"
 vi.mock("../../../utils/fs.js", { spy: true })
 vi.mock("node:fs/promises", { spy: true })
 vi.mock("../vault-filesystem.js", { spy: true })
-// helpers/stub-rename-wait.ts stubs the wait of a letter-case rename
+// helpers/stub-rename-wait.ts stubs the wait of a spelling rename
 vi.mock("node:timers/promises", { spy: true })
 
 const PROTECTED = ["About Me", "Daily Notes"] as const
 
 /** What the tool layer hands the mover on the local image, where no Sync client
- *  shares the container. Only a letter-case rename reads it, and
+ *  shares the container. Only a spelling rename reads it, and
  *  spelling-renamer.test.ts covers the other image. */
 const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
   syncClient: { kind: "unknown" },
@@ -8361,7 +8361,7 @@ describe("moveFile — refusals", () => {
     },
   )
 
-  it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
+  it("refuses a destination name some device would store as a note", async () => {
     const { writeBytes, moveFile, noteExists } = setupVault()
     await writeBytes("photo.png", BINARY_BYTES)
 

@@ -2,13 +2,14 @@
  *  paths are aware of each other regardless of which mode they use.
  *
  *  - `withFileLock` — **serializing.** Queues behind the previous write so
- *    each operation runs against the latest state. Used by memory-store,
- *    whose append/delete operations read inside the lock.
+ *    each operation runs against the latest state. Used where the operation
+ *    reads inside the lock: memory-store's appends and deletes, the trash moves
+ *    and sweep, and the checks on new names.
  *  - `withExclusiveFileLock` — **fail-fast.** Rejects immediately when a
  *    write is already in progress, so the caller knows to re-read and retry
- *    rather than executing a write planned against stale state. Used by
- *    vault-patcher and vault-filesystem, where the caller's intent (e.g.
- *    old_text for replace) was formed from an earlier read.
+ *    rather than executing a write planned against stale state. Used by the
+ *    note, file and task edits, where the caller's intent (e.g. old_text for
+ *    replace) was formed from an earlier read.
  *  - `withExclusiveMultiFileLock` — **fail-fast over a set of files.** Locks
  *    every path all-or-nothing: if any is busy, rejects without locking the
  *    rest. Used by the mover, whose move writes the moved note or file's new

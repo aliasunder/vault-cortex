@@ -132,7 +132,7 @@ export const INDEX_ENGINE_ERROR_ENTRY =
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_SPELLING_ERROR_ENTRY =
-  "- cannot change only the spelling of the folder, such as its letter case — the message says what to do"
+  "- cannot change only the spelling of the folder — the two names differ only in letter case or another way some devices ignore; the message says what to do"
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.

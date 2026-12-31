@@ -432,7 +432,7 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
  *  - "move incomplete": parked in PARKING_FOLDER. */
-const renameSpelling = async (params: SpellingRename, logger: Logger): Promise<void> => {
+const renameToOtherSpelling = async (params: SpellingRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)
   try {
@@ -453,4 +453,4 @@ const renameSpelling = async (params: SpellingRename, logger: Logger): Promise<v
   }
 }
 
-export const spellingRenamer = { renameSpelling }
+export const spellingRenamer = { renameToOtherSpelling }

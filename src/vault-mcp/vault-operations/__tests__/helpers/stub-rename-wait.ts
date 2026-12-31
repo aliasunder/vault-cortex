@@ -1,4 +1,4 @@
-/** Stands in for the seconds a letter-case rename waits. A test file using it
+/** Stands in for the seconds a spelling rename waits. A test file using it
  *  must mock node:timers/promises with `{ spy: true }`, so the stubbed timer is
  *  the one spelling-renamer.ts imports. */
 import { setTimeout as sleep } from "node:timers/promises"

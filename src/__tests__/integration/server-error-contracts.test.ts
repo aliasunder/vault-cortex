@@ -3327,7 +3327,7 @@ describe("vault_move_file error contracts", () => {
     expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
   })
 
-  it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
+  it("refuses a destination name some device would store as a note", async () => {
     const fileBefore = await readVaultFile("test-data.txt")
 
     const result = await callTool({

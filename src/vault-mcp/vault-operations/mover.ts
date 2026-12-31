@@ -56,6 +56,7 @@ import {
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import { assetOperations } from "./asset-operations.js"
+import { withExclusiveMultiFileLock } from "./file-write-lock.js"
 import { spellingRenamer } from "./spelling-renamer.js"
 import type { SyncClient } from "./spelling-renamer.js"
 import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
@@ -64,11 +65,10 @@ import { links } from "../obsidian-markdown/links.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
 import { rewriteCanvasLinks } from "../obsidian-markdown/canvas.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
+import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
-import { withExclusiveMultiFileLock } from "./file-write-lock.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
-import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
@@ -997,8 +997,8 @@ type CommitParams = {
   hardLinksSupported: boolean
 }
 
-/** Puts the moved note or file at a destination that is not a letter-case
- *  rename of its source.
+/** Puts the moved note or file at a destination that is not another spelling of
+ *  its source's path.
  *  - A note's content is written exclusively and a file goes through
  *    placeFileBytes, so a destination that appeared after moveNoteOrFile found
  *    it free inside the lock is never replaced.
@@ -1062,7 +1062,7 @@ const commitSpellingRename = async (
 ): Promise<number> => {
   const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
-  await spellingRenamer.renameSpelling(
+  await spellingRenamer.renameToOtherSpelling(
     {
       vaultPath,
       oldPath,
@@ -1375,8 +1375,8 @@ export type MoveParams = {
  *    2. Preflight — reads all files and computes rewrites, aborting on any
  *       failure before touching the vault.
  *    3. Commit — writes the destination, updates backlink sources, deletes
- *       the original last (so a failure never loses data). A letter-case
- *       rename takes the original away first (spelling-renamer.ts).
+ *       the original last (so a failure never loses data). A spelling rename
+ *       takes the original away first (spelling-renamer.ts).
  *
  *  The lock covers every affected file (moved path, destination, backlink
  *  sources); the move rejects fail-fast when any of them already has a write
@@ -1631,7 +1631,7 @@ const moveNoteOrFile = async (
 
         // ── Preflight: read every file and compute its rewrite, mutating nothing. ──
 
-        /** Rewrites the moved note's own links for its new path. A letter-case
+        /** Rewrites the moved note's own links for its new path. A spelling
          *  rename runs it again on the text it reads after its wait, so an
          *  edit made during the wait is kept. */
         const rewriteMovedNote = (rawContent: string): ReturnType<typeof rewriteNoteContent> => {
@@ -1851,10 +1851,10 @@ const moveNote = async (params: MoveParams, logger: Logger): Promise<MoveResult>
  *  read the canonical paths, the ones the move acts on, and ignore letter
  *  case, as deleteAsset and writeAssetContent do: "owned.md\" canonicalizes
  *  to "owned.md", and a case-insensitive mount opens "Plan.MD" as the note
- *  "Plan.md". The destination's new name is also refused when FAT and exFAT
- *  drives would store it as a note. The name the source is stored under is
- *  checked again inside the lock, because a mount can open a note under a
- *  spelling that does not end in ".md". The destination needs no stored-name
+ *  "Plan.md". The destination's new name is also refused when some device
+ *  would store it as a note (assertNewNameNotSavedAsNote). The name the source
+ *  is stored under is checked again inside the lock, because a mount can open a
+ *  note under a spelling that does not end in ".md". The destination needs no stored-name
  *  check: a spelling that opens an existing note meets the destination-exists
  *  refusal, and a new name keeps the spelling checked above.
  *

@@ -200,9 +200,9 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
-/** Refuses a path whose final name, once a write or a move creates it, Obsidian
- *  Sync or some device would store as a note (foldPathAsAnyDevice). For example,
- *  a FAT drive drops trailing dots and spaces, so `x.md.` is saved as `x.md`.
+/** Refuses a path whose final name some device would store as a note
+ *  (foldPathAsAnyDevice), once a write or a move creates it. For example, a FAT
+ *  drive drops trailing dots and spaces, so `x.md.` is saved as `x.md`.
  *  The refusal holds even on a filesystem that would keep the name as given.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "filesystem error code" entry covers. */
