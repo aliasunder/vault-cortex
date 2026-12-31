@@ -1,14 +1,4 @@
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -151,20 +141,23 @@ describe("guardImageVaultFolder", () => {
     })
   })
 
-  it("accepts a vault that an image built from this one carries, and keeps its mode", async () => {
+  it("refuses the image's folder with nothing mounted at it when it already holds a log folder", async () => {
     const imageVaultFolder = await createImageVaultFolder(() => [])
-    await writeFile(join(imageVaultFolder, "Welcome.md"), "# Welcome\n")
+    await mkdir(join(imageVaultFolder, "logs"))
 
-    await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
-
-    expect(readMountPoints).toHaveBeenCalledTimes(1)
-    expect(await readMode(imageVaultFolder)).toBe(0o755)
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toThrow(refusalOf(imageVaultFolder))
   })
 
   it.each([
     {
       label: "outside the image, where no folder is named",
       imageFolderFor: () => undefined,
+    },
+    {
+      label: "in an image built from this one that empties IMAGE_VAULT_FOLDER",
+      imageFolderFor: () => "",
     },
     {
       label: "when VAULT_PATH names another folder than the image's",

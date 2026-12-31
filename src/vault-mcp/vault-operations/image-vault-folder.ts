@@ -6,7 +6,7 @@
  *  - What a container writes to that folder with nothing mounted at it is lost
  *    when the container is replaced, as every upgrade does. */
 
-import { chmod, readdir, realpath } from "node:fs/promises"
+import { chmod, realpath } from "node:fs/promises"
 import type { Logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { readMountPoints } from "../../utils/read-mount-points.js"
@@ -28,14 +28,12 @@ const makeFolderReadOnly = async (folderPath: string, logger: Logger): Promise<v
   }
 }
 
-/** Refuses the start when the vault is the image's own folder, it is empty and
- *  nothing is mounted at it. Runs before anything writes to the vault. These
- *  starts go on:
+/** Refuses the start when the vault is the image's own folder and nothing is
+ *  mounted at or below it. The folder need not be empty: a LOG_DIR inside it
+ *  exists before this check runs. These starts go on:
  *  - The vault is another folder, or something is mounted at it.
  *  - Only folders below it are mounted. The folder becomes read-only, so that a
- *    note at its top level is refused instead of lost.
- *  - Nothing is mounted and it holds files. An image built from this one can
- *    carry its own vault. */
+ *    note at its top level is refused instead of lost. */
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
@@ -73,11 +71,7 @@ export const guardImageVaultFolder = async (
     return
   }
 
-  const folderEntries = await readdir(imageVaultFolder)
-
-  if (folderEntries.length === 0) {
-    throw new Error(
-      `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
-    )
-  }
+  throw new Error(
+    `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
+  )
 }

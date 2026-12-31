@@ -140,8 +140,8 @@ const GLOB_CHARS = /[*?[]/
  * (`bootstrapMemoryIfEnabled`), and serves an empty vault.
  *
  * An empty folder passes here, because a new vault and the `:remote` image's
- * first sync both start empty. `guardImageVaultFolder` refuses the one empty
- * folder whose notes would be lost.
+ * first sync both start empty. `guardImageVaultFolder` refuses the image's own
+ * folder, whose notes would be lost with the container.
  */
 const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   const vaultStats = await statOrNull(vaultPath)

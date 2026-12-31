@@ -204,8 +204,10 @@ FROM base AS local
 # mount, and the next `docker run` would start without its notes.
 RUN mkdir -p /vault && chown node:node /vault
 # IMAGE_VAULT_FOLDER names the folder created above. The server refuses to start
-# on it while it is empty and nothing is mounted there, because its notes would be
-# lost with the container (src/vault-mcp/vault-operations/image-vault-folder.ts).
+# on it while nothing is mounted there, because its notes would be lost with the
+# container (src/vault-mcp/vault-operations/image-vault-folder.ts). An image built
+# from this one that carries its own vault and starts without a mount sets
+# IMAGE_VAULT_FOLDER to an empty value.
 ENV VAULT_PATH=/vault IMAGE_VAULT_FOLDER=/vault INDEX_DB_PATH=/data/index.db
 # The runtime is `node dist/...` only — npm, npx, corepack, and yarn are
 # never invoked in this image. Removing them drops their bundled
