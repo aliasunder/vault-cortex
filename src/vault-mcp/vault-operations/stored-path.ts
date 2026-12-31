@@ -198,14 +198,18 @@ export type NewNameCollision = Readonly<{ newPath: string; existingPath: string 
  *  - On a filesystem that ignores the difference itself, as a Mac's disk ignores
  *    letter case, the new spelling opens the existing entry. The walk then finds
  *    that entry, and there is no new name to compare.
- *  - `ignoredName` is a sibling to skip: the name a rename takes away. */
+ *  - `ignoredName` is a sibling to skip: the name a rename takes away. When the
+ *    new spelling opens that entry, its stored name is compared instead, so a
+ *    third spelling beside it is still found. */
 export const findNewNameCollision = async (params: {
   rootPath: string
   storedPath: StoredPath
   ignoredName?: string | undefined
 }): Promise<NewNameCollision | null> => {
   const { names, identities } = params.storedPath
-  const existingNameCount = identities.length
+  const opensIgnoredEntry =
+    identities.length === names.length && names.at(-1) === params.ignoredName
+  const existingNameCount = opensIgnoredEntry ? identities.length - 1 : identities.length
   const newName = names[existingNameCount]
 
   if (!newName) return null

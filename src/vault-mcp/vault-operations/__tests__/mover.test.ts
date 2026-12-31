@@ -3750,6 +3750,25 @@ describe("moveNote — guards", () => {
     },
   )
 
+  it("refuses a letter-case rename beside a look-alike on a disk that ignores letter case", async () => {
+    // "team plan.md" opens the renamed note itself there, so the path has no
+    // new name to compare with the look-alike
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Team Plan.md", "# Plan\n")
+    await writeFixture("Team\u00A0Plan.md", "# Other\n")
+    stubRenameWait()
+    stubLstatAliases(new Map([[join(vault, "team plan.md"), join(vault, "Team Plan.md")]]))
+
+    await expect(moveNote({ oldPath: "Team Plan.md", newPath: "team plan.md" })).rejects.toThrow(
+      new Error(
+        secondSpellingMessage({ newPath: "Team Plan.md", existingPath: "Team\u00A0Plan.md" }),
+      ),
+    )
+    expect((await readdir(vault)).toSorted()).toEqual(["Team Plan.md", "Team\u00A0Plan.md"])
+    expect(await readNote("Team Plan.md")).toBe("# Plan\n")
+    expect(await readNote("Team\u00A0Plan.md")).toBe("# Other\n")
+  })
+
   it.each(LOOK_ALIKE_NOTE_NAMES)(
     "renames a note to a name that differs only in $label once the old name has left",
     async ({ name, lookAlike }) => {

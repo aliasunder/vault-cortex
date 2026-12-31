@@ -37,8 +37,9 @@ const DOTLESS_I = "ı"
  *  soft hyphen or the selector that makes a symbol an emoji. */
 const INVISIBLE_CHARACTER_RE = /\p{Default_Ignorable_Code_Point}/gu
 
-/** Matches the dots and spaces at the end of each name in a path. */
-const NAME_END_DOTS_AND_SPACES_RE = /[. ]+(?=\/|$)/g
+/** Matches the dots and spaces at the end of each name in a path. A match starts
+ *  only where such a run starts, so a long run inside a name is read once. */
+const NAME_END_DOTS_AND_SPACES_RE = /(?<![. ])[. ]+(?=\/|$)/g
 
 /** Folds a path so that two paths with equal results are one entry for Obsidian
  *  Sync or for some device it syncs to. Four differences are left out:
