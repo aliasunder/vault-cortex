@@ -7,7 +7,7 @@ import { resolveStoredPath } from "../vault-filesystem.js"
 import type { FileState } from "./file-state.js"
 import { contentFingerprint, readFileState } from "./file-state.js"
 import type { NetChange, UnmovedFile } from "./net-changes.js"
-import type { VersionHistory } from "./version-history.js"
+import type { PlaceNow, VersionHistory } from "./version-history.js"
 
 /** What an undo can do to a file. The server's owner can switch each one off, as
  *  they can the tool that does the same. */
@@ -29,6 +29,8 @@ export type UndoDecision =
   | Readonly<{ kind: "changed since" }>
   | Readonly<{ kind: "step not allowed"; step: UndoStep }>
   | Readonly<{ kind: "no earlier version" }>
+  /** The file is no longer at its path. */
+  | Readonly<{ kind: "gone"; reason: string }>
   /** Any other reason to leave the file alone. */
   | Readonly<{ kind: "left alone"; reason: string }>
 
@@ -64,14 +66,17 @@ export const isAsOperationLeftIt = (
   return state.kind !== "absent" && state.fingerprint === resultFingerprint
 }
 
-/** Says where a file is that is no longer at `path`, from the path at which the
- *  recorded changes leave it (findPathNow). */
-export const describeWhereItWent = (params: { path: string; pathNow: string | null }): string => {
-  const { path, pathNow } = params
-
-  if (pathNow === null) return "it was deleted since"
-  if (pathNow === path) return "it is no longer at this path"
-  return `it is at "${pathNow}" now`
+/** Says where a file is that is no longer at `path`. */
+export const describeWhereItWent = ({
+  path,
+  placeNow,
+}: {
+  path: string
+  placeNow: PlaceNow
+}): string => {
+  if (placeNow.kind === "deleted") return "it was deleted since"
+  if (placeNow.kind === "unknown" || placeNow.path === path) return "it is no longer at this path"
+  return `it is at "${placeNow.path}" now`
 }
 
 /** Reads the text a file had before the operation; null when none is kept. */
@@ -86,6 +91,8 @@ export const hasText = (state: FileState, text: Buffer): boolean => {
   return state.kind !== "absent" && state.fingerprint === contentFingerprint(text)
 }
 
+export const ANOTHER_FILE_IS_THERE = "another file is at this path now"
+
 type FileToDecide = Readonly<{ file: UnmovedFile; state: FileState; context: DecisionContext }>
 
 const decideCreatedFile = (
@@ -96,11 +103,11 @@ const decideCreatedFile = (
   const { path, lastChangeId } = file
 
   if (state.kind === "absent") {
-    const pathNow = versionHistory.findPathNow({ path, afterChangeId: lastChangeId }, logger)
-    const isAtAnotherPath = pathNow !== null && pathNow !== path
+    const placeNow = versionHistory.findPlaceNow({ path, afterChangeId: lastChangeId }, logger)
+    const isAtAnotherPath = placeNow.kind === "at a path" && placeNow.path !== path
 
     if (!isAtAnotherPath) return { kind: "unchanged" }
-    return { kind: "left alone", reason: describeWhereItWent({ path, pathNow }) }
+    return { kind: "gone", reason: describeWhereItWent({ path, placeNow }) }
   }
 
   // Every undo can be undone, so a file whose content no version holds stays
@@ -117,13 +124,24 @@ const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger
   const { path, lastChangeId } = file
 
   if (state.kind === "absent") {
-    const pathNow = versionHistory.findPathNow({ path, afterChangeId: lastChangeId }, logger)
-    return { kind: "left alone", reason: describeWhereItWent({ path, pathNow }) }
+    const placeNow = versionHistory.findPlaceNow({ path, afterChangeId: lastChangeId }, logger)
+    const whereItWent = describeWhereItWent({ path, placeNow })
+    const reason = file.earlierText
+      ? whereItWent
+      : `${whereItWent}, and no earlier version of it is kept`
+    return { kind: "gone", reason }
   }
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   if (!text) return { kind: "no earlier version" }
   if (hasText(state, text)) return { kind: "unchanged" }
+
+  // Every undo can be undone here too. A move's longer link can have made the file
+  // too large, or a folder has its name now.
+  if (state.kind === "other") {
+    const reason = "no version of what is there now would be kept, so it is not changed"
+    return { kind: "left alone", reason }
+  }
 
   if (!isAsOperationLeftIt(state, file)) return { kind: "changed since" }
   if (!isStepAllowed({ step: "write", path })) return { kind: "step not allowed", step: "write" }
@@ -140,7 +158,7 @@ const decideDeletedFile = (
   if (!text) return { kind: "no earlier version" }
   if (hasText(state, text)) return { kind: "unchanged" }
   if (state.kind !== "absent") {
-    return { kind: "left alone", reason: "another file is at this path now" }
+    return { kind: "left alone", reason: ANOTHER_FILE_IS_THERE }
   }
   if (!isStepAllowed({ step: "write", path: file.path })) {
     return { kind: "step not allowed", step: "write" }

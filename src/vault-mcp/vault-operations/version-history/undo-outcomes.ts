@@ -1,6 +1,8 @@
 /** What the undo of each file came to, as an undo and its preview report it. */
 
-import { describeStepNotAllowed } from "./undo-decisions.js"
+import { isErrnoException } from "../../../utils/is-errno-exception.js"
+import { EarlierTextNotKeptError } from "./change-recorder.js"
+import { ANOTHER_FILE_IS_THERE, describeStepNotAllowed } from "./undo-decisions.js"
 import type { UndoDecision } from "./undo-decisions.js"
 
 export type UndoneFile = Readonly<{
@@ -27,8 +29,8 @@ export type FileOutcome =
   | Readonly<{
       kind: "not undone"
       file: NotUndoneFile
-      /** Set when the reason is that the file is not as the operation left it. */
-      wasChangedSince?: true
+      /** Set when the file is no longer at its path. */
+      isGone?: true
     }>
   /** The file was already as it was before the operation. */
   | Readonly<{ kind: "unchanged" }>
@@ -44,11 +46,7 @@ export const describeDecision = (decision: UndoDecision, path: string): FileOutc
     case "delete":
       return { kind: "undone", file: { path, action: "deleted" } }
     case "changed since":
-      return {
-        kind: "not undone",
-        file: { path, reason: "it was changed since" },
-        wasChangedSince: true,
-      }
+      return { kind: "not undone", file: { path, reason: "it was changed since" } }
     case "step not allowed":
       return { kind: "not undone", file: { path, reason: describeStepNotAllowed(decision.step) } }
     case "no earlier version":
@@ -56,7 +54,20 @@ export const describeDecision = (decision: UndoDecision, path: string): FileOutc
         kind: "not undone",
         file: { path, reason: "no earlier version of it is kept" },
       }
+    case "gone":
+      return { kind: "not undone", file: { path, reason: decision.reason }, isGone: true }
     case "left alone":
       return { kind: "not undone", file: { path, reason: decision.reason } }
   }
+}
+
+/** Why a file could not be put back. The server's own errors say what is wrong. A
+ *  Node error's text can hold the server's paths, so only its code is given. */
+export const describeFailure = (error: unknown): string => {
+  // Checked first, because this error carries an error code too
+  if (error instanceof EarlierTextNotKeptError) return error.message
+  // Another program has made the file since the undo looked at its path
+  if (isErrnoException(error, "EEXIST")) return ANOTHER_FILE_IS_THERE
+  if (isErrnoException(error)) return `it could not be changed (${error.code})`
+  return error instanceof Error ? error.message : "it could not be changed"
 }

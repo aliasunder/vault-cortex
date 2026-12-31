@@ -432,7 +432,7 @@ Parameters:
 Behavior:
 - Undoing a move is the exception to "left alone": a file that was edited since goes back with its edits, and links to it are updated in every note, also in notes edited or written since. A dry run does not list the notes written since.
 - When somebody made the operation's change again after it, an undo takes that repeated change back too.
-- No version is kept of an image, a PDF, or another file, except a note, that is over ${MAX_KEPT_FILE_MIB} MiB or not UTF-8 text. One that was added stays, and one that was replaced or deleted does not come back.
+- Versions are kept of notes, and of other UTF-8 text files up to ${MAX_KEPT_FILE_MIB} MiB. Any other file, such as an image or a PDF, stays when it was added and does not come back when it was replaced or deleted.
 - An undo is an operation too, so it can be undone by its own operation_id.
 - The same call again finishes an undo that stopped, and puts back a file that was left out once the reason for that is gone. It changes nothing when all is done.
 - After the undo of a move stopped, making the same call again can name a linking note as changed since although only the spelling of its links differs from before the move.

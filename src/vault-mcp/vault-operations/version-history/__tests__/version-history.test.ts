@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { chmod, mkdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
@@ -217,15 +217,21 @@ describe("version history", () => {
     })
   })
 
-  describe("findPathNow", () => {
+  describe("findPlaceNow", () => {
     it("follows a file through its later moves", async () => {
       const { history, moveFile, save } = await createTestHistory()
       await save("A.md", "text")
       await moveFile({ oldPath: "A.md", newPath: "B.md" })
       await moveFile({ oldPath: "B.md", newPath: "C.md" })
 
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("C.md")
-      expect(history.findPathNow({ path: "B.md", afterChangeId: 2 }, logger)).toBe("C.md")
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 1 }, logger)).toEqual({
+        kind: "at a path",
+        path: "C.md",
+      })
+      expect(history.findPlaceNow({ path: "B.md", afterChangeId: 2 }, logger)).toEqual({
+        kind: "at a path",
+        path: "C.md",
+      })
     })
 
     it("follows the file itself, not another one that left its old path later", async () => {
@@ -235,7 +241,23 @@ describe("version history", () => {
       await save("A.md", "another note")
       await moveFile({ oldPath: "A.md", newPath: "C.md" })
 
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("B.md")
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 1 }, logger)).toEqual({
+        kind: "at a path",
+        path: "B.md",
+      })
+    })
+
+    it("loses a file that left outside the server when another one comes to its path", async () => {
+      const { history, moveFile, save, vaultPath } = await createTestHistory()
+      await save("A.md", "text")
+      await unlink(join(vaultPath, "A.md"))
+      await save("B.md", "another note")
+      await moveFile({ oldPath: "B.md", newPath: "A.md" })
+      await moveFile({ oldPath: "A.md", newPath: "C.md" })
+
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 1 }, logger)).toEqual({
+        kind: "unknown",
+      })
     })
 
     it("ends where a file came back to", async () => {
@@ -244,22 +266,29 @@ describe("version history", () => {
       await moveFile({ oldPath: "A.md", newPath: "B.md" })
       await moveFile({ oldPath: "B.md", newPath: "A.md" })
 
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("A.md")
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 3 }, logger)).toBe("A.md")
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 1 }, logger)).toEqual({
+        kind: "at a path",
+        path: "A.md",
+      })
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 3 }, logger)).toEqual({
+        kind: "at a path",
+        path: "A.md",
+      })
     })
 
     it("refuses when the change it starts from is not on record, as in a new history", async () => {
       const { history, moveFile, save } = await createTestHistory()
       await save("A.md", "text")
       await moveFile({ oldPath: "A.md", newPath: "B.md" })
-      const refusal = new Error(
-        "EIO: the server could not read its version history; ask the server's operator to read the server log",
-        { cause: new Error("the change is no longer on record") },
-      )
+      const refusal = new Error("the operation is no longer on record")
 
-      expect(() => history.findPathNow({ path: "B.md", afterChangeId: 9 }, logger)).toThrow(refusal)
+      expect(() => history.findPlaceNow({ path: "B.md", afterChangeId: 9 }, logger)).toThrow(
+        refusal,
+      )
       // In a new history, the ID can be another change's
-      expect(() => history.findPathNow({ path: "C.md", afterChangeId: 2 }, logger)).toThrow(refusal)
+      expect(() => history.findPlaceNow({ path: "C.md", afterChangeId: 2 }, logger)).toThrow(
+        refusal,
+      )
     })
 
     it("follows a file through 20,000 moves", async () => {
@@ -286,18 +315,20 @@ describe("version history", () => {
         logger,
       )
 
-      const pathNow = history.findPathNow({ path: "Note 1.md", afterChangeId: 1 }, logger)
+      const placeNow = history.findPlaceNow({ path: "Note 1.md", afterChangeId: 1 }, logger)
 
-      expect(pathNow).toBe("Note 20000.md")
+      expect(placeNow).toEqual({ kind: "at a path", path: "Note 20000.md" })
     })
 
-    it("returns null for a file that was deleted after a move", async () => {
+    it("says that a file was deleted after a move", async () => {
       const { deleteFile, history, moveFile, save } = await createTestHistory()
       await save("A.md", "text")
       await moveFile({ oldPath: "A.md", newPath: "B.md" })
       await deleteFile("B.md")
 
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBeNull()
+      expect(history.findPlaceNow({ path: "A.md", afterChangeId: 1 }, logger)).toEqual({
+        kind: "deleted",
+      })
     })
   })
 
@@ -393,9 +424,7 @@ describe("version history", () => {
     await save("Plan.md", "two")
 
     expect(() => history.readText({ operationId: "replaced", textId: 1 }, logger)).toThrow(
-      new Error(
-        "EIO: the server could not read its version history; ask the server's operator to read the server log",
-      ),
+      new Error("the operation is no longer on record"),
     )
   })
 

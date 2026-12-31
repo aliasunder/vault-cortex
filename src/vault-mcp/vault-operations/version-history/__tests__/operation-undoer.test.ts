@@ -15,6 +15,7 @@ import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-di
 import { atomicWriteFile } from "../../vault-filesystem.js"
 import { createVersionHistory } from "../version-history.js"
 import { createRefusingRecorder, textNotKeptMessage } from "./helpers/create-refusing-recorder.js"
+import { unrecordedChanges } from "../change-recorder.js"
 import { createUndoVault } from "./helpers/create-undo-vault.js"
 import type { UndoVault } from "./helpers/create-undo-vault.js"
 import { damageFile } from "./helpers/damage-file.js"
@@ -36,11 +37,6 @@ const NOTHING = {
   prunedFolderCount: 0,
   advisories: [],
 }
-
-const HISTORY_UNREADABLE = new Error(
-  "EIO: the server could not read its version history; ask the server's operator to read the server log",
-  { cause: new Error("the change is no longer on record") },
-)
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
 
@@ -432,6 +428,37 @@ describe("undoing one change", () => {
     expect(await vault.readVault()).toEqual({ "Plan.md": "a new note" })
   })
 
+  it("keeps a file that another program makes while a deleted one is created again", async () => {
+    const vault = await createUndoVault({ "Plan.md": "old" })
+    const deleteId = await vault.deleteNote("Plan.md")
+
+    const { undone, notUndone } = await vault.undo(deleteId, {
+      changeRecorder: {
+        ...unrecordedChanges,
+        recordChange: async (params, recordLogger) => {
+          await vault.writeOutside("Plan.md", "made meanwhile")
+          return unrecordedChanges.recordChange(params, recordLogger)
+        },
+      },
+    })
+
+    expect(undone).toEqual([])
+    expect(notUndone).toEqual([{ path: "Plan.md", reason: "another file is at this path now" }])
+    expect(await vault.readVault()).toEqual({ "Plan.md": "made meanwhile" })
+  })
+
+  it("does not take a later file of the same name for one that was deleted in Obsidian", async () => {
+    const vault = await createUndoVault({ "Other.md": "another note\n" })
+    const createId = await vault.writeNote("New.md", "new")
+    await unlink(join(vault.vaultPath, "New.md"))
+    await vault.move("Other.md", "New.md")
+    await vault.move("New.md", "Sorted.md")
+
+    const result = await vault.undo(createId)
+
+    expect(result).toEqual({ ...NOTHING, unchangedCount: 1 })
+  })
+
   it("leaves images alone whose content no version holds", async () => {
     const vault = await createUndoVault({ "old.png": PNG_BYTES, "gone.png": PNG_BYTES })
     const newBytes = Buffer.concat([PNG_BYTES, Buffer.from([0x02])])
@@ -453,6 +480,22 @@ describe("undoing one change", () => {
     expect(await vault.readVault()).toEqual(vaultBefore)
   })
 
+  it("says of a replaced image that moved on both where it is and that no version is kept", async () => {
+    const vault = await createUndoVault({ "photo.png": PNG_BYTES })
+    const newBytes = Buffer.concat([PNG_BYTES, Buffer.from([0x02])])
+    const replaceId = await vault.runCall((recorder) => vault.save("photo.png", newBytes, recorder))
+    await vault.move("photo.png", "images/photo.png")
+
+    const { notUndone } = await vault.undo(replaceId)
+
+    expect(notUndone).toEqual([
+      {
+        path: "photo.png",
+        reason: 'it is at "images/photo.png" now, and no earlier version of it is kept',
+      },
+    ])
+  })
+
   it("leaves a folder alone that has an edited file's name now", async () => {
     const vault = await createUndoVault({ Plan: "no extension" })
     const editId = await vault.runCall((recorder) => vault.save("Plan", "changed", recorder))
@@ -461,7 +504,12 @@ describe("undoing one change", () => {
 
     const { notUndone } = await vault.undo(editId)
 
-    expect(notUndone).toEqual([{ path: "Plan", reason: "it was changed since" }])
+    expect(notUndone).toEqual([
+      {
+        path: "Plan",
+        reason: "no version of what is there now would be kept, so it is not changed",
+      },
+    ])
     expect(await vault.readVault()).toEqual({ "Plan/Inside.md": "inside" })
   })
 
@@ -666,7 +714,9 @@ describe("when the history was replaced after an undo read the operation", () =>
     // Stands for an undo that read the operation just before the damage
     const versionHistory = { ...vault.history, readOperation: () => operationChanges }
 
-    await expect(vault.undo(moveId, { versionHistory })).rejects.toThrow(HISTORY_UNREADABLE)
+    await expect(vault.undo(moveId, { versionHistory })).rejects.toThrow(
+      new Error("the operation is no longer on record"),
+    )
 
     expect(await vault.readVault()).toEqual({
       "B.md": "another note\n",
@@ -889,6 +939,24 @@ describe("undoing a move", () => {
     expect(undone).toEqual([{ path: "Project X.md", action: "moved_back", pathNow: "Draft.md" }])
   })
 
+  it("leaves a link that led nowhere as it is through an undo, its undo and one more", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    })
+    startCallsLater()
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+    const vaultMoved = await vault.readVault()
+
+    await vault.undo(moveId)
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    await vault.undo(vault.findNewestOperationId())
+    expect(await vault.readVault()).toEqual(vaultMoved)
+    await vault.undo(vault.findNewestOperationId())
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
   it("keeps what another program saves, right after the move back, to a note whose link led nowhere before the move", async () => {
     const vault = await createUndoVault({
       "Draft.md": "to be renamed\n",
@@ -967,6 +1035,49 @@ describe("undoing a move", () => {
       expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
     })
 
+    it.each([
+      { label: "somebody removed the link", textSince: buildCanvas("no link") },
+      { label: "it is no longer valid JSON", textSince: buildCanvas("[[Plan]]").slice(0, -1) },
+    ])("does not say that its links were updated when $label since", async ({ textSince }) => {
+      const vault = await createUndoVault({
+        "Draft.md": "to be renamed\n",
+        "Big.canvas": buildCanvas("[[Draft]]"),
+      })
+      const moveId = await vault.move("Draft.md", "Plan.md")
+      await vault.writeOutside("Big.canvas", textSince)
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [{ path: "Plan.md", action: "moved_back", pathNow: "Draft.md" }],
+        notUndone: [{ path: "Big.canvas", reason: "no earlier version of it is kept" }],
+      })
+      expect(await vault.readVault()).toEqual({
+        "Draft.md": "to be renamed\n",
+        "Big.canvas": textSince,
+      })
+    })
+
+    it("updates the links in one that grew past the limit by the move's longer link", async () => {
+      const emptySize = Buffer.byteLength(buildCanvas("[[Draft]]")) - 5 * 1024 * 1024
+      const nearLimit = buildCanvas("[[Draft]]").replace("x".repeat(emptySize + 2), "")
+      const vault = await createUndoVault({ "Draft.md": "text\n", "Near.canvas": nearLimit })
+      const moveId = await vault.move("Draft.md", "A longer name.md")
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [
+          { path: "A longer name.md", action: "moved_back", pathNow: "Draft.md" },
+          { path: "Near.canvas", action: "links_updated" },
+        ],
+      })
+      const { "Near.canvas": canvasNow = "" } = await vault.readVault()
+      expect(JSON.parse(canvasNow)).toEqual(JSON.parse(nearLimit))
+    })
+
     it("says that it was deleted since", async () => {
       const vault = await createUndoVault({
         "Draft.md": "to be renamed\n",
@@ -980,9 +1091,47 @@ describe("undoing a move", () => {
       expect(result).toEqual({
         ...NOTHING,
         undone: [{ path: "Plan.md", action: "moved_back", pathNow: "Draft.md" }],
-        notUndone: [{ path: "Big.canvas", reason: "it was deleted since" }],
+        notUndone: [
+          {
+            path: "Big.canvas",
+            reason: "it was deleted since, and no earlier version of it is kept",
+          },
+        ],
       })
     })
+  })
+
+  it("says why a note keeps its text when the move back changes nothing in it", async () => {
+    // The first move takes the name `real`, so the link is spelled out. The move back
+    // leaves it, and `[[real]]` would lead to the note made since.
+    const vault = await createUndoVault({
+      "x/draft.md": "to be moved\n",
+      "m/real.md": "the linked note\n",
+      "Log.md": "See [[real]]\n",
+    })
+    const moveId = await vault.move("x/draft.md", "real.md")
+    await vault.writeOutside("a/real.md", "made since\n")
+
+    const result = await vault.undo(moveId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [{ path: "real.md", action: "moved_back", pathNow: "x/draft.md" }],
+      notUndone: [
+        { path: "Log.md", reason: "a link in its earlier text would lead to another file now" },
+      ],
+    })
+    expect((await vault.readVault())["Log.md"]).toBe("See [[m/real]]\n")
+  })
+
+  it("says nothing of links in a note that lost its link to the moved one since", async () => {
+    const vault = await createUndoVault({ "Draft.md": "text\n", "Log.md": "See [[Draft]]\n" })
+    const moveId = await vault.move("Draft.md", "Plan.md")
+    await vault.writeOutside("Log.md", "rewritten without a link\n")
+
+    const { notUndone } = await vault.undo(moveId)
+
+    expect(notUndone).toEqual([{ path: "Log.md", reason: "it was changed since" }])
   })
 
   it("is listed with one change for each file, also for one that it writes twice", async () => {
@@ -1330,6 +1479,25 @@ describe("undoing a move", () => {
       })
     })
 
+    it("names a leftover link in a file that this server does not let a client write", async () => {
+      const vault = await createUndoVault({ "A/Note.md": "note\n", "One.md": "[[A/Note]] one\n" })
+      const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+      await vault.writeOutside("A/Note.md", "note\n")
+      await unlink(join(vault.vaultPath, "Z/Renamed.md"))
+
+      const { notUndone } = await vault.undo(moveId, {
+        isStepAllowed: ({ step }) => step !== "write",
+      })
+
+      expect(notUndone).toEqual([
+        {
+          path: "One.md",
+          reason:
+            'this server does not let a client write it; a link in it can still lead to "Z/Renamed.md"',
+        },
+      ])
+    })
+
     it("names the old path when another note is there and the moved one is gone", async () => {
       const vault = await createUndoVault({ "A.md": "the moved one\n", "One.md": "[[A]]\n" })
       const moveId = await vault.move("A.md", "B.md")
@@ -1404,6 +1572,21 @@ describe("undoing a move", () => {
       await expect(vault.undo(moveId)).rejects.toThrow(
         new Error(
           'cannot undo the move, nothing was changed: another file is at "Projects/Draft.md" now, and of the moved one the history says: it is at "Archive/Draft.md" now',
+        ),
+      )
+      expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+
+    it("does not move another note that a tool put at the new path after the moved one left it in Obsidian", async () => {
+      const vault = await createUndoVault({ "Draft.md": "the moved one\n", "X.md": "another\n" })
+      const moveId = await vault.move("Draft.md", "Plan.md")
+      await rename(join(vault.vaultPath, "Plan.md"), join(vault.vaultPath, "Kept.md"))
+      await vault.move("X.md", "Plan.md")
+      const vaultBefore = await vault.readVault()
+
+      await expect(vault.undo(moveId)).rejects.toThrow(
+        new Error(
+          'cannot undo the move, nothing was changed: another file is at "Plan.md" now, and of the moved one the history says: it is no longer at this path',
         ),
       )
       expect(await vault.readVault()).toEqual(vaultBefore)

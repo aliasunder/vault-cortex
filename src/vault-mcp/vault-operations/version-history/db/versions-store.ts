@@ -52,6 +52,12 @@ export type RecordedChange = Change &
  *  from. */
 type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buffer | null }>
 
+type OccupantChange = Readonly<{
+  changeId: number
+  pathBefore: string | null
+  pathAfter: string | null
+}>
+
 export type VersionsStore = {
   /** Runs `work` in one transaction, so that all its writes are kept or none. */
   inTransaction: <T>(work: () => T) => T
@@ -90,12 +96,12 @@ export type VersionsStore = {
    *  start again when a damaged history.db is replaced, so an ID read before can be
    *  another change's now. */
   hasChangeThatLeftFileAt: (params: { changeId: number; path: string }) => boolean
-  /** The next change after a given one that takes the file away from a path: a move
-   *  or a delete. */
-  findNextDeparture: (params: {
+  /** The next change after a given one that takes the file away from a path, or that
+   *  puts another file there. */
+  findNextOccupantChange: (params: {
     path: string
     afterChangeId: number
-  }) => Readonly<{ changeId: number; pathAfter: string | null }> | undefined
+  }) => OccupantChange | undefined
   /** The newest operations first. With `notesOnly`, only those that changed a
    *  note. */
   listOperations: (params: { limit: number; notesOnly: boolean }) => Operation[]
@@ -282,14 +288,28 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       "SELECT 1 FROM changes WHERE change_id = @changeId AND path_after = @path",
     )
     .pluck()
-  const selectNextDepartureStmt = db.prepare<
+  // Each half finds its first row through an index of its own. One condition for both
+  // would sort every change of the path for each step of a much-moved file.
+  const selectNextOccupantChangeStmt = db.prepare<
     [{ path: string; afterChangeId: number }],
-    { changeId: number; pathAfter: string | null }
+    OccupantChange
   >(`
-    SELECT change_id AS changeId, path_after AS pathAfter
-    FROM changes
-    WHERE path_before = @path AND path_after IS NOT @path AND change_id > @afterChangeId
-    ORDER BY change_id
+    SELECT * FROM (
+      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter
+      FROM changes
+      WHERE path_before = @path AND path_after IS NOT @path AND change_id > @afterChangeId
+      ORDER BY change_id
+      LIMIT 1
+    )
+    UNION ALL
+    SELECT * FROM (
+      SELECT change_id AS changeId, path_before AS pathBefore, path_after AS pathAfter
+      FROM changes
+      WHERE path_after = @path AND path_before IS NOT @path AND change_id > @afterChangeId
+      ORDER BY change_id
+      LIMIT 1
+    )
+    ORDER BY changeId
     LIMIT 1
   `)
   const selectOperationsStmt = db.prepare<[{ limit: number; notesOnly: number }], Operation>(`
@@ -433,7 +453,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       return selectChangesOfOperationStmt.all({ operationId, notesOnly: Number(notesOnly) })
     },
     hasChangeThatLeftFileAt: (params) => selectChangeThatLeftFileAtStmt.get(params) !== undefined,
-    findNextDeparture: (params) => selectNextDepartureStmt.get(params),
+    findNextOccupantChange: (params) => selectNextOccupantChangeStmt.get(params),
     listOperations: ({ limit, notesOnly }) => {
       return selectOperationsStmt.all({ limit, notesOnly: Number(notesOnly) })
     },

@@ -12,7 +12,7 @@ export const unusedVersionHistory: VersionHistory = {
   readOperation: failUnexpectedRead,
   holdOperation: failUnexpectedRead,
   assertOperationNotInUse: failUnexpectedRead,
-  findPathNow: failUnexpectedRead,
+  findPlaceNow: failUnexpectedRead,
   listVersions: failUnexpectedRead,
   listOperationFiles: failUnexpectedRead,
   listOperations: failUnexpectedRead,

@@ -7,10 +7,8 @@
 import type { Logger } from "../../../logger.js"
 import { describeError } from "../../../utils/describe-error.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
-import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../../utils/map-with-concurrency.js"
 import { atomicWriteFile, resolveStoredPath } from "../vault-filesystem.js"
-import { EarlierTextNotKeptError } from "./change-recorder.js"
 import { createFileAgain } from "./create-file-again.js"
 import type { Operation } from "./db/versions-store.js"
 import { moveUndoer } from "./move-undoer.js"
@@ -18,7 +16,7 @@ import type { MoveUndoContext } from "./move-undoer.js"
 import { isMovedFile } from "./net-changes.js"
 import type { MovedFile, NetChange, UnmovedFile } from "./net-changes.js"
 import { decideFileUndo } from "./undo-decisions.js"
-import { describeDecision } from "./undo-outcomes.js"
+import { describeDecision, describeFailure } from "./undo-outcomes.js"
 import type { FileOutcome, NotUndoneFile, UndoneFile } from "./undo-outcomes.js"
 import type { OperationChanges } from "./version-history.js"
 
@@ -126,15 +124,6 @@ const undoFile = ({ file, context }: FileInContext, logger: Logger): Promise<Fil
     : putTextBack({ file, context }, logger)
 }
 
-/** Why a file could not be put back. The server's own errors say what is wrong. A
- *  Node error's text can hold the server's paths, so only its code is given. */
-const describeFailure = (error: unknown): string => {
-  // Checked first, because this error carries an error code too
-  if (error instanceof EarlierTextNotKeptError) return error.message
-  if (isErrnoException(error)) return `it could not be changed (${error.code})`
-  return error instanceof Error ? error.message : "it could not be changed"
-}
-
 /** Handles each file, a few at a time, and goes on after one that fails. */
 const handleEachFile = async (
   params: {
@@ -176,12 +165,10 @@ const splitMovedFile = (
   return { movedFile, otherFiles: otherFiles.toSorted((a, b) => (a.path < b.path ? -1 : 1)) }
 }
 
-/** With the moved file at its old path again, a file that was changed since can
- *  still link to the new one. */
+/** With the moved file at its old path again, a file that is left as it is can still
+ *  link to the new one. */
 const nameLinksLeftBehind = (outcome: FileOutcome, movedFile: MovedFile): FileOutcome => {
-  const canLinkToNewPath = outcome.kind === "not undone" && outcome.wasChangedSince
-
-  if (!canLinkToNewPath) return outcome
+  if (outcome.kind !== "not undone" || outcome.isGone) return outcome
   const { path, reason } = outcome.file
   return {
     ...outcome,

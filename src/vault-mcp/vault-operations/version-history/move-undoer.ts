@@ -29,7 +29,7 @@ import {
   readFileAt,
 } from "./undo-decisions.js"
 import type { DecisionContext, UndoDecision } from "./undo-decisions.js"
-import { describeDecision } from "./undo-outcomes.js"
+import { describeDecision, describeFailure } from "./undo-outcomes.js"
 import type { FileOutcome } from "./undo-outcomes.js"
 
 /** The files read or written at once, which bounds the open files. */
@@ -124,14 +124,18 @@ const locateMovedFile = async (
     return { kind: "at the old path", isAsBefore }
   }
 
-  const pathNow = versionHistory.findPathNow({ path: newPath, afterChangeId: lastChangeId }, logger)
-  const whereItWent = describeWhereItWent({ path: newPath, pathNow })
+  const placeNow = versionHistory.findPlaceNow(
+    { path: newPath, afterChangeId: lastChangeId },
+    logger,
+  )
+  const whereItWent = describeWhereItWent({ path: newPath, placeNow })
 
   if (!isAtNewPath) {
     throw new Error(`cannot undo the move of "${newPath}", nothing was changed: ${whereItWent}`)
   }
 
-  const isAnotherFile = !isAsLeft && pathNow !== newPath
+  const isStillThere = placeNow.kind === "at a path" && placeNow.path === newPath
+  const isAnotherFile = !isAsLeft && !isStillThere
 
   if (isAnotherFile) {
     throw new Error(
@@ -150,23 +154,33 @@ const describeUpdatedLinks = (path: string): FileOutcome => {
   return { kind: "undone", file: { path, action: "links_updated" } }
 }
 
-/** What moving a file back does to another file of the operation, by the decision
- *  for that file. */
+/** What the undo comes to for another file of the operation when the mover updates
+ *  the links in it. That needs neither the tool that writes the file nor a kept
+ *  text. */
 const describeLinkingFile = (decision: UndoDecision, path: string): FileOutcome => {
-  if (decision.kind === "changed since") {
-    const reason =
-      "it was changed since, so it keeps its text; its links to the moved file are updated"
-    return { kind: "not undone", file: { path, reason }, wasChangedSince: true }
+  switch (decision.kind) {
+    case "changed since": {
+      const reason =
+        "it was changed since, so it keeps its text; its links to the moved file are updated"
+      return { kind: "not undone", file: { path, reason } }
+    }
+    case "step not allowed":
+    case "no earlier version":
+    case "left alone":
+      return describeUpdatedLinks(path)
+    default:
+      return describeDecision(decision, path)
   }
-  // The mover updates the links in this file, which needs neither the tool that
-  // writes it nor a kept text
-  if (decision.kind === "step not allowed" || decision.kind === "no earlier version") {
-    return describeUpdatedLinks(path)
-  }
-  return describeDecision(decision, path)
 }
 
-type LinkingFile = Readonly<{ file: UnmovedFile; outcome: FileOutcome }>
+type LinkingFile = Readonly<{
+  file: UnmovedFile
+  /** What to report when the mover updates the links in it. */
+  outcome: FileOutcome
+  /** What to report when the mover leaves it, for example because somebody has
+   *  removed the link since. */
+  outcomeWithoutUpdate: FileOutcome
+}>
 
 /** Decides for the operation's other files while they are as they were before the
  *  move back. It returns no texts, so that they are never all in memory at once. A
@@ -181,7 +195,11 @@ const decideLinkingFiles = async (
     concurrency: FILE_CONCURRENCY,
     mapper: async (file) => {
       const decision = await decideFileUndo({ file, context }, logger)
-      return { file, outcome: describeLinkingFile(decision, file.path) }
+      return {
+        file,
+        outcome: describeLinkingFile(decision, file.path),
+        outcomeWithoutUpdate: describeDecision(decision, file.path),
+      }
     },
   })
 }
@@ -208,8 +226,9 @@ type MoveToUndo = Readonly<{
   otherFiles: readonly UnmovedFile[]
 }>
 
-/** What undoMove would do. It does not look for notes that link to the moved file
- *  and are not part of the operation. */
+/** What undoMove would do. It does not look for links: neither for notes outside the
+ *  operation that link to the moved file, nor whether the operation's files still
+ *  do. */
 const previewMoveUndo = async (
   params: MoveToUndo & { context: DecisionContext },
   logger: Logger,
@@ -273,8 +292,12 @@ const readMoveBackChanges = (
  *  vault's files, both after the move back. */
 type LinkCheck = Readonly<{ movedFilePath: string; vaultPaths: VaultPaths }>
 
-/** Puts a file's exact earlier text back after the move back. Returns whether the
- *  file has it now.
+/** Whether a file has its exact earlier text after the move back, or why not. */
+type ExactTextResult = Readonly<{ isBack: true }> | Readonly<{ isBack: false; reason: string }>
+
+const CHANGED_IN_BETWEEN: ExactTextResult = { isBack: false, reason: "it was changed since" }
+
+/** Puts a file's exact earlier text back after the move back.
  *  - Where the move back changed the file, that change has to start from what the
  *    undone operation left, or from the earlier text. It does not when somebody
  *    saved the file in between.
@@ -294,14 +317,14 @@ const putExactTextBack = async (
     context: MoveUndoContext
   },
   logger: Logger,
-): Promise<boolean> => {
+): Promise<ExactTextResult> => {
   const { path, file, moveBackChange, linkCheck, context } = params
   const { versionHistory, vaultPath, changeRecorder } = context
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   // Only the moved file can have no kept text here, and a move leaves its content as
   // it is
-  if (!text) return true
+  if (!text) return { isBack: true }
   const textBeforeMoveBack =
     moveBackChange && readEarlierTextOrNull({ versionHistory, file: moveBackChange }, logger)
   const expectedFingerprintsBeforeMoveBack = [file.resultFingerprint, contentFingerprint(text)]
@@ -309,22 +332,26 @@ const putExactTextBack = async (
     textBeforeMoveBack &&
     !expectedFingerprintsBeforeMoveBack.includes(contentFingerprint(textBeforeMoveBack))
 
-  if (wasSavedInBetween) return false
+  if (wasSavedInBetween) return CHANGED_IN_BETWEEN
   const expectedFingerprint = (moveBackChange ?? file).resultFingerprint
   const fullPath = resolveStoredPath(vaultPath, path)
 
   return withFileLock(fullPath, async () => {
     const state = await readFileAt({ vaultPath, path })
 
-    if (state.kind !== "text" || state.fingerprint !== expectedFingerprint) return false
-    if (state.bytes.equals(text)) return true
+    if (state.kind !== "text" || state.fingerprint !== expectedFingerprint) {
+      return CHANGED_IN_BETWEEN
+    }
+    if (state.bytes.equals(text)) return { isBack: true }
     const leadsElsewhere =
       linkCheck &&
       wouldLinkElsewhere({ ...linkCheck, path, earlierText: text, textNow: state.bytes })
 
-    if (leadsElsewhere) return false
+    if (leadsElsewhere) {
+      return { isBack: false, reason: "a link in its earlier text would lead to another file now" }
+    }
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
-    return true
+    return { isBack: true }
   })
 }
 
@@ -348,6 +375,7 @@ const undoMove = async (
   const linkingFiles = await decideLinkingFiles({ otherFiles, context }, logger)
 
   const moveResult = await context.moveFile({ fromPath: newPath, toPath: oldPath }, logger)
+  const updatedPaths = new Set(moveResult.updated_notes)
   const moveBackChanges = readMoveBackChanges(context, logger)
   const linkCheck = {
     movedFilePath: oldPath,
@@ -359,7 +387,7 @@ const undoMove = async (
     path: string
     file: NetChange
     linkCheck?: LinkCheck
-  }): Promise<boolean> => {
+  }): Promise<ExactTextResult> => {
     const { path } = params
     const moveBackChange = moveBackChanges.get(path)
     try {
@@ -369,28 +397,35 @@ const undoMove = async (
         path,
         error: describeError(error),
       })
-      return false
+      return { isBack: false, reason: describeFailure(error) }
     }
   }
 
-  const isAsBefore =
-    isAsLeft && (await tryToPutExactTextBack({ path: oldPath, file: movedFile, linkCheck }))
+  const movedText = isAsLeft
+    ? await tryToPutExactTextBack({ path: oldPath, file: movedFile, linkCheck })
+    : CHANGED_IN_BETWEEN
 
   const linkingOutcomes = await mapWithConcurrency({
     items: linkingFiles,
     concurrency: FILE_CONCURRENCY,
-    mapper: async ({ file, outcome }): Promise<FileOutcome> => {
+    mapper: async (linkingFile): Promise<FileOutcome> => {
+      const { file, outcomeWithoutUpdate } = linkingFile
       const { path } = file
+      const isUpdatedByMover = updatedPaths.has(path)
+      const outcome = isUpdatedByMover ? linkingFile.outcome : outcomeWithoutUpdate
       const isTextRestored = outcome.kind === "undone" && outcome.file.action === "text_restored"
 
       // The mover can change a file that had its earlier text already: a link in it
       // led to another note of the same name while the moved one was away
-      const isChangedByMoveBack = outcome.kind === "unchanged" && moveBackChanges.has(path)
+      const isChangedByMoveBack = outcome.kind === "unchanged" && isUpdatedByMover
       const needsExactText = isTextRestored || isChangedByMoveBack
 
-      if (!needsExactText || (await tryToPutExactTextBack({ path, file, linkCheck })))
-        return outcome
-      return describeUpdatedLinks(path)
+      if (!needsExactText) return outcome
+      const exactText = await tryToPutExactTextBack({ path, file, linkCheck })
+
+      if (exactText.isBack) return outcome
+      if (isUpdatedByMover) return describeUpdatedLinks(path)
+      return { kind: "not undone", file: { path, reason: exactText.reason } }
     },
   })
 
@@ -409,13 +444,13 @@ const undoMove = async (
       if (!untouchedPaths.has(path) || !moveBackChange?.earlierText) {
         return [describeUpdatedLinks(path)]
       }
-      const isAsItStood = await tryToPutExactTextBack({ path, file: moveBackChange })
-      return isAsItStood ? [] : [describeUpdatedLinks(path)]
+      const { isBack } = await tryToPutExactTextBack({ path, file: moveBackChange })
+      return isBack ? [] : [describeUpdatedLinks(path)]
     },
   })
 
   const movedOutcome = {
-    ...describeMovedBack(movedFile, isAsBefore),
+    ...describeMovedBack(movedFile, movedText.isBack),
     prunedFolderCount: moveResult.pruned_empty_folders,
     advisories: moveResult.advisories ?? [],
   }
