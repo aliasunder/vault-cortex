@@ -17,6 +17,7 @@ import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
+import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
@@ -160,7 +161,7 @@ const describeFileDeletion = ({
 }) => {
   const removedForGoodText = canRestoreVersions ? "" : " for good"
   const restoreDeletedFileSentence = canRestoreVersions
-    ? ` vault_restore_version can put a text file back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
+    ? ` vault_restore_version can put a text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
     : ""
 
   if (config.obsidianSyncEnabled) {
@@ -217,7 +218,7 @@ export const registerAssetTools = ({
   // PDF, and for every file while the restore tool is not served.
   const canRestoreVersions = isToolEnabled("vault_restore_version")
   const replacedFileSentence = canRestoreVersions
-    ? `A replaced text file can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
+    ? `A replaced text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
     : "An overwrite keeps no copy of the replaced file."
 
   // Each remedy in this module names its tool only while that tool is served,

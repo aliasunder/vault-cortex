@@ -2,6 +2,7 @@
 
 import { z } from "zod"
 import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
+import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type {
@@ -78,6 +79,7 @@ export const registerVersionTools = ({
   safeHandlerContent,
   isToolEnabled,
   whenToolEnabledText,
+  formatEnabledToolList,
   vaultPath,
   versionHistory,
   config,
@@ -91,7 +93,7 @@ export const registerVersionTools = ({
     : 'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.'
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
-    : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_KEPT_FILE_MIB} MiB. An image, a PDF or another file is listed without earlier_bytes, and no version of it can be read or restored.`
+    : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_KEPT_FILE_MIB} MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.`
   const noteExtensionErrorEntry = notesOnly
     ? "\n- path must end in .md — add the extension; only notes are served"
     : ""
@@ -100,10 +102,13 @@ export const registerVersionTools = ({
     ? "copy operation_id from vault_list_versions with the same path; the version can also have expired"
     : "the version can have expired"
   const versionErrorEntries = `- no such version — ${findOperationIdRemedy}
-- no earlier text — the operation created the file, or no version of this kind of file is kept; the message says which`
+- no earlier text — the operation created the file, or no version of this kind of file is kept; pick an entry that has earlier_bytes`
 
   const pathErrorEntries = `${PATH_SAFETY_ERROR_ENTRY}${noteExtensionErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}`
+
+  const moveToolNames = formatEnabledToolList(["vault_move_note", "vault_move_file"])
+  const moveBackText = moveToolNames && `; to move the file back, use ${moveToolNames}`
 
   const operationIdSchema = z
     .string()
@@ -127,8 +132,8 @@ Parameters:
 - path and operation_id together: what that operation did to that file.
 
 Behavior:
-- Versions are kept for ${config.versionHistoryRetentionDays} days, and the oldest leave sooner when the history reaches its size limit. ${keptFilesText}
-- A change made in Obsidian has no entry. The text it left is the version of the next entry.
+- Versions are kept for up to ${config.versionHistoryRetentionDays} days. ${keptFilesText}
+- A change made in Obsidian has no entry. The text it left is the version of the first entry made after it.
 - A path or an operation with nothing recorded returns an empty list, not an error.
 
 Errors:
@@ -137,7 +142,7 @@ ${pathErrorEntries}
 Returns: JSON, always with total (the full count before limit).
 - With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.
 - With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.
-- With neither: operations, each with the operation's fields, file_count and first_paths (at most five).`,
+- With neither: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
       inputSchema: {
         path: z.string().min(1).optional().describe(pathDescription),
         operation_id: z
@@ -220,7 +225,7 @@ When to use: Checking a version before it is put back, or taking one lost passag
 
 Errors:
 ${versionErrorEntries}
-- text output too large — page it with start_line and limit
+- text output too large, over ${MAX_TEXT_OUTPUT_BYTES / 1024} KiB — page it with start_line and limit, or reduce limit when a single window overflows
 - start line past the end — the message states the line count; resend a start_line within it
 ${pathErrorEntries}
 
@@ -277,11 +282,8 @@ Example: vault_restore_version({ path: "Projects/plan.md", operation_id: "0b6f0c
 When to use: Taking back an edit, an overwrite or a delete.${whenToolEnabledText("vault_list_versions", " Find operation_id with vault_list_versions.")}${whenToolEnabledText("vault_read_version", " When later edits should stay, read the version with vault_read_version and add only the lost passage to the current text.")}
 
 Behavior:
-- The text it replaces is kept as a version too, so a restore can be taken back the same way.
-- It changes one file. At the old path of a moved file it makes a copy, and the moved file stays where it is${whenToolEnabledText("vault_move_note", "; to move a note back, use vault_move_note")}.
-
-Parameters:
-- overwrite: needed only when the file was changed in Obsidian or another program since this server last changed it.
+- The text it replaces is kept as a version too.
+- It changes one file. At the old path of a moved file it makes a copy${moveBackText}.
 
 Errors:
 ${versionErrorEntries}
