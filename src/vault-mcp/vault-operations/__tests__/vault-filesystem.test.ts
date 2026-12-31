@@ -1064,7 +1064,7 @@ describe("a backslash in a name read from the vault", () => {
     // An empty folder the "\" would name if it were read as a separator
     await mkdir(join(vault, "a"))
 
-    const pruned = await pruneEmptyParents({ vaultPath: vault, path: "a\\b.md" }, logger)
+    const pruned = await pruneEmptyParents({ rootPath: vault, path: "a\\b.md" }, logger)
 
     expect(pruned).toBe(0)
     expect(await readdir(vault)).toEqual(["a"])
@@ -2619,7 +2619,7 @@ describe("deleteNote", () => {
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
 
-      const pruned = await pruneEmptyParents({ vaultPath: vault, path: "NotADir/note.md" }, logger)
+      const pruned = await pruneEmptyParents({ rootPath: vault, path: "NotADir/note.md" }, logger)
 
       expect(pruned).toBe(0)
       expect(warnSpy).toHaveBeenCalledTimes(1)
@@ -3837,7 +3837,7 @@ describe("deleteNote — trash behavior", () => {
       queuedSweepPrunes.push(
         withFileLock(trashDomainLockKey(vault), () => {
           return pruneEmptyParents(
-            { vaultPath: join(vault, ".trash"), path: "Projects/swept.md" },
+            { rootPath: join(vault, ".trash"), path: "Projects/swept.md" },
             logger,
           )
         }),

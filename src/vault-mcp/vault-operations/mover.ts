@@ -1798,7 +1798,7 @@ const moveNoteOrFile = async (
         // Prune from the OLD folder — a same-folder rename or a move into a
         // subfolder leaves the source non-empty, so nothing is pruned in those cases.
         const prunedFolderCount = pruneEmptyFolders
-          ? await pruneEmptyParents({ vaultPath, path: listedOldPath }, logger)
+          ? await pruneEmptyParents({ rootPath: vaultPath, path: listedOldPath }, logger)
           : 0
 
         logger.info(`${movedKind} move complete`, {

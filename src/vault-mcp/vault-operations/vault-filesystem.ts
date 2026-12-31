@@ -355,7 +355,7 @@ export const isInsideProtectedFolderEntry = async (params: {
 
 /**
  * Removes the note's now-empty parent folders, walking up from the note's
- * directory toward — but never including — the vault root. Only a directory
+ * directory toward — but never including — `rootPath`. Only a directory
  * with zero entries is removed, so a folder still holding any file (including a
  * hidden one like .DS_Store) is left in place and stops the walk.
  *
@@ -365,21 +365,21 @@ export const isInsideProtectedFolderEntry = async (params: {
  * throws resolveStoredPath's absolute/length/NUL/traversal/hidden error before
  * any folder is touched. `path` is read as a stored name, because the trash
  * sweeper (trash-sweeper.ts) passes names from .trash/, and a "\" in one must
- * not move the walk to another folder. A caller that has to keep a folder below
- * the vault root passes that folder as `vaultPath`, with `path` starting below it.
+ * not move the walk to another folder. `rootPath` is the vault root, or a folder
+ * below it that the caller has to keep; `path` is relative to it.
  * Returns the number of folders removed.
  */
 export const pruneEmptyParents = async (
-  params: { vaultPath: string; path: string },
+  params: { rootPath: string; path: string },
   logger: Logger,
 ): Promise<number> => {
-  const vaultRoot = resolve(params.vaultPath)
-  const start = dirname(resolveStoredPath(params.vaultPath, params.path))
+  const pruneRoot = resolve(params.rootPath)
+  const start = dirname(resolveStoredPath(params.rootPath, params.path))
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
-    // Stop at the vault root (never remove it) and defend against the
+    // Stop at rootPath (never remove it) and defend against the
     // filesystem root where dirname stops shrinking.
-    if (dir === vaultRoot || dir === dirname(dir)) return removed
+    if (dir === pruneRoot || dir === dirname(dir)) return removed
     try {
       const entries = await readdir(dir)
 
@@ -388,7 +388,7 @@ export const pruneEmptyParents = async (
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
-        folder: relative(vaultRoot, dir),
+        folder: relative(pruneRoot, dir),
         error: describeError(error),
       })
       return removed
@@ -1369,21 +1369,21 @@ type DeleteOptions = {
 } & WriteLimit
 
 /** Where the folders a delete empties are pruned: pruneEmptyParents removes
- *  empty ones up to `vaultPath`, which stays. With a write limit that is the
+ *  empty ones up to `rootPath`, which stays. With a write limit that is the
  *  listed folder, because removing it, or a folder above it, would change the
  *  vault outside the list. Both parts then come from the stored names: a
  *  caller's other spelling of the listed folder would not be found in them. */
 const findPruneRange = (
   params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
-): { vaultPath: string; path: string } => {
+): { rootPath: string; path: string } => {
   const { vaultPath, canonicalPath, storedPath, writableFolders } = params
   const pathNames = storedPath.names
   const writableFolder = writableFolders && findWritableFolder({ pathNames, writableFolders })
 
-  if (!writableFolder) return { vaultPath, path: canonicalPath }
+  if (!writableFolder) return { rootPath: vaultPath, path: canonicalPath }
 
   const namesBelowFolder = pathNames.slice(writableFolder.split("/").length)
-  return { vaultPath: join(vaultPath, writableFolder), path: namesBelowFolder.join("/") }
+  return { rootPath: join(vaultPath, writableFolder), path: namesBelowFolder.join("/") }
 }
 
 /** Deletes or trashes an entry at its canonical path (resolveVaultRelativePath)
