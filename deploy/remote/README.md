@@ -866,7 +866,8 @@ with `write blocked`, or the agent says beforehand that it can't write there.
 - **Both are created:** the server is older than this setting
   ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
   under [Restart](#restart)).
-- **Both are refused:** the listed folder is misspelled.
+- **Both are refused:** the listed folder is misspelled, or its name holds a comma
+  or a `#`, where the server cuts it off.
 
 **What the limit does not stop:**
 

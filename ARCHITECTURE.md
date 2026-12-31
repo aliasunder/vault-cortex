@@ -397,7 +397,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Auto-initialization:** a two-layer bootstrap, so growth beyond the seeded structure needs no manual setup:
 
-- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server is not read-only, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
+- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server may write there (it is not read-only, and `WRITABLE_FOLDERS` does not leave the folder out), the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
 **Section names:** every section heading must end in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name, and `vault_get_memory`, `vault_update_memory` and `vault_delete_memory` refuse and name that heading. A lookup that accepted both forms would keep `## Tax` working, so nothing would prompt anyone to add the suffix and files would mix the two forms.
@@ -1734,10 +1734,12 @@ Docker hardening, and durability seatbelts above.
   function that writes at a given path refuses a stored path outside the listed
   folders, or one with a symlink below the listed folder that holds it.
   - The list reaches every such function as a required parameter (`WriteLimit`),
-    so a write that leaves it out does not compile, and a later limit per client
+    so a call that leaves it out does not compile, and a later limit per client
     can pass a list of its own.
-  - Names are compared exactly. The protected-path check below folds letter case,
-    because there a loose match only refuses more; here it would allow more.
+  - Names are compared exactly, except that the two encodings of an accented
+    letter count as one, as in Obsidian. The protected-path check below folds
+    letter case, because there a loose match only refuses more; here it would
+    allow more.
   - Pruning after a delete stops at the listed folder, because removing that
     folder would change the vault outside the list.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the

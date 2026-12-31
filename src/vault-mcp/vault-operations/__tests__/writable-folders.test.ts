@@ -171,6 +171,37 @@ describe("readWritableStoredPath", () => {
     })
   })
 
+  // Written as escapes, because an editor can turn one form into the other
+  describe("accented names", () => {
+    const COMPOSED = "Caf\u00e9"
+    const DECOMPOSED = "Cafe\u0301"
+
+    it.each([
+      { label: "decomposed", storedFolder: DECOMPOSED, listedFolder: COMPOSED },
+      { label: "composed", storedFolder: COMPOSED, listedFolder: DECOMPOSED },
+    ])(
+      "allows a folder stored in $label form that is listed in the other",
+      async ({ storedFolder, listedFolder }) => {
+        const path = `${storedFolder}/a.md`
+        const { vaultPath } = await createVaultBesideOutsideFolder([path])
+
+        expect(
+          await readWritableNames({ vaultPath, path, writableFolders: [listedFolder] }),
+        ).toEqual([storedFolder, "a.md"])
+      },
+    )
+
+    it("refuses a folder whose name only lacks the accent", async () => {
+      const { vaultPath } = await createVaultBesideOutsideFolder(["Cafe/a.md"])
+
+      await expect(
+        readWritableNames({ vaultPath, path: "Cafe/a.md", writableFolders: [COMPOSED] }),
+      ).rejects.toThrow(
+        new Error(outsideMessage({ path: "Cafe/a.md", listedFolders: `"${COMPOSED}"` })),
+      )
+    })
+  })
+
   describe("a listed folder that does not exist yet", () => {
     it("allows a new note in it", async () => {
       const { vaultPath } = await createVaultBesideOutsideFolder([])
@@ -311,6 +342,19 @@ describe("findWritableFolder", () => {
       }),
     ).toBe(writableFolder)
   })
+
+  // Six characters against eight: the deeper folder has the shorter spelling
+  it("returns the deeper folder when a decomposed parent is the longer text", () => {
+    const parentFolder = "e\u0301e\u0301e\u0301e\u0301"
+    const deeperFolder = "\u00e9\u00e9\u00e9\u00e9/x"
+
+    expect(
+      findWritableFolder({
+        pathNames: ["\u00e9\u00e9\u00e9\u00e9", "x", "a.md"],
+        writableFolders: [parentFolder, deeperFolder],
+      }),
+    ).toBe(deeperFolder)
+  })
 })
 
 describe("isFolderWritable", () => {
@@ -345,6 +389,12 @@ describe("isFolderWritable", () => {
       folder: "About Me",
       writableFolders: ["about me"],
       writable: false,
+    },
+    {
+      label: "a listed folder with its accent in the other form",
+      folder: "Me\u0301moire",
+      writableFolders: ["M\u00e9moire"],
+      writable: true,
     },
   ])("answers $writable for $label", ({ folder, writableFolders, writable }) => {
     expect(isFolderWritable({ folder, writableFolders })).toBe(writable)

@@ -1371,8 +1371,8 @@ type DeleteOptions = {
 /** Where the folders a delete empties are pruned: pruneEmptyParents removes
  *  empty ones up to `rootPath`, which stays. With a write limit that is the
  *  listed folder, because removing it, or a folder above it, would change the
- *  vault outside the list. Both parts then come from the stored names: a
- *  caller's other spelling of the listed folder would not be found in them. */
+ *  vault outside the list. Both parts then come from the stored names, because
+ *  the caller and the list can each spell the folder another way. */
 const findPruneRange = (
   params: { vaultPath: string; canonicalPath: string; storedPath: StoredPath } & WriteLimit,
 ): { rootPath: string; path: string } => {
@@ -1382,8 +1382,11 @@ const findPruneRange = (
 
   if (!writableFolder) return { rootPath: vaultPath, path: canonicalPath }
 
-  const namesBelowFolder = pathNames.slice(writableFolder.split("/").length)
-  return { rootPath: join(vaultPath, writableFolder), path: namesBelowFolder.join("/") }
+  const folderDepth = writableFolder.split("/").length
+  return {
+    rootPath: join(vaultPath, ...pathNames.slice(0, folderDepth)),
+    path: pathNames.slice(folderDepth).join("/"),
+  }
 }
 
 /** Deletes or trashes an entry at its canonical path (resolveVaultRelativePath)

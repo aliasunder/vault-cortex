@@ -1,13 +1,16 @@
 /** The rule WRITABLE_FOLDERS sets: which paths the server may write, create or
  *  delete when its owner limits writes to listed folders.
- *  - Every function here compares names exactly, letter case included. A
- *    comparison that folded names, as isProtectedPath does, would let through
- *    more than the owner listed.
+ *  - Names are compared exactly, letter case included. A comparison that folded
+ *    them, as isProtectedPath does, would let through more than the owner listed.
+ *  - The two ways to store an accented letter count as one name, as in Obsidian.
+ *    A Mac can store a folder in the way a keyboard does not type, and the owner
+ *    could not see why the folder they listed is refused.
  *  - The check judges the names a path's entries are stored under, so a write
  *    runs it inside its own lock, before it reads or creates anything. Two
  *    callers hold no lock: making an upload link, because the save checks
  *    again, and the memory bootstrap, because it runs before any tool call. */
 import { relative, resolve } from "node:path"
+import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 
@@ -22,7 +25,7 @@ export type WriteLimit = Readonly<{
 }>
 
 /** True when the path's names start with the folder's and go deeper. Names are
- *  compared as passed, so isProtectedPath folds both sides first. An empty
+ *  compared as passed, so a caller folds or composes both sides first. An empty
  *  folder list holds nothing. */
 export const isInsideFolderNames = (params: {
   pathNames: readonly string[]
@@ -35,19 +38,24 @@ export const isInsideFolderNames = (params: {
   return namesAFolder && isDeeperThanFolder && startsWithFolder
 }
 
-/** The deepest listed folder that holds the path, or undefined when none
- *  does. */
+const countFolderNames = (folder: string): number => folder.split("/").length
+
+/** The deepest listed folder that holds the path, in the list's spelling, or
+ *  undefined when none does. */
 export const findWritableFolder = (params: {
   pathNames: readonly string[]
   writableFolders: readonly string[]
 }): string | undefined => {
   const { pathNames, writableFolders } = params
+  const composedPathNames = pathNames.map(toComposedUnicode)
   const holdingFolders = writableFolders.filter((folder) => {
-    return isInsideFolderNames({ pathNames, folderNames: folder.split("/") })
+    const folderNames = toComposedUnicode(folder).split("/")
+    return isInsideFolderNames({ pathNames: composedPathNames, folderNames })
   })
 
-  // Each of them is a parent of the same path, so the longest is the deepest.
-  const deepestFirst = holdingFolders.toSorted((first, second) => second.length - first.length)
+  const deepestFirst = holdingFolders.toSorted((first, second) => {
+    return countFolderNames(second) - countFolderNames(first)
+  })
   return deepestFirst.at(0)
 }
 
@@ -60,9 +68,8 @@ export const isFolderWritable = (params: { folder: string } & WriteLimit): boole
 
   if (!writableFolders) return true
 
-  const isListed = writableFolders.includes(folder)
-  const holdingFolder = findWritableFolder({ pathNames: folder.split("/"), writableFolders })
-  return isListed || Boolean(holdingFolder)
+  const anyNoteNames = [...folder.split("/"), "note.md"]
+  return Boolean(findWritableFolder({ pathNames: anyNoteNames, writableFolders }))
 }
 
 /** Throws unless a listed folder holds the stored path and no symbolic link
@@ -86,8 +93,7 @@ const assertInsideWritableFolder = (params: {
     )
   }
 
-  const writableFolderDepth = writableFolder.split("/").length
-  const hasLinkBelowFolder = storedPath.depthOfLastLink > writableFolderDepth
+  const hasLinkBelowFolder = storedPath.depthOfLastLink > countFolderNames(writableFolder)
 
   if (hasLinkBelowFolder) {
     throw new Error(`write blocked: "${quotedPath}" goes through a symbolic link`)

@@ -239,9 +239,10 @@ While `WRITABLE_FOLDERS` is set, no client can write, create or delete outside
 the folders it lists, whichever token or member secret it signed in with:
 
 - Each write is judged inside its file lock by the names its path is stored
-  under, compared exactly. A path outside the list is refused before anything is
-  read or created, and so is a path through a symlink below a listed folder.
-  A listed folder may be a symlink itself, because the operator named it.
+  under, compared exactly, letter case included. Only the two encodings of an
+  accented letter count as one name. A path outside the list is refused before
+  anything is read or created, and so is a path through a symlink below a listed
+  folder. A listed folder may be a symlink itself, because the operator named it.
 - An [upload link](#upload-links) is checked when it is made and again when the
   file arrives.
 - The move tools and `vault_rename_tag` also change notes the caller does not

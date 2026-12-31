@@ -2533,7 +2533,7 @@ describe("deleteNote", () => {
     })
 
     describe("with a write limit", () => {
-      const deleteWithLimit = (path: string) => {
+      const deleteWithLimit = (path: string, listedFolder = "Drafts/Inbox") => {
         return limitedVaultFs.deleteNote(
           {
             vaultPath: vault,
@@ -2541,7 +2541,7 @@ describe("deleteNote", () => {
             protectedPaths: [],
             pruneEmptyFolders: true,
             trashOption: "none",
-            writableFolders: ["Drafts/Inbox"],
+            writableFolders: [listedFolder],
           },
           logger,
         )
@@ -2567,6 +2567,18 @@ describe("deleteNote", () => {
         expect(await folderExists("Drafts/Inbox/2026")).toBe(false)
         expect(await folderExists("Drafts/Inbox")).toBe(true)
         expect(pruned.prunedFolderCount).toBe(2)
+      })
+
+      it("prunes up to a folder stored with its accent in the other form", async () => {
+        const storedFolder = "Cafe\u0301"
+        await mkdir(join(vault, storedFolder, "2026"), { recursive: true })
+        await writeFile(join(vault, storedFolder, "2026/only.md"), "body", "utf8")
+
+        const pruned = await deleteWithLimit(`${storedFolder}/2026/only.md`, "Caf\u00e9")
+
+        expect(await folderExists(`${storedFolder}/2026`)).toBe(false)
+        expect(await folderExists(storedFolder)).toBe(true)
+        expect(pruned.prunedFolderCount).toBe(1)
       })
 
       it("keeps the listed folder when the path spells it another way", async () => {
