@@ -889,10 +889,10 @@ What the names do and don't do:
 Everyone you [add](#sharing-a-vault-with-several-people) has full access to the
 vault until you limit them, and an agent can be one of them. There are two limits:
 
-| Access        | The agent can                                | It can't                                                                                                                    |
-| ------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `read-only`   | Read and search the whole vault              | Create, change, move or delete anything                                                                                     |
-| `create-only` | Read, search, and create new notes and files | Change, replace, move or delete one that exists. Adding a task or a memory entry changes a note, so it can't do that either |
+| Access        | They can                                 | They can't                                                                                  |
+| ------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `read-only`   | Read and search                          | Create, change, move or delete anything                                                     |
+| `create-only` | Read, search, and create notes and files | Change, replace, move or delete what exists, which includes adding a task or a memory entry |
 
 1. Make a secret for the agent, as you do for a person.
 2. Add its name to `MEMBER_ACCESS` in your `.env`, for example
@@ -911,16 +911,14 @@ limit is named, the server is older than this setting ([Updating](#updating)), o
 **What a limit does not cover:**
 
 - **A client that sends `MCP_AUTH_TOKEN` as a bearer token.** Give it a second
-  install, as [Read-only mode](#read-only-mode) describes. For `create-only`, set
-  `CREATE_ONLY_MODE=true` there in place of `READONLY_MODE=true`.
-- **Apps on one AI account** can share one sign-in, as the connectors in claude.ai,
-  Claude Desktop and Claude Mobile do. Approving one of them with a limited secret
-  limits them all, your own included.
-- **What a `create-only` agent writes:** a new note or memory file can hold
-  instructions that an agent with full access follows later.
-- **Your files:** an agent that runs on this computer, such as Claude Code, may be
-  able to change the vault folder without the server, or to read `MCP_AUTH_TOKEN`
-  in your `.env`.
+  install, as [Read-only mode](#read-only-mode) describes, with `READONLY_MODE` or
+  `CREATE_ONLY_MODE` on.
+- **Apps that share one sign-in,** as the claude.ai, Claude Desktop and Claude
+  Mobile connectors of one account do. A limited secret on one limits them all.
+- **A `create-only` agent's new notes:** they can hold instructions that an agent
+  with full access follows later.
+- **Your files:** an agent on this computer, such as Claude Code, may be able to
+  change them directly, or to read `MCP_AUTH_TOKEN` in your `.env`.
 
 [Create-only mode](#create-only-mode) says what else can still change a note.
 

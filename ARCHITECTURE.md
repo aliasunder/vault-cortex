@@ -1259,10 +1259,11 @@ a member secret.
 - **Using the name:** the JWT carries no name. The server looks it up when a
   session starts, or on each request without one, and logs it as `approvedBy`.
   `AUTHOR_PROPERTY` defaults to it on a new note.
-- **Limiting a member (`MEMBER_ACCESS`):** a limited member's MCP server object is
-  built from the server's config with read-only or create-only mode turned on, so
-  it follows [the same rules](#mcp-tools) as the whole-server mode. No name means
-  full access, so an access token whose sign-in has no row is refused.
+- **Limiting a member (`MEMBER_ACCESS`):** their MCP server object is built from a
+  config with read-only or create-only mode turned on, under
+  [the same rules](#mcp-tools).
+- **A sign-in without a row:** its access token is refused, because no name means
+  full access.
 
 ### Optional hardening + customization
 
