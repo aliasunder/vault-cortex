@@ -42,7 +42,7 @@ const TEST_TIMEOUT_MS = 150_000
 /** The user the image's server runs as. */
 const SERVER_USER = "1000:1000"
 
-const uniqueName = (scenario: string): string => uniqueRunName("local-boot", scenario)
+const uniqueName = (scenario: string): string => uniqueRunName("local", scenario)
 
 /** Changes the owner of a volume or a host folder, contents included, from a
  *  container that runs as root. The person running the tests may be another

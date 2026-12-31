@@ -311,9 +311,9 @@ removed setting also walks [Environment variables](#environment-variables).
      CLI and runs `init` on the engines floor (22.12), on Node 24 and on
      Node 26, catching APIs too new for the CLI's `engines` range;
      `cli-smoke (22)` also asserts the too-old refusal on Node 20
-   - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
-     and boots it on a native runner for each architecture, then runs the
-     upgrade tests (`npm run test:upgrade`) and the image boot tests
+   - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds both Docker
+     images on a native runner for each architecture and boots the local one,
+     then runs the upgrade tests (`npm run test:upgrade`) and the image boot tests
      (`npm run test:image-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
      finding on `main` fails every open PR until it is cleaned up
@@ -583,7 +583,7 @@ regression and re-verify each contract against the new source before merging:
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case (`letter-case-renamer.ts`) waits for
-  that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  that row's removal. The sync-engine oracle (`fixtures/sync-engine-oracle.ts`)
   runs the rename against the engine. It does not cover these three, so
   re-check them by hand:
   1. The engine removes a file's row and its own in-memory entry for the file
@@ -594,7 +594,7 @@ regression and re-verify each contract against the new source before merging:
 - `init-first-sync` queues every file the engine knows about but this
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
-  explains why. Two remote-boot tests run the image's own engine: the oracle
+  explains why. Two of the image boot tests run the image's own engine: the oracle
   takes it through those steps, and `first-sync-with-engine.test.ts` runs the
   script and the engine together. They do not cover these three, so re-check
   them by hand in the new `cli.js`:
@@ -635,7 +635,7 @@ regression and re-verify each contract against the new source before merging:
   functions; `obsidian-api-parity.test.ts` fails until the server and the
   CLI agree.
 
-The remote-boot scenarios never run the real CLI — they run the stub
+The other boot tests of the `:remote` image never run the real CLI — they run the stub
 (`src/__tests__/docker/fixtures/ob`), which imitates the behaviour listed
 above. So if a new CLI version behaves differently, those tests still pass,
 because the stub still behaves the old way. Only the sync-engine oracle and

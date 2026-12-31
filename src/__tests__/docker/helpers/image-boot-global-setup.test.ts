@@ -14,7 +14,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, inject, it, onTestFinished, vi } from "vitest"
-import { docker, dockerOrThrow, outputLines, runLabel, uniqueRunName } from "../docker-harness.js"
+import {
+  docker,
+  dockerOrThrow,
+  outputLines,
+  runLabel,
+  runLabelArgs,
+  uniqueRunName,
+} from "../docker-harness.js"
 import {
   assertSuppliedImagePresent,
   prepareImages,
@@ -23,7 +30,7 @@ import {
 
 const IMAGE = inject("remoteImage")
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
+const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
 
 /** IDs of every container, in any state, named exactly `name`, as `docker ps`
  *  prints them. */
@@ -118,14 +125,15 @@ describe("assertSuppliedImagePresent", () => {
 })
 
 describe("removeRunObjects", () => {
-  it("removes the run's labelled containers with their anonymous volumes and its labelled volumes, prints each container's state first, and leaves unlabelled containers alone", async () => {
+  it("removes the run's labelled containers with their anonymous volumes and its labelled volumes, prints each container's state first, and leaves another run's containers alone", async () => {
     const runId = randomUUID()
     const label = runLabel(runId)
 
-    // Created before the volume baseline below, so the decoy's own anonymous
+    // The decoy carries the label of the current test run, not of the run swept
+    // here. It is created before the volume baseline below, so its own anonymous
     // volumes are part of it.
     const decoyName = uniqueName("teardown-decoy")
-    await dockerOrThrow(["create", "--pull=never", "--name", decoyName, IMAGE])
+    await dockerOrThrow(["create", "--pull=never", "--name", decoyName, ...runLabelArgs(), IMAGE])
     onTestFinished(async () => {
       await dockerOrThrow(["rm", "-f", "-v", decoyName])
     })
@@ -202,7 +210,7 @@ describe("removeRunObjects", () => {
       await dockerOrThrow(["volume", "rm", heldVolume])
     })
 
-    // An unlabelled container that is never started still holds the volume,
+    // Another run's container that is never started still holds the volume,
     // so the teardown skips the container and fails to remove the volume.
     const holderName = uniqueName("teardown-holder")
     await dockerOrThrow([
@@ -210,6 +218,7 @@ describe("removeRunObjects", () => {
       "--pull=never",
       "--name",
       holderName,
+      ...runLabelArgs(),
       "-v",
       `${heldVolume}:/held-volume`,
       IMAGE,

@@ -3,6 +3,7 @@
  *  container, and refusing a named volume this run did not create.
  *  Needs Docker, like the rest of the image-boot tier. */
 
+import { randomUUID } from "node:crypto"
 import { describe, expect, inject, it, onTestFinished } from "vitest"
 import {
   docker,
@@ -15,7 +16,7 @@ import {
 
 const IMAGE = inject("remoteImage")
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
+const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
 
 /** IDs of every container, in any state, named exactly `name`. */
 const containersNamed = async (name: string): Promise<string[]> => {
@@ -79,8 +80,11 @@ describe("runContainer", () => {
     const name = uniqueName("foreign-volume")
     const volume = uniqueName("foreign-volume-data")
 
-    // Created without the run label, as another run or a contributor would.
-    await dockerOrThrow(["volume", "create", volume])
+    const otherRunId = randomUUID()
+
+    // Another run's volume. Its label also lets arch_smoke.yml remove it if
+    // this test's own cleanup never runs.
+    await dockerOrThrow(["volume", "create", "--label", runLabel(otherRunId), volume])
     onTestFinished(async () => {
       // A regression that let the boot through would leave a container
       // holding the volume, and the volume cannot be removed while it is in
@@ -104,9 +108,8 @@ describe("runContainer", () => {
 
     expect(await containersNamed(name)).toEqual([])
 
-    // The inspect fails if the volume was removed. Docker prints an
-    // unlabelled volume's labels as `null` or `{}`, depending on its version.
+    // The inspect fails if the volume was removed.
     const labelsJson = await dockerOrThrow(["volume", "inspect", "-f", "{{json .Labels}}", volume])
-    expect(JSON.parse(labelsJson) ?? {}).toEqual({})
+    expect(JSON.parse(labelsJson)).toEqual({ "vault-cortex.test-run": otherRunId })
   })
 })

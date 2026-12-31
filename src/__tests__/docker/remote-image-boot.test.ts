@@ -193,7 +193,7 @@ const OWNERSHIP_LINE = "Ownership IDs changed"
 /** In init-first-sync's warning about synced files gone from the vault folder. */
 const LOST_FILES_TEXT = "are missing from the vault folder"
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
+const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
 
 const bootedStartedAt = async (name: string): Promise<string> => {
   const result = await docker(["inspect", "-f", "{{.State.StartedAt}}", name])
