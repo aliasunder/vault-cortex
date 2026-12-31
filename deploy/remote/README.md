@@ -841,18 +841,14 @@ or another setting has already hidden.
 
 Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
 without touching what is already there, then re-create the container as
-**Changed `.env`?** under [Restart](#restart) says. The agent can read, search,
-and create notes and files. It can't change, replace, move or delete one that
-exists, not even one it has just created, so you correct or delete those in
-Obsidian. The mode holds for every client you connect.
+**Changed `.env`?** under [Restart](#restart) says. The agent can still read and
+search the whole vault, and create notes and files. It can't change, replace,
+move or delete one that exists, not even one it has just created, so you correct
+or delete those in Obsidian. The mode holds for every client you connect.
 
-- **Tasks and memory:** adding a task to a note, or an entry to a memory file,
-  changes that note, so the tools that do it are hidden, and so is the
-  `memory-review` prompt, which proposes new entries. The agent can still read
-  your tasks and memory, and create a new note that holds tasks, or a new memory
-  file.
-- **Read-only mode:** it wins when both are on. The one-way sync modes turn it on
-  too.
+**Tasks and memory:** the tools that add a task or a memory entry are hidden,
+because each changes an existing note, and so is the `memory-review` prompt. The
+agent can still read both, and create a new note with tasks or a new memory file.
 
 **Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
 and then to replace its text. The note appears, and its text stays the same.
@@ -864,19 +860,12 @@ and then to replace its text. The note appears, and its text stays the same.
 
 **What the mode does not stop:**
 
-- The agent can still read every note. To keep a folder away from it,
-  [keep it off the server](#keep-folders-off-the-server).
-- The server knows only the notes that have reached it. When a note from your
-  phone hasn't synced yet, the agent can create one at the same path. Obsidian
-  Sync can then keep only one of the two, which may be the agent's. With
-  [`CONFLICT_STRATEGY=conflict`](#configuration), the server keeps your note and
-  saves the agent's beside it as a conflict file.
+- The server doesn't know a note from your phone that hasn't synced yet. If the
+  agent creates one at the same path, Obsidian Sync can keep only the agent's.
+  With [`CONFLICT_STRATEGY=conflict`](#configuration), the server keeps both.
 - A new note can hold a script, and a script in Obsidian can change any note. If
-  you use one of these plugins, keep its setting off:
-  - **Dataview** runs one when you open the note, if **Enable JavaScript
-    queries** is on in its settings.
-  - **Templater** runs one as soon as the note appears, if **Trigger Templater on
-    new file creation** is on.
+  you use Dataview, keep its **Enable JavaScript queries** off. If you use
+  Templater, keep its **Trigger Templater on new file creation** off.
 - Obsidian Sync, Obsidian on your devices and other programs change the vault as
   before.
 

@@ -251,9 +251,8 @@ These are by design:
 - A client can create any visible note or file, a memory file that later sessions
   read included.
 - A new note can hold code that a plugin runs in Obsidian, outside the server's
-  control: a `dataviewjs` block when the note is opened, or
-  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands
-  as soon as the note appears, with "Trigger Templater on new file creation" on.
+  control, such as a `dataviewjs` block or
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands.
 - Under Obsidian Sync the server knows only the files that have reached it. A
   client can create a file at the path of one that has not, and Sync can then
   keep the client's in its place.
