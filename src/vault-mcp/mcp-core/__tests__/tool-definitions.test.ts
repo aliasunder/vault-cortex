@@ -4853,8 +4853,36 @@ describe("version history settings", () => {
         linePrefix: "- It changes one file.",
       }),
     ).toBe(
-      "- It changes one file. To take back everything the operation changed, use vault_undo_operation. At the old path of a moved file it makes a copy.",
+      "- It changes one file. At the old path of a moved file it makes a copy. To take back everything the operation changed, use vault_undo_operation.",
     )
+  })
+
+  it.each([
+    {
+      label: "sends an agent whose undone move fails to the errors of both move tools",
+      env: {},
+      expectedLine:
+        "- move aborted, move incomplete, or another error of vault_move_note or vault_move_file — the message says what stopped the move back, and that tool's Errors say what to do",
+    },
+    {
+      label: "names only the move tool that is served as the source of an undo's errors",
+      env: { DISABLED_TOOLS: "vault_move_file" },
+      expectedLine:
+        "- move aborted, move incomplete, or another error of vault_move_note — the message says what stopped the move back, and that tool's Errors say what to do",
+    },
+    {
+      label: "lists no error of a move back while both move tools are disabled",
+      env: { DISABLED_TOOLS: "vault_move_note,vault_move_file" },
+      expectedLine: undefined,
+    },
+  ])("$label", ({ env, expectedLine }) => {
+    const moveErrorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName: "vault_undo_operation",
+      linePrefix: "- move aborted",
+    })
+
+    expect(moveErrorLine).toBe(expectedLine)
   })
 
   it.each([
@@ -4862,19 +4890,19 @@ describe("version history settings", () => {
       label: "says a tag merge is final while version history is off",
       env: { VERSION_HISTORY_ENABLED: "false" },
       expectedLine:
-        "- merge: a merge cannot be undone. A change of letter case alone does not need it.",
+        "- merge: a merge cannot be undone. A change of letter case alone does not need merge: true.",
     },
     {
       label: "says a tag merge is final while the undo is disabled",
       env: { DISABLED_TOOLS: "vault_undo_operation" },
       expectedLine:
-        "- merge: a merge cannot be undone. A change of letter case alone does not need it.",
+        "- merge: a merge cannot be undone. A change of letter case alone does not need merge: true.",
     },
     {
       label: "names the undo of a tag merge and its days",
       env: { VERSION_HISTORY_RETENTION_DAYS: "7" },
       expectedLine:
-        "- merge: no other rename can take merged tags apart. vault_undo_operation can, for up to 7 days. A change of letter case alone does not need it.",
+        "- merge: no other rename can take merged tags apart. vault_undo_operation can, for up to 7 days. A change of letter case alone does not need merge: true.",
     },
   ])("$label", ({ env, expectedLine }) => {
     const mergeLine = findDescriptionLine({

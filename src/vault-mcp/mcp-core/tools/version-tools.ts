@@ -410,8 +410,10 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
     "vault_list_versions",
     "; find the ID with vault_list_versions",
   )
-  const otherMoveErrorsLabel = moveToolNames && `, or another error of ${moveToolNames}`
-  const moveRemedySource = moveToolNames && ", and that tool's Errors say what to do"
+  const moveBackErrorEntry =
+    moveToolNames &&
+    `
+- move aborted, move incomplete, or another error of ${moveToolNames} — the message says what stopped the move back, and that tool's Errors say what to do`
 
   registerTool(
     TOOL_NAMES.VAULT_UNDO_OPERATION,
@@ -437,8 +439,7 @@ Behavior:
 Errors:
 - no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
 - operation is still running or being undone — wait, then retry
-- cannot undo the move, nothing was changed — the message names the files that stand in the way and what to do
-- move aborted, move incomplete${otherMoveErrorsLabel} — the message says what stopped the move back${moveRemedySource}
+- cannot undo the move, nothing was changed — the message names the files that stand in the way and what to do${moveBackErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
