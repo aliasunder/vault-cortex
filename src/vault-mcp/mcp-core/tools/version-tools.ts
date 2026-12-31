@@ -433,12 +433,14 @@ Behavior:
 - When somebody made the same change again since, an undo takes that change back too.
 - No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
 - An undo is an operation too, so it can be undone by its own operation_id.
-- The same call again finishes an undo that stopped or left files out, and changes nothing when all is done. When the undo of a move had stopped, it can name a linking note as changed since; that note's links work, and only their spelling can differ from before the move. A large undo goes on after a client stops waiting for it.
+- The same call again finishes an undo that stopped or left files out, and changes nothing when all is done.
+- After the undo of a move stopped, that second call can name a linking note as changed since although nobody edited it. The note's links work; only their spelling can differ from before the move.
+- A large undo goes on after a client stops waiting for it.
 
 Errors:
 - no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
 - operation is still running or being undone — wait, then retry
-- cannot undo the move, nothing was changed — the message names the files that stand in the way and what to do${moveBackErrorEntry}
+- cannot undo the move, nothing was changed — the message says what stands in the way; when the file was moved or deleted since, undo that later operation first, and when two files exist, do what the message says${moveBackErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 

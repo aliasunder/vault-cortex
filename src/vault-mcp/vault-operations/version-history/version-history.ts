@@ -70,7 +70,8 @@ export type VersionHistory = {
   assertOperationNotInUse: (operationId: string) => void
   /** Where a file is now: a given change left it at `path`, and the later recorded
    *  changes moved it on. Null when one of them deleted it. Throws when the given
-   *  change is no longer on record. A move made outside the server never is. */
+   *  change is no longer on record. It does not follow a move made outside the server,
+   *  because no record of one exists. */
   findPathNow: (params: { path: string; afterChangeId: number }, logger: Logger) => string | null
   /** What one operation did to each file, in the order it was done. */
   listOperationFiles: (
@@ -152,9 +153,10 @@ export const createVersionHistory = (
 
   const startExpiry = createExpiryStarter(runExpiry)
 
-  /** Runs a read. An error of SQLite leaves as an error of the server's disk,
-   *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
-   *  every SQLITE_ error as one of the search index. */
+  /** Runs a read. Every error in it leaves as an error of the server's disk, also the
+   *  one for a record that is gone. An error of SQLite cannot leave as it is, because
+   *  remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains every SQLITE_
+   *  error as one of the search index. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     try {
       return historyFile.run(work, readLogger)

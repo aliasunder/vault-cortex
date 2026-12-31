@@ -4,7 +4,7 @@
  *  - `withFileLock` — **serializing.** Queues behind the previous write so
  *    each operation runs against the latest state. Used by memory-store,
  *    whose append/delete operations read inside the lock, and by an undo
- *    where it puts a text back, which compares the file inside it.
+ *    that puts text back, which compares the file inside the lock.
  *  - `withExclusiveFileLock` — **fail-fast.** Rejects immediately when a
  *    write is already in progress, so the caller knows to re-read and retry
  *    rather than executing a write planned against stale state. Used by

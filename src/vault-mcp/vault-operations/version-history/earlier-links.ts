@@ -43,9 +43,10 @@ export const wouldLinkElsewhere = (params: {
   return splitIntoLines(earlierText).some((earlierLine, lineIndex) => {
     const lineNow = linesNow[lineIndex] ?? ""
 
-    // A line the move did not change leads to the same files. Reading its links all
-    // the same would block the server for seconds on a note of a million lines.
+    // The same line leads to the same files. Reading its links anyway would block the
+    // server for seconds on a note of a million lines.
     if (earlierLine === lineNow) return false
+
     const rightFiles = new Set([movedFilePath, ...findLinkedFiles(lineNow)])
     return findLinkedFiles(earlierLine).some((linkedFile) => !rightFiles.has(linkedFile))
   })

@@ -27,7 +27,7 @@ export type FileOutcome =
   | Readonly<{
       kind: "not undone"
       file: NotUndoneFile
-      /** Set when the reason is that somebody gave the file another text. */
+      /** Set when the reason is that the file is not as the operation left it. */
       wasChangedSince?: true
     }>
   /** The file was already as it was before the operation. */

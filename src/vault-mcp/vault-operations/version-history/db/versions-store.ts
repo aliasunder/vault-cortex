@@ -90,8 +90,9 @@ export type VersionsStore = {
   listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** Every change of an operation, in the order they were made. */
   listChangesOfOperation: (operationId: string) => RecordedChange[]
-  /** Whether a change left its file at a path. Change IDs start again too when a
-   *  damaged file is replaced. */
+  /** Whether a change left its file at a path. The path is compared because change IDs
+   *  start again when a damaged history.db is replaced, so an ID read before can be
+   *  another change's now. */
   hasChangeThatLeftFileAt: (params: { changeId: number; path: string }) => boolean
   /** The next change after a given one that takes the file away from a path: a move
    *  or a delete. */
