@@ -206,6 +206,7 @@ export const startServer = async (): Promise<void> => {
     installMethod: config.installMethod ?? "unknown",
     uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
+    protectedPaths: config.protectedPathsOverride ?? "default",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
     embeddingModel: config.embedderSettings.model,

@@ -328,6 +328,16 @@ describe("startServer", () => {
       env: { CREATE_ONLY_MODE: "true" },
       loggedSettings: { createOnlyMode: true, readOnlyMode: false },
     },
+    {
+      label: "the protected folders that PROTECTED_PATHS lists",
+      env: { PROTECTED_PATHS: "Journal, Archive" },
+      loggedSettings: { protectedPaths: ["Journal", "Archive"] },
+    },
+    {
+      label: "the protected folders as default without PROTECTED_PATHS",
+      env: {},
+      loggedSettings: { protectedPaths: "default" },
+    },
   ])("logs $label", async ({ env, loggedSettings }) => {
     await stubStartupEnvironment()
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
