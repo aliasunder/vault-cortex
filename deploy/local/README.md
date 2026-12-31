@@ -330,8 +330,9 @@ docker rm -f vault-cortex
 
 A restart runs the server's startup again: the server recreates the memory
 template files if the memory folder is missing (skipped when `MEMORY_ENABLED=false` or
-`READONLY_MODE=true`) and rebuilds the search index, including notes changed
-while it started. The command is the same for every setup method:
+`READONLY_MODE=true`) and brings the search index up to date with the vault,
+including notes changed while it started. The command is the same for every
+setup method:
 
 ```bash
 docker restart vault-cortex

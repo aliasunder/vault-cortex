@@ -87,20 +87,20 @@ const saveNote = async (index: SearchIndex, note: TestNote): Promise<void> => {
 }
 
 /** Resolves once every note is indexed, with the background passes still running. */
-const startRebuild = (
+const startUpdate = (
   index: SearchIndex,
   params: { vaultPath: string; bodyTagParser?: BodyTagParser },
 ) => {
   const { vaultPath, bodyTagParser = inProcessBodyTagParser } = params
-  return index.rebuildFromVault(
+  return index.updateFromVault(
     { vaultPath, bodyTagParser, pdfExtractor: unusedPdfExtractor, maxFileBytes: 1_000_000 },
     logger,
   )
 }
 
-const rebuild = async (index: SearchIndex, vaultPath: string): Promise<void> => {
-  const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
-  await Promise.all([embedding, bodyTags])
+const runUpdate = async (index: SearchIndex, vaultPath: string): Promise<void> => {
+  const { embedding, bodyTags, rereadStoredFiles } = await startUpdate(index, { vaultPath })
+  await Promise.all([embedding, bodyTags, rereadStoredFiles()])
 }
 
 describe("saved texts", () => {
@@ -310,8 +310,9 @@ describe("background embedding", () => {
       expect(embedder.embedPassage).toHaveBeenCalledWith("Old wording")
     })
 
-    // The rebuild deletes the old text, and the new one never takes its id
-    const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
+    // The pass after the start deletes the old text, and the new one never takes its id
+    const { embedding, bodyTags, rereadStoredFiles } = await startUpdate(index, { vaultPath })
+    void rereadStoredFiles()
     storeNote(index, { notePath: "b.md", rawContent: "- [ ] New wording\n" })
     const newTextUnembedded = [{ id: 2, text: "New wording", embedded: 0 }]
     expect(openStoredTexts(dbPath).texts()).toEqual(newTextUnembedded)
@@ -324,7 +325,7 @@ describe("background embedding", () => {
     expect(embedder.embedPassage).toHaveBeenCalledWith("New wording")
   })
 
-  it("embeds tasks after every note of a startup rebuild", async () => {
+  it("embeds tasks after every note of a startup update", async () => {
     const folder = await createTempFolder()
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
@@ -340,7 +341,7 @@ describe("background embedding", () => {
     const index = createSearchIndex(join(folder, "index.db"), embedder)
 
     // The body-tag pass ends while the first note is still being embedded
-    const { embedding, bodyTags } = await startRebuild(index, { vaultPath })
+    const { embedding, bodyTags } = await startUpdate(index, { vaultPath })
     await bodyTags
     bodyTagPassEnd.resolve(undefined)
     await embedding
@@ -422,7 +423,7 @@ describe("background embedding", () => {
   })
 })
 
-describe("startup rebuild", () => {
+describe("startup update", () => {
   it("keeps every text and vector of an unchanged vault and embeds none again", async () => {
     const folder = await createTempFolder()
     const dbPath = join(folder, "index.db")
@@ -432,7 +433,7 @@ describe("startup rebuild", () => {
       join(vaultPath, "a.md"),
       "---\ntags: [garden]\n---\n\n#seeds\n\n- [ ] Water plants\n",
     )
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toHaveLength(3)
     })
@@ -440,7 +441,7 @@ describe("startup rebuild", () => {
     expect(openStoredTexts(dbPath).textNames()).toEqual(["Water plants", "garden", "seeds"])
 
     const restartedEmbedder = createCountingEmbedder()
-    await rebuild(createSearchIndex(dbPath, restartedEmbedder), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, restartedEmbedder), vaultPath)
 
     expect(openStoredTexts(dbPath).texts()).toEqual(stored)
     expect(restartedEmbedder.embedPassage).not.toHaveBeenCalled()
@@ -456,7 +457,7 @@ describe("startup rebuild", () => {
     storeNote(stoppedIndex, { notePath: "a.md", rawContent: "- [ ] Water plants\n" })
     expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 1, text: "Water plants", embedded: 0 }])
 
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
 
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).texts()).toEqual([
@@ -471,13 +472,13 @@ describe("startup rebuild", () => {
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n- [ ] Buy soil\n")
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1, 2])
     })
 
     await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
 
     expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "Water plants", embedded: 1 }])
     expect(openStoredTexts(dbPath).keywordTexts()).toEqual(["Water plants"])
@@ -498,7 +499,7 @@ describe("startup rebuild", () => {
       },
     }
 
-    const { embedding, bodyTags } = await startRebuild(
+    const { embedding, bodyTags } = await startUpdate(
       createSearchIndex(dbPath, createCountingEmbedder()),
       { vaultPath, bodyTagParser: lateParser },
     )
@@ -523,7 +524,7 @@ describe("startup rebuild", () => {
       .fn<BodyTagParser["parse"]>()
       .mockImplementation(async () => ({ outcome: "unavailable" }))
 
-    await startRebuild(createSearchIndex(dbPath, createCountingEmbedder()), {
+    await startUpdate(createSearchIndex(dbPath, createCountingEmbedder()), {
       vaultPath,
       bodyTagParser: { parse, close: async () => undefined },
     })
@@ -549,7 +550,7 @@ describe("startup rebuild", () => {
       close: async () => undefined,
     }
 
-    const { bodyTags } = await startRebuild(createSearchIndex(dbPath, createCountingEmbedder()), {
+    const { bodyTags } = await startUpdate(createSearchIndex(dbPath, createCountingEmbedder()), {
       vaultPath,
       bodyTagParser: throwingParser,
     })
@@ -568,18 +569,18 @@ describe("startup rebuild", () => {
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] Old wording\n")
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1])
     })
 
-    // Embeddings off: the first rebuild deletes the old text, the second stores a new one
+    // Embeddings off: the first start deletes the old text, the second stores a new one
     await writeFile(join(vaultPath, "a.md"), "No tasks now.\n")
-    await rebuild(createSearchIndex(dbPath), vaultPath)
+    await runUpdate(createSearchIndex(dbPath), vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] New wording\n")
-    await rebuild(createSearchIndex(dbPath), vaultPath)
+    await runUpdate(createSearchIndex(dbPath), vaultPath)
     const embedder = createCountingEmbedder()
-    await rebuild(createSearchIndex(dbPath, embedder), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, embedder), vaultPath)
 
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).texts()).toEqual([{ id: 2, text: "New wording", embedded: 1 }])
@@ -593,7 +594,7 @@ describe("startup rebuild", () => {
     const vaultPath = join(folder, "vault")
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "a.md"), "- [ ] Water plants\n")
-    await rebuild(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
+    await runUpdate(createSearchIndex(dbPath, createCountingEmbedder()), vaultPath)
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1])
     })
@@ -605,7 +606,7 @@ describe("startup rebuild", () => {
     })
     const index = createSearchIndex(dbPath, otherModel)
     expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([])
-    await rebuild(index, vaultPath)
+    await runUpdate(index, vaultPath)
 
     await vi.waitFor(() => {
       expect(openStoredTexts(dbPath).vectorTextIds()).toEqual([1])

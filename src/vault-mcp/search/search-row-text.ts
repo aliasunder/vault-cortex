@@ -1,6 +1,6 @@
 /** The text a non-markdown file contributes to search: which reader fills its search row, how
  *  much of the file the row keeps, and the parts of the rest that the deep table stores. The
- *  startup rebuild and the file watcher both read through it. */
+ *  startup code and the file watcher both read through it. */
 
 import { readFile } from "node:fs/promises"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
@@ -15,7 +15,7 @@ import { readFileTextPrefix } from "../../utils/fs.js"
 export const MAX_SEARCH_ROW_TEXT_BYTES = 102_400
 
 /** How much of a file's text keyword search reaches. It covers the large CSV and HTML exports
- *  seen in real vaults whole, and bounds the text the deep-part pass and the watcher hold, and
+ *  seen in real vaults whole, and bounds the text the re-read pass and the watcher hold, and
  *  every write inserts, per file. */
 export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
 
@@ -45,8 +45,8 @@ export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
 
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
- *  - the SVG's text is extracted as the file is read, so the rebuild, which holds every file's
- *    read text until its write (readNonMarkdownFilesForRebuild in search-index.ts), holds an
+ *  - the SVG's text is extracted as the file is read, so a start, which holds a group of files'
+ *    read text until its write (readAndIndexFiles in search-index.ts), holds an
  *    SVG's text and never its source;
  *  - one extraction blocks the main thread for at most a few hundred milliseconds;
  *  - text after the first 4 MiB of source is not searched. */
@@ -115,15 +115,14 @@ const readHtmlOrScriptText = async (params: {
   return { status: "text", text: decodedSource.text }
 }
 
-/** Reads a file's text for search. The startup rebuild and the file watcher both read through
+/** Reads a file's text for search. The startup code and the file watcher both read through
  *  it. A failed read throws, and so does decoding text longer than V8's string limit. */
 export const readFileSearchText = async (params: {
   absolutePath: string
   fileBytes: number
   searchRowReader: SearchRowTextReader
-  /** How much of a text file to read, the "text" reader only: the rebuild reads only the
-   *  search row, and fills the deep parts file by file after its write; the watcher reads the
-   *  keyword limit. */
+  /** How much of a text file to read, the "text" reader only: a start reads only the
+   *  search row; the re-read pass and the watcher read the keyword limit. */
   maxTextFileBytes: number
 }): Promise<FileSearchText> => {
   const { absolutePath } = params

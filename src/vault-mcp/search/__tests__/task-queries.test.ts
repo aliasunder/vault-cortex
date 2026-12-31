@@ -306,16 +306,16 @@ describe("task indexing lifecycle", () => {
     expect(result.tasks.map((entry) => entry.path)).toEqual(["kept.md"])
   })
 
-  it("indexes tasks from disk during rebuildFromVault and wipes stale rows", async () => {
+  it("indexes tasks from disk during updateFromVault and wipes stale rows", async () => {
     const index = createTestIndex()
-    const vaultDir = await mkdtemp(join(tmpdir(), "task-rebuild-test-"))
+    const vaultDir = await mkdtemp(join(tmpdir(), "task-update-test-"))
     onTestFinished(() => rm(vaultDir, { recursive: true, force: true }))
     await mkdir(join(vaultDir, "Projects"), { recursive: true })
     await writeFile(join(vaultDir, "Projects/board.md"), BOARD_NOTE, "utf8")
 
     // A stale row from a note that no longer exists on disk must not
-    // survive the rebuild. Confirm it was actually indexed first, so the
-    // post-rebuild assertion can't pass by the row never existing.
+    // survive the start. Confirm it was actually indexed first, so the
+    // assertion after the start can't pass by the row never existing.
     index.upsertNote(
       withBodyTags({
         filePath: "ghost.md",
@@ -326,7 +326,7 @@ describe("task indexing lifecycle", () => {
     )
     expect(index.listTasks({}, logger).tasks.map((entry) => entry.path)).toEqual(["ghost.md"])
 
-    const { embedding } = await index.rebuildFromVault(
+    const { embedding } = await index.updateFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,

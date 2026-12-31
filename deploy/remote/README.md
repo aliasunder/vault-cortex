@@ -534,8 +534,8 @@ and unchanged notes are not re-embedded.
 A restart runs a catch-up sync, then the server's startup: the server recreates
 the memory template files if the memory folder is missing (skipped when
 `MEMORY_ENABLED=false` or the server is [read-only](#read-only-mode)) and
-rebuilds the search index, including notes changed while it started. The
-command is the same for every setup method:
+brings the search index up to date with the vault, including notes changed
+while it started. The command is the same for every setup method:
 
 ```bash
 # Sync and the MCP server both restart:

@@ -252,8 +252,8 @@ const main = async (): Promise<void> => {
   if (indexReused) {
     console.log(`reusing index: ${indexDbPath}`)
   } else {
-    console.log("rebuilding index (FTS + embedding — this takes minutes)…")
-    const rebuildStartMs = performance.now()
+    console.log("updating index (FTS + embedding — a first run takes minutes)…")
+    const updateStartMs = performance.now()
     const bodyTagParser = createBodyTagParser({ timeoutMs: BODY_TAG_PARSE_TIMEOUT_MS })
     const { maxFileBytes } = loadConfig()
     const pdfExtractor = createPdfExtractor({
@@ -265,19 +265,20 @@ const main = async (): Promise<void> => {
     // makes once it is listening. The eval serves no clients, so it starts now.
     pdfExtractor.startIndexing()
     try {
-      const { count, embedding, bodyTags, pdfPass, deepPartPass } = await search.rebuildFromVault(
-        { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
-        logger,
-      )
+      const { count, embedding, bodyTags, pdfPass, rereadStoredFiles } =
+        await search.updateFromVault(
+          { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
+          logger,
+        )
 
-      // Closing the parser settles every pending parse as "closed", so the body-tag pass ends
-      // without parsing the remaining notes. Tag filters therefore match frontmatter tags only.
+      // Closing the parser stops body-tag parsing in the startup and re-read passes.
+      // Tag filters then match frontmatter tags only.
       await bodyTagParser.close()
       await bodyTags
 
       // Scoring against a partially embedded or partly filled index measures indexing order,
       // not ranking — wait for the background passes and fail on any error.
-      await Promise.all([embedding, pdfPass, deepPartPass])
+      await Promise.all([embedding, pdfPass, rereadStoredFiles()])
 
       // A failed embedding skews every rank, so the embedding pass's warn and
       // error lines fail the run, while a real vault's other warnings do not.
@@ -292,8 +293,10 @@ const main = async (): Promise<void> => {
           `embedding pass logged ${embedProblems.length} problem(s) — fix before scoring`,
         )
       }
-      const rebuildSeconds = Math.round((performance.now() - rebuildStartMs) / 1000)
-      console.log(`indexed ${count} notes in ${rebuildSeconds}s`)
+      const updateSeconds = Math.round((performance.now() - updateStartMs) / 1000)
+      console.log(
+        `index up to date in ${updateSeconds}s (${count} notes were new, changed or memory files)`,
+      )
     } finally {
       await pdfExtractor.close()
       // A second close after the one above is a no-op; this one covers the failure paths.

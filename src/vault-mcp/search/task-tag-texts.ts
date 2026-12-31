@@ -93,8 +93,8 @@ export const createTaskTagTexts = (params: {
     }
   }
 
-  /** Deletes the texts no task or tag has any more. It scans every note's tags, so only the startup
-   *  rebuild runs it, once it has written every note's rows again. A text that falls out of use in
+  /** Deletes the texts no task or tag has any more. It scans every note's tags, so only the
+   *  re-read pass after a start runs it, once it has written every note's rows again. A text that falls out of use in
    *  between is never returned, because a query starts from the current tasks or tags. */
   const deleteUnusedTexts = (): void => {
     db.transaction(() => {
