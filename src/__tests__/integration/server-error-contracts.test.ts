@@ -3831,6 +3831,26 @@ describe("write blocked", () => {
     },
   ]
 
+  it("both memory write tools on a file name holding a NUL character", async () => {
+    const server = await startServer(await freePort(), { WRITABLE_FOLDERS: "About Me" })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+
+    for (const { name, args } of MEMORY_WRITE_CALLS) {
+      const result = await callTool({
+        client: limitedClient,
+        name,
+        args: { ...args, file: "Bad\u0000Name" },
+      })
+      expect(result).toEqual(
+        toolErrorResult(
+          "[Error]: EINVAL: a path cannot contain a NUL character, 'About Me/Bad\u0000Name.md'",
+        ),
+      )
+    }
+  }, 30_000)
+
   it("both memory write tools on a memory file that links to the data folder", async () => {
     const server = await startServer(await freePort(), { WRITABLE_FOLDERS: "About Me" })
     onTestFinished(() => server.cleanup())

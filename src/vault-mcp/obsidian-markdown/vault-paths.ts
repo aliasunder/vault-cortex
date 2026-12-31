@@ -1,6 +1,7 @@
 /**
- * Holds Obsidian's rules for reading a path inside a vault, and the canonical
- * spelling the server's guards compare (toCanonicalVaultPath).
+ * Holds Obsidian's rules for reading a path inside a vault, and what the
+ * server's guards compare: the canonical spelling (toCanonicalVaultPath) and
+ * whether a folder holds a path (isInsideFolderNames).
  * - Obsidian reads `\` as a folder separator and a no-break space as a plain
  *   space, and hides dot-prefixed names.
  * - The functions are lexical and never check that a path stays inside the

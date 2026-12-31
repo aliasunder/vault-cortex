@@ -3,7 +3,7 @@
 
 import { readFile, readdir, mkdir, access } from "node:fs/promises"
 import { constants, type Dirent } from "node:fs"
-import { join, basename, resolve } from "node:path"
+import { join, basename, relative, resolve } from "node:path"
 import {
   joinNoteKeepingBlock,
   parseNoteSkippingUnreadableBlock,
@@ -13,7 +13,11 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
+import {
+  assertPathHasNoNul,
+  atomicWriteFile,
+  checkNewNamesAndCreateParents,
+} from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
@@ -379,12 +383,14 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
 
   /** Refuses a memory path the write limit does not allow. With no limit it
    *  checks nothing, because MEMORY_DIR can be a hidden folder, which
-   *  readWritableStoredPath refuses. */
+   *  readWritableStoredPath refuses. The walk reaches the disk before a read
+   *  could wrap its error, so a NUL character is refused here. */
   const assertWithinWriteLimit = async (params: {
     vaultPath: string
     fullPath: string
   }): Promise<void> => {
     if (!writableFolders) return
+    assertPathHasNoNul(relative(resolve(params.vaultPath), params.fullPath))
     await readWritableStoredPath({ ...params, writableFolders })
   }
 

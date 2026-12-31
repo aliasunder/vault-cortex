@@ -98,7 +98,7 @@ export const assertRelativePath = (notePath: string): void => {
  *  with a TypeError that no tool description's `Errors:` section names, so the
  *  refusal takes a filesystem error's form, which the path tools' "filesystem
  *  error code" entry covers. */
-const assertPathHasNoNul = (notePath: string): void => {
+export const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
 }

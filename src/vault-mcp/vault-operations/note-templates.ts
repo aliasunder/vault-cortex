@@ -206,6 +206,8 @@ const createNote = async (
   assertPathHasExtension(path, ".md")
   assertNoControlCharacters(body, "body")
 
+  // The write limit does not cover reads, so a template can lie outside the
+  // listed folders. writeNote checks the new note's own path.
   const canonicalTemplatePath = resolveVaultRelativePath({ vaultPath, notePath: templatePath })
   const templateConfig = await readTemplateConfig({ vaultPath }, logger)
   const templateText = await readTemplate(

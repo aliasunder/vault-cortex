@@ -90,7 +90,7 @@ export const registerMemoryTools = ({
   })
   const addMissingSuffixRemedy = memoryFolderWritable
     ? `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
-    : `for one without "(newest first)", omit section, or ask the vault's owner to add it`
+    : `for an H2 without "(newest first)", omit section, or ask the vault's owner to add that ending`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —

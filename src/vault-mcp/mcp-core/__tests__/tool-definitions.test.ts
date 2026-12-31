@@ -2535,7 +2535,7 @@ describe("WRITABLE_FOLDERS", () => {
     {
       label: "a read of the whole file when the memory folder is not listed",
       writableFolders: "Inbox",
-      remedy: `for one without "(newest first)", omit section, or ask the vault's owner to add it`,
+      remedy: `for an H2 without "(newest first)", omit section, or ask the vault's owner to add that ending`,
     },
     {
       label: "the note editor when the memory folder is listed",

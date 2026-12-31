@@ -91,8 +91,8 @@ const writableFoldersError = (problem: string): Error => {
 }
 
 /** Parses one WRITABLE_FOLDERS entry as a vault folder name. Refuses the vault
- *  root, which would limit nothing, and a hidden folder, which no tool can
- *  write. */
+ *  root, which would limit nothing, and a hidden folder, which the check of
+ *  each write refuses. */
 const parseWritableFolder = (entry: string): string => {
   const folderResult = vaultFolderName.safeParse(entry)
 

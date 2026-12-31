@@ -76,8 +76,8 @@ export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolea
  *  - Otherwise each listed name is compared by identity, case-fold-equal names
  *    first, until a visible name matches. A hard link gives one entry several
  *    names, and atomicWriteFileExclusive links a dot-prefixed temp name to
- *    its target, so a hidden match counts only when no visible name carries
- *    the identity.
+ *    its target during a save, so a hidden match counts only when no visible
+ *    name carries the identity.
  *  - A listed name that disappears before its lstat is skipped.
  *  - Throws when no listed name carries the identity: the entry moved during
  *    the walk, or the mount reports inode 0. The message takes a filesystem

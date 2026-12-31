@@ -249,7 +249,6 @@ const findSectionPlacement = (params: {
 
 /** A note open for a body edit. */
 type PatchableNote = Readonly<{
-  fullPath: string
   textBeforeBody: string
   lines: string[]
   /** The 0-based file line `lines` starts on, so messages can name file lines. */
@@ -270,7 +269,6 @@ const readNoteForPatch = async (
   const fileContent = await readNoteToEdit({ vaultPath, fullPath, path, writableFolders })
   const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
   return {
-    fullPath,
     textBeforeBody,
     // splitIntoLines normalizes CRLF-authored (Windows) notes to LF-only lines
     // so body matching and the empty-line handling after an edit stay
@@ -703,7 +701,7 @@ const patchNote = async (
       })
 
     const afterBytes = await writePatchedNote(
-      { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
+      { fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
       logger,
     )
     logger.info("patched note", {

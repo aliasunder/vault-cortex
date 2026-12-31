@@ -178,10 +178,12 @@ type ToolHandlerResult = {
 }
 
 /** The try/catch wrappers every tool handler runs inside, built for each
- *  McpServer from two inputs:
+ *  McpServer from three inputs:
  *  - the enabled tool set, because the remedies they add name tools a server
  *    may not serve;
- *  - the vault path, which a Node error's text must not show. */
+ *  - the vault path, which a Node error's text must not show;
+ *  - whether a write limit is set, because the repair steps for a properties
+ *    block can then name a write the limit refuses. */
 type SafeHandlers = {
   /** Wraps a handler with try/catch. A throw is logged as `tool_error` and
    *  returned as an isError result that holds only text, so the error's

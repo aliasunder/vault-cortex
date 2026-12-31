@@ -585,7 +585,7 @@ says beforehand that it can't write there.
 
 - **Both are created:** the server is older than this setting
   ([Updating](#updating)), `.env` never reached it (see **Changed `.env`?**
-  under [Restart](#restart)), or an unquoted `$` left the value blank.
+  under [Restart](#restart)), or the value was cut at an unquoted `#` or `$`.
 - **Both are refused:** the listed folder is misspelled, or its name was cut at a
   `#`, a `$` or a comma.
 
