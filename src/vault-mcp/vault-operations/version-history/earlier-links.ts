@@ -12,26 +12,10 @@ export type VaultPaths = Readonly<{
   allAssetPaths: readonly string[]
 }>
 
-/** The files that the links in a text lead to from a path, for each of its lines. A
- *  Canvas counts as one line. Its file cards are left out, because they name exact
- *  paths. */
-const findLinkedFilesByLine = (params: {
-  path: string
-  text: Buffer
-  vaultPaths: VaultPaths
-}): ReadonlySet<string>[] => {
-  const { path, vaultPaths } = params
-  const text = params.text.toString("utf8")
-  const targetsByLine = isCanvasPath(path)
-    ? [extractCanvasLinks(text).textCardLinks]
-    : text.split("\n").map(links.extractFromBody)
-
-  return targetsByLine.map((targets) => {
-    const linkedFiles = targets.map((target) => {
-      return links.resolveNoteOrAsset({ target, sourcePath: path, ...vaultPaths })
-    })
-    return new Set(linkedFiles.flatMap((linkedFile) => linkedFile?.path ?? []))
-  })
+/** The targets of the links in one line of a file. A Canvas counts as one line. Its
+ *  file cards are left out, because they name exact paths. */
+const extractLinkTargets = ({ path, line }: { path: string; line: string }): readonly string[] => {
+  return isCanvasPath(path) ? extractCanvasLinks(line).textCardLinks : links.extractFromBody(line)
 }
 
 /** Whether a link in the earlier text would lead to the wrong file now. It is right
@@ -46,12 +30,23 @@ export const wouldLinkElsewhere = (params: {
   vaultPaths: VaultPaths
 }): boolean => {
   const { path, earlierText, textNow, movedFilePath, vaultPaths } = params
+  const splitIntoLines = (text: Buffer): string[] => {
+    return isCanvasPath(path) ? [text.toString("utf8")] : text.toString("utf8").split("\n")
+  }
+  const findLinkedFiles = (line: string): string[] => {
+    return extractLinkTargets({ path, line }).flatMap((target) => {
+      return links.resolveNoteOrAsset({ target, sourcePath: path, ...vaultPaths })?.path ?? []
+    })
+  }
 
-  if (earlierText.equals(textNow)) return false
-  const linkedNow = findLinkedFilesByLine({ path, text: textNow, vaultPaths })
-  const linkedByEarlierText = findLinkedFilesByLine({ path, text: earlierText, vaultPaths })
-  return linkedByEarlierText.some((linkedFiles, lineIndex) => {
-    const rightFiles = new Set([movedFilePath, ...(linkedNow[lineIndex] ?? [])])
-    return !linkedFiles.isSubsetOf(rightFiles)
+  const linesNow = splitIntoLines(textNow)
+  return splitIntoLines(earlierText).some((earlierLine, lineIndex) => {
+    const lineNow = linesNow[lineIndex] ?? ""
+
+    // A line the move did not change leads to the same files. Reading its links all
+    // the same would block the server for seconds on a note of a million lines.
+    if (earlierLine === lineNow) return false
+    const rightFiles = new Set([movedFilePath, ...findLinkedFiles(lineNow)])
+    return findLinkedFiles(earlierLine).some((linkedFile) => !rightFiles.has(linkedFile))
   })
 }
