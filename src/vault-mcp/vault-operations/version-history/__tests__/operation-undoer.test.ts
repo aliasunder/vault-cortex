@@ -1,6 +1,6 @@
 import { DateTime } from "luxon"
 import { describe, expect, it, vi } from "vitest"
-import { chmod, link, rm, stat, unlink, utimes } from "node:fs/promises"
+import { chmod, link, rename, rm, stat, unlink, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { logger } from "../../../../logger.js"
@@ -223,6 +223,22 @@ describe("undoing one change", () => {
     })
 
     expect(result.notUndone).toEqual([{ path: "New.md", reason: "it was changed since" }])
+  })
+
+  // On a disk that ignores letter case, the delete would still find such a note
+  it("keeps a created note that gets another name between the decision and the delete", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+
+    const result = await vault.undo(createId, {
+      deleteFile: async ({ checkBeforeDelete }) => {
+        await rename(join(vault.vaultPath, "New.md"), join(vault.vaultPath, "Newer.md"))
+        await checkBeforeDelete()
+        throw new Error("the check let the delete go on")
+      },
+    })
+
+    expect(result.notUndone).toEqual([{ path: "New.md", reason: "it is no longer at this path" }])
   })
 
   it("keeps a created note in a protected folder", async () => {

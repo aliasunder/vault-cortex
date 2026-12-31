@@ -74,6 +74,9 @@ const deleteCreatedFile = async (
     const outcomeNow = await previewFileUndo({ file, context }, logger)
 
     if (outcomeNow.kind === "not undone") throw new Error(outcomeNow.file.reason)
+    // Nothing has this exact name any more, so the delete could only reach another
+    // spelling of it
+    if (outcomeNow.kind === "unchanged") throw new Error("it is no longer at this path")
   }
   const { prunedFolderCount } = await context.deleteFile({ path, checkBeforeDelete }, logger)
   return { ...outcome, prunedFolderCount }
