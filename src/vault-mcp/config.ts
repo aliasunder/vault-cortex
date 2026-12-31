@@ -564,8 +564,9 @@ export type VaultConfig = Readonly<{
    *  when unset, in which case the protected set (memory dir + daily notes
    *  folder) is resolved per call. */
   protectedPathsOverride: readonly string[] | null
-  /** The only folders the server writes, creates or deletes in, in
-   *  vaultFolderName's spelling; null when unset, which allows every folder.
+  /** The only folders the server writes, creates or deletes in, besides the
+   *  `.trash/` a delete moves to, in vaultFolderName's spelling; null when
+   *  unset, which allows every folder.
    *  - A tool that writes anywhere but the path it is given is hidden, and so
    *    are the memory write tools unless the memory folder is listed.
    *  - Reading and search are not limited.

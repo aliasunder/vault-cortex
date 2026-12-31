@@ -52,10 +52,11 @@ const canKeepToWritableFolders = (
 
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — the folders that can be
- *  written, and the DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable a tool
- *  another predicate removed. */
+ *  (memory, asset), the upload-link setting, read-only mode — which keeps
+ *  exactly the tools whose own `readOnlyHint` annotation says they don't
+ *  write — the folders that can be written, and the DISABLED_TOOLS per-tool
+ *  list. Subtractive only: no predicate can re-enable a tool another predicate
+ *  removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false

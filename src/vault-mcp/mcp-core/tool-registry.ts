@@ -2,9 +2,9 @@
  *  and MCP annotations. Gating derives from this data: the orchestrator
  *  filters the registry through the config predicates (isEntryEnabled in
  *  tool-definitions.ts) to compute the enabled set, and the registration
- *  wrapper injects each tool's annotations so group modules never restate them. A pure leaf module with zero imports, so
- *  config validation and tests can consume it without loading the tool or
- *  vault-operations layers. */
+ *  wrapper injects each tool's annotations so group modules never restate
+ *  them. A pure leaf module with zero imports, so config validation and tests
+ *  can consume it without loading the tool or vault-operations layers. */
 
 export const TOOL_NAMES = {
   VAULT_READ_NOTE: "vault_read_note",
@@ -64,7 +64,8 @@ type ToolAnnotations<ReadOnlyHint extends boolean> = {
 /** Where a write tool changes the vault, which decides whether the server can
  *  offer it while WRITABLE_FOLDERS limits writes:
  *  - "given-path": only the note or file at the path the call names. Its
- *    data-layer function takes the WriteLimit and refuses a path outside it.
+ *    data-layer function must take the WriteLimit and refuse a path outside
+ *    it. No type checks that; server-write-permissions.test.ts does.
  *  - "memory-folder": only files in MEMORY_DIR.
  *  - "other-notes": notes the call does not name as well, such as the ones that
  *    link to a moved note. */

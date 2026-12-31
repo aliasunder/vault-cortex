@@ -736,9 +736,9 @@ accepts a sign-in already made whether the setting is `true` or `false`.
   points to. Reads follow a visible symlink, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
   folder or outside the vault. While `WRITABLE_FOLDERS` is set, a write follows
-  one only down to a listed folder, never below it. Creating a symlink requires direct filesystem
-  access — no tool can create one or change what it points to, and anyone
-  with that access can already read and write those files.
+  one only down to a listed folder, never below it. Creating a symlink
+  requires direct filesystem access — no tool can create one or change what it
+  points to, and anyone with that access can already read and write those files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
   non-file targets from directory listings before indexing or tool output
 - Bounded concurrency (16) prevents resource exhaustion on large

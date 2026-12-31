@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Limit writes](#limit-writes-to-some-folders) · [One folder](#point-the-server-at-one-folder) · [Compare access](#compare-the-access-settings) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -331,9 +331,9 @@ docker rm -f vault-cortex
 A restart runs the server's startup again: the server recreates the memory
 template files if the memory folder is missing (skipped when
 `MEMORY_ENABLED=false`, `READONLY_MODE=true` or
-[`WRITABLE_FOLDERS`](#limit-writes-to-some-folders) leaves that folder out) and brings the search index up to date with the vault,
-including notes changed while it started. The command is the same for every
-setup method:
+[`WRITABLE_FOLDERS`](#limit-writes-to-some-folders) leaves that folder out) and
+brings the search index up to date with the vault, including notes changed while
+it started. The command is the same for every setup method:
 
 ```bash
 docker restart vault-cortex

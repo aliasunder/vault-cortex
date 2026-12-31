@@ -161,8 +161,9 @@ export const describeProtectedPaths = (params: {
 
 /** The Errors entry of every tool that writes at the path it is given, starting
  *  with a line break because it joins a list mid-way. It is "" with no write
- *  limit, which never raises it. The refusal and the server's instructions name
- *  the folders, so the entry leaves them out. */
+ *  limit, which never raises it. The refusal (writable-folders.ts) and the
+ *  server's instructions (server-metadata.ts) name the folders, so the entry
+ *  leaves them out. */
 export const describeWriteLimitErrorEntry = (config: VaultConfig): string => {
   if (!config.writableFolders) return ""
   return "\n- write blocked — pass a path inside a folder the message names; a path through a symbolic link is refused too"

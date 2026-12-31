@@ -1446,9 +1446,9 @@ const deleteCanonicalPath = async (
     let trashLocation: string | undefined
     try {
       if (movesToTrash) {
-        // The trash path bypasses resolveSafePath because .trash/ is a hidden
-        // path the guard rejects. Safe: `canonicalPath` was already validated
-        // above.
+        // The trash path bypasses resolveSafePath and the write limit, because
+        // .trash/ is a hidden path both refuse. Safe: `canonicalPath` was
+        // already validated above.
         trashLocation = await moveToTrash(
           {
             vaultPath: params.vaultPath,

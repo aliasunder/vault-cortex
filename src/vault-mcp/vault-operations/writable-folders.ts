@@ -3,14 +3,16 @@
  *  - Every function here compares names exactly, letter case included. A
  *    comparison that folded names, as isProtectedPath does, would let through
  *    more than the owner listed.
- *  - The check judges the names a path's entries are stored under, so it runs
- *    inside the write's lock, before the write reads or creates anything. */
+ *  - The check judges the names a path's entries are stored under, so a write
+ *    runs it inside its own lock, before it reads or creates anything. Two
+ *    callers hold no lock: making an upload link, because the save checks
+ *    again, and the memory bootstrap, because it runs before any tool call. */
 import { relative, resolve } from "node:path"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 
-/** The limit a function that writes at a path it is given takes as a required
- *  parameter, so a caller that leaves the limit out does not compile. The
+/** Every function that writes at a path it is given takes this limit as a
+ *  required parameter, so a caller that leaves it out does not compile. The
  *  movers and the tag renamer take none: their tools are not served while a
  *  limit is set. */
 export type WriteLimit = Readonly<{
@@ -19,7 +21,9 @@ export type WriteLimit = Readonly<{
   writableFolders: readonly string[] | null
 }>
 
-/** True when the path's names start with the folder's and go deeper. */
+/** True when the path's names start with the folder's and go deeper. Names are
+ *  compared as passed, so isProtectedPath folds both sides first. An empty
+ *  folder list holds nothing. */
 export const isInsideFolderNames = (params: {
   pathNames: readonly string[]
   folderNames: readonly string[]
@@ -90,8 +94,7 @@ const assertInsideWritableFolder = (params: {
   }
 }
 
-/** Runs readVisibleStoredPath, then refuses a path the limit does not allow.
- *  The caller holds the path's write lock. */
+/** Runs readVisibleStoredPath, then refuses a path the limit does not allow. */
 export const readWritableStoredPath = async (
   params: { vaultPath: string; fullPath: string } & WriteLimit,
 ): Promise<StoredPath> => {
@@ -105,9 +108,9 @@ export const readWritableStoredPath = async (
   return storedPath
 }
 
-/** Refuses a path the limit does not allow, for a caller that has no
- *  visible-path check of its own. It returns at once with no limit, so an
- *  unset WRITABLE_FOLDERS adds no refusal to that caller. */
+/** Refuses a path the limit does not allow. With no limit it checks nothing, so
+ *  a hidden path passes too: only a caller that refuses hidden paths itself may
+ *  use it, as the memory store and the upload links do. */
 export const assertWithinWriteLimit = async (
   params: { vaultPath: string; fullPath: string } & WriteLimit,
 ): Promise<void> => {

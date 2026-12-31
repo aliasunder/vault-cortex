@@ -144,15 +144,17 @@ A module's folder is decided by **what it depends on**, not just its topic:
   write does.
 - **`mcp-core/`** — the MCP protocol surface.
   - **`tool-registry.ts`** holds every tool's wire name, feature group, MCP
-    annotations and, for a write tool, where it writes, in one leaf module with zero imports, so config validation and
-    tests read it without loading the tool layer.
+    annotations and, for a write tool, where it writes, in one leaf module with
+    zero imports, so config validation and tests read it without loading the
+    tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
     (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
     mode via each tool's own `readOnlyHint`, `WRITABLE_FOLDERS` via each write
-    tool's `writeTarget`, and the subtractive `DISABLED_TOOLS` list. Each group registers through its gated
-    `registerTool`, which skips disabled names and injects the annotations. A
-    new gating axis is one new predicate, never new branching in group modules.
+    tool's `writeTarget`, and the subtractive `DISABLED_TOOLS` list. Each group
+    registers through its gated `registerTool`, which skips disabled names and
+    injects the annotations. A new gating axis is one new predicate, never new
+    branching in group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
