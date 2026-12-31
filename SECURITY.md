@@ -253,8 +253,8 @@ These are by design:
 - A new note or file can hold code that a plugin runs in Obsidian, outside the
   server's control, such as a `dataviewjs` block or a
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
-- Under Obsidian Sync, a client can create a file at the path of one that has
-  not reached the server yet, and Sync can then keep only the client's
+- Under Obsidian Sync, a client can create a note or file at the path of one that
+  has not reached the server yet, and Sync can then keep only the client's
   ([how to recover a note](./deploy/remote/README.md#create-only-mode)).
 
 ### TOCTOU race prevention

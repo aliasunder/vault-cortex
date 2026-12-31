@@ -565,8 +565,10 @@ search the whole vault, and create notes and files. It can't change, replace,
 move or delete one that exists, not even one it has just created. To correct or
 delete a note the agent made, use Obsidian.
 
-The mode holds for every client you connect. To limit only one agent, connect it
-to a second install, as [Read-only mode](#read-only-mode) describes.
+The mode holds for every client you connect. To limit only one agent, leave the
+mode off here and connect that agent to a second install, set up as
+[Read-only mode](#read-only-mode) describes but with `CREATE_ONLY_MODE=true` in
+place of `READONLY_MODE=true`.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
 because each changes an existing note, and so is `memory-review`, the prompt that
