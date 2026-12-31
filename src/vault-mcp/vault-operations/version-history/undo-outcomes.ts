@@ -51,6 +51,11 @@ export const describeDecision = (decision: UndoDecision, path: string): FileOutc
       }
     case "step not allowed":
       return { kind: "not undone", file: { path, reason: describeStepNotAllowed(decision.step) } }
+    case "no earlier version":
+      return {
+        kind: "not undone",
+        file: { path, reason: "no earlier version of it is kept" },
+      }
     case "left alone":
       return { kind: "not undone", file: { path, reason: decision.reason } }
   }

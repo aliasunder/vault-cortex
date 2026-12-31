@@ -18,7 +18,7 @@ import { openHistoryFile } from "./history-file.js"
 import { createHistoryRecorder, createOperation } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
 import { keptTexts } from "./kept-texts.js"
-import { describeFileChange, sumUpChanges } from "./net-changes.js"
+import { describeFileChange, groupChangesByFile, sumUpChanges } from "./net-changes.js"
 import type { FileChange, NetChange } from "./net-changes.js"
 import { createOperationsInUse } from "./operations-in-use.js"
 
@@ -238,7 +238,10 @@ export const createVersionHistory = (
       return operationsInUse.holdWhile(callOperation.operationId, () => runCall(recorder))
     },
     readOperation: (operationId, readLogger) => {
-      const changes = readHistory((store) => store.listChangesOfOperation(operationId), readLogger)
+      const changes = readHistory(
+        (store) => store.listChangesOfOperation({ operationId, notesOnly: false }),
+        readLogger,
+      )
       const firstChange = changes.at(0)
 
       if (!firstChange) return null
@@ -252,19 +255,23 @@ export const createVersionHistory = (
       return pickOneChangePerOperation(changes, path).map(toFileVersion)
     },
     listOperationFiles: (listParams, readLogger) => {
-      const changes = readHistory((store) => store.listFirstChangePerFile(listParams), readLogger)
-      return changes.map(toFileVersion)
+      const changes = readHistory((store) => store.listChangesOfOperation(listParams), readLogger)
+      // The first change holds the text from before the operation, and the last one
+      // the path at which the operation left the file
+      return groupChangesByFile(changes).map(({ first, last }) => {
+        return toFileVersion({ ...first, pathAfter: last.pathAfter })
+      })
     },
     listOperations: (listParams, readLogger) => {
       return readHistory((store) => {
         const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
-          const changes = store.listFirstChangePerFile({ operationId, notesOnly })
-          const firstPaths = changes
+          const files = groupChangesByFile(store.listChangesOfOperation({ operationId, notesOnly }))
+          const firstPaths = files
             .slice(0, MAX_LISTED_PATHS)
-            .flatMap(({ pathBefore, pathAfter }) => pathAfter ?? pathBefore ?? [])
-          return { ...operation, fileCount: changes.length, firstPaths }
+            .flatMap(({ first, last }) => last.pathAfter ?? first.pathBefore ?? [])
+          return { ...operation, fileCount: files.length, firstPaths }
         })
         return { operations, total: store.countOperations(listParams) }
       }, readLogger)

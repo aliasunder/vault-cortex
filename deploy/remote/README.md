@@ -916,9 +916,10 @@ If you gave the install its own name, use that name instead of `vault-cortex`.
 With a single volume, replace `/data` with `/persist/data`, or with the `data`
 folder under your own `STORAGE_ROOT`.
 
-**On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
-instead, which works with version history off too. Versions older than a day are
-deleted when the server restarts, and the rest within two days.
+**On a one-click host, or with no shell?** Set
+`VERSION_HISTORY_RETENTION_DAYS=1` instead, which works with version history off
+too. Versions older than a day are deleted when the server restarts, and the
+rest within two days.
 
 ## Daily notes
 

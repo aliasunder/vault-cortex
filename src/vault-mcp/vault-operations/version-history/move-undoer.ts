@@ -158,8 +158,11 @@ const describeLinkingFile = (decision: UndoDecision, path: string): FileOutcome 
       "it was changed since, so it keeps its text; its links to the moved file are updated"
     return { kind: "not undone", file: { path, reason }, wasChangedSince: true }
   }
-  // The mover updates the links in this file, which needs only the move tool
-  if (decision.kind === "step not allowed") return describeUpdatedLinks(path)
+  // The mover updates the links in this file, which needs neither the tool that
+  // writes it nor a kept text
+  if (decision.kind === "step not allowed" || decision.kind === "no earlier version") {
+    return describeUpdatedLinks(path)
+  }
   return describeDecision(decision, path)
 }
 

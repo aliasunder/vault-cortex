@@ -283,8 +283,9 @@ const LINE_EDIT_TOOLS = [
 
 /** How to get past a refused section patch: complete the content, or edit the
  *  lines when the content is complete or the change is meant. A fence that
- *  starts on a list marker's line is complete Markdown, but `findLineKinds`
- *  reads that line as text and the closing fence as an opening one. */
+ *  starts on a list marker's line is complete Markdown, but the server's line
+ *  reader (`findLineKinds` in lines.ts) reads that line as text and the closing
+ *  fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
     "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."

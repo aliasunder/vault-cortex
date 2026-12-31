@@ -113,8 +113,9 @@ const planChange = async (params: {
 
 /** Whether a change that threw was made all the same. A network disk can report a
  *  failure for a rename it carried out, and the record then holds the only copy
- *  of the earlier text. A new image or PDF always reads as not made, because its
- *  record holds another kind of fingerprint; no text is lost with it. */
+ *  of the earlier text. A new image or PDF always reads as not made: its record
+ *  holds a hash of the bytes, while the file on disk is known by its size and time
+ *  (file-state.ts). No text is lost with it. */
 const wasMadeAnyway = async ({
   change,
   stateBefore,

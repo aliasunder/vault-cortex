@@ -920,7 +920,7 @@ describe("undoing a move", () => {
     })
   })
 
-  it("names a Canvas over 5 MiB whose links the move back changed, because no text of it is kept", async () => {
+  describe("with a Canvas over 5 MiB, of which no text is kept", () => {
     const buildCanvas = (link: string): string => {
       const text = `${link} ${"x".repeat(5 * 1024 * 1024)}`
       return JSON.stringify({
@@ -928,21 +928,80 @@ describe("undoing a move", () => {
         edges: [],
       })
     }
-    const vault = await createUndoVault({
-      "Draft.md": "to be renamed\n",
-      "Big.canvas": buildCanvas("[[Project X]]"),
+
+    it("names it when only the move back changed a link in it", async () => {
+      const vault = await createUndoVault({
+        "Draft.md": "to be renamed\n",
+        "Big.canvas": buildCanvas("[[Project X]]"),
+      })
+      startCallsLater()
+      const moveId = await vault.move("Draft.md", "Project X.md")
+
+      const { undone } = await vault.undo(moveId)
+
+      expect(undone).toEqual([
+        { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
+        { path: "Big.canvas", action: "links_updated" },
+      ])
+      const { "Big.canvas": canvasNow = "" } = await vault.readVault()
+      expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
     })
-    startCallsLater()
-    const moveId = await vault.move("Draft.md", "Project X.md")
 
-    const { undone } = await vault.undo(moveId)
+    it("updates the links that the move changed in it", async () => {
+      const vault = await createUndoVault({
+        "Draft.md": "to be renamed\n",
+        "Big.canvas": buildCanvas("[[Draft]]"),
+      })
+      const moveId = await vault.move("Draft.md", "Plan.md")
 
-    expect(undone).toEqual([
-      { path: "Project X.md", action: "moved_back", pathNow: "Draft.md" },
-      { path: "Big.canvas", action: "links_updated" },
+      const planned = await vault.preview(moveId)
+      const result = await vault.undo(moveId)
+
+      const undone = [
+        { path: "Plan.md", action: "moved_back", pathNow: "Draft.md" },
+        { path: "Big.canvas", action: "links_updated" },
+      ]
+      expect(planned).toEqual({ ...NOTHING, undone })
+      expect(result).toEqual({ ...NOTHING, undone })
+      const { "Big.canvas": canvasNow = "" } = await vault.readVault()
+      expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
+    })
+
+    it("says that it was deleted since", async () => {
+      const vault = await createUndoVault({
+        "Draft.md": "to be renamed\n",
+        "Big.canvas": buildCanvas("[[Draft]]"),
+      })
+      const moveId = await vault.move("Draft.md", "Plan.md")
+      await vault.deleteFile("Big.canvas")
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [{ path: "Plan.md", action: "moved_back", pathNow: "Draft.md" }],
+        notUndone: [{ path: "Big.canvas", reason: "it was deleted since" }],
+      })
+    })
+  })
+
+  it("is listed with one change for each file, also for one that it writes twice", async () => {
+    // The move back spells `[[note]]` as `[[Note]]`, then the exact text goes back
+    const vault = await createUndoVault({ "Note.md": "[[note]]\n", "One.md": "[[note]] one\n" })
+    const moveId = await vault.move("Note.md", "Renamed.md")
+    await vault.undo(moveId)
+
+    const files = vault.history.listOperationFiles(
+      { operationId: vault.findNewestOperationId(), notesOnly: false },
+      logger,
+    )
+
+    expect(
+      files.map(({ operation: _operation, earlierText: _earlierText, ...file }) => file),
+    ).toEqual([
+      { change: "moved", path: "Renamed.md", newPath: "Note.md", modeBefore: 0o644 },
+      { change: "edited", path: "One.md", modeBefore: 0o644 },
     ])
-    const { "Big.canvas": canvasNow = "" } = await vault.readVault()
-    expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
   })
 
   it("keeps the updated links of a note whose exact text the disk refuses, and finishes the others", async () => {

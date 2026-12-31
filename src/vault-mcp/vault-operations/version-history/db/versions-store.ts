@@ -83,13 +83,9 @@ export type VersionsStore = {
   /** Every change at a path, newest first, and for each file that was moved
    *  there, its changes from before the move. */
   listChangesOfPath: (path: string) => RecordedChange[]
-  /** The first change of each file an operation changed, in the order they were
-   *  made. Two calls change a file twice: a letter-case rename renames the note, then
-   *  edits its links at the new name, and the undo of a move updates a file's links,
-   *  then puts its exact text back. */
-  listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
-  /** Every change of an operation, in the order they were made. */
-  listChangesOfOperation: (operationId: string) => RecordedChange[]
+  /** Every change of an operation, in the order they were made. With `notesOnly`,
+   *  only those to notes. */
+  listChangesOfOperation: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** Whether a change left its file at a path. The path is compared because change IDs
    *  start again when a damaged history.db is replaced, so an ID read before can be
    *  another change's now. */
@@ -271,27 +267,14 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     ORDER BY changes.change_id DESC
   `)
 
-  // Changes that left a file at the same path are changes to one file. A deleted
-  // file has no such path, so its old one stands for it.
-  const selectFirstChangePerFileStmt = db.prepare<
+  const selectChangesOfOperationStmt = db.prepare<
     [{ operationId: string; notesOnly: number }],
     RecordedChange
   >(`
     SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
     FROM changes ${RECORDED_CHANGE_JOINS_SQL}
-    WHERE changes.change_id IN (
-        SELECT MIN(change_id)
-        FROM changes
-        WHERE operation_id = @operationId
-        GROUP BY COALESCE(path_after, path_before)
-      )
+    WHERE changes.operation_id = @operationId
       AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
-    ORDER BY changes.change_id
-  `)
-  const selectChangesOfOperationStmt = db.prepare<[string], RecordedChange>(`
-    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
-    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
-    WHERE changes.operation_id = ?
     ORDER BY changes.change_id
   `)
   const selectChangeThatLeftFileAtStmt = db
@@ -405,9 +388,9 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     return Number(db.pragma(pragma, { simple: true }))
   }
 
-  /** Deletes a text whose change is gone. Its whole text goes with it when this
-   *  was the last difference that needed it, because that text's own change can
-   *  have left earlier. */
+  /** Deletes a text whose change is gone. When it is stored as the difference from a
+   *  whole text, that one goes too, unless something else still needs it: its own
+   *  change can have left earlier. */
   const deleteTextIfUnused = (textId: number): void => {
     const baseId = selectBaseIdStmt.get(textId)
     deleteTextIfUnusedStmt.run({ textId })
@@ -446,10 +429,9 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       })
     },
     listChangesOfPath,
-    listFirstChangePerFile: ({ operationId, notesOnly }) => {
-      return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })
+    listChangesOfOperation: ({ operationId, notesOnly }) => {
+      return selectChangesOfOperationStmt.all({ operationId, notesOnly: Number(notesOnly) })
     },
-    listChangesOfOperation: (operationId) => selectChangesOfOperationStmt.all(operationId),
     hasChangeThatLeftFileAt: (params) => selectChangeThatLeftFileAtStmt.get(params) !== undefined,
     findNextDeparture: (params) => selectNextDepartureStmt.get(params),
     listOperations: ({ limit, notesOnly }) => {

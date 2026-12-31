@@ -1,6 +1,7 @@
 /** Says what a recorded change did to a file, and sums up what one operation did
- *  to each. An operation can change a file more than once: a letter-case rename
- *  moves the note, then saves its links. */
+ *  to each. Two calls change a file more than once: a letter-case rename moves the
+ *  note, then saves its links, and the undo of a move updates a file's links, then
+ *  puts its exact text back. */
 
 import type { RecordedChange } from "./db/versions-store.js"
 
@@ -58,12 +59,10 @@ const toNetChange = ({ first, last }: FirstAndLastChange): NetChange => {
 }
 
 /** Takes an operation's changes in the order they were made, and returns one entry
- *  for each file, in the order the files were first changed.
- *  - A change belongs to the file that is at its starting path by then. A deleted
- *    file is at none, so a file made later at its path has an entry of its own.
- *  - It throws for a file that the operation created and deleted again, which no
- *    tool does. */
-export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] => {
+ *  for each file, in the order the files were first changed. A change belongs to the
+ *  file that is at its starting path by then. A deleted file is at none, so a file
+ *  made later at its path has an entry of its own. */
+export const groupChangesByFile = (changes: readonly RecordedChange[]): FirstAndLastChange[] => {
   // Each file by the ID of its first change
   const files = new Map<number, FirstAndLastChange>()
   // The file that is at a path now, by the ID of its first change
@@ -79,5 +78,11 @@ export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] =>
     if (pathAfter) fileIdByPath.set(pathAfter, fileId)
   }
 
-  return [...files.values()].map(toNetChange)
+  return [...files.values()]
+}
+
+/** What an operation did to each file. Throws for a file that it created and deleted
+ *  again, which no tool does. */
+export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] => {
+  return groupChangesByFile(changes).map(toNetChange)
 }

@@ -28,6 +28,7 @@ export type UndoDecision =
   /** The file is not as the operation left it. */
   | Readonly<{ kind: "changed since" }>
   | Readonly<{ kind: "step not allowed"; step: UndoStep }>
+  | Readonly<{ kind: "no earlier version" }>
   /** Any other reason to leave the file alone. */
   | Readonly<{ kind: "left alone"; reason: string }>
 
@@ -87,11 +88,6 @@ export const hasText = (state: FileState, text: Buffer): boolean => {
 
 type FileToDecide = Readonly<{ file: UnmovedFile; state: FileState; context: DecisionContext }>
 
-const NO_EARLIER_VERSION: UndoDecision = {
-  kind: "left alone",
-  reason: "no earlier version of it is kept",
-}
-
 const decideCreatedFile = (
   { file, state, context }: FileToDecide,
   logger: Logger,
@@ -119,13 +115,14 @@ const decideCreatedFile = (
 const decideEditedFile = ({ file, state, context }: FileToDecide, logger: Logger): UndoDecision => {
   const { versionHistory, isStepAllowed } = context
   const { path, lastChangeId } = file
-  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
-  if (!text) return NO_EARLIER_VERSION
   if (state.kind === "absent") {
     const pathNow = versionHistory.findPathNow({ path, afterChangeId: lastChangeId }, logger)
     return { kind: "left alone", reason: describeWhereItWent({ path, pathNow }) }
   }
+  const text = readEarlierTextOrNull({ versionHistory, file }, logger)
+
+  if (!text) return { kind: "no earlier version" }
   if (hasText(state, text)) return { kind: "unchanged" }
 
   if (!isAsOperationLeftIt(state, file)) return { kind: "changed since" }
@@ -140,7 +137,7 @@ const decideDeletedFile = (
   const { versionHistory, isStepAllowed } = context
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
-  if (!text) return NO_EARLIER_VERSION
+  if (!text) return { kind: "no earlier version" }
   if (hasText(state, text)) return { kind: "unchanged" }
   if (state.kind !== "absent") {
     return { kind: "left alone", reason: "another file is at this path now" }
