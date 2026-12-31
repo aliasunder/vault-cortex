@@ -886,7 +886,8 @@ the description and each parameter's Zod `.describe()` text.
      which refuses hidden entries, or `assertVisibleStoredPath` when the
      names aren't needed;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
-     lowercased unless the tool only reads;
+     lowercased unless the tool only reads, and `assertNewNameNotSavedAsNote`
+     on a name it creates;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders);
    - a write that can create a note, file or folder: last,

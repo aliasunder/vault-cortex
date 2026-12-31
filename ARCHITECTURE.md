@@ -1638,9 +1638,9 @@ Docker hardening, and durability seatbelts above.
   as one file. When a synced vault has both, even for an instant, Obsidian Sync
   can delete the note on every device or replace its text.
   - **The server refuses to create a second spelling** of a note, file or
-    folder. One comparison, which the per-file lock shares, leaves out letter
-    case, the form of an accent, the kind of space, invisible characters, and
-    dots and spaces at the end of a name.
+    folder. One comparison, which the per-file lock shares, ignores letter case,
+    the form of an accent, the kind of space, invisible characters, and dots and
+    spaces at the end of a name.
   - **A rename to another spelling takes the old name away first.** The note or
     file waits in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
     name back when Sync does not. Other moves are refused meanwhile, because they
@@ -1655,10 +1655,10 @@ Docker hardening, and durability seatbelts above.
   - **A colon or a control character is refused.** Obsidian refuses a colon on
     every platform, and not every device can store a control character. A move or
     rename may keep one that the path it leaves already holds.
-  - **The form of a Windows short name is refused,** such as `MEETIN~1.md`, also
-    for a moved note that has it. Windows opens a file under such a name as well
-    as its long one, and each device gives them out itself, so the server can't
-    tell which are taken.
+  - **The form of a Windows short name is refused,** such as `MEETIN~1.md`, and
+    a moved note or file can't keep one. Windows gives a long name a second,
+    short one and opens the file under both. Each device picks its own, so the
+    server can't tell which are taken.
   - **Other characters are allowed,** as in Obsidian on macOS and Linux. The
     tool's result says when Windows and Android can't store one
     (`* ? " < > |`), or when links to the name may not work (`# ^ [ ] |`).

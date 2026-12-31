@@ -325,11 +325,11 @@ These gaps are by design:
   or a device it syncs to can take it for an existing one, or when it has the
   form of a Windows short name (`MEETIN~1.md`). Names already in the vault are not
   judged
-- Renames to another spelling: a rename that changes only letter case, or only
-  another of the differences above, takes the new name once the remote image's
-  Sync client has dropped the old one. The local image only pauses 5 seconds, so a
-  slower Obsidian app can still delete the note or file on every device; Sync's
-  version history keeps it
+- Renames to another spelling: a rename to a name that Obsidian Sync or a device
+  takes for the old one, such as a change of letter case only, takes the new name
+  once the remote image's Sync client has dropped the old one. The local image
+  only pauses 5 seconds, so a slower Obsidian app can still delete the note or
+  file on every device; Sync's version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so memory bootstrap can never race an
   incoming sync
