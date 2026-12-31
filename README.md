@@ -382,7 +382,7 @@ Tools are model-driven — the assistant calls them. **Prompts** are workflows _
 | `memory-review`     | `file?`, `max_chars?` | Structural overview (scope callouts, section entry counts) + dated content as a timeline. Guided reflection: how entries changed over time, entries in the wrong file, facts not yet recorded, and topics not yet covered — append-only by default, pruning proposed only for `entry-policy: living` files. |
 | `daily-review`      | `date?`, `max_chars?` | Reconciles a day — daily note, vault-wide task status (due/overdue, scheduled), modified notes, outgoing links (broken-link detection), and backlinks — surfaces what happened, what's open, and what needs follow-up                                                                                       |
 
-`memory-review` is hidden when `MEMORY_ENABLED=false`, `READONLY_MODE=true`, `DISABLED_TOOLS` includes `vault_update_memory` or `WRITABLE_FOLDERS` leaves out the memory folder.
+`memory-review` is hidden when `MEMORY_ENABLED=false`, `READONLY_MODE=true`, `DISABLED_TOOLS` includes `vault_update_memory` or `WRITABLE_FOLDERS` is set and doesn't cover the memory folder.
 
 Prompts work for any vault out of the box. `max_chars` caps the daily-note or memory text a prompt embeds, for clients with payload limits.
 

@@ -331,9 +331,9 @@ docker rm -f vault-cortex
 A restart runs the server's startup again: the server recreates the memory
 template files if the memory folder is missing (skipped when
 `MEMORY_ENABLED=false`, `READONLY_MODE=true` or
-[`WRITABLE_FOLDERS`](#limit-writes-to-some-folders) leaves that folder out) and
-brings the search index up to date with the vault, including notes changed while
-it started. The command is the same for every setup method:
+[`WRITABLE_FOLDERS`](#limit-writes-to-some-folders) is set and doesn't cover that
+folder) and brings the search index up to date with the vault, including notes
+changed while it started. The command is the same for every setup method:
 
 ```bash
 docker restart vault-cortex
@@ -575,8 +575,8 @@ folders and the ones below them. The limit holds for every client you connect.
 - **Moves and tag renames:** the agent can't move or rename a note or file, or
   rename a tag, even inside a listed folder, because that also changes notes in
   other folders.
-- **Memory:** the agent reads the memory files but can't change them. To let it,
-  list the memory folder too (`Drafts/Inbox,About Me`).
+- **Memory:** the agent reads the memory files, but can change them only when the
+  list covers the memory folder too (`Drafts/Inbox,About Me`).
 
 **Check that the limit is on:** ask the agent to create one note in a listed
 folder and one in another folder, and name both folders as Obsidian shows them.
