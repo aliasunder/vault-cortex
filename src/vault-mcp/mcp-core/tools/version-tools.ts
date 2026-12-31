@@ -434,7 +434,7 @@ Behavior:
 - No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
 - An undo is an operation too, so it can be undone by its own operation_id.
 - The same call again finishes an undo that stopped or left files out, and changes nothing when all is done.
-- After the undo of a move stopped, that second call can name a linking note as changed since although nobody edited it. The note's links work; only their spelling can differ from before the move.
+- After the undo of a move stopped, that second call can name a linking note as changed since although only the spelling of its links differs from before the move.
 - A large undo goes on after a client stops waiting for it.
 
 Errors:
