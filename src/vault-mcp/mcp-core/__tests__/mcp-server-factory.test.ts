@@ -41,7 +41,7 @@ describe("createMcpServerFactory", () => {
     })
 
     expect(logCalls).toEqual([
-      { level: "debug", message: "registered tools", data: { count: 40 } },
+      { level: "debug", message: "registered tools", data: { count: 41 } },
       { level: "debug", message: "registered prompts", data: { count: 3 } },
     ])
   })

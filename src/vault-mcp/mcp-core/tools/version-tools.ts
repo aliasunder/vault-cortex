@@ -1,10 +1,16 @@
-/** Version history tool registration — list, read, restore. */
+/** Version history tool registration — list, read, restore, undo. */
 
 import { z } from "zod"
 import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
+import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
+import { indexedMover } from "../../vault-operations/indexed-mover.js"
+import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { operationUndoer } from "../../vault-operations/version-history/operation-undoer.js"
+import type { UndoResult } from "../../vault-operations/version-history/operation-undoer.js"
+import type { UndoStep } from "../../vault-operations/version-history/undo-decisions.js"
 import type {
   FileVersion,
   OperationSummary,
@@ -13,13 +19,20 @@ import { versionReader } from "../../vault-operations/version-history/version-re
 import { versionRestorer } from "../../vault-operations/version-history/version-restorer.js"
 import type { RestoreResult } from "../../vault-operations/version-history/version-restorer.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import type { ToolName } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
-import { formatTextWindow } from "./tool-helpers.js"
+import {
+  MAX_LISTED_RESULT_ENTRIES,
+  buildLimitedListFields,
+  buildOperationIdField,
+  formatTextWindow,
+} from "./tool-helpers.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
+  PRUNE_KEEPS_FOLDER_SENTENCE,
 } from "./tool-description-text.js"
 
 // ── Description text ───────────────────────────────────────────
@@ -97,6 +110,38 @@ const describeRestore = ({ path, outcome, bytes, advisories }: RestoreResult): s
   return appendSentences(`Restored ${path} (${bytes} bytes)`, advisories)
 }
 
+const formatUndoResult = (result: UndoResult): Record<string, unknown> => {
+  const { operation, undone, notUndone, unchangedCount, prunedFolderCount, advisories } = result
+  const undoneEntries = undone.map(({ path, action, newPath, keepsLaterEdits }) => {
+    return {
+      path,
+      action,
+      ...(newPath && { new_path: newPath }),
+      ...(keepsLaterEdits && { keeps_later_edits: keepsLaterEdits }),
+    }
+  })
+  return {
+    undone_operation: formatOperation(operation),
+    files_undone: undone.length,
+    files_not_undone: notUndone.length,
+    files_unchanged: unchangedCount,
+    ...buildLimitedListFields("not_undone", notUndone),
+    ...buildLimitedListFields("undone", undoneEntries),
+    ...(prunedFolderCount > 0 && { pruned_empty_folders: prunedFolderCount }),
+    ...(advisories.length > 0 && { advisories }),
+  }
+}
+
+/** The tool that makes each step of an undo by hand. The server's owner can
+ *  disable it, and an undo then leaves that step out too. */
+const STEP_TOOL_NAMES: Readonly<Record<UndoStep, { note: ToolName; otherFile: ToolName }>> = {
+  write: { note: "vault_write_note", otherFile: "vault_write_file" },
+  delete: { note: "vault_delete_note", otherFile: "vault_delete_file" },
+  move: { note: "vault_move_note", otherFile: "vault_move_file" },
+}
+
+const isNotePath = (path: string): boolean => path.endsWith(".md")
+
 // ── Registration ───────────────────────────────────────────────
 
 export const registerVersionTools = ({
@@ -109,6 +154,8 @@ export const registerVersionTools = ({
   vaultPath,
   versionHistory,
   config,
+  search,
+  uploadLinks,
 }: ToolRegistrationContext): void => {
   const notesOnly = !config.fileToolsEnabled
   const historyScope = { versionHistory, vaultPath, notesOnly }
@@ -132,6 +179,12 @@ export const registerVersionTools = ({
   const versionErrorEntries = `- no such version — ${findOperationIdRemedy}
 - no earlier text — the operation created the file, or no version of this kind of file is kept; ${findKeptTextRemedy}`
 
+  // As for vault_move_file: only an upload link places a PDF or an image over the
+  // text-write limit, and an undone move must not give it another kind
+  const maxTextBytes = isToolEnabled("vault_get_upload_link")
+    ? uploadLinks.limits.maxTextBytes
+    : undefined
+
   const moveToolNames = formatEnabledToolList(["vault_move_note", "vault_move_file"])
   const moveBackText = moveToolNames && `; to move the file back, use ${moveToolNames}`
 
@@ -150,7 +203,7 @@ Example: vault_list_versions({ path: "Projects/plan.md" })
 Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — the files one tag rename changed
 Example: vault_list_versions({ limit: 5 }) — the newest operations in the vault
 
-When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", " Put one back with vault_restore_version.")}
+When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", " Put one back with vault_restore_version.")}${whenToolEnabledText("vault_undo_operation", " Take back a whole operation with vault_undo_operation.")}
 
 Parameters:
 - path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.
@@ -308,7 +361,7 @@ When to use: Taking back an edit, an overwrite or a delete.${whenToolEnabledText
 
 Behavior:
 - The text it replaces is kept as a version too.
-- It changes one file. At the old path of a moved file it makes a copy${moveBackText}.
+- It changes one file.${whenToolEnabledText("vault_undo_operation", " To take back everything the operation changed, use vault_undo_operation.")} At the old path of a moved file it makes a copy${moveBackText}.
 
 Errors:
 ${versionErrorEntries}
@@ -350,6 +403,119 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
         (result) => {
           reqLogger.info("tool_result", { outcome: result.outcome })
           return describeRestore(result)
+        },
+      )
+    },
+  )
+
+  const findUndoIdRemedy = whenToolEnabledText(
+    "vault_list_versions",
+    "; find the ID with vault_list_versions",
+  )
+
+  registerTool(
+    TOOL_NAMES.VAULT_UNDO_OPERATION,
+    {
+      title: "Undo Operation",
+      description: `Undo everything one earlier tool call changed. Edited and deleted files get their exact earlier text back, files it created are deleted, and a moved file goes back with every link to it. A file that was changed since is left alone and named.
+
+Example: vault_undo_operation({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d", dry_run: true }) — lists what the undo of a tag merge would do to each note
+Example: vault_undo_operation({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
+
+When to use: Taking back a call that changed many files, such as a tag merge or a move, also one that stopped halfway. Make a dry run first.${whenToolEnabledText("vault_restore_version", " To put back one file, whatever was changed in it since, use vault_restore_version.")}
+
+Parameters:
+- ${PRUNE_KEEPS_FOLDER_SENTENCE}
+
+Behavior:
+- Undoing a move is the exception to "left alone": a file that was edited since goes back with its edits, and links to it are updated in every note, also in notes edited or written since. A dry run does not list the notes written since.
+- Only the text decides what "changed since" means. When somebody made the same change again since, this takes that one back.
+- No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
+- An undo is an operation too, so it can be undone by its own operation_id.
+- The same call again finishes an undo that stopped or left files out, and changes nothing when all is done. A large undo goes on after a client stops waiting for it.
+
+Errors:
+- no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
+- operation is still running or being undone — wait, then retry
+- cannot undo the move, nothing was changed — the message names the files that stand in the way and what to do
+- move aborted, or move incomplete — the message says what it left and the next step
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}
+
+Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and keeps_later_edits. operation_id is this undo's own, absent from a dry run and when nothing changed. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
+      inputSchema: {
+        operation_id: z
+          .string()
+          .min(1)
+          .describe(
+            "The operation to undo, by the ID that its call returned or the list of versions shows.",
+          ),
+        dry_run: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Return the result without changing a file. Default false."),
+        prune_empty_folders: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("When true, also remove folders the undo leaves empty. Default false."),
+      },
+    },
+    async (
+      { operation_id: operationId, dry_run: dryRun, prune_empty_folders: pruneEmptyFolders },
+      reqLogger,
+      changeRecorder,
+    ) => {
+      reqLogger.info("tool_call", { operationId, dryRun, pruneEmptyFolders })
+      return safeHandler(
+        reqLogger,
+        () => {
+          return operationUndoer.undoOperation(
+            {
+              versionHistory,
+              vaultPath,
+              windowsBindMount: config.windowsBindMount,
+              changeRecorder,
+              operationId,
+              dryRun,
+              isStepAllowed: ({ step, path }) => {
+                const { note, otherFile } = STEP_TOOL_NAMES[step]
+                return isToolEnabled(isNotePath(path) ? note : otherFile)
+              },
+              moveFile: ({ oldPath, newPath }, logger) => {
+                const move = { oldPath, newPath, pruneEmptyFolders, changeRecorder }
+                const moveParams = { vaultPath, config, search, ...move }
+
+                if (isNotePath(oldPath)) return indexedMover.moveNote(moveParams, logger)
+                return indexedMover.moveFile({ ...moveParams, maxTextBytes }, logger)
+              },
+              deleteFile: async ({ path, checkBeforeDelete }, logger) => {
+                const deleteOptions = await resolveDeleteOptions(
+                  { config, vaultPath, search },
+                  logger,
+                )
+                const target = { vaultPath, path, pruneEmptyFolders, checkBeforeDelete }
+                const deleteParams = { ...target, ...deleteOptions, changeRecorder }
+
+                if (isNotePath(path)) return vaultFs.deleteNote(deleteParams, logger)
+                return vaultFs.deleteAsset(deleteParams, logger)
+              },
+            },
+            reqLogger,
+          )
+        },
+        (result) => {
+          reqLogger.info("tool_result", {
+            outcome: dryRun ? "undo_previewed" : "undone",
+            filesUndone: result.undone.length,
+            filesNotUndone: result.notUndone.length,
+          })
+          return JSON.stringify({
+            ...buildOperationIdField({ isToolEnabled, changeRecorder }),
+            ...(dryRun && { dry_run: true }),
+            ...formatUndoResult(result),
+          })
         },
       )
     },

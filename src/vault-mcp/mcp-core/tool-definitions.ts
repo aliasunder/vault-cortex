@@ -1,7 +1,7 @@
 /** MCP tool definitions — computes the enabled tool set from the registry
  *  and orchestrates tool group registration through the gated wrapper. */
 
-import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
+import type { CallToolResult, McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { ChangeRecorder } from "../vault-operations/version-history/change-recorder.js"
 import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
@@ -12,6 +12,7 @@ import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
 import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
+import { appendRemedy } from "./utils/coded-error-remedy.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
 import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
 import type { RegisterGatedTool, ToolRegistrationContext } from "./tools/tool-helpers.js"
@@ -30,17 +31,22 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
   return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
 }
 
-/** A restore writes a whole note, as vault_write_note does, so it is served only
- *  while that tool is not disabled. Restoring any other file also needs
- *  vault_write_file (tools/version-tools.ts). */
-const restoreServed = (config: VaultConfig): boolean => {
+/** The tools that write earlier texts back. Each writes whole notes, as
+ *  vault_write_note does, so it is served only while that tool is not disabled.
+ *  Any other file or step also needs its own tool (tools/version-tools.ts). */
+const RESTORING_TOOL_NAMES: ReadonlySet<ToolName> = new Set([
+  TOOL_NAMES.VAULT_RESTORE_VERSION,
+  TOOL_NAMES.VAULT_UNDO_OPERATION,
+])
+
+const restoringToolsServed = (config: VaultConfig): boolean => {
   return !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_NOTE)
 }
 
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
  *  (memory, asset, version history), the upload-link setting, the note write tool that
- *  a restore depends on, read-only mode — which keeps exactly the tools whose own
+ *  a restore and an undo depend on, read-only mode — which keeps exactly the tools whose own
  *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS per-tool
  *  list. Subtractive only: no predicate can re-enable a tool another predicate
  *  removed. */
@@ -49,7 +55,7 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.group === "version-history" && !config.versionHistoryEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
-  if (entry.name === TOOL_NAMES.VAULT_RESTORE_VERSION && !restoreServed(config)) return false
+  if (RESTORING_TOOL_NAMES.has(entry.name) && !restoringToolsServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
   return true
@@ -60,6 +66,26 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
 export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolName> => {
   const enabledEntries = TOOL_REGISTRY.filter((entry) => isEntryEnabled(entry, config))
   return new Set(enabledEntries.map((entry) => entry.name))
+}
+
+/** Adds to a failed call's error how to take back what the call had changed by then,
+ *  such as the first notes of a tag rename that stopped halfway. The sentence goes
+ *  into the first text, because some clients show only that one of an error. */
+const nameChangesOfFailedCall = (params: {
+  result: CallToolResult
+  operationId: string | null
+  isUndoServed: boolean
+}): CallToolResult => {
+  const { result, operationId, isUndoServed } = params
+  const [firstBlock, ...furtherBlocks] = result.content
+  const hasChangesToName = result.isError && operationId && isUndoServed
+
+  if (!hasChangesToName || firstBlock?.type !== "text") return result
+  const text = appendRemedy({
+    message: firstBlock.text,
+    remedy: `This call had already changed files; to take that back, use vault_undo_operation with operation_id "${operationId}".`,
+  })
+  return { ...result, content: [{ ...firstBlock, text }, ...furtherBlocks] }
 }
 
 /** Runs one call of a tool with the recorder that keeps what the call changes. */
@@ -95,7 +121,13 @@ const createGatedRegisterTool = (params: {
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
       // seconds at most, until no call is in flight.
       return search.trackForegroundWork(() => {
-        return runOperation(name, (changeRecorder) => handler(args, reqLogger, changeRecorder))
+        return runOperation(name, async (changeRecorder) => {
+          return nameChangesOfFailedCall({
+            result: await handler(args, reqLogger, changeRecorder),
+            operationId: changeRecorder.getOperationId(),
+            isUndoServed: enabledToolNames.has(TOOL_NAMES.VAULT_UNDO_OPERATION),
+          })
+        })
       })
     }
 

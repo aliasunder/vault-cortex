@@ -1,6 +1,6 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
- *  the safe-handler wrappers, the vault-wide inputs both move tools read
- *  (`readMoveInputs`), and the text a handler returns per call (`format*`).
+ *  the safe-handler wrappers, and what a handler returns per call: its text
+ *  (`format*`) or the fields of a JSON result (`build*`).
  *  Text that two or more tool groups render into their descriptions lives in
  *  tool-description-text.ts. */
 
@@ -17,13 +17,10 @@ import type { ToolName } from "../tool-registry.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
 import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
-import { vaultFs } from "../../vault-operations/vault-filesystem.js"
-import type { MoveParams } from "../../vault-operations/mover.js"
 import type { ChangeRecorder } from "../../vault-operations/version-history/change-recorder.js"
 import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
 import { UnusableTemplateError } from "../../vault-operations/note-templates.js"
 import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
-import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
   UnkeepableOpeningBlockError,
@@ -89,46 +86,33 @@ export type ToolRegistrationContext = ToolAvailability &
     clientName: string | undefined
   }
 
-/** Reads the vault-wide inputs both move tools hand the mover, once per call. */
-export const readMoveInputs = async (
-  params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
-    canonicalOldPath: string
-    canonicalNewPath: string
-  },
-  logger: Logger,
-): Promise<
-  Pick<
-    MoveParams,
-    | "protectedPaths"
-    | "backlinkSources"
-    | "linksNamingDestination"
-    | "allNotePaths"
-    | "allAssetPaths"
-    | "windowsBindMount"
-    | "syncClient"
-  >
-> => {
-  const { vaultPath, search, config, canonicalOldPath, canonicalNewPath } = params
+/** The `operation_id` field of a result, which vault_undo_operation takes. Empty
+ *  while that tool is not served, and for a call that changed nothing. */
+export const buildOperationIdField = (params: {
+  isToolEnabled: ToolAvailability["isToolEnabled"]
+  changeRecorder: ChangeRecorder
+}): { operation_id?: string } => {
+  const operationId = params.changeRecorder.getOperationId()
 
-  // The index stores links under the listed spelling, so a path in another
-  // letter case finds no backlinks here; the mover's filesystem scan finds
-  // them after it switches to that spelling.
-  const backlinks = search.getBacklinks({ path: canonicalOldPath }, logger)
-  const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
-    vaultFs.listNotes({ vaultPath }, logger),
-    vaultFs.listAssets({ vaultPath }, logger),
-    resolveEffectiveProtectedPaths({ config, vaultPath }, logger),
-  ])
+  if (!operationId || !params.isToolEnabled("vault_undo_operation")) return {}
+  return { operation_id: operationId }
+}
+
+/** The most entries a tool returns in each list of a result that can name every
+ *  note of a vault, such as a tag rename's. More would fill much of the calling
+ *  model's context. */
+export const MAX_LISTED_RESULT_ENTRIES = 100
+
+/** The result fields for one such list: the list, cut to
+ *  MAX_LISTED_RESULT_ENTRIES, and `<list>_not_listed` when entries are left out. */
+export const buildLimitedListFields = (
+  field: string,
+  entries: ReadonlyArray<unknown>,
+): Record<string, unknown> => {
+  const unlistedCount = entries.slice(MAX_LISTED_RESULT_ENTRIES).length
   return {
-    protectedPaths,
-    backlinkSources: backlinks.map((backlink) => backlink.path),
-    linksNamingDestination: search.getLinksNaming({ path: canonicalNewPath }, logger),
-    allNotePaths,
-    allAssetPaths,
-    windowsBindMount: config.windowsBindMount,
-    syncClient: config.obsidianSyncEnabled
-      ? { kind: "in-container", stateDbPath: config.syncStateDbPath }
-      : { kind: "unknown" },
+    [field]: entries.slice(0, MAX_LISTED_RESULT_ENTRIES),
+    ...(unlistedCount > 0 && { [`${field}_not_listed`]: unlistedCount }),
   }
 }
 
