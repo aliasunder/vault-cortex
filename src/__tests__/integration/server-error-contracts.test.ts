@@ -6282,6 +6282,17 @@ describe("cannot read daily notes config", () => {
       "Moved Scratch/keep.md to trash (.trash/Scratch/keep.md)",
     )
 
+    const undoMoveAfterRepair = await callTool({
+      client: ownClient,
+      name: "vault_undo_operation",
+      args: { operation_id: moveId },
+    })
+
+    expect(JSON.parse(textContent(undoMoveAfterRepair))).toMatchObject({
+      not_undone: [],
+      undone: [{ path: "Scratch/after.md", action: "moved_back", new_path: "Scratch/before.md" }],
+    })
+
     // The warning carries the delete's request context, as the trash reader's does.
     const { deleteCallLog, readFailureLog } = await vi.waitFor(() => {
       const logEntries = parseLogEntries(server.stdout())

@@ -59,8 +59,9 @@ const decideFileOutcome = async (
   return describeDecision(decision, file.path)
 }
 
-/** Deletes a file the operation created. The delete takes the file's lock itself,
- *  so the decision is made again inside it. */
+/** Deletes a file the operation created. The delete takes the file's lock itself, so
+ *  the decision is made again inside it. That lock does not wait: while another call
+ *  writes the file, the undo names it and leaves it. */
 const deleteCreatedFile = async (
   { file, context }: FileInContext,
   logger: Logger,

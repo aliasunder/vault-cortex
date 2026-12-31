@@ -5280,6 +5280,36 @@ describe("version tool handlers", () => {
       expect(await readFile(join(vaultPath, "New.md"), "utf8")).toBe("later work")
     })
 
+    it("keeps the folder that a deleted note leaves empty without prune_empty_folders", async () => {
+      const { callVersionTool, history, vaultPath } = await setupVersionTools()
+      await callVersionTool("vault_write_note", {
+        path: "New/Plan.md",
+        body: "Body.",
+        overwrite: false,
+      })
+      const createId = history.listVersions("New/Plan.md", logger).at(0)?.operation.operationId
+
+      const text = await callVersionTool("vault_undo_operation", {
+        ...UNDO_ARGS,
+        operation_id: createId,
+      })
+
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: createId,
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_note",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
+        not_undone: [],
+        undone: [{ path: "New/Plan.md", action: "deleted" }],
+      })
+      expect(await readdir(vaultPath)).toEqual([".trash", "New"])
+    })
+
     it("deletes a created file that is no note", async () => {
       const { callVersionTool, save, startCall, vaultPath } = await setupVersionTools()
       const recorder = startCall("vault_write_file")

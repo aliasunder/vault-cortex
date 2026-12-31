@@ -326,6 +326,21 @@ describe("undoing one change", () => {
     expect(await vault.readVault()).toHaveProperty(["About Me/New.md"])
   })
 
+  it("names a created note that another call is writing, and does not delete it", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+
+    const result = await withExclusiveFileLock(join(vault.vaultPath, "New.md"), () => {
+      return vault.undo(createId)
+    })
+
+    expect(result).toEqual({
+      ...NOTHING,
+      notUndone: [{ path: "New.md", reason: "concurrent write in progress" }],
+    })
+    expect(await vault.readVault()).toEqual({ "New.md": "text\n" })
+  })
+
   it("names a created note that is at another path now", async () => {
     const vault = await createUndoVault()
     const createId = await vault.writeNote("New.md", "text")
@@ -988,14 +1003,17 @@ describe("undoing a move", () => {
     const vault = await createUndoVault(vaultBefore)
     const moveId = await vault.move("W/Note.md", "Z/Note.md")
 
-    const { undone } = await vault.undo(moveId)
+    const result = await vault.undo(moveId)
 
     expect(await vault.readVault()).toEqual(vaultBefore)
-    expect(undone.map(({ action }) => action)).toEqual([
-      "moved_back",
-      "text_restored",
-      "text_restored",
-    ])
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Z/Note.md", action: "moved_back", pathNow: "W/Note.md" },
+        { path: "W/Sinir.md", action: "text_restored" },
+        { path: "W/Sınır.md", action: "text_restored" },
+      ],
+    })
   })
 
   it("keeps a save that another program makes just before the move back", async () => {
