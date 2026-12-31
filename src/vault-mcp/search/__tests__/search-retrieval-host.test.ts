@@ -175,6 +175,73 @@ describe("createSearchRetrievalHost", () => {
     expect(queuedRetrieval.queueMs).toBeGreaterThan(slowRetrieval.timings.noteKeywordMs)
   })
 
+  /** Lets a test move the clock the host measures waits with. */
+  const createMovableClock = (): { moveOn: (elapsedMs: number) => void } => {
+    const readRealClock = performance.now.bind(performance)
+    // Grows with each move, so `let`
+    let movedMs = 0
+    vi.spyOn(performance, "now").mockImplementation(() => readRealClock() + movedMs)
+    return {
+      moveOn: (elapsedMs) => {
+        movedMs += elapsedMs
+      },
+    }
+  }
+
+  it("refuses a search that waited over a minute without reading for it, and runs the one after it", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, SLOW_NOTE)
+    const host = createTestHost(indexDbPath)
+    const quickParams = await toRetrievalParams({ query: "slowword" })
+    const laterParams = await toRetrievalParams({ query: "slowword", filters: { folder: "none" } })
+    await host.retrieve(quickParams, logger)
+    const { postMessage } = latestWorker()
+    const clock = createMovableClock()
+    const waitingLogger = { ...logger, warn: vi.fn() }
+
+    const slowSearch = host.retrieve(await toRetrievalParams(SLOW_SEARCH), logger)
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2))
+    const waitingSearch = host.retrieve(quickParams, waitingLogger)
+    clock.moveOn(61_000)
+    const laterSearch = host.retrieve(laterParams, logger)
+
+    await expect(waitingSearch).rejects.toThrow(
+      new Error(
+        "the search was not run, because it waited more than 60 s behind other searches; send it again",
+      ),
+    )
+    await expect(slowSearch).resolves.toMatchObject({ searchMode: "hybrid" })
+    await expect(laterSearch).resolves.toMatchObject({ candidates: [] })
+    // The quick search before the test, the slow one and the later one
+    expect(postMessage).toHaveBeenCalledTimes(3)
+    expect(postMessage).toHaveBeenLastCalledWith({ params: laterParams })
+    expect(waitingLogger.warn).toHaveBeenCalledTimes(1)
+    const [warnMessage, warnFields] = waitingLogger.warn.mock.lastCall ?? []
+    expect(warnMessage).toBe("search not run after a long wait")
+    expect(z.object({ queueMs: z.number() }).parse(warnFields).queueMs).toBeGreaterThanOrEqual(
+      61_000,
+    )
+  })
+
+  it("runs a search that waited just under a minute", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, BREAD_NOTE)
+    const host = createTestHost(indexDbPath)
+    const params = await toRetrievalParams({ query: "dough" })
+    await host.retrieve(params, logger)
+    // Stands still between the moves, so the wait is exactly what the test sets
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000)
+
+    const firstSearch = host.retrieve(params, logger)
+    const waitingSearch = host.retrieve(params, logger)
+    clock.mockReturnValue(61_000)
+
+    await firstSearch
+    const waited = await waitingSearch
+    expect(waited.queueMs).toBe(60_000)
+    expect(waited.candidates.map((candidate) => candidate.path)).toEqual(["bread.md"])
+  })
+
   it("finds a note that was indexed after the search before", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
     await indexNote(index, BREAD_NOTE)

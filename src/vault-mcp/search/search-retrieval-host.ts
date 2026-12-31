@@ -42,6 +42,11 @@ const fromRetrievalError = ({ name, message, code }: RetrievalError): Error => {
   return Object.assign(new Error(message), { name }, code ? { code } : {})
 }
 
+/** How long a search may wait for the searches before it and still run. Its caller has most likely
+ *  given up by then: the MCP SDK's client stops waiting after 60 s by default, and API gateways often
+ *  stop earlier. */
+const MAX_QUEUE_WAIT_MS = 60_000
+
 const WORKER_ENTRY = siblingModuleUrl({
   name: "search-retrieval-worker",
   besideModule: import.meta.url,
@@ -52,6 +57,9 @@ const WORKER_ENTRY = siblingModuleUrl({
  * reads a slow disk or a large index never blocks the main thread. The other searches wait their
  * turn, because a second worker would fill a page cache of its own and read from the same disk.
  * - The worker starts at the first search, by which time the index database must exist.
+ * - A search that has waited more than MAX_QUEUE_WAIT_MS when its turn comes is rejected without
+ *   reading. The limit does not shorten a wait, because a running search is never stopped. It keeps
+ *   searches nobody waits for from holding up the ones after them.
  * - An error the retrieval throws, and a SQLite error that keeps the worker from opening the index,
  *   reject that search with the same name, message and `code`.
  * - When the worker otherwise fails to start, crashes or exits, the search it was serving rejects
@@ -125,6 +133,14 @@ export const createSearchRetrievalHost = (params: {
     const queuedAtMs = performance.now()
 
     const runInTurn = async (): Promise<SearchRetrieval & { queueMs: number }> => {
+      const waitedMs = Math.round(performance.now() - queuedAtMs)
+
+      if (waitedMs > MAX_QUEUE_WAIT_MS) {
+        logger.warn("search not run after a long wait", { queueMs: waitedMs })
+        throw new Error(
+          `the search was not run, because it waited more than ${String(MAX_QUEUE_WAIT_MS / 1000)} s behind other searches; send it again`,
+        )
+      }
       const readyWorker = await getWorkerForSearch(logger)
       const queueMs = Math.round(performance.now() - queuedAtMs)
 
