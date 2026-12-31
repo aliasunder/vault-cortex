@@ -6,9 +6,10 @@
  *    A Mac can store a folder in the way a keyboard does not type, and the owner
  *    could not see why the folder they listed is refused.
  *  - The check judges the names a path's entries are stored under, so a write
- *    runs it inside its own lock, before it reads or creates anything. Two
- *    callers hold no lock: making an upload link, because the save checks
- *    again, and the memory bootstrap, because it runs before any tool call. */
+ *    runs it inside its own lock, before it reads the entry or creates
+ *    anything. Two callers hold no lock: making an upload link, because the save
+ *    checks again, and the memory bootstrap, because it runs before any tool
+ *    call. */
 import { relative, resolve } from "node:path"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { isInsideFolderNames } from "../obsidian-markdown/vault-paths.js"
@@ -93,14 +94,4 @@ export const readWritableStoredPath = async (
     assertInsideWritableFolder({ storedPath, quotedPath, writableFolders })
   }
   return storedPath
-}
-
-/** Refuses a path the limit does not allow. With no limit it checks nothing, so
- *  a hidden path passes too: only a caller that refuses hidden paths itself may
- *  use it, as the memory store and the upload links do. */
-export const assertWithinWriteLimit = async (
-  params: { vaultPath: string; fullPath: string } & WriteLimit,
-): Promise<void> => {
-  if (!params.writableFolders) return
-  await readWritableStoredPath(params)
 }

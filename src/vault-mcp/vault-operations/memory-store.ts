@@ -17,7 +17,7 @@ import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesyst
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
-import { assertWithinWriteLimit } from "./writable-folders.js"
+import { readWritableStoredPath } from "./writable-folders.js"
 import type { WriteLimit } from "./writable-folders.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
@@ -375,6 +375,17 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     const filePath = memoryFilePath(vaultPath, file)
     assertPathWithinMaxLength(`${memoryDir}/${file}.md`)
     return filePath
+  }
+
+  /** Refuses a memory path the write limit does not allow. With no limit it
+   *  checks nothing, because MEMORY_DIR can be a hidden folder, which
+   *  readWritableStoredPath refuses. */
+  const assertWithinWriteLimit = async (params: {
+    vaultPath: string
+    fullPath: string
+  }): Promise<void> => {
+    if (!writableFolders) return
+    await readWritableStoredPath({ ...params, writableFolders })
   }
 
   /** The folder the vault already has in place of a missing memory folder,
@@ -1033,11 +1044,7 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // Serialize the read-modify-write so concurrent appends to the same file
     // don't clobber each other's entries (lost update).
     return withFileLock(filePath, async () => {
-      await assertWithinWriteLimit({
-        vaultPath: params.vaultPath,
-        fullPath: filePath,
-        writableFolders,
-      })
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: filePath })
 
       const date = params.date ?? DateTime.now().toISODate()
       const position = params.position ?? "top"
@@ -1138,11 +1145,7 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // Serialize with concurrent updates/deletes to the same file so the
     // read-modify-write can't be interleaved and lose a write.
     return withFileLock(filePath, async () => {
-      await assertWithinWriteLimit({
-        vaultPath: params.vaultPath,
-        fullPath: filePath,
-        writableFolders,
-      })
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: filePath })
 
       const raw = await readMemoryFile({ vaultPath: params.vaultPath, file: params.file }, logger)
       const { textBeforeBody, body } = splitNoteKeepingBlock(raw)
@@ -1235,11 +1238,7 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // one folder, so checking one path covers them all. A refusal leaves them
     // out and lets the server start.
     try {
-      await assertWithinWriteLimit({
-        vaultPath: params.vaultPath,
-        fullPath: anyTemplatePath,
-        writableFolders,
-      })
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: anyTemplatePath })
     } catch (error) {
       logger.info("memory templates not written: the folder cannot be written", {
         memoryDir,

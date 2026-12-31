@@ -1,5 +1,5 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -7,7 +7,6 @@ import { dirname, join } from "node:path"
 // (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import {
-  assertWithinWriteLimit,
   findWritableFolderDepth,
   isFolderWritable,
   readWritableStoredPath,
@@ -309,34 +308,6 @@ describe("readWritableStoredPath", () => {
         }),
       ).toEqual(["Drafts", "Shared", "new.md"])
     })
-  })
-})
-
-describe("assertWithinWriteLimit", () => {
-  it("refuses a path outside the list", async () => {
-    const { vaultPath } = await createVaultBesideOutsideFolder(["Projects/a.md"])
-
-    await expect(
-      assertWithinWriteLimit({
-        vaultPath,
-        fullPath: join(vaultPath, "Projects/a.md"),
-        writableFolders: ["Inbox"],
-      }),
-    ).rejects.toThrow(
-      new Error(outsideMessage({ path: "Projects/a.md", listedFolders: '"Inbox"' })),
-    )
-  })
-
-  it("refuses nothing with no limit, not even a hidden entry", async () => {
-    const { vaultPath } = await createVaultBesideOutsideFolder([".hidden/a.md"])
-
-    await expect(
-      assertWithinWriteLimit({
-        vaultPath,
-        fullPath: join(vaultPath, ".hidden/a.md"),
-        writableFolders: null,
-      }),
-    ).resolves.toBeUndefined()
   })
 })
 
@@ -780,9 +751,13 @@ describe("every write function", () => {
       const path = `Inbox/${fileName}`
       const { release } = holdWriteLock(join(vaultPath, path))
 
+      vi.mocked(lstat).mockClear()
       const waitingWrite = write({ vaultPath, folder: "Inbox", path, writableFolders: ["Inbox"] })
       await rm(join(vaultPath, path))
       await symlink(join(vaultPath, "Projects", fileName), join(vaultPath, path))
+      // A check made before the lock would have started its walk by now. It could
+      // see the link too, and its refusal would look the same.
+      expect(lstat).not.toHaveBeenCalled()
       const treeBefore = await readFolderTree(root)
       const refusal = expect(waitingWrite).rejects.toThrow(new Error(linkMessage(path)))
       await release()
