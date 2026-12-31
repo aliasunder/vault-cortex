@@ -159,7 +159,7 @@ const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
     return {
       opener: "Create a markdown note.",
       overwriteExample: "",
-      purpose: "Creating a new note.",
+      whenToUse: "Creating a new note.",
       mergeBehaviorEntry: "",
       noteExistsRemedy: "pass another path",
       brokenBlockErrorEntry: "",
@@ -168,7 +168,7 @@ const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
   return {
     opener: "Create a markdown note, or with overwrite: true replace an existing note's body.",
     overwriteExample: `\nExample: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })`,
-    purpose: "Creating a new note, or replacing a whole note's body.",
+    whenToUse: "Creating a new note, or replacing a whole note's body.",
     mergeBehaviorEntry:
       "\n- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
     noteExistsRemedy:
@@ -586,7 +586,7 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
 Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })${existingNoteText.overwriteExample}
 Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
 
-When to use: ${existingNoteText.purpose}${writeNoteAlternativeLines}
+When to use: ${existingNoteText.whenToUse}${writeNoteAlternativeLines}
 
 Behavior:${existingNoteText.mergeBehaviorEntry}
 - A new note leaves out keys set to null.

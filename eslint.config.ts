@@ -50,12 +50,12 @@ const CREATE_ONLY_FLAG_RESTRICTIONS = [
   {
     selector: 'MemberExpression[property.name="createOnlyMode"]',
     message:
-      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader (AGENTS.md → Module layering)",
+      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader in mcp-core/ (AGENTS.md → Module layering)",
   },
   {
     selector: 'ObjectPattern > Property[key.name="createOnlyMode"]',
     message:
-      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader (AGENTS.md → Module layering)",
+      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader in mcp-core/ (AGENTS.md → Module layering)",
   },
 ]
 

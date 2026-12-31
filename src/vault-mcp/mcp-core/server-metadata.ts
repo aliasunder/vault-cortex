@@ -9,10 +9,10 @@ import { createToolAvailability } from "./utils/tool-availability.js"
 /** What a client can do with the vault, as the words before "an Obsidian vault". */
 const describeAccess = (params: {
   servesWriteTools: boolean
-  overwriteAllowed: boolean
+  writesOnlyCreate: boolean
 }): string => {
   if (!params.servesWriteTools) return "Read and search"
-  if (!params.overwriteAllowed) return "Read, search, and add to"
+  if (params.writesOnlyCreate) return "Read, search, and add to"
   return "Read, write, and search"
 }
 
@@ -31,7 +31,8 @@ export const buildServerMetadata = (params: {
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )
-  const accessDescription = describeAccess({ servesWriteTools, overwriteAllowed })
+  const writesOnlyCreate = servesWriteTools && !overwriteAllowed
+  const accessDescription = describeAccess({ servesWriteTools, writesOnlyCreate })
   const markdownClause = servesWriteTools
     ? "Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs."
     : "Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available."
@@ -69,7 +70,7 @@ export const buildServerMetadata = (params: {
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
   }
 
-  if (servesWriteTools && !overwriteAllowed) {
+  if (writesOnlyCreate) {
     sentences.push(
       "Writes only create: an existing note or file cannot be changed, replaced, moved or deleted.",
     )

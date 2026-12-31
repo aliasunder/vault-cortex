@@ -64,9 +64,11 @@ const buildServedAnnotations = (params: {
   overwriteAllowed: boolean
 }): RegistryEntry["annotations"] => {
   const { entry, overwriteAllowed } = params
+  const servedWithoutOverwrite =
+    !overwriteAllowed && entry.changesExisting === "only-with-overwrite"
 
-  if (overwriteAllowed || entry.changesExisting !== "only-with-overwrite") return entry.annotations
-  return { ...entry.annotations, destructiveHint: false }
+  if (servedWithoutOverwrite) return { ...entry.annotations, destructiveHint: false }
+  return entry.annotations
 }
 
 /** Binds the SDK server and the enabled set into the gate every group module

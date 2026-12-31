@@ -154,7 +154,7 @@ const describeExistingFileHandling = (overwriteAllowed: boolean) => {
     return {
       opener: "Create a non-markdown file.",
       overwriteArgument: "",
-      purpose:
+      whenToUse:
         "Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools.",
       readFirstSentence: "",
       replacedFileSentence: "",
@@ -165,7 +165,7 @@ const describeExistingFileHandling = (overwriteAllowed: boolean) => {
   return {
     opener: "Create a non-markdown file, or with overwrite: true replace one.",
     overwriteArgument: ", overwrite: true",
-    purpose:
+    whenToUse:
       "Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.",
     readFirstSentence:
       " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.",
@@ -365,7 +365,7 @@ Returns: by file type:
 Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}"${existingFileText.overwriteArgument} })
 Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's bytes in base64>" })
 
-When to use: ${existingFileText.purpose}${whenToolEnabledText("vault_read_file", existingFileText.readFirstSentence)}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+When to use: ${existingFileText.whenToUse}${whenToolEnabledText("vault_read_file", existingFileText.readFirstSentence)}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
 Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${existingFileText.replacedFileSentence}
 

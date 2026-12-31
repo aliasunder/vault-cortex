@@ -71,9 +71,9 @@ export const createStrictInputObject = <Shape extends z.ZodRawShape>(
 export const buildOverwriteInput = (params: {
   overwriteAllowed: boolean
   description: string
-}): { overwrite?: z.ZodDefault<z.ZodOptional<z.ZodBoolean>> } => {
+}): { overwrite?: z.ZodDefault<z.ZodBoolean> } => {
   if (!params.overwriteAllowed) return {}
-  return { overwrite: z.boolean().optional().default(false).describe(params.description) }
+  return { overwrite: z.boolean().default(false).describe(params.description) }
 }
 
 export type ToolRegistrationContext = ToolAvailability &

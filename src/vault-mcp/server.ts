@@ -456,8 +456,8 @@ export const startServer = async (): Promise<void> => {
     // - with Obsidian Sync, whose deletes skip .trash/ and remove the note for good
     // - in read-only mode, which never modifies the vault
     // - in create-only mode, which deletes nothing that is in the vault folder
-    const vaultFilesMayBeDeleted = !config.readOnlyMode && !config.createOnlyMode
-    const trashBookkeepingEnabled = vaultFilesMayBeDeleted && !config.obsidianSyncEnabled
+    const trashBookkeepingEnabled =
+      !config.obsidianSyncEnabled && !config.readOnlyMode && !config.createOnlyMode
 
     // The orphan purge drops rows whose .trash/ entry is gone. It runs once at
     // boot, whatever TRASH_RETENTION_DAYS says.
