@@ -240,8 +240,8 @@ the folders it lists, whichever token or member secret it signed in with:
 
 - Each write is judged inside its file lock, before anything is read or created,
   by the names its path is stored under.
-- Names are compared exactly, letter case included. Only the two encodings of an
-  accented letter count as one.
+- Names are compared exactly, letter case included. Only spellings that Unicode
+  counts as the same text, such as the two encodings of an accented letter, match.
 - A path through a symlink below a listed folder is refused. A listed folder may
   be a symlink itself, because the operator named it.
 - An [upload link](#upload-links) is checked when it is made and again when the

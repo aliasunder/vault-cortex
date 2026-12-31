@@ -850,6 +850,9 @@ folders and the ones below them. The limit holds for every client you connect.
 - **Spelling:** write each folder exactly as in your vault, letter case included,
   with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
   no warning, because the first write creates it as a new folder.
+- **`#` or `$` in a name:** with Compose, put the value in single quotes.
+  Otherwise the name is cut there, and a wider folder can be written. A comma
+  always splits a name, so list the folder above it.
 - **Moves and tag renames:** the move tools and `vault_rename_tag` are hidden,
   because they also change notes in other folders.
 - **Memory:** the agent reads the memory files but can't change them. To let it,
@@ -863,10 +866,8 @@ says beforehand that it can't write there.
 - **Both are created:** the server is older than this setting
   ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
   under [Restart](#restart)).
-- **Both are refused:** the listed folder is misspelled, or its name holds a
-  comma, which splits it in two. For a name with a comma, list the folder above
-  it. With Compose, a name is also cut at a `#` that follows a space, unless the
-  value is in quotes.
+- **Both are refused:** the listed folder is misspelled, or its name was cut at a
+  `#`, a `$` or a comma.
 
 **What the limit does not stop:**
 
