@@ -20,7 +20,6 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
-  buildOverwriteInput,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
@@ -151,34 +150,6 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   return `\n- When this session's sign-in was approved with a member secret, a new note's ${quotedProperty} property is set to that member's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
-/** The parts of vault_write_note's description that say what happens to an
- *  existing note. The example, the Behavior entry and the Errors entry start
- *  with a line break, because they join a list mid-way, and are "" when left
- *  out. */
-const describeExistingNoteHandling = (createOnlyMode: boolean) => {
-  if (createOnlyMode) {
-    return {
-      opener: "Create a markdown note.",
-      overwriteExample: "",
-      whenToUse: "Saving text as a new note, or starting a note from a template.",
-      mergeBehaviorEntry: "",
-      noteExistsRemedy: "pass another path",
-      brokenBlockErrorEntry: "",
-    }
-  }
-  return {
-    opener: "Create a markdown note, or with overwrite: true replace an existing note's body.",
-    overwriteExample: `\nExample: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })`,
-    whenToUse: "Creating a new note, or replacing a whole note's body.",
-    mergeBehaviorEntry:
-      "\n- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
-    noteExistsRemedy:
-      "set overwrite: true to replace it; with template, add to the existing note instead",
-    brokenBlockErrorEntry:
-      "\n- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it",
-  }
-}
-
 const registerWriteNoteTool = ({
   registerTool,
   isToolEnabled,
@@ -222,7 +193,32 @@ const registerWriteNoteTool = ({
     authorProperty: config.authorProperty,
     approvedBy,
   })
-  const existingNoteText = describeExistingNoteHandling(config.createOnlyMode)
+
+  // The parts of the description that say what happens to an existing note. The
+  // example, the Behavior entry and the last Errors entry start with a line break,
+  // because they join a list mid-way, and are "" when left out.
+  const existingNoteText = config.createOnlyMode
+    ? {
+        opener: "Create a markdown note.",
+        overwriteExample: "",
+        whenToUse: "Saving text as a new note, or starting a note from a template.",
+        mergeBehaviorEntry: "",
+        noteExistsRemedy: "pass another path",
+        concurrentWriteErrorEntry: CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
+        brokenBlockErrorEntry: "",
+      }
+    : {
+        opener: "Create a markdown note, or with overwrite: true replace an existing note's body.",
+        overwriteExample: `\nExample: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })`,
+        whenToUse: "Creating a new note, or replacing a whole note's body.",
+        mergeBehaviorEntry:
+          "\n- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
+        noteExistsRemedy:
+          "set overwrite: true to replace it; with template, add to the existing note instead",
+        concurrentWriteErrorEntry: CONCURRENT_WRITE_REREAD_ERROR_ENTRY,
+        brokenBlockErrorEntry:
+          "\n- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it",
+      }
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
@@ -246,7 +242,7 @@ Errors:
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
 - cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
-${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
+${existingNoteText.concurrentWriteErrorEntry}
 - body or template contains a control character — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}${existingNoteText.brokenBlockErrorEntry}
 ${OPENING_BLOCK_ERROR_ENTRY}
@@ -270,9 +266,11 @@ Returns: "Wrote <path>".`,
           .record(z.string().min(1), z.unknown())
           .optional()
           .describe("The note's properties."),
-        ...buildOverwriteInput({
-          createOnlyMode: config.createOnlyMode,
-          description: "Allow overwriting an existing note (default: false).",
+        ...(!config.createOnlyMode && {
+          overwrite: z
+            .boolean()
+            .default(false)
+            .describe("Allow overwriting an existing note (default: false)."),
         }),
         template: z
           .string()
@@ -310,6 +308,7 @@ Returns: "Wrote <path>".`,
               reqLogger,
             )
           }
+          // Create-only mode leaves overwrite out of the input, so a missing one means false.
           return vaultFs.writeNote({ ...writeParams, overwrite: overwrite === true }, reqLogger)
         },
         ({ advisories }) => {

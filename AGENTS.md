@@ -883,9 +883,9 @@ the description and each parameter's Zod `.describe()` text.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool
-   definitions" above. An `"only-with-overwrite"` tool takes its `overwrite`
-   input from `buildOverwriteInput` and, in create-only mode, leaves out all text
-   about replacing.
+   definitions" above. In create-only mode, an `"only-with-overwrite"` tool
+   leaves `overwrite` out of its input schema and all text about replacing out of
+   its description.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
    several spellings, so before the first read or write, inside the write

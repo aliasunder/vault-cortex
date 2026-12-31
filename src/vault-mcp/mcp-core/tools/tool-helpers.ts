@@ -67,18 +67,6 @@ export const createStrictInputObject = <Shape extends z.ZodRawShape>(
   })
 }
 
-/** The `overwrite` input of a tool that creates, to spread into its input shape;
- *  nothing in create-only mode. Because the shape may lack the key, TypeScript
- *  types the handler's `overwrite` as unknown, so each handler passes on
- *  `overwrite === true`, which is false for a missing one. */
-export const buildOverwriteInput = (params: {
-  createOnlyMode: boolean
-  description: string
-}): { overwrite?: z.ZodDefault<z.ZodBoolean> } => {
-  if (params.createOnlyMode) return {}
-  return { overwrite: z.boolean().default(false).describe(params.description) }
-}
-
 export type ToolRegistrationContext = ToolAvailability &
   SafeHandlers & {
     registerTool: RegisterGatedTool
@@ -93,7 +81,8 @@ export type ToolRegistrationContext = ToolAvailability &
     approvedBy: string | undefined
   }
 
-/** Reads the vault-wide inputs both move tools hand the mover, once per call. */
+/** Reads the vault-wide inputs both move tools hand the mover, once per call.
+ *  Both paths are canonical, as `resolveVaultRelativePath` returns them. */
 export const readMoveInputs = async (
   params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
     canonicalOldPath: string
@@ -114,7 +103,7 @@ export const readMoveInputs = async (
 > => {
   const { vaultPath, search, config, canonicalOldPath, canonicalNewPath } = params
 
-  // The index stores links under the listed spelling, so a path in another
+  // The index stores links under a file's spelling on disk, so a path in another
   // letter case finds no backlinks here; the mover's filesystem scan finds
   // them after it switches to that spelling.
   const backlinks = search.getBacklinks({ path: canonicalOldPath }, logger)
@@ -304,7 +293,7 @@ const LINE_EDIT_TOOLS = [
 /** How to get past a refused section patch: complete the content, or edit the
  *  lines when the content is complete or the change is meant. A fence that
  *  starts on a list marker's line is complete Markdown, but `findLineKinds`
- *  reads that line as text and the closing fence as an opening one. */
+ *  (lines.ts) reads that line as text and the closing fence as an opening one. */
 const describeSectionEndRemedy = (isToolEnabled: (name: ToolName) => boolean): string => {
   const contentStep =
     "In the content, close every code block, %% comment and properties block (a --- line at the top of the note opens one, and the next --- line closes it), move a code fence that shares a line with a list marker onto the line below it, and put a longer fence around a code block that contains a fence line."
@@ -338,8 +327,8 @@ export const createSafeHandlers = (params: {
    *  - the repair steps for a properties block already in the vault;
    *  - how to write content that keeps the note's headings;
    *  - how to write a note whose template cannot start it;
-   *  - the remedy for a raw filesystem or index error. The errors above carry no
-   *    code, so at most one of these applies. */
+   *  - the remedy `remedyForCodedError` has for a raw filesystem or index error.
+   *    It knows none of the errors above, so at most one of these applies. */
   const describeToolErrorRemedy = (error: unknown): string | undefined => {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is

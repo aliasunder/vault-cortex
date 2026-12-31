@@ -69,8 +69,11 @@ export const registerMemoryTools = ({
   const memoryFileReadErrorEntry = `- cannot read memory file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
 
   // A heading without "(newest first)" is fixed in the note itself, so the
-  // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  // remedy names the note editor while it is served, and the vault's owner
+  // otherwise.
+  const addMissingSuffixRemedy = isToolEnabled("vault_replace_in_note")
+    ? `add the H2's "(newest first)" with vault_replace_in_note`
+    : `ask the vault's owner to add the H2's "(newest first)"`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —

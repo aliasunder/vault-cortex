@@ -19,7 +19,6 @@ import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
-  buildOverwriteInput,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
@@ -144,48 +143,6 @@ const formatUploadLink = (link: UploadLink): string => {
     null,
     2,
   )
-}
-
-/** The parts of vault_write_file's description that say what happens to an
- *  existing file. A part that joins a sentence or a list mid-way starts with its
- *  own space or line break, and is "" when left out. */
-const describeExistingFileHandling = (createOnlyMode: boolean) => {
-  if (createOnlyMode) {
-    return {
-      opener: "Create a non-markdown file.",
-      overwriteArgument: "",
-      whenToUse:
-        "Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools.",
-      readFirstSentence: "",
-      replacedFileSentence: "",
-      fileExistsRemedy: "pass another path",
-      binaryFileErrorEntry: "",
-    }
-  }
-  return {
-    opener: "Create a non-markdown file, or with overwrite: true replace one.",
-    overwriteArgument: ", overwrite: true",
-    whenToUse:
-      "Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.",
-    readFirstSentence:
-      " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.",
-    replacedFileSentence: " An overwrite keeps no copy of the replaced file.",
-    fileExistsRemedy: "set overwrite: true to replace it",
-    binaryFileErrorEntry:
-      "\n- cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path",
-  }
-}
-
-/** The parts of vault_get_upload_link's description that say what happens to an
- *  existing file. The example starts with a line break and is "" when left out. */
-const describeUploadOverExistingFile = (createOnlyMode: boolean) => {
-  if (createOnlyMode) {
-    return { overwriteExample: "", fileExistsRemedy: "ask for a link to another path" }
-  }
-  return {
-    overwriteExample: `\nExample: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })`,
-    fileExistsRemedy: "ask for a new link with overwrite: true",
-  }
 }
 
 export const registerAssetTools = ({
@@ -353,7 +310,35 @@ Returns: by file type:
   const writeMarkdownNoteRemedy = isToolEnabled("vault_write_note")
     ? "write notes with vault_write_note"
     : "ask the vault's owner to write it in Obsidian"
-  const existingFileText = describeExistingFileHandling(config.createOnlyMode)
+
+  // The parts of vault_write_file's description that say what happens to an
+  // existing file. A part that joins a sentence or a list mid-way starts with its
+  // own space or line break, and is "" when left out.
+  const existingFileText = config.createOnlyMode
+    ? {
+        opener: "Create a non-markdown file.",
+        overwriteArgument: "",
+        whenToUse:
+          "Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools.",
+        readFirstSentence: "",
+        replacedFileSentence: "",
+        fileExistsRemedy: "pass another path",
+        concurrentWriteErrorEntry: CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
+        binaryFileErrorEntry: "",
+      }
+    : {
+        opener: "Create a non-markdown file, or with overwrite: true replace one.",
+        overwriteArgument: ", overwrite: true",
+        whenToUse:
+          "Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.",
+        readFirstSentence:
+          " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.",
+        replacedFileSentence: " An overwrite keeps no copy of the replaced file.",
+        fileExistsRemedy: "set overwrite: true to replace it",
+        concurrentWriteErrorEntry: "- concurrent write in progress — re-read the file and retry",
+        binaryFileErrorEntry:
+          "\n- cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path",
+      }
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
@@ -377,7 +362,7 @@ Errors:
 - file ends early — send the whole file
 - cannot write file, that path is not a file — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
-- concurrent write in progress — re-read the file and retry
+${existingFileText.concurrentWriteErrorEntry}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 - invalid .canvas JSON, JSON or .base YAML — fix what the message names${existingFileText.binaryFileErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -395,9 +380,11 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         content: z
           .string()
           .describe("The file's complete text; for an image or a PDF, its bytes in base64."),
-        ...buildOverwriteInput({
-          createOnlyMode: config.createOnlyMode,
-          description: "Allow replacing an existing file (default: false).",
+        ...(!config.createOnlyMode && {
+          overwrite: z
+            .boolean()
+            .default(false)
+            .describe("Allow replacing an existing file (default: false)."),
         }),
       },
     },
@@ -411,6 +398,7 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
               vaultPath,
               path,
               content,
+              // Create-only mode leaves overwrite out of the input, so a missing one means false.
               overwrite: overwrite === true,
               windowsBindMount: config.windowsBindMount,
             },
@@ -425,7 +413,14 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
     },
   )
 
-  const uploadOverExistingFileText = describeUploadOverExistingFile(config.createOnlyMode)
+  // The parts of vault_get_upload_link's description that say what happens to an
+  // existing file. The example starts with a line break and is "" when left out.
+  const uploadOverExistingFileText = config.createOnlyMode
+    ? { overwriteExample: "", fileExistsRemedy: "ask for a link to another path" }
+    : {
+        overwriteExample: `\nExample: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })`,
+        fileExistsRemedy: "ask for a new link with overwrite: true",
+      }
 
   registerTool(
     TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
@@ -453,9 +448,11 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
           .describe(
             'Vault-relative path the upload writes, including the extension (e.g. "attachments/scan.pdf"). Must NOT end in ".md". Parent folders are created as needed. Use the exact letter case.',
           ),
-        ...buildOverwriteInput({
-          createOnlyMode: config.createOnlyMode,
-          description: "Allow the upload to replace an existing file (default: false).",
+        ...(!config.createOnlyMode && {
+          overwrite: z
+            .boolean()
+            .default(false)
+            .describe("Allow the upload to replace an existing file (default: false)."),
         }),
       },
     },
@@ -465,6 +462,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
         reqLogger,
         async () => {
           return uploadLinks.createLink(
+            // Create-only mode leaves overwrite out of the input, so a missing one means false.
             { path, overwrite: overwrite === true, approvedBy },
             reqLogger,
           )
