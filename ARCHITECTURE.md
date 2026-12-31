@@ -789,8 +789,9 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 - A changed chunk of a note or file overwrites its vector in place, so the edit takes no new slot.
 - A change that deletes a vector can leave its slot empty, such as a deleted note or an edited memory entry.
-- After the server embeds a note or file, and after the re-read pass, it compacts each sqlite-vec table with more than about 1.5 times the blocks its vectors need: the vectors of its emptiest blocks move to the newest one until the table is back under that limit (`vector-table-compaction.ts`).
-- Compaction empties one block at a time, each in its own transaction, so a restart keeps the moves already made. Before each block, it waits until no tool call or prompt is running, as a background model call does.
+- After the server embeds a note or file, and after the re-read pass, it compacts each sqlite-vec table with more than about 1.5 times the blocks its vectors need (`vector-table-compaction.ts`).
+- Compaction moves the vectors of the emptiest blocks to the newest one until the table is back under that limit.
+- Each block is a transaction of its own, so a restart keeps the moves already made. Before each block, compaction waits until no tool call or prompt is running, as a background model call does.
 - Compaction does not shrink the database file, because SQLite keeps the freed pages for later writes, but a scan no longer reads them.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
