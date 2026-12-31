@@ -106,7 +106,7 @@ export const readWritableStoredPath = async (
 /** Refuses a path the limit does not allow, for a caller that has no
  *  visible-path check of its own. It returns at once with no limit, so an
  *  unset WRITABLE_FOLDERS adds no refusal to that caller. */
-export const assertWriteAllowed = async (
+export const assertWithinWriteLimit = async (
   params: { vaultPath: string; fullPath: string } & WriteLimit,
 ): Promise<void> => {
   if (!params.writableFolders) return

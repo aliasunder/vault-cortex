@@ -64,7 +64,7 @@ import type { Logger } from "../../logger.js"
  *   There is no pagination — `limit` caps the returned entries, and
  *   counts/total over the full set tell the caller to narrow with
  *   folder, extensions or glob when the cap is hit.
- * - `resolveWritableFilePath` refuses a path no file write may take, and
+ * - `resolveFileWritePath` refuses a path no file write may take, and
  *   `isImageOrPdfPath` says whether a path takes raw bytes, which sets an
  *   upload link's size limit.
  *
@@ -519,7 +519,7 @@ const prepareWrite = (params: {
  *  The note check also ignores letter case: on a macOS or Windows bind mount,
  *  "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
  *  "README.MD" that is not a note stays readable. */
-const resolveWritableFilePath = (params: { vaultPath: string; path: string }): string => {
+const resolveFileWritePath = (params: { vaultPath: string; path: string }): string => {
   const fullPath = resolveSafePath(params.vaultPath, params.path)
 
   assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path: params.path })
@@ -613,7 +613,7 @@ const saveNewFile = async (
  *  stored file's format. Also refuses a new file whose name FAT and exFAT
  *  drives would store as a note, even on a filesystem that would keep such a
  *  name as given. */
-const assertStoredPathWritable = (params: {
+const assertStoredNameFitsContent = (params: {
   storedPath: StoredPath
   path: string
   prepared: PreparedWrite
@@ -666,7 +666,7 @@ const toSavedContent = (prepared: PreparedWrite): SavedContent => {
  * Saves checked content at fullPath under its write lock, creating any
  * missing parent folders once the stored names pass. Refuses:
  * - a path that opens a hidden entry or that the write limit does not allow,
- *   or what assertStoredPathWritable or checkNewNamesAndCreateParents refuses;
+ *   or what assertStoredNameFitsContent or checkNewNamesAndCreateParents refuses;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -695,7 +695,7 @@ const saveAsset = async (
       fullPath,
       writableFolders: params.writableFolders,
     })
-    assertStoredPathWritable({ storedPath, path, prepared })
+    assertStoredNameFitsContent({ storedPath, path, prepared })
     const advisories = await checkNewNamesAndCreateParents({
       vaultPath: params.vaultPath,
       fullPath,
@@ -764,7 +764,7 @@ const writeAssetContent = async (
   logger: Logger,
 ): Promise<AssetWriteResult> => {
   const { vaultPath, path, overwrite, windowsBindMount, writableFolders } = params
-  const fullPath = resolveWritableFilePath({ vaultPath, path })
+  const fullPath = resolveFileWritePath({ vaultPath, path })
   const prepared = prepareWrite({ path, kindPath: fullPath, content: params.content })
 
   return saveAsset(
@@ -789,7 +789,7 @@ const writeAssetBytes = async (
   logger: Logger,
 ): Promise<AssetWriteResult> => {
   const { vaultPath, path, overwrite, windowsBindMount, writableFolders } = params
-  const fullPath = resolveWritableFilePath({ vaultPath, path })
+  const fullPath = resolveFileWritePath({ vaultPath, path })
   const prepared = prepareBytesWrite({ path, kindPath: fullPath, bytes: params.bytes })
 
   return saveAsset(
@@ -901,7 +901,7 @@ export const assetOperations = {
   readAssetContent,
   writeAssetContent,
   writeAssetBytes,
-  resolveWritableFilePath,
+  resolveFileWritePath,
   isImageOrPdfPath,
   buildAssetListing,
 }

@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
-import { assertWriteAllowed } from "../vault-operations/writable-folders.js"
+import { assertWithinWriteLimit } from "../vault-operations/writable-folders.js"
 import type { WriteLimit } from "../vault-operations/writable-folders.js"
 
 // The code is a credential on its own and sits in the agent's transcript and
@@ -155,15 +155,15 @@ export const createUploadLinks = ({
   }
 
   /** Records a link for one write of a path, after the path checks a write
-   *  runs before it has content (resolveWritableFilePath refuses a traversing,
+   *  runs before it has content (resolveFileWritePath refuses a traversing,
    *  hidden or over-long path and a note). The write limit is checked here, so
    *  the agent hears of a refusal before it sends the file, and again by the
    *  save, because the folder can change in between. */
   const createLink: UploadLinks["createLink"] = async ({ path, overwrite, approvedBy }, logger) => {
-    const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
+    const fullPath = assetOperations.resolveFileWritePath({ vaultPath, path })
     // Awaited before the open links are counted: a wait between the count and
     // the new record would let parallel calls pass MAX_OPEN_LINKS.
-    await assertWriteAllowed({ vaultPath, fullPath, writableFolders })
+    await assertWithinWriteLimit({ vaultPath, fullPath, writableFolders })
 
     const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
       ? limits.maxImageOrPdfBytes

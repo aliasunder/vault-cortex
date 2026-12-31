@@ -7,7 +7,7 @@ import { dirname, join } from "node:path"
 // (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import {
-  assertWriteAllowed,
+  assertWithinWriteLimit,
   findWritableFolder,
   isFolderWritable,
   readWritableStoredPath,
@@ -262,12 +262,12 @@ describe("readWritableStoredPath", () => {
   })
 })
 
-describe("assertWriteAllowed", () => {
+describe("assertWithinWriteLimit", () => {
   it("refuses a path outside the list", async () => {
     const { vaultPath } = await createVaultBesideOutsideFolder(["Projects/a.md"])
 
     await expect(
-      assertWriteAllowed({
+      assertWithinWriteLimit({
         vaultPath,
         fullPath: join(vaultPath, "Projects/a.md"),
         writableFolders: ["Inbox"],
@@ -281,7 +281,7 @@ describe("assertWriteAllowed", () => {
     const { vaultPath } = await createVaultBesideOutsideFolder([".hidden/a.md"])
 
     await expect(
-      assertWriteAllowed({
+      assertWithinWriteLimit({
         vaultPath,
         fullPath: join(vaultPath, ".hidden/a.md"),
         writableFolders: null,

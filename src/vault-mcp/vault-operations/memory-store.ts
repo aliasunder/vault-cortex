@@ -16,7 +16,7 @@ import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import type { NewNameCollision } from "./stored-path.js"
-import { assertWriteAllowed } from "./writable-folders.js"
+import { assertWithinWriteLimit } from "./writable-folders.js"
 import type { WriteLimit } from "./writable-folders.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
@@ -1018,7 +1018,11 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // Serialize the read-modify-write so concurrent appends to the same file
     // don't clobber each other's entries (lost update).
     return withFileLock(filePath, async () => {
-      await assertWriteAllowed({ vaultPath: params.vaultPath, fullPath: filePath, writableFolders })
+      await assertWithinWriteLimit({
+        vaultPath: params.vaultPath,
+        fullPath: filePath,
+        writableFolders,
+      })
 
       const date = params.date ?? DateTime.now().toISODate()
       const position = params.position ?? "top"
@@ -1119,7 +1123,11 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // Serialize with concurrent updates/deletes to the same file so the
     // read-modify-write can't be interleaved and lose a write.
     return withFileLock(filePath, async () => {
-      await assertWriteAllowed({ vaultPath: params.vaultPath, fullPath: filePath, writableFolders })
+      await assertWithinWriteLimit({
+        vaultPath: params.vaultPath,
+        fullPath: filePath,
+        writableFolders,
+      })
 
       const raw = await readMemoryFile({ vaultPath: params.vaultPath, file: params.file }, logger)
       const { textBeforeBody, body } = splitNoteKeepingBlock(raw)
@@ -1203,7 +1211,7 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     // one folder, so checking one path covers them all. A refusal leaves them
     // out and lets the server start.
     try {
-      await assertWriteAllowed({
+      await assertWithinWriteLimit({
         vaultPath: params.vaultPath,
         fullPath: memoryFilePath(params.vaultPath, "Me"),
         writableFolders,
