@@ -12,6 +12,11 @@ import type { HistoryFile } from "./history-file.js"
  *  time by up to a day. */
 export const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 
+/** How many operations an expiry removes before it gives their room back to the
+ *  disk. SQLite gives back all freed room in one step, and for most of a 500 MB
+ *  file that step holds up every request for more than four seconds. */
+const OPERATIONS_PER_RELEASE = 100
+
 /** Removes the oldest operations until the file is within its limit. It stops at
  *  the excepted one, which stays even when it is larger than the limit by itself
  *  or newer ones are left. */
@@ -61,15 +66,21 @@ export const removeExpiredOperations = async (
     return historyFile.run((store) => removeOldestIfPastLimits(store, { cutoff, maxBytes }), logger)
   }
 
+  const releaseFreedSpace = (): void => {
+    historyFile.run((store) => store.releaseFreedSpace(), logger)
+  }
+
   // A counter across awaited steps
   let removedOperations = 0
 
   while (removeNext()) {
     removedOperations += 1
+
+    if (removedOperations % OPERATIONS_PER_RELEASE === 0) releaseFreedSpace()
     await waitForNextTurn()
   }
 
-  historyFile.run((store) => store.releaseFreedSpace(), logger)
+  releaseFreedSpace()
   historyFile.removeDamagedCopyBefore(cutoff)
   logger.info("version history expiry complete", { retentionDays, removedOperations })
 

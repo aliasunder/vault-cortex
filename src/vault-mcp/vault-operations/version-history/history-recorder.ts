@@ -223,7 +223,9 @@ export const createHistoryRecorder = (params: {
       const plannedChange = await planChange({ vaultRoot, change })
       const { path, stateBefore, resultFingerprint } = plannedChange
       const fingerprintBefore = getStateFingerprint(stateBefore)
-      const leavesFileAsItIs = change.kind === "saved" && resultFingerprint === fingerprintBefore
+
+      // Also true for a delete of a file that another program has removed already
+      const leavesFileAsItIs = change.kind !== "moved" && resultFingerprint === fingerprintBefore
 
       if (leavesFileAsItIs) return applyChange()
 

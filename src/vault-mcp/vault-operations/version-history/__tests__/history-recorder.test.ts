@@ -587,6 +587,34 @@ describe("history recorder", () => {
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
     })
 
+    it("records no delete when another program removed the old file during the move", async () => {
+      const { describeHistory, moveFile, startCall, vaultPath, writeOutside } =
+        await createTestHistory()
+      await writeOutside("Old.md", "moved text")
+      const recorder = startCall("vault_move_note")
+      const oldFullPath = join(vaultPath, "Old.md")
+      await moveFile({ oldPath: "Old.md", newPath: "New.md" }, recorder)
+
+      const failedDelete = recorder.recordChange(
+        {
+          change: { kind: "deleted", fullPath: oldFullPath },
+          applyChange: () => unlink(oldFullPath),
+        },
+        logger,
+      )
+
+      await expect(failedDelete).rejects.toMatchObject({ code: "ENOENT", syscall: "unlink" })
+      expect(describeHistory("Old.md")).toEqual([
+        {
+          change: "moved",
+          path: "Old.md",
+          newPath: "New.md",
+          tool: "vault_move_note",
+          earlierText: "moved text",
+        },
+      ])
+    })
+
     it("sees a later change to a moved image, which it does not read", async () => {
       const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("photo.png", Buffer.from([0x89, 0x50, 0x00]))
