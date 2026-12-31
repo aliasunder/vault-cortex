@@ -11,6 +11,7 @@
  *    again, and the memory bootstrap, because it runs before any tool call. */
 import { relative, resolve } from "node:path"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
+import { isInsideFolderNames } from "../obsidian-markdown/vault-paths.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 
@@ -23,20 +24,6 @@ export type WriteLimit = Readonly<{
    *  (config.ts), or null when every folder can be. */
   writableFolders: readonly string[] | null
 }>
-
-/** True when the path's names start with the folder's and go deeper. Names are
- *  compared as passed, so a caller folds or composes both sides first. An empty
- *  folder list holds nothing. */
-export const isInsideFolderNames = (params: {
-  pathNames: readonly string[]
-  folderNames: readonly string[]
-}): boolean => {
-  const { pathNames, folderNames } = params
-  const namesAFolder = folderNames.length > 0
-  const isDeeperThanFolder = pathNames.length > folderNames.length
-  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
-  return namesAFolder && isDeeperThanFolder && startsWithFolder
-}
 
 /** How many names deep the deepest listed folder that holds the path lies, or 0
  *  when none does: 2 for "Drafts/Agent". The path's first names, that many, are

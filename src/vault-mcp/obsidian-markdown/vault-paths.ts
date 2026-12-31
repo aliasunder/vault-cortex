@@ -80,3 +80,17 @@ export const isHiddenName = (name: string): boolean => {
 export const hasHiddenPathSegment = (relativePath: string): boolean => {
   return relativePath.split("/").some(isHiddenName)
 }
+
+/** True when the path's names start with the folder's and go deeper. Names are
+ *  compared as passed, so a caller folds or composes both sides first. An empty
+ *  folder list holds nothing. */
+export const isInsideFolderNames = (params: {
+  pathNames: readonly string[]
+  folderNames: readonly string[]
+}): boolean => {
+  const { pathNames, folderNames } = params
+  const namesAFolder = folderNames.length > 0
+  const isDeeperThanFolder = pathNames.length > folderNames.length
+  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+  return namesAFolder && isDeeperThanFolder && startsWithFolder
+}

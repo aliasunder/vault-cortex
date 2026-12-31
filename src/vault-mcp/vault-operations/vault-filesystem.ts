@@ -62,6 +62,7 @@ import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-le
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import {
   hasHiddenPathSegment,
+  isInsideFolderNames,
   toCanonicalVaultPath,
   toForwardSlashes,
   toPlainSpaces,
@@ -78,11 +79,7 @@ import {
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
-import {
-  findWritableFolderDepth,
-  isInsideFolderNames,
-  readWritableStoredPath,
-} from "./writable-folders.js"
+import { findWritableFolderDepth, readWritableStoredPath } from "./writable-folders.js"
 import type { WriteLimit } from "./writable-folders.js"
 import type { Logger } from "../../logger.js"
 
