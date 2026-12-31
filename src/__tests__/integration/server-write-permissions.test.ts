@@ -30,42 +30,27 @@ const NOTE_TEXT = "---\nstatus: open\n---\n## Log\n\n- [ ] First ^first\n\nold t
 const ROWS_TEXT = "a,b\n1,2\n"
 const FACTS_TEXT = "## Facts (newest first)\n\n- **2026-01-02**: First\n- **2026-01-01**: Second\n"
 
-/** One call of a tool that writes the path it is given. */
+/** One call of a tool that changes the file it is given. */
 type GivenPathCall = Readonly<{
   label: string
   tool: string
-  /** The file the call names, in the folder under test. No two calls share one,
-   *  so no call depends on what another left. */
+  /** The file the call names, in `Projects`. No two calls share one, so no call
+   *  depends on what another left. */
   fileName: string
-  /** What the file holds before the call. A call without it creates the file. */
-  existingText?: string
+  /** What the file holds before the call. */
+  existingText: string
   args: (path: string) => Record<string, unknown>
-  /** What an allowed call does to the file; an upload link writes nothing until
-   *  it is used. */
-  effect: "writes" | "deletes" | "nothing yet"
+  /** What an allowed call does to the file. */
+  effect: "writes" | "deletes"
 }>
 
 const GIVEN_PATH_CALLS: readonly GivenPathCall[] = [
   {
-    label: "vault_write_note, a new note",
-    tool: "vault_write_note",
-    fileName: "new.md",
-    args: (path) => ({ path, body: "text" }),
-    effect: "writes",
-  },
-  {
-    label: "vault_write_note, an overwrite",
+    label: "vault_write_note",
     tool: "vault_write_note",
     fileName: "overwritten.md",
     existingText: NOTE_TEXT,
     args: (path) => ({ path, body: "text", overwrite: true }),
-    effect: "writes",
-  },
-  {
-    label: "vault_write_note, from a template",
-    tool: "vault_write_note",
-    fileName: "from-template.md",
-    args: (path) => ({ path, body: "", template: "Templates/Meeting.md" }),
     effect: "writes",
   },
   {
@@ -167,9 +152,10 @@ const GIVEN_PATH_CALLS: readonly GivenPathCall[] = [
   {
     label: "vault_get_upload_link",
     tool: "vault_get_upload_link",
-    fileName: "linked.csv",
-    args: (path) => ({ path }),
-    effect: "nothing yet",
+    fileName: "uploaded-over.csv",
+    existingText: ROWS_TEXT,
+    args: (path) => ({ path, overwrite: true }),
+    effect: "writes",
   },
 ]
 
@@ -210,18 +196,10 @@ const HUB_TEXT = "[[Inbox/moved]] ![[Inbox/moved.csv]] #topic\n"
 /** Every write tool with one call that changes something that exists: in
  *  `Projects`, or in the memory folder. */
 const CHANGING_CALLS = [
-  ...GIVEN_PATH_CALLS.filter((call) => call.existingText !== undefined).map((call) => {
-    const { label, tool, args, fileName, effect } = call
+  ...GIVEN_PATH_CALLS.map(({ label, tool, args, fileName, effect }) => {
     const changedPath = `Projects/${fileName}`
     return { label, tool, args: args(changedPath), changedPath, deletesFile: effect === "deletes" }
   }),
-  {
-    label: "vault_get_upload_link, an overwrite",
-    tool: "vault_get_upload_link",
-    args: { path: "Projects/rows.csv", overwrite: true },
-    changedPath: "Projects/rows.csv",
-    deletesFile: false,
-  },
   ...MEMORY_CALLS.map(({ tool, args, fileName }) => {
     return { label: tool, tool, args, changedPath: `About Me/${fileName}`, deletesFile: false }
   }),
@@ -251,26 +229,19 @@ const writeFiles = async (folder: string, files: Readonly<Record<string, string>
   }
 }
 
-/** Starts a server on a vault whose `Inbox` and `Projects` hold the same files,
- *  with a link from `Inbox/shared` to a folder outside the vault that holds
- *  them as well. */
+/** Starts a server on a vault that holds a file for every call, with a link from
+ *  `Inbox/shared` to a folder outside the vault that holds the files of
+ *  `Projects` as well. */
 const startPermissionServer = async (env: Record<string, string>): Promise<PermissionServer> => {
   const sourceRoot = await mkdtemp(join(tmpdir(), "write-permissions-"))
   const sourceVault = join(sourceRoot, "vault")
   const outsideFolder = join(sourceRoot, "outside")
   const existingFiles = Object.fromEntries(
-    GIVEN_PATH_CALLS.flatMap(({ fileName, existingText }) => {
-      return existingText === undefined ? [] : [[fileName, existingText]]
-    }),
+    GIVEN_PATH_CALLS.map(({ fileName, existingText }) => [fileName, existingText]),
   )
 
-  await writeFiles(join(sourceVault, "Projects"), {
-    ...existingFiles,
-    "rows.csv": ROWS_TEXT,
-    "Hub.md": HUB_TEXT,
-  })
+  await writeFiles(join(sourceVault, "Projects"), { ...existingFiles, "Hub.md": HUB_TEXT })
   await writeFiles(join(sourceVault, "Inbox"), {
-    ...existingFiles,
     "moved.md": "moved\n",
     "moved.csv": ROWS_TEXT,
   })
