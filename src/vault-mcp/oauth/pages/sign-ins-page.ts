@@ -461,19 +461,34 @@ const memberAccessToSentence = (access: MemberAccess | undefined): string => {
   }
 }
 
+/** An entry as MEMBER_ACCESS holds it. */
+const renderLimitEntry = ([memberName, access]: readonly [string, MemberAccess]): string => {
+  return `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
+}
+
 /** What removing a person adds when MEMBER_ACCESS limits them:
- *  - a step that follows the MEMBER_SECRETS one, whose place "there" means;
+ *  - a step that follows the MEMBER_SECRETS one, whose place "there" means. It
+ *    names the other entries, because some installs hide a saved setting;
  *  - what to do when they are added again, as they are for a new secret. */
 const renderLimitRemoval = ({
   memberName,
   access,
+  memberAccessByName,
 }: {
   memberName: string
   access: MemberAccess
+  memberAccessByName: MemberAccessByName
 }): { stepHtml: string; addAgainHtml: string } => {
-  const entryHtml = `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
+  const entryHtml = renderLimitEntry([memberName, access])
+  const otherEntriesHtml = [...memberAccessByName]
+    .filter(([name]) => name !== memberName)
+    .map(renderLimitEntry)
+  const keepHtml =
+    otherEntriesHtml.length > 0
+      ? `keep the other entries (${formatNames(otherEntriesHtml)})`
+      : "keep any other entries"
   return {
-    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too, and keep any other entries. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
+    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too, and ${keepHtml}. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
     addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get full access.</p>`,
   }
 }
@@ -482,15 +497,14 @@ const renderLimitRemoval = ({
 const renderRemoveMember = ({
   memberName,
   memberNames,
-  access,
+  memberAccessByName,
   installMethod,
   isOpen,
 }: {
   memberName: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
-  /** The person's limit in MEMBER_ACCESS, or undefined when they have none. */
-  access: MemberAccess | undefined
+  memberAccessByName: MemberAccessByName
   installMethod: InstallMethod | undefined
   isOpen: boolean
 }): string => {
@@ -503,7 +517,10 @@ const renderRemoveMember = ({
   ]
     .filter(Boolean)
     .join(" ")
-  const limitRemoval = access ? renderLimitRemoval({ memberName, access }) : undefined
+  const access = memberAccessByName.get(memberName)
+  const limitRemoval = access
+    ? renderLimitRemoval({ memberName, access, memberAccessByName })
+    : undefined
   const settingSteps = renderSettingSteps({
     changesHtml: [deleteSecretStepHtml, ...(limitRemoval ? [limitRemoval.stepHtml] : [])],
     applyHtml,
@@ -594,7 +611,6 @@ const renderSignIns = ({
 
   /** What one person can do, their apps, then the steps for removing that person. */
   const renderMemberGroup = (memberName: string): string => {
-    const access = memberAccessByName.get(memberName)
     const memberSignIns = signInsByApprover.get(memberName) ?? []
     const appsHtml =
       memberSignIns.length > 0
@@ -602,9 +618,9 @@ const renderSignIns = ({
         : `<p class="muted">No app signed in.</p>`
     const isOpen = memberNamesWithOpenSteps.includes(memberName)
     return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
-<p class="muted">${memberAccessToSentence(access)}</p>
+<p class="muted">${memberAccessToSentence(memberAccessByName.get(memberName))}</p>
 ${appsHtml}
-${renderRemoveMember({ memberName, memberNames, access, installMethod, isOpen })}`
+${renderRemoveMember({ memberName, memberNames, memberAccessByName, installMethod, isOpen })}`
   }
 
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
@@ -720,6 +736,7 @@ export const renderNewSecretPage = ({
   mcpUrl,
   showLocalAddressNote,
   memberNames,
+  memberAccessByName,
   installMethod,
 }: {
   pageId: string
@@ -731,6 +748,7 @@ export const renderNewSecretPage = ({
   showLocalAddressNote: boolean
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
   installMethod: InstallMethod | undefined
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
@@ -740,6 +758,11 @@ export const renderNewSecretPage = ({
     memberNames.length > 0
       ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
+  const limitEntriesHtml = [...memberAccessByName].map(renderLimitEntry)
+  const otherLimits =
+    limitEntriesHtml.length > 0
+      ? `Keep the entries already there (${formatNames([...limitEntriesHtml, "any you haven't applied yet"])})`
+      : "Keep any entries already there"
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
@@ -754,7 +777,7 @@ export const renderNewSecretPage = ({
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
-    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep the entries already there, because anyone left out gets full access.</p>
+    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets full access.</p>
   </li>
   <li>${applyHtml}</li>
   <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.

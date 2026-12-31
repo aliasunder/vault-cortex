@@ -9,6 +9,7 @@ type SignInsPage = Parameters<typeof renderSignInsPage>[0]
 type ListedSignIn = SignInsPage["signIns"][number]
 type LastAction = NonNullable<SignInsPage["lastAction"]>
 type InstallMethod = NonNullable<Parameters<typeof renderNewSecretPage>[0]["installMethod"]>
+type MemberAccessByName = SignInsPage["memberAccessByName"]
 
 const LIST = {
   pageId: "page-1",
@@ -864,6 +865,7 @@ describe("a reload", () => {
         mcpUrl: new URL("https://vault.example/mcp"),
         showLocalAddressNote: false,
         memberNames: [],
+        memberAccessByName: new Map(),
         installMethod: undefined,
       }),
     },
@@ -979,6 +981,24 @@ describe("the parts of the list page that depend on the install", () => {
 
       expect(readFoldWords(html, "How to remove sam")).toBe(
         `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too, and keep any other entries. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
+      )
+    })
+
+    it("name the other people's limits, which a hidden setting does not show", () => {
+      const html = renderSignInsPage({
+        ...LIST,
+        signIns: [],
+        memberNames: ["sam", "maya", "importer"],
+        memberAccessByName: new Map([
+          ["maya", "read-only"],
+          ["sam", "read-only"],
+          ["importer", "create-only"],
+        ]),
+        installMethod: "aws",
+      })
+
+      expect(readFoldWords(html, "How to remove sam")).toContain(
+        "Delete sam:read-only from MEMBER_ACCESS there too, and keep the other entries (maya:read-only and importer:create-only).",
       )
     })
 
@@ -1370,6 +1390,7 @@ describe("the page with a new secret", () => {
   const renderFor = (
     memberNames: ReadonlyArray<string> = [],
     installMethod?: InstallMethod,
+    memberAccessByName: MemberAccessByName = new Map(),
   ): string => {
     return renderNewSecretPage({
       pageId: "page-1",
@@ -1378,6 +1399,7 @@ describe("the page with a new secret", () => {
       mcpUrl: new URL("https://vault.example/mcp"),
       showLocalAddressNote: false,
       memberNames,
+      memberAccessByName,
       installMethod,
     })
   }
@@ -1387,7 +1409,7 @@ describe("the page with a new secret", () => {
   const LOST_SECRETS_HINT =
     "If you no longer have someone's secret, leave them out and make them a new one afterwards."
   const LIMIT_HINT =
-    "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep the entries already there, because anyone left out gets full access."
+    "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep any entries already there, because anyone left out gets full access."
 
   it.each<{
     label: string
@@ -1483,6 +1505,21 @@ describe("the page with a new secret", () => {
     )
   })
 
+  it("names the limits that other people have, which a hidden setting does not show", () => {
+    const html = renderFor(
+      ["sam", "importer"],
+      "aws",
+      new Map([
+        ["sam", "read-only"],
+        ["importer", "create-only"],
+      ]),
+    )
+
+    expect(html).toContain(
+      "Keep the entries already there (<code>sam:read-only</code>, <code>importer:create-only</code>, and any you haven't applied yet), because anyone left out gets full access.",
+    )
+  })
+
   it.each([
     { label: "says", showLocalAddressNote: true },
     { label: "does not say", showLocalAddressNote: false },
@@ -1494,6 +1531,7 @@ describe("the page with a new secret", () => {
       mcpUrl: new URL("http://localhost:8000/mcp"),
       showLocalAddressNote,
       memberNames: [],
+      memberAccessByName: new Map(),
       installMethod: undefined,
     })
 

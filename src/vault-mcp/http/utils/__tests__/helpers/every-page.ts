@@ -213,6 +213,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
           mcpUrl: new URL(text, "https://vault.example"),
           showLocalAddressNote: true,
           memberNames: [text],
+          memberAccessByName: new Map([[text, "read-only"]]),
           installMethod,
         })
       },
@@ -228,6 +229,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
         mcpUrl: new URL(text, "https://vault.example"),
         showLocalAddressNote: false,
         memberNames: [],
+        memberAccessByName: new Map(),
         installMethod: undefined,
       })
     },

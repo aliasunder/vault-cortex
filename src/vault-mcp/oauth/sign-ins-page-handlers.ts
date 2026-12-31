@@ -113,6 +113,7 @@ export const createSignInsPageHandlers = ({
       mcpUrl: new URL(MCP_PATH, serverUrl),
       showLocalAddressNote,
       memberNames,
+      memberAccessByName,
       installMethod,
     })
   }

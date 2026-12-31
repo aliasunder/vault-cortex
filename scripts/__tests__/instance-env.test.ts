@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
@@ -447,53 +447,50 @@ describe("deploy workflows", () => {
     )
   })
 
-  /** Runs the step's own lines about one setting as Actions does, and returns the
-   *  exit code, what they printed and the instance .env they wrote. */
-  const runLinesAbout = ({ setting, value }: { setting: string; value: string }) => {
+  /** Runs the whole step as Actions does, with one setting set, and returns the
+   *  exit code, what it printed and the setting's lines in the instance .env. */
+  const runWriteStep = ({ setting, value }: { setting: string; value: string }) => {
     const releaseStep = findDeployStep({
       workflowFile: "deploy.yml",
       stepName: "Write Lightsail .env from secrets",
     })
-    const script = (releaseStep.run ?? "")
-      .split("\n")
-      .filter((line) => line.includes(`"$${setting}"`))
-      .join("\n")
-    const runnerTemp = mkdtempSync(join(tmpdir(), "member-setting-lines-"))
+    const runnerTemp = mkdtempSync(join(tmpdir(), "write-env-step-"))
     onTestFinished(() => rmSync(runnerTemp, { recursive: true, force: true }))
-    const envPath = join(runnerTemp, "lightsail.env")
-    writeFileSync(envPath, "")
-    const { status, stdout } = spawnSync("bash", ["-e", "-c", script], {
-      env: { ...process.env, RUNNER_TEMP: runnerTemp, [setting]: value },
+    const { status, stdout, stderr } = spawnSync("bash", ["-e", "-c", releaseStep.run ?? ""], {
+      env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, [setting]: value },
       encoding: "utf8",
     })
-    return { status, stdout, envContent: readFileSync(envPath, "utf8") }
+    const settingLines = readFileSync(join(runnerTemp, "lightsail.env"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith(`${setting}=`))
+    return { status, stdout, stderr, settingLines }
   }
 
+  // Each would lose a protection without a sign, except MEMBER_SECRETS, whose
+  // later people could not sign in.
   it.each([
-    { setting: "MEMBER_SECRETS", value: "kid:first-secret\nimporter:second-secret" },
     { setting: "MEMBER_ACCESS", value: "kid:read-only\nimporter:create-only" },
-  ])(
-    "refuse a $setting with one entry per line, which would leave out all but the first",
-    ({ setting, value }) => {
-      expect(runLinesAbout({ setting, value })).toEqual({
-        status: 1,
-        stdout: `::error::${setting} must be one line, with a comma between entries\n`,
-        envContent: "",
-      })
-    },
-  )
+    { setting: "MEMBER_SECRETS", value: "kid:first-secret\nimporter:second=secret" },
+    { setting: "DISABLED_TOOLS", value: "vault_delete_note\nvault_move_note" },
+    { setting: "PROTECTED_PATHS", value: "Journal,\nPeople and places" },
+  ])("refuse a $setting with one entry per line", ({ setting, value }) => {
+    const { status, stdout, stderr } = runWriteStep({ setting, value })
 
-  it.each([
-    { setting: "MEMBER_SECRETS", oneLine: "kid:first-secret,importer:second-secret" },
-    { setting: "MEMBER_ACCESS", oneLine: "kid:read-only,importer:create-only" },
-  ])(
-    "write a $setting on one line, also when the Secret ends in a line break",
-    ({ setting, oneLine }) => {
-      expect(runLinesAbout({ setting, value: `${oneLine}\n` })).toEqual({
-        status: 0,
-        stdout: "",
-        envContent: `${setting}=${oneLine}\n\n`,
-      })
-    },
-  )
+    expect({ status, stdout, stderr }).toEqual({
+      status: 1,
+      stdout: `::error::${setting} must be one line\n`,
+      stderr: "",
+    })
+  })
+
+  it("write a setting on one line, also when its Secret ends in a line break", () => {
+    const oneLine = "kid:read-only,importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value: `${oneLine}\n` })).toEqual({
+      status: 0,
+      stdout: "",
+      stderr: "",
+      settingLines: [`MEMBER_ACCESS=${oneLine}`],
+    })
+  })
 })
