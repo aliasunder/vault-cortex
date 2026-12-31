@@ -194,9 +194,9 @@ const registerWriteNoteTool = ({
     approvedBy,
   })
 
-  // The parts of the description that say what happens to an existing note. The
-  // example, the Behavior entry and the last Errors entry start with a line break,
-  // because they join a list mid-way, and are "" when left out.
+  // The parts of the description that say what happens to an existing note. A part
+  // that create-only mode leaves out is "" there, and otherwise starts with the
+  // line break that joins it to the text before it.
   const existingNoteText = config.createOnlyMode
     ? {
         opener: "Create a markdown note.",

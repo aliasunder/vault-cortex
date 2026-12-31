@@ -312,8 +312,9 @@ Returns: by file type:
     : "ask the vault's owner to write it in Obsidian"
 
   // The parts of vault_write_file's description that say what happens to an
-  // existing file. A part that joins a sentence or a list mid-way starts with its
-  // own space or line break, and is "" when left out.
+  // existing file. A part that create-only mode leaves out is "" there, and
+  // otherwise starts with the comma, space or line break that joins it to the text
+  // before it.
   const existingFileText = config.createOnlyMode
     ? {
         opener: "Create a non-markdown file.",

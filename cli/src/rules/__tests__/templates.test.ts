@@ -263,9 +263,10 @@ describe("the create-only mode switch in the root compose files", () => {
   )
 })
 
-/** Runs the step of a deploy workflow that writes the instance's settings file,
- *  with a sample value for each variable the step is given, and returns the
- *  file's lines, sorted. The step only writes into RUNNER_TEMP. */
+/** Runs the step of a deploy workflow that writes the instance's settings file and
+ *  returns the file's lines, sorted. Each variable holds the text of its Actions
+ *  expression, so a line shows which repository variable or secret fills the
+ *  setting. The step only writes into RUNNER_TEMP. */
 const runSettingsFileStep = (workflowPath: string): string[] => {
   const workflow: { jobs: Record<string, { steps?: WorkflowStep[] }> } = parseYaml(
     readRepoFile(workflowPath),
@@ -281,14 +282,26 @@ const runSettingsFileStep = (workflowPath: string): string[] => {
   onTestFinished(() => {
     rmSync(runnerTemp, { recursive: true, force: true })
   })
-  const sampleValues = Object.fromEntries(
-    Object.keys(settingsStep.env).map((name) => [name, `sample ${name}`]),
-  )
   // Actions runs a step's script under bash -e.
   execFileSync("bash", ["-e", "-c", settingsStep.run], {
-    env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, ...sampleValues },
+    env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, ...settingsStep.env },
   })
   return readFileSync(join(runnerTemp, "lightsail.env"), "utf8").trimEnd().split("\n").toSorted()
+}
+
+const SETTINGS_FROM_SECRETS = new Set([
+  "MCP_AUTH_TOKEN",
+  "OBSIDIAN_AUTH_TOKEN",
+  "VAULT_NAME",
+  "VAULT_PASSWORD",
+  "MEMBER_SECRETS",
+])
+
+/** The line a deploy writes for a setting, with the expression that fills it. */
+const buildSettingLine = (name: string): string => {
+  if (name === "PUBLIC_URL") return "PUBLIC_URL=${{ steps.public-url.outputs.url }}"
+  if (SETTINGS_FROM_SECRETS.has(name)) return `${name}=\${{ secrets.${name} }}`
+  return `${name}=\${{ vars.${name} }}`
 }
 
 // The instance gets only the settings these steps write, so a setting one of them
@@ -306,7 +319,7 @@ describe("the settings the deploy workflows write for the instance", () => {
       )
 
       expect(runSettingsFileStep(workflowPath)).toEqual(
-        [...composeSettings.map((name) => `${name}=sample ${name}`), ...imageTagLines].toSorted(),
+        [...composeSettings.map(buildSettingLine), ...imageTagLines].toSorted(),
       )
     },
   )
