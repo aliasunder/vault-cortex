@@ -69,17 +69,6 @@ export type CreateMcpServer = (params: {
   approvedBy: string | undefined
 }) => McpServer
 
-/** A limited member's config. Each mode only takes tools and inputs away, so
- *  turning one on never lets a member do more than the server's own modes allow. */
-const limitConfig = (config: VaultConfig, access: MemberAccess): VaultConfig => {
-  switch (access) {
-    case "read-only":
-      return { ...config, readOnlyMode: true }
-    case "create-only":
-      return { ...config, createOnlyMode: true }
-  }
-}
-
 type ServerProfile = Readonly<{
   config: VaultConfig
   instructions: string
@@ -101,15 +90,17 @@ export const createMcpServerFactory = ({
   memberAccessByName,
 }: McpServerFactoryOptions): CreateMcpServer => {
   const serverProfile = configToServerProfile(serverConfig)
-  const profileByLimitedMember = new Map(
-    [...memberAccessByName].map(([name, access]) => {
-      return [name, configToServerProfile(limitConfig(serverConfig, access))]
-    }),
-  )
+
+  // What a limited member gets. Each mode only takes tools and inputs away, so
+  // turning one on never lets a member do more than the server's own modes allow.
+  const profileByAccess: Readonly<Record<MemberAccess, ServerProfile>> = {
+    "read-only": configToServerProfile({ ...serverConfig, readOnlyMode: true }),
+    "create-only": configToServerProfile({ ...serverConfig, createOnlyMode: true }),
+  }
 
   const findProfile = (approvedBy: string | undefined): ServerProfile => {
-    if (!approvedBy) return serverProfile
-    return profileByLimitedMember.get(approvedBy) ?? serverProfile
+    const access = approvedBy ? memberAccessByName.get(approvedBy) : undefined
+    return access ? profileByAccess[access] : serverProfile
   }
 
   return ({ logger, approvedBy }) => {
