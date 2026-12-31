@@ -548,8 +548,8 @@ removes the old ones at once (see **Trash** under
 
 **Want one agent to only read while others write?**
 [Limit that agent](#limit-what-a-person-or-agent-can-do) and leave this mode off.
-An agent that can only send `MCP_AUTH_TOKEN` can't be limited that way. Give it a
-second install of the same vault, as
+A client that sends `MCP_AUTH_TOKEN` as a bearer token can't be limited that way.
+Give it a second install of the same vault, as
 [Run more than one vault](#run-more-than-one-vault) describes, with the same
 `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If `init` asks what the
 install should do, choose **Give this install its own name**. Connect that agent
@@ -886,49 +886,58 @@ What the names do and don't do:
 
 ### Limit what a person or agent can do
 
-Everyone you add has full access to the vault until you limit them. An agent can
-be one of them: give it a secret of its own, approve it with that secret, then
-name it in `MEMBER_ACCESS` in your `.env`:
-
-```bash
-MEMBER_ACCESS=review-bot:read-only,importer:create-only
-```
+Everyone you add has full access to the vault until you limit them, and an agent
+can be one of them. There are two limits:
 
 | Access        | The agent can                                | It can't                                                                                                                    |
 | ------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `read-only`   | Read and search the whole vault              | Create, change, move or delete anything                                                                                     |
 | `create-only` | Read, search, and create new notes and files | Change, replace, move or delete one that exists. Adding a task or a memory entry changes a note, so it can't do that either |
 
-Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit then
-also holds for apps that are signed in already.
+To limit an agent, for example `review-bot`:
 
-**Check the limit:** the [Signed-in apps](#signed-in-apps) page shows it under the
-person's name. With that page turned off, look for `memberAccess` in the
-`config loaded` line of the [server logs](#verify). If the limit isn't there, the
-server is older than this setting ([Updating](#updating)), or `.env` never
-reached it (see **Changed `.env`?** under [Restart](#restart)).
+1. Make a secret for it, as you do for a person, so that `MEMBER_SECRETS` lists
+   its name.
+2. Add the name to `MEMBER_ACCESS` in your `.env`, with a comma between entries:
+   `MEMBER_ACCESS=review-bot:read-only,importer:create-only`.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
+   also holds for apps that were approved with that secret before.
+4. Connect the agent, and paste its own secret on the consent page, not
+   `MCP_AUTH_TOKEN`. If it is connected with `MCP_AUTH_TOKEN` already, sign it out
+   on the [Signed-in apps](#signed-in-apps) page first.
+
+**Check the limit:** on the [Signed-in apps](#signed-in-apps) page, the agent's app
+is listed under **Approved by review-bot**, and the line above it names the limit.
+
+- If the app is listed under **Approved with your MCP token**, it has full access.
+  Repeat step 4.
+- If no limit is named, the server is older than this setting
+  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)).
+- With the page turned off, look for `memberAccess` in the `config loaded` line of
+  the [server logs](#verify).
 
 **What a limit does not cover:**
 
-- **Apps approved with `MCP_AUTH_TOKEN`:** they have full access. Sign such an app
-  out on the [Signed-in apps](#signed-in-apps) page, then approve it again with
-  the person's secret. A client that can only send `MCP_AUTH_TOKEN` needs a second
-  install, as [Read-only mode](#read-only-mode) describes.
-- **Apps that share an AI account:** they share one sign-in, so whoever approved
-  it last decides for all of them. The connectors in claude.ai, Claude Desktop and
-  Claude Mobile are one such case.
+- **A client that sends `MCP_AUTH_TOKEN` as a bearer token** has full access. Give
+  it a second install, as [Read-only mode](#read-only-mode) describes.
+- **Apps on one AI account** can share one sign-in, as the connectors in claude.ai,
+  Claude Desktop and Claude Mobile do. Approving one of them with a limited secret
+  limits them all, your own included. Limit an agent that has an app or an account
+  of its own.
 - **What a `create-only` agent writes:** a new note or memory file can hold
   instructions that an agent with full access follows later.
-- **Your files:** an agent that runs on this computer and can edit files itself,
-  such as Claude Code, can change the vault folder without the server.
+- **Your files:** an agent that runs on this computer, such as Claude Code, may be
+  able to change the vault folder without the server, or to read `MCP_AUTH_TOKEN`
+  in your `.env`.
 
 [Create-only mode](#create-only-mode) says what else can still change a note.
 
 ## Troubleshooting
 
-**The server doesn't start after a change in `.env`.** It stops when it can't use a
-setting, such as a `MEMBER_ACCESS` entry for someone you removed from
-`MEMBER_SECRETS`:
+**The server stops, or keeps restarting, after a change in `.env`.** It can't start
+with a setting it can't use, such as a `MEMBER_ACCESS` entry for someone you
+removed from `MEMBER_SECRETS`:
 
 1. Find `failed to start server` near the end of the [server logs](#verify). That
    line names the setting and says what is wrong with it.

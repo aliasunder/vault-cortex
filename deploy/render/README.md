@@ -360,9 +360,9 @@ To add a person, type a name under **Add a person or device** on the
 steps it shows.
 
 Each person has full access to the vault, unless you limit them: add
-`MEMBER_ACCESS` under **Environment**, such as `review-bot:read-only`, then save
-and deploy. The remote guide says
-[what each limit allows](../remote/#limit-what-a-person-or-agent-can-do).
+`MEMBER_ACCESS` under **Environment** with their name from `MEMBER_SECRETS`, such
+as `alex:read-only`, then save and deploy. The remote guide says
+[what each limit allows and how to check it](../remote/#limit-what-a-person-or-agent-can-do).
 
 To remove a person, delete their entry from `MEMBER_SECRETS` under
 **Environment**, and from `MEMBER_ACCESS` if you limited them, then save and

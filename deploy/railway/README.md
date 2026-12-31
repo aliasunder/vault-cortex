@@ -375,9 +375,9 @@ To add a person, type a name under **Add a person or device** on the
 steps it shows.
 
 Each person has full access to the vault, unless you limit them: add
-`MEMBER_ACCESS` under **Variables**, such as `review-bot:read-only`, and apply the
-staged change. The remote guide says
-[what each limit allows](../remote/#limit-what-a-person-or-agent-can-do).
+`MEMBER_ACCESS` under **Variables** with their name from `MEMBER_SECRETS`, such as
+`alex:read-only`, and apply the staged change. The remote guide says
+[what each limit allows and how to check it](../remote/#limit-what-a-person-or-agent-can-do).
 
 To remove a person, delete their entry from `MEMBER_SECRETS` under **Variables**,
 and from `MEMBER_ACCESS` if you limited them, and apply the staged change. If you
