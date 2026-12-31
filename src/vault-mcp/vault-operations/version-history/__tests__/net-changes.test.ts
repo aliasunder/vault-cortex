@@ -155,6 +155,17 @@ describe("sumUpChanges", () => {
     ])
   })
 
+  it("throws for a file that one operation created and deleted, which no tool does", () => {
+    const changes = [
+      recordChange({ changeId: 1, pathBefore: null, pathAfter: "New.md", resultFingerprint: "1" }),
+      recordChange({ changeId: 2, pathBefore: "New.md", pathAfter: null, textId: 1 }),
+    ]
+
+    expect(() => sumUpChanges(changes)).toThrow(
+      new Error("version history: a change names no path"),
+    )
+  })
+
   it("returns nothing for no changes", () => {
     expect(sumUpChanges([])).toEqual([])
   })

@@ -335,6 +335,15 @@ describe("undoing one change", () => {
     expect(await vault.readVault()).toHaveProperty(["About Me/New.md"])
   })
 
+  it("counts a created note as unchanged that was deleted outside the server since", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+    await unlink(join(vault.vaultPath, "New.md"))
+
+    expect(await vault.undo(createId)).toEqual({ ...NOTHING, unchangedCount: 1 })
+    expect(await vault.readVault()).toEqual({})
+  })
+
   it("names a created note that another call is writing, and does not delete it", async () => {
     const vault = await createUndoVault()
     const createId = await vault.writeNote("New.md", "text")
