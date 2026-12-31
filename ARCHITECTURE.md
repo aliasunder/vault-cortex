@@ -1731,8 +1731,7 @@ Docker hardening, and durability seatbelts above.
   function that writes at a given path refuses a stored path outside the listed
   folders, or one with a symlink below the listed folder that holds it.
   - The list reaches every such function as a required parameter (`WriteLimit`),
-    so a call that leaves it out does not compile, and a later limit per client
-    can pass a list of its own.
+    so a call that leaves it out does not compile.
   - Names are compared exactly, except that the two encodings of an accented
     letter count as one, as in Obsidian. The protected-path check below folds
     letter case, because there a loose match only refuses more; here it would
