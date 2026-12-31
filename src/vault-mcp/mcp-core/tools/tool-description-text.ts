@@ -77,7 +77,7 @@ export const NOTE_EXTENSION_ERROR_ENTRY = "- path must end in .md — add the ex
  *  queueing it. */
 export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY = "- concurrent write in progress — retry"
 
-/** The Errors entry of both move tools for a move that changes nothing. */
+/** The Errors entry of the move tools for a move that changes nothing. */
 export const SAME_PATH_MOVE_ERROR_ENTRY =
   "- source and destination are the same path — pass a different new_path"
 
@@ -91,12 +91,12 @@ export const TRASH_CONFIG_ERROR_ENTRY =
  *  says whether a note or a file stays put. */
 export const TRASH_COLLISION_ERROR_ENTRY = `- cannot move to trash, ${TRASH_NAME_SUFFIX_LIMIT} collisions in .trash/ — it holds this name and ${TRASH_NAME_SUFFIX_LIMIT} numbered copies; ask the vault's owner to clear old copies, then retry`
 
-/** The Errors entry of both move tools for an index failure. It says that
+/** The Errors entry of vault_move_note and vault_move_file for an index failure. It says that
  *  nothing was written, since a move reads the index before it writes. */
 export const MOVE_INDEX_ERROR_ENTRY =
   "- SqliteError — the search index failed and nothing was written; the message says what to do"
 
-/** What both delete tools and both move tools say about the folders pruning keeps. */
+/** What both delete tools and the move tools say about the folders pruning keeps. */
 export const PRUNE_KEEPS_FOLDER_SENTENCE =
   "prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store."
 
@@ -130,7 +130,7 @@ export const INDEX_ERROR_ENTRY =
 export const INDEX_ENGINE_ERROR_ENTRY =
   "- SqliteError — the index failed, not the call; the message says what to do"
 
-/** The Errors entry of both move tools for a new_path that respells a folder. */
+/** The Errors entry of the move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
   "- cannot change only the letter case of the folder — the message says what to do."
 
@@ -159,7 +159,8 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
-/** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
+/** The Errors entry of vault_move_note and vault_move_file for a case-only
+ *  rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is
  *  "" on a server that runs no Sync client, which never raises these. */
 export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {

@@ -1,8 +1,9 @@
 /** The Obsidian/Markdown link domain: recognizing links in text, parsing them
  *  into parts, extracting their targets from a note, resolving a target to a
- *  vault path, and writing a path as a markdown link destination. Both the indexer (search/search-index.ts) and the link rewriter
- *  (vault-operations/mover.ts) depend on this module as a peer, so the two
- *  read links with one grammar and resolve them by one set of rules.
+ *  vault path, and writing a path as a markdown link destination. Both the
+ *  indexer (search/search-index.ts) and the link rewriter (link-rewriter.ts)
+ *  depend on this module, so the two read links with one grammar and resolve
+ *  them by one set of rules.
  *
  *  Recognition stays private so callers share the grammar and receive
  *  position-safe matches through the methods on `links`. */
@@ -1220,6 +1221,14 @@ const pathToLinkName = (path: string): string => {
   return name.endsWith(".md") ? name.slice(0, -".md".length) : name
 }
 
+/** The pathToLinkName keys of the links that can reach a file: one for its full
+ *  name ([[photo.png]]) and one for its name without the extension
+ *  ([[Trip Route]] for Trip Route.canvas). A note's two differ only when its name ends in ".md"
+ *  twice, such as `x.MD.md`, which [[x.MD]] reaches. */
+const listLinkNamesReaching = (path: string): string[] => {
+  return [path, stripExtension(path)].map(pathToLinkName)
+}
+
 /** Splits a matched wikilink into its embed `!`, target, `#heading` and
  *  `|alias`, or returns null for text that is not one whole wikilink, as
  *  createWikilinkReader reads it, or that names no file (`[[#h]]`, `[[ ]]`).
@@ -1584,6 +1593,7 @@ export const links = {
   resolve,
   stripExtension,
   pathToLinkName,
+  listLinkNamesReaching,
   foldLinkText,
   resolveAsset,
   resolveNoteOrAsset,

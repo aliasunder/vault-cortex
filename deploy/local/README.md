@@ -505,11 +505,12 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 ## File Tools
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
-`vault_move_file`, `vault_list_files`) are enabled by default. Set
-`FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave file content
-out of search, or
+`vault_move_file`, `vault_move_folder`, `vault_list_files`) are enabled by
+default. Set `FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave
+file content out of search, or
 `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep
-reading files but turn off writing, deleting and moving them.
+reading files but turn off writing, deleting and moving them. Turning off
+`vault_move_note` or `vault_move_file` turns off folder moves too.
 
 ### Upload links
 
@@ -548,10 +549,11 @@ describes, with the same `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If
 `init` asks what the install should do, choose **Give this install its own
 name**. Connect that agent to the second install only.
 
-**Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
+**Need finer control?** `DISABLED_TOOLS` hides the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
-keeps writes on but removes deleting and moving notes. Names match the Tool
-column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
+keeps writes on but removes deleting notes and moving notes or folders. Names
+match the Tool column in the
+[README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
@@ -653,7 +655,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `RERANKER_DTYPE`            | `q8`                                          | The precision of the reranker's weights, which picks the file in the model's `onnx/` folder: `q8` is `model_quantized.onnx`, `fp32` is `model.onnx`, and the others are `model_<value>.onnx`. Use `fp32` when the model has no `model_quantized.onnx`. **Valid values:** `fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`, `bnb4`, `q4f16`. An invalid value stops the server at startup                                                     |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                   |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                        |
-| `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                    |
+| `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides file writing, deleting and moving, and with them folder moves                                                                                                                                                                                                                        |
 | `UPLOAD_LINKS_ENABLED`      | `false`                                       | Set `true` to add `vault_get_upload_link` and `/upload`, one-time links that save a file without sending it through the conversation (see [Upload links](#upload-links)). Needs the file tools and `vault_write_file`; `READONLY_MODE` hides it                                                                                                                                                                                         |
 | `READONLY_MODE`             | `false`                                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                                                        |
 | `DISABLED_TOOLS`            | none hidden                                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                                                               |
@@ -811,6 +813,7 @@ Adding or removing a person restarts a running server; see
    secret the way you made `MCP_AUTH_TOKEN`.
 2. List everyone's entry on one line in your `.env`:
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
+   A name can't hold a comma or a colon.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
 To remove a person without the CLI, delete their entry and apply the edit the

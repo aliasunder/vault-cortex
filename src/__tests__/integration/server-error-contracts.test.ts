@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
@@ -42,6 +42,7 @@ import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
 import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
 import { runsAsRoot } from "../runs-as-root.js"
+import { readVaultTree } from "../../vault-mcp/vault-operations/__tests__/helpers/read-vault-tree.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2968,6 +2969,10 @@ describe("concurrent write in progress", () => {
       toolName: "vault_move_file",
       args: { old_path: lockedFile, new_path: "test-data-moved.txt" },
     },
+    {
+      toolName: "vault_move_folder",
+      args: { old_path: "Projects", new_path: "Projects moved" },
+    },
   ]
 
   it.each(refusedWrites)(
@@ -3472,6 +3477,221 @@ describe("vault_move_file error contracts", () => {
     )
     await expect(readVaultFile("Scratch/sealed/kept.txt")).resolves.toBe("kept\n")
     await expect(readVaultFile("Scratch/escaped.txt")).resolves.toBe("kept\n")
+  })
+})
+
+// ── vault_move_folder ────────────────────────────────────────
+
+describe("vault_move_folder error contracts", () => {
+  /** Makes a folder "Folder" beside a linking note, in a run folder of its own.
+   *  Returns the run folder's vault path and its place on disk. */
+  const plantFolder = async (): Promise<{ run: string; runPath: string }> => {
+    const runPath = await mkdtemp(join(serverVaultPath, "Folder move "))
+    onTestFinished(() => rm(runPath, { recursive: true, force: true }))
+    await mkdir(join(runPath, "Folder"))
+    await writeFile(join(runPath, "Folder", "a.md"), "a\n")
+    const run = basename(runPath)
+    await writeFile(join(runPath, "Hub.md"), `[[${run}/Folder/a]]\n`)
+    return { run, runPath }
+  }
+
+  const moveFolder = (args: { old_path: string; new_path: string }): Promise<CallToolResult> => {
+    return callTool({ client, name: "vault_move_folder", args })
+  }
+
+  it("refuses an overlong source path with the filesystem remedy and leaves the vault unchanged", async () => {
+    const { run } = await plantFolder()
+    const vaultBeforeCall = await readVaultTree(serverVaultPath)
+    const oldPath = "a".repeat(4096)
+    const result = await moveFolder({ old_path: oldPath, new_path: `${run}/New` })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: ENAMETOOLONG: name too long, '${oldPath}'. ${PATH_TOO_LONG_REMEDY}`,
+      ),
+    )
+    expect(await readVaultTree(serverVaultPath)).toEqual(vaultBeforeCall)
+  })
+
+  it.each([
+    {
+      label: "a protected folder",
+      args: { old_path: "About Me", new_path: "Elsewhere" },
+      message:
+        'cannot move protected path "About Me": a protected folder can\'t be moved, nor a folder that holds one',
+    },
+    {
+      label: "a destination in a protected folder",
+      args: { old_path: "Boards", new_path: "About Me/Boards" },
+      message: 'cannot move into protected path "About Me/Boards"',
+    },
+    {
+      label: "a taken destination",
+      args: { old_path: "Boards", new_path: "Projects" },
+      message: 'destination exists: "Projects"',
+    },
+    {
+      label: "a missing folder",
+      args: { old_path: "Missing", new_path: "Elsewhere" },
+      message: 'folder not found: "Missing"',
+    },
+    {
+      label: "a note as the source",
+      args: { old_path: "Projects/beta.md", new_path: "Elsewhere" },
+      message: 'folder not found: "Projects/beta.md"',
+    },
+    {
+      label: "the same path",
+      args: { old_path: "Boards", new_path: "Boards" },
+      message: "source and destination are the same path",
+    },
+    {
+      label: "a path inside the folder",
+      args: { old_path: "Boards", new_path: "Boards/Sub" },
+      message: 'cannot move folder "Boards" into itself: "Boards/Sub"',
+    },
+    {
+      label: "a change of letter case only",
+      args: { old_path: "Boards", new_path: "boards" },
+      message:
+        'cannot change only the letter case of the folder "Boards": a synced device that ignores letter case can\'t keep the two spellings apart; rename it to another name first, wait until every device has synced, then rename it to "boards"',
+    },
+    {
+      label: "path traversal",
+      args: { old_path: "../outside", new_path: "Elsewhere" },
+      message: 'path traversal blocked: "../outside" escapes vault root',
+    },
+    {
+      label: "a hidden destination",
+      args: { old_path: "Boards", new_path: ".trash/Boards" },
+      message: 'hidden path blocked: ".trash/Boards" targets a hidden file or folder',
+    },
+    {
+      label: "a colon in the new name",
+      args: { old_path: "Boards", new_path: "Boards: old" },
+      message: colonNameMessage("Boards: old"),
+    },
+  ])("refuses $label", async ({ args, message }) => {
+    const rootNamesBefore = await readdir(serverVaultPath)
+
+    expect(await moveFolder(args)).toEqual(toolErrorResult(`[Error]: ${message}`))
+    expect(await readdir(serverVaultPath)).toEqual(rootNamesBefore)
+  })
+
+  it("rejects an absolute container path", async () => {
+    const absolutePath = `${serverVaultPath}/Boards`
+
+    expect(await moveFolder({ old_path: absolutePath, new_path: "Elsewhere" })).toEqual(
+      toolErrorResult(`[Error]: absolute path blocked: "${absolutePath}" must be vault-relative`),
+    )
+  })
+
+  it("refuses a folder that holds a symlink the move would break", async () => {
+    const { run, runPath } = await plantFolder()
+    await symlink("../Hub.md", join(runPath, "Folder", "link.md"))
+
+    expect(await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/Area/Folder` })).toEqual(
+      toolErrorResult(
+        `[Error]: cannot move folder "${run}/Folder": the symlink "${run}/Folder/link.md" would lose its target; ask the vault's owner to move the folder`,
+      ),
+    )
+    expect((await readdir(runPath)).toSorted()).toEqual(["Folder", "Hub.md"])
+  })
+
+  it("refuses a folder behind a symlink", async () => {
+    const { run, runPath } = await plantFolder()
+    await symlink("Folder", join(runPath, "Link"))
+
+    expect(await moveFolder({ old_path: `${run}/Link`, new_path: `${run}/New` })).toEqual(
+      toolErrorResult(
+        `[Error]: cannot move folder "${run}/Link" to "${run}/New": "${run}/Link" is a symlink, and the server lists no notes behind one; ask the vault's owner to move it`,
+      ),
+    )
+  })
+
+  it("aborts when files keep arriving in the folder", async () => {
+    const { run, runPath } = await plantFolder()
+    // Reading this note keeps the server busy between its two looks at the folder,
+    // so a file arrives in between even while this process waits for the CPU.
+    await writeFile(join(runPath, "Many links.md"), `[[${run}/Folder/a]]\n`.repeat(20_000))
+    // Mutable: the loop below adds files until the call has answered.
+    let hasAnswered = false
+    const addFilesUntilAnswered = async (): Promise<void> => {
+      for (let index = 0; !hasAnswered; index += 1) {
+        const lateFile = join(runPath, "Folder", `late-${index}.txt`)
+        const [write] = await Promise.allSettled([writeFile(lateFile, "")])
+
+        // The folder is gone, so the move wrongly went ahead, and the assertion
+        // on its result fails.
+        if (write.status === "rejected") return
+        // Without a pause, thousands of files pile up and slow the move down.
+        await delay(20)
+      }
+    }
+    const arrivals = addFilesUntilAnswered()
+    onTestFinished(async () => {
+      hasAnswered = true
+      await arrivals
+    })
+
+    const result = await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/New` })
+    hasAnswered = true
+    await arrivals
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: move aborted: a note or file was added to or removed from "${run}/Folder" while the move prepared. Nothing was moved.`,
+      ),
+    )
+    await expect(readFile(join(runPath, "Folder", "a.md"), "utf8")).resolves.toBe("a\n")
+  })
+
+  it("aborts when a linking note would open with --- lines once saved", async () => {
+    const { run, runPath } = await plantFolder()
+    const twoBoms = String.fromCharCode(0xfeff).repeat(2)
+    await writeFile(
+      join(runPath, "Two BOMs.md"),
+      `${twoBoms}---\ntitle: [unclosed\n---\n[[${run}/Folder/a]]\n`,
+    )
+
+    const result = await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/New` })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: move aborted: could not rewrite "${run}/Two BOMs.md": the note would open with a properties block the server cannot keep: properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]. Nothing was written. To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines.`,
+      ),
+    )
+    expect((await readdir(runPath)).toSorted()).toEqual(["Folder", "Hub.md", "Two BOMs.md"])
+  })
+
+  it.skipIf(runsAsRoot)("aborts when the disk refuses the rename", async () => {
+    const { run, runPath } = await plantFolder()
+    await chmod(runPath, 0o555)
+    onTestFinished(() => chmod(runPath, 0o755))
+
+    expect(await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/New` })).toEqual(
+      toolErrorResult(
+        `[Error]: move aborted: the disk could not rename "${run}/Folder" to "${run}/New" (EACCES). Nothing was moved.`,
+      ),
+    )
+    await expect(readFile(join(runPath, "Hub.md"), "utf8")).resolves.toBe(`[[${run}/Folder/a]]\n`)
+  })
+
+  it.skipIf(runsAsRoot)("names the files whose links it could not update", async () => {
+    const { run, runPath } = await plantFolder()
+    const sealedFolder = join(runPath, "Sealed")
+    await mkdir(sealedFolder)
+    await writeFile(join(sealedFolder, "Note.md"), `[[${run}/Folder/a]]\n`)
+    await chmod(sealedFolder, 0o555)
+    onTestFinished(() => chmod(sealedFolder, 0o755))
+
+    expect(await moveFolder({ old_path: `${run}/Folder`, new_path: `${run}/New` })).toEqual(
+      toolErrorResult(
+        `[Error]: move incomplete: the folder is now at "${run}/New", but the links in 1 of 2 files could not be updated: "${run}/Sealed/Note.md". Update the links in those files directly.`,
+      ),
+    )
+    await expect(readFile(join(runPath, "New", "a.md"), "utf8")).resolves.toBe("a\n")
+    await expect(readFile(join(runPath, "Hub.md"), "utf8")).resolves.toBe(`[[${run}/New/a]]\n`)
   })
 })
 
@@ -6147,6 +6367,12 @@ describe("cannot read daily notes config", () => {
       args: { old_path: "Scratch/keep.canvas", new_path: "Scratch/moved.canvas" },
     })
 
+    const moveFolderWhileUnreadable = await callTool({
+      client: ownClient,
+      name: "vault_move_folder",
+      args: { old_path: "Scratch", new_path: "Moved" },
+    })
+
     // Asserting the whole result keeps the cause out of every part of it.
     expect(deleteWhileUnreadable).toEqual({
       content: [
@@ -6160,6 +6386,7 @@ describe("cannot read daily notes config", () => {
     expect(moveWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(deleteFileWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(moveFileWhileUnreadable).toEqual(deleteWhileUnreadable)
+    expect(moveFolderWhileUnreadable).toEqual(deleteWhileUnreadable)
     await expect(readFile(join(server.vaultPath, "Scratch", "keep.canvas"), "utf8")).resolves.toBe(
       "{}",
     )

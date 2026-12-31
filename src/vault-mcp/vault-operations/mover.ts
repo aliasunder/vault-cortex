@@ -1,50 +1,34 @@
 /** Moves/renames a note or a non-markdown file and rewrites every vault-wide
- *  link that resolves to it, mirroring Obsidian's built-in rename. Reuses the
- *  link grammar, parsing, destination encoding and resolution from
- *  ../obsidian-markdown/links.ts, so the rewriter and indexer read links alike,
- *  except inside the expressions of the Templater plugin (`<% … %>`): the
- *  indexer skips a link in one, and a move rewrites it. The move's own scan
- *  finds every note and Canvas the same rewriter changes, including links
- *  that would reach another file after the move. Discovery uses the old and
- *  new names and parses properties whose YAML spelling hides the name.
+ *  link that resolves to it, mirroring Obsidian's built-in rename. The rewrite
+ *  of one note or canvas is in ../obsidian-markdown/link-rewriter.ts, and the
+ *  checks every move runs are in move-guards.ts.
  *
- *  How it comes together — building blocks first, orchestrator last:
- *    1. Target classification — decides IF a link needs rewriting and what form
- *       (basename, absolute, relative) the replacement should take.
- *    2. Body rewriting — walks each line, skipping code blocks and inline code,
- *       rewrites wikilinks and markdown links via the target classifier.
- *    3. Frontmatter rewriting — rewrites wikilinks inside frontmatter values
- *       (strings, arrays, nested objects). Markdown links are body-only.
- *    4. Whole-note rewriting — combines body + frontmatter into one call; returns
- *       null when nothing changed so the caller can skip the write. A Canvas
- *       source is rewritten as JSON instead: its text cards through the body
- *       rewriter, and file cards and group backgrounds that hold the moved path
- *       get its new path.
- *    5. Orchestration (moveNoteOrFile, wrapped by moveNote and moveFile) —
- *       verify backlinks via filesystem scan, preflight all rewrites, commit
- *       writes + delete original. Each attempt runs under a multi-file lock;
- *       the lock releases and reacquires when verification widens the source
- *       set. A moved note is rewritten on the way (its own relative links
- *       shift); a moved file is never decoded, so its bytes are unchanged. A
- *       rename that changes only letter case goes through
- *       letter-case-renamer.ts.
- *    6. Overlap check (runUnlessLetterCaseRenameOverlaps) — a caller lists the
- *       vault and moves inside it, because moveNote and moveFile do not check
- *       for a running letter-case rename themselves. */
+ *  The index supplies the files to rewrite, and a scan of the vault (step 1
+ *  below) adds the ones it missed: a file saved moments ago, or one whose only
+ *  link is inside a Templater expression, which the indexer skips. So a move
+ *  finds the links in every file it can read, however far behind the index is.
+ *  The index is still asked first, because the scan repeats when it adds files.
+ *
+ *  How a move runs (moveNoteOrFile, wrapped by moveNote and moveFile):
+ *    1. Verify the files to rewrite via a filesystem scan.
+ *    2. Preflight all rewrites.
+ *    3. Commit the writes and delete the original.
+ *  Each attempt runs under a multi-file lock; the lock releases and reacquires
+ *  when verification widens the source set. A moved note is rewritten on the way
+ *  (its own relative links shift); a moved file is never decoded, so its bytes
+ *  are unchanged. A rename that changes only letter case goes through
+ *  letter-case-renamer.ts.
+ *
+ *  A caller lists the vault and moves inside runNoteOrFileMoveUnlessConflicting,
+ *  because the listing has to be inside the guard too. moveFolder
+ *  (folder-mover.ts) lists the vault itself, so it takes the guard itself. */
 
 import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/promises"
 import { posix } from "node:path"
 import {
-  joinNoteKeepingBlock,
-  splitNoteKeepingBlock,
-  UnkeepableOpeningBlockError,
-} from "../obsidian-markdown/frontmatter.js"
-import { rewritePropertyTexts } from "../obsidian-markdown/properties-block-edits.js"
-import {
   resolveStoredPath,
   resolveSafePath,
   resolveVaultRelativePath,
-  isInsideProtectedFolderEntry,
   isProtectedPath,
   assertNotMarkdownNote,
   assertNewNameNotSavedAsNote,
@@ -58,21 +42,33 @@ import {
 import { assetOperations } from "./asset-operations.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
 import type { SyncClient } from "./letter-case-renamer.js"
-import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
+import { isSameEntry, readIdentityOrNull } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
+import {
+  assertPathsAreSpelledAsStored,
+  buildMoveAbortError,
+  differOnlyInLetterCase,
+  readUnprotectedStoredPaths,
+  runMoveUnlessConflicting,
+} from "./move-guards.js"
+import {
+  splitNoteKeepingBlock,
+  UnkeepableOpeningBlockError,
+} from "../obsidian-markdown/frontmatter.js"
+import {
+  listPathsBeforeAndAfterMove,
+  rewriteLinksForMove,
+} from "../obsidian-markdown/link-rewriter.js"
+import type { PathsBeforeAndAfterMove } from "../obsidian-markdown/link-rewriter.js"
 import { links } from "../obsidian-markdown/links.js"
-import { classifyLines } from "../obsidian-markdown/lines.js"
-import { rewriteCanvasLinks } from "../obsidian-markdown/canvas.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
-import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
-import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
 
@@ -106,364 +102,26 @@ type MoveResult = {
  *  it. */
 type LinkFromSource = { source: string; rawTarget: string }
 
-/** Every note path and every file path in the vault, before the move and after
- *  it. Only the moved kind's two lists differ. */
-type MovePathLists = {
-  allNotePaths: readonly string[]
-  allNotePathsAfter: readonly string[]
-  allAssetPaths: readonly string[]
-  allAssetPathsAfter: readonly string[]
-}
-
-/** Context for rewriting links in one note. Two paths are in play, named by
- *  link-graph direction: the "source" holds the link (its location is where
- *  relative links resolve from), the "target" is the note or file being
- *  moved. The source has an old/new path pair because when rewriting the moved
- *  note's own links, the source IS the moved note — its location changes,
- *  which shifts how its relative links resolve. For every other note,
- *  old === new. */
-type RewriteContext = MovePathLists & {
-  movedKind: MovedKind
-  oldSourcePath: string
-  newSourcePath: string
-  oldTargetPath: string
-  newTargetPath: string
-}
-
-/** Whether a link's resolved kind is the kind being moved. The resolver names
- *  a non-markdown file an "asset"; the mover names it a "file". */
-const resolvedKindMatches = (movedKind: MovedKind, resolvedKind: "note" | "asset"): boolean => {
-  return movedKind === "note" ? resolvedKind === "note" : resolvedKind === "asset"
-}
-
-/** Which of Obsidian's link forms a raw target used to resolve, so the
- *  replacement can be written back in the same style.
- *  The absolute form names the path from the vault root. A link may write it
- *  with a leading slash, and a replacement writes it without one. */
-type LinkForm = "basename" | "absolute" | "relative"
-
-/** Which link grammar a replacement is written back into. Markdown links
- *  carry their extension ([text](Note.md), ![alt](photo.png)); wikilinks to
- *  notes drop it ([[Note]]). */
-type LinkGrammar = "wikilink" | "markdown"
-
-// ── Target classification + construction ────────────────────────
-
-/** Whether a link writes the whole name of the file it reaches, extension
- *  included, in any letter case and accent form. `[[photo.png]]` does not when
- *  it reaches `photo.png.webp`. */
-const carriesExtension = (params: { rawTarget: string; resolvedPath: string }): boolean => {
-  const { rawTarget, resolvedPath } = params
-  const writtenName = links.foldLinkText(posix.basename(rawTarget))
-  return writtenName === links.foldLinkText(posix.basename(resolvedPath))
-}
-
-const startsWithStep = (rawTarget: string): boolean => {
-  return rawTarget.startsWith("./") || rawTarget.startsWith("../")
-}
-
-/** Determines which link form (basename, absolute, relative) was used, so the
- *  replacement can be written back in the same style. */
-const classifyLinkForm = (params: {
-  rawTarget: string
-  sourcePath: string
-  resolvedTarget: string
-}): LinkForm => {
-  const { rawTarget, sourcePath, resolvedTarget } = params
-
-  // Links resolve whatever their letter case and however their accents are
-  // spelled, so the form is read with letter case, accents and final sigma folded:
-  // [[folder/real]] for Folder/Real.md is a path-form link, and its rewrite
-  // keeps the folder. All three folds share foldLinkText, because a
-  // capital Σ lowercases to ς before "/" and to σ before ".md".
-  const foldedTarget = links.foldLinkText(rawTarget)
-  const foldedResolvedTarget = links.foldLinkText(resolvedTarget)
-  // `/folder/note` names the path from the vault root too.
-  const foldedPath = foldedTarget.startsWith("/") ? foldedTarget.slice(1) : foldedTarget
-
-  // The resolved path carries the file's real extension — ".md" for notes,
-  // the asset's own otherwise — so one rule covers both kinds (a stem-form
-  // asset link gets its extension appended, exactly like an extensionless
-  // wikilink to a note).
-  const targetWithExtension = carriesExtension({ rawTarget, resolvedPath: resolvedTarget })
-    ? foldedPath
-    : `${foldedPath}${posix.extname(foldedResolvedTarget)}`
-
-  if (targetWithExtension === foldedResolvedTarget) return "absolute"
-
-  const foldedSourceFolder = links.foldLinkText(posix.dirname(sourcePath))
-
-  if (posix.join(foldedSourceFolder, targetWithExtension) === foldedResolvedTarget) {
-    return "relative"
-  }
-  return "basename"
-}
-
-/** Whether `[[target]]` stores exactly this target, as links.extractFromBody
- *  reads a body line. */
-const wikilinkReadsBackAs = (target: string): boolean => {
-  const storedTargets = links.extractFromBody(`[[${target}]]`)
-  return storedTargets.length === 1 && storedTargets[0] === target
-}
-
-/** Builds a replacement target that resolves to desiredTarget from the new
- *  source location, or returns null when none of these spellings does. It
- *  returns the first that both reads back in the link's own text (readsBack)
- *  and resolves there:
- *  1. the original link form, basename or relative;
- *  2. the vault-absolute path, in the extension state keepExtension asks
- *     for: true keeps desiredTarget's extension (the original link carried
- *     it), false strips it back to the stem/extensionless form;
- *  3. for a wikilink whose step 2 dropped the extension, the vault-absolute
- *     path with desiredTarget's extension, because the extensionless `B`
- *     reaches a note `B.md` beside `B.png` instead of the file. A markdown
- *     link always keeps its extension state, so it gets no third spelling.
- *
- *  - A note whose path ends with the file's whole path and ".md" (`B.png.md`
- *    in any folder, for a `B.png` at the vault root) takes every spelling, so
- *    this returns null and the caller leaves the link as written.
- *  - writesRelativeStart puts "./" before a relative replacement that does
- *    not climb with "../".
- *  - The replacement takes desiredTarget's letter case, not the link's. */
-const buildReplacementTarget = (params: {
-  form: LinkForm
-  grammar: LinkGrammar
-  desiredTarget: string
-  newSourcePath: string
-  keepExtension: boolean
-  writesRelativeStart: boolean
-  resolveFromNewSource: (candidate: string) => string | null
-  readsBack: (candidate: string) => boolean
-}): string | null => {
-  const {
-    form,
-    grammar,
-    desiredTarget,
-    newSourcePath,
-    keepExtension,
-    writesRelativeStart,
-    resolveFromNewSource,
-    readsBack,
-  } = params
-  const absoluteForm = keepExtension ? desiredTarget : links.stripExtension(desiredTarget)
-
-  const resolvesToDesired = (candidate: string): boolean => {
-    return readsBack(candidate) && resolveFromNewSource(candidate) === desiredTarget
-  }
-
-  if (form === "basename") {
-    const basename = posix.basename(absoluteForm)
-
-    if (resolvesToDesired(basename)) return basename
-  }
-
-  if (form === "relative") {
-    // The replacement climbs to the folder that holds the target and then
-    // names it, so it always ends in the target's name: from `A/B/`,
-    // `A/B.png`'s stem is `../B`, never the bare "" that names the folder.
-    const folderFromSource = posix.relative(
-      posix.dirname(newSourcePath),
-      posix.dirname(absoluteForm),
-    )
-    const pathFromSource = posix.join(folderFromSource, posix.basename(absoluteForm))
-    const addsRelativeStart = writesRelativeStart && !pathFromSource.startsWith("../")
-    const relative = addsRelativeStart ? `./${pathFromSource}` : pathFromSource
-
-    if (resolvesToDesired(relative)) return relative
-  }
-
-  const triesExtensionSpelling = grammar === "wikilink" && !keepExtension
-  const vaultAbsoluteSpellings = triesExtensionSpelling
-    ? [absoluteForm, desiredTarget]
-    : [absoluteForm]
-  return vaultAbsoluteSpellings.find(resolvesToDesired) ?? null
-}
-
-/** Matches what a target writes before its first name: the `/` of a path from
- *  the vault root, or `./` and `../` steps. */
-const TARGET_START = /^(?:\/|(?:\.\.?\/)+)/
-
-/** Whether a link that reaches a renamed note or file already writes its new
- *  name, and the folders it writes, in their own letter case, so the rename
- *  leaves it as it is. Accents count as written either way: for
- *  `Assets/photo.png`, `photo.png`, `/Assets/photo.png` and
- *  `../Assets/photo.png` pass; `Photo.PNG` and `assets/photo.png` do not.
- *  A link that keeps its extension must write the new one too: `photo.jpg` does
- *  not pass for `photo.jpg.webp`. */
-const linkWritesNewNameExactly = (params: {
-  rawTarget: string
-  newTargetPath: string
-  keepsExtension: boolean
-}): boolean => {
-  const { rawTarget, newTargetPath, keepsExtension } = params
-  const writtenPath = rawTarget.replace(TARGET_START, "")
-  const pathWithExtension = `${writtenPath}${posix.extname(newTargetPath)}`
-  const spellings = keepsExtension ? [writtenPath] : [writtenPath, pathWithExtension]
-  const composedNewPath = toComposedUnicode(newTargetPath)
-  return spellings.some((spelling) => composedNewPath.endsWith(toComposedUnicode(spelling)))
-}
-
-/** Whether a link that named its target by a `./` or `../` path still does
- *  from the new places of its note and target. When the steps end at the
- *  vault root, the resolver searches the whole vault for what follows them, so
- *  it can still reach a file that has left that path. Another program would
- *  find nothing there. A link in any other form passes. */
-const relativePathStillNamesTarget = (params: {
-  rawTarget: string
-  formBeforeMove: LinkForm
-  newSourcePath: string
-  desiredTarget: string
-}): boolean => {
-  const { rawTarget, formBeforeMove, newSourcePath, desiredTarget } = params
-
-  if (!startsWithStep(rawTarget) || formBeforeMove !== "relative") return true
-  const formAfterMove = classifyLinkForm({
-    rawTarget,
-    sourcePath: newSourcePath,
-    resolvedTarget: desiredTarget,
-  })
-  return formAfterMove === "relative"
-}
-
-/** Returns the replacement target for one link, or null to leave it unchanged.
- *  Null when unresolved, still pointing at the right path, not affected, left
- *  to a note that takes its name, or when no spelling reaches the target from
- *  the new location. A target matching both a note and an asset resolves to
- *  the note. Only a link to the moved path follows the move. A link to any
- *  other file is rewritten only when its source note moves, or when the moved
- *  file would take it: a `real.md` moved under the linking note's folder takes
- *  `[[real]]` from `m/real.md`. */
-const rewriteTarget = (params: RewriteLinkParams, context: RewriteContext): string | null => {
-  const { rawTarget, grammar, readsBack } = params
-
-  const resolvedTargetBefore = links.resolveNoteOrAsset({
-    target: rawTarget,
-    allPaths: context.allNotePaths,
-    allAssetPaths: context.allAssetPaths,
-    sourcePath: context.oldSourcePath,
-  })
-
-  if (resolvedTargetBefore === null) return null
-
-  const { kind: targetKind, path: resolvedBefore } = resolvedTargetBefore
-
-  // Follow the moved note or file to its new location; every other target
-  // keeps its resolved path, and the rewrite below only re-expresses how the
-  // link reaches it.
-  const linksToMovedTarget =
-    resolvedKindMatches(context.movedKind, targetKind) && resolvedBefore === context.oldTargetPath
-  const desiredTarget = linksToMovedTarget ? context.newTargetPath : resolvedBefore
-
-  // Resolves against the post-move vault from the source's new location —
-  // shared by the "already resolves" check and the candidate verifier.
-  // A note wins over a file here as in the index. For a link to `B.png`, a
-  // bare `B` that also names a note `Z/B.md` therefore does not count as
-  // reaching the file.
-  const resolveAfterMove = (candidate: string): ReturnType<typeof links.resolveNoteOrAsset> => {
-    return links.resolveNoteOrAsset({
-      target: candidate,
-      allPaths: context.allNotePathsAfter,
-      allAssetPaths: context.allAssetPathsAfter,
-      sourcePath: context.newSourcePath,
-    })
-  }
-  const resolveFromNewSource = (candidate: string): string | null => {
-    return resolveAfterMove(candidate)?.path ?? null
-  }
-
-  // Obsidian reads `[[photo]]` for photo.png as broken, so once a note becomes
-  // photo.md, that note is what the link means there. The moved note's own
-  // links still keep their files.
-  const carriesResolvedExtension = carriesExtension({ rawTarget, resolvedPath: resolvedBefore })
-  const reachesFileWithoutExtension = targetKind === "asset" && !carriesResolvedExtension
-  const sourceStays = context.oldSourcePath === context.newSourcePath
-  const isOtherFile = sourceStays && !linksToMovedTarget
-  const givesWayToNote =
-    isOtherFile && reachesFileWithoutExtension && resolveAfterMove(rawTarget)?.kind === "note"
-
-  if (givesWayToNote) return null
-
-  const form = classifyLinkForm({
-    rawTarget,
-    sourcePath: context.oldSourcePath,
-    resolvedTarget: resolvedBefore,
-  })
-
-  // The replacement keeps the original link's extension state. The extension
-  // is kept only when the original carried the file's real extension before
-  // the move, in any letter case, since ![[Photo.PNG]] resolves to photo.png;
-  // the replacement then writes the extension the file has after the move,
-  // which a rename can change. As a result:
-  // - a markdown link keeps its extension state, with or without one;
-  // - a wikilink to a note and a stem-form asset link stay extensionless,
-  //   except a wikilink whose extensionless spelling does not reach its
-  //   target, which buildReplacementTarget writes with the extension.
-  const grammarWritesExtension = targetKind === "asset" || grammar === "markdown"
-  const keepExtension = grammarWritesExtension && carriesResolvedExtension
-
-  // A link that already resolves correctly from the new location is left
-  // alone. When the move changes the file name, even only in letter case, a
-  // link to the moved path must also write the new name in its own letter
-  // case. After a rename from Foo.md to foo.md, [[Foo]] still reaches foo.md,
-  // yet it is rewritten to [[foo]]. A move that keeps the file name leaves
-  // [[real]] alone while it still reaches the note, as Obsidian does on a
-  // folder move.
-  const fileNameChanges =
-    posix.basename(context.oldTargetPath) !== posix.basename(context.newTargetPath)
-  const mustWriteNewName = linksToMovedTarget && fileNameChanges
-  const staysAsWritten =
-    resolveFromNewSource(rawTarget) === desiredTarget &&
-    relativePathStillNamesTarget({
-      rawTarget,
-      formBeforeMove: form,
-      newSourcePath: context.newSourcePath,
-      desiredTarget,
-    }) &&
-    (!mustWriteNewName ||
-      linkWritesNewNameExactly({
-        rawTarget,
-        newTargetPath: desiredTarget,
-        keepsExtension: keepExtension,
-      }))
-
-  if (staysAsWritten) return null
-
-  // A markdown link that starts with "./" or "../" keeps a relative start.
-  // Without one, Obsidian reads a link holding a ":", such as a ":" in its
-  // heading, as a URL.
-  const writesRelativeStart = grammar === "markdown" && startsWithStep(rawTarget)
-
-  return buildReplacementTarget({
-    grammar,
-    // Such a link has the basename form when the resolver found its target by
-    // searching the vault, not at the path its steps name.
-    form: writesRelativeStart ? "relative" : form,
-    desiredTarget,
-    newSourcePath: context.newSourcePath,
-    keepExtension,
-    writesRelativeStart,
-    resolveFromNewSource,
-    readsBack,
-  })
-}
-
 /** Whether the move would send a link in another note to a different file than
  *  the one it reaches now, which Obsidian prevents by rewriting the link: with
  *  `[[real]]` in `p/s.md` reaching `m/real.md`, a `real.md` moved into `p/x/`
  *  would take it. */
-const isRedirectedByMove = (link: LinkFromSource, pathLists: MovePathLists): boolean => {
-  const target = { target: link.rawTarget, sourcePath: link.source }
+const isRedirectedByMove = (
+  link: LinkFromSource,
+  pathsBeforeAndAfter: PathsBeforeAndAfterMove,
+): boolean => {
+  const linkToResolve = { target: link.rawTarget, sourcePath: link.source }
   const before = links.resolveNoteOrAsset({
-    ...target,
-    allPaths: pathLists.allNotePaths,
-    allAssetPaths: pathLists.allAssetPaths,
+    ...linkToResolve,
+    allPaths: pathsBeforeAndAfter.allNotePaths,
+    allAssetPaths: pathsBeforeAndAfter.allAssetPaths,
   })
 
   if (!before) return false
   const after = links.resolveNoteOrAsset({
-    ...target,
-    allPaths: pathLists.allNotePathsAfter,
-    allAssetPaths: pathLists.allAssetPathsAfter,
+    ...linkToResolve,
+    allPaths: pathsBeforeAndAfter.allNotePathsAfter,
+    allAssetPaths: pathsBeforeAndAfter.allAssetPathsAfter,
   })
   return after?.path !== before.path
 }
@@ -474,285 +132,15 @@ const isRedirectedByMove = (link: LinkFromSource, pathLists: MovePathLists): boo
  *  destination, and a source that cannot be read aborts the move. */
 const listRedirectedSources = (
   linksNamingDestination: readonly LinkFromSource[],
-  pathLists: MovePathLists,
+  pathsBeforeAndAfter: PathsBeforeAndAfterMove,
 ): string[] => {
-  const listedPaths = new Set([...pathLists.allNotePaths, ...pathLists.allAssetPaths])
+  const listedPaths = new Set([
+    ...pathsBeforeAndAfter.allNotePaths,
+    ...pathsBeforeAndAfter.allAssetPaths,
+  ])
   return linksNamingDestination
-    .filter((link) => listedPaths.has(link.source) && isRedirectedByMove(link, pathLists))
+    .filter((link) => listedPaths.has(link.source) && isRedirectedByMove(link, pathsBeforeAndAfter))
     .map((link) => link.source)
-}
-
-// ── Body rewriting ──────────────────────────────────────────────
-
-type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
-
-/** Takes a link's target as Obsidian stores it, with its grammar, and returns
- *  its replacement, or null to leave the link unchanged. readsBack says whether
- *  a spelling, written into the link's own text, reads back as that spelling.
- *  Discovery and preflight use the same callback bound to the move's context. */
-type RewriteLink = (params: RewriteLinkParams) => string | null
-
-type RewriteLinkParams = {
-  rawTarget: string
-  grammar: LinkGrammar
-  readsBack: (candidate: string) => boolean
-}
-
-/** Rewrites one matched wikilink, preserving the embed marker, heading, and
- *  alias; null when the target needs no change. */
-const rewriteWikilinkText = (linkText: string, rewriteLink: RewriteLink): string | null => {
-  const parts = links.splitWikilink(linkText)
-
-  if (!parts) return null
-  const newTarget = rewriteLink({
-    rawTarget: parts.storedTarget,
-    grammar: "wikilink",
-    readsBack: wikilinkReadsBackAs,
-  })
-
-  if (newTarget === null) return null
-  return `${parts.embed}[[${newTarget}${parts.heading}${parts.alias}]]`
-}
-
-/** A destination to write in place of a markdown link's target and heading,
- *  and the suffix the link must then read back with. */
-type DestinationCandidate = { destination: string; suffix: string }
-
-/** Whether `linkText` is one whole markdown link with this target, heading
- *  and suffix. */
-const markdownLinkReadsBackAs = (
-  linkText: string,
-  expected: { target: string; heading: string; suffix: string },
-): boolean => {
-  const parts = links.splitMarkdownLink(linkText)
-
-  if (!parts) return false
-  return (
-    parts.storedTarget === expected.target &&
-    parts.heading === expected.heading &&
-    parts.suffix === expected.suffix
-  )
-}
-
-/** Rewrites one matched markdown link's destination, keeping the link text,
- *  the heading, the title and the original extension state. Returns the edit
- *  with offsets in the link, or null when the target needs no change or no
- *  candidate reads back as the new target:
- *  - a bare destination that does not read back is tried in angle brackets,
- *    which keep a heading's `)` and an embed's undecoded text;
- *  - the edit covers only the target and heading, so the link text and the
- *    title stay byte for byte. Spaces between the target and the heading go
- *    with the old target, and every other space stays. */
-const rewriteMarkdownDestination = (params: {
-  linkText: string
-  rewriteLink: RewriteLink
-}): TextEdit | null => {
-  const { linkText, rewriteLink } = params
-  const parts = links.splitMarkdownLink(linkText)
-
-  if (!parts) return null
-
-  const targetStart = parts.prefix.length
-  const headingEnd = targetStart + parts.writtenTarget.length + parts.heading.length
-
-  // The destination this link would write for a target, in its own form or
-  // in angle brackets, or undefined when neither reads back as the target.
-  const findWrittenDestination = (target: string): DestinationCandidate | undefined => {
-    const sameForm = {
-      destination: `${links.encodeMarkdownDestination(target, parts.destinationForm)}${parts.heading}`,
-      suffix: parts.suffix,
-    }
-    // links.splitMarkdownLink counts an angle destination's closing `>` as
-    // part of the suffix, so the read-back expects it there.
-    const angleForm = {
-      destination: `<${links.encodeMarkdownDestination(target, "angle")}${parts.heading}>`,
-      suffix: `>${parts.suffix}`,
-    }
-    const candidates: DestinationCandidate[] =
-      parts.destinationForm === "bare" ? [sameForm, angleForm] : [sameForm]
-    return candidates.find(({ destination, suffix }) => {
-      const candidateLink = `${linkText.slice(0, targetStart)}${destination}${linkText.slice(headingEnd)}`
-      return markdownLinkReadsBackAs(candidateLink, { target, heading: parts.heading, suffix })
-    })
-  }
-
-  // The link resolves by its target as Obsidian stores it, not as written,
-  // and its extension comes from that target too, since percent-encoding can
-  // hide the dot (photo%2Epng) or span the extension (photo.p%6Eg). Each
-  // spelling the rewrite tries must read back, so one that cannot (a name
-  // with a leading space, which Obsidian trims) falls through to the next.
-  const newTarget = rewriteLink({
-    rawTarget: parts.storedTarget,
-    grammar: "markdown",
-    readsBack: (candidate) => Boolean(findWrittenDestination(candidate)),
-  })
-
-  if (newTarget === null) return null
-  const written = findWrittenDestination(newTarget)
-
-  // rewriteLink returns only a spelling its readsBack accepted.
-  if (!written) throw new Error("rewriteLink returned a spelling no destination carries")
-  return { start: targetStart, end: headingEnd, replacement: written.destination }
-}
-
-/** The edits one matched link needs, offset into its line: none, or one. */
-const rewriteLinkMatch = (params: {
-  linkMatch: LinkMatch
-  rewriteLink: RewriteLink
-}): TextEdit[] => {
-  const { linkMatch, rewriteLink } = params
-
-  if (linkMatch.kind === "wikilink") {
-    const replacement = rewriteWikilinkText(linkMatch.text, rewriteLink)
-
-    if (replacement === null) return []
-    return [{ start: linkMatch.start, end: linkMatch.end, replacement }]
-  }
-
-  const destinationEdit = rewriteMarkdownDestination({ linkText: linkMatch.text, rewriteLink })
-
-  if (!destinationEdit) return []
-  return [
-    {
-      start: linkMatch.start + destinationEdit.start,
-      end: linkMatch.start + destinationEdit.end,
-      replacement: destinationEdit.replacement,
-    },
-  ]
-}
-
-/** Rewrites link targets in a single body line, skipping links inside
- *  inline-code spans. */
-const rewriteBodyLine = (
-  line: string,
-  rewriteLink: RewriteLink,
-): { line: string; linksRewritten: number } => {
-  // Links are found outside inline code, so a link opener inside a code span
-  // cannot swallow a link after it. Matches can nest (`[![a](b.png)](c.md)`),
-  // but their edits never overlap, as applyTextEdits requires: the inner link
-  // sits in the outer link's text, and the outer link's edit covers only its
-  // destination.
-  const edits = links
-    .matchLinksInLine(line)
-    .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
-  return { line: applyTextEdits(line, edits), linksRewritten: edits.length }
-}
-
-/** Rewrites every link in a note body, skipping fenced code blocks. */
-const rewriteBody = (
-  body: string,
-  rewriteLink: RewriteLink,
-): { body: string; linksRewritten: number } => {
-  // Code lines (fence delimiters and fenced content) pass through verbatim;
-  // classifyLines from obsidian-markdown/lines.ts owns the fence state machine.
-  // The tally runs over a sequential line walk, so use a plain loop with mutable counters.
-  let linksRewritten = 0
-  const outputLines: string[] = []
-
-  for (const { text, inCode } of classifyLines(body)) {
-    if (inCode) {
-      outputLines.push(text)
-      continue
-    }
-    const rewrite = rewriteBodyLine(text, rewriteLink)
-    outputLines.push(rewrite.line)
-    linksRewritten += rewrite.linksRewritten
-  }
-
-  return { body: outputLines.join("\n"), linksRewritten }
-}
-
-// ── Frontmatter rewriting ───────────────────────────────────────
-
-/** Rewrites the wikilinks in a note's property values, in the text before its
- *  body, and leaves the rest of that text as it is. Markdown links are body-only
- *  and left untouched. rewritePropertyTexts returns a block that is not valid
- *  YAML as it is, as Obsidian's metadata cache reads no properties in it. */
-const rewritePropertyLinks = (
-  textBeforeBody: string,
-  rewriteLink: RewriteLink,
-): { textBeforeBody: string; linksRewritten: number } => {
-  // rewritePropertyTexts passes the values to a callback, so the tally is a
-  // counter the callback adds to
-  let linksRewritten = 0
-
-  const rewrittenTextBeforeBody = rewritePropertyTexts(textBeforeBody, (value) => {
-    // Frontmatter has no code fences/spans, so every wikilink match is live.
-    const edits = links
-      .matchWikilinks(value)
-      .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
-    linksRewritten += edits.length
-    return applyTextEdits(value, edits)
-  })
-  return { textBeforeBody: rewrittenTextBeforeBody, linksRewritten }
-}
-
-// ── Whole-note rewriting ────────────────────────────────────────
-
-/** Rewrites all links (body + frontmatter) in a note's raw content. Returns the
- *  rewritten note only when something changed, so callers can skip no-op writes.
- *  The properties block gets LF line breaks and the body keeps its own, so a
- *  CRLF note comes back with mixed line endings. */
-const rewriteNoteContent = (
-  rawContent: string,
-  rewriteLink: RewriteLink,
-): { content: string; linksRewritten: number } | null => {
-  const { textBeforeBody, body } = splitNoteKeepingBlock(rawContent)
-  const bodyResult = rewriteBody(body, rewriteLink)
-  const propertiesResult = rewritePropertyLinks(textBeforeBody, rewriteLink)
-  const linksRewritten = bodyResult.linksRewritten + propertiesResult.linksRewritten
-
-  if (linksRewritten === 0) return null
-  const content = joinNoteKeepingBlock({
-    textBeforeBody: propertiesResult.textBeforeBody,
-    body: bodyResult.body,
-  })
-  return { content, linksRewritten }
-}
-
-/** Rewrites the links in a Canvas source: text cards through the body
- *  rewriter, and the exact paths of file cards and group backgrounds from the
- *  moved file's old path to its new one. Returns null when nothing changed. */
-const rewriteCanvasContent = (params: {
-  rawContent: string
-  rewriteLink: RewriteLink
-  oldTargetPath: string
-  newTargetPath: string
-}): { content: string; linksRewritten: number } | null => {
-  return rewriteCanvasLinks({
-    canvasJson: params.rawContent,
-    rewriteCardText: (text) => {
-      const { body, linksRewritten } = rewriteBody(text, params.rewriteLink)
-      return { text: body, linksRewritten }
-    },
-    // Obsidian opens a file card, and draws a group background, by its exact
-    // vault path, so only one holding the old path reaches the moved file; the
-    // backlink scan matches them the same way.
-    rewriteExactPath: (exactPath) => {
-      return exactPath === params.oldTargetPath ? params.newTargetPath : null
-    },
-  })
-}
-
-/** The error a move aborts with when a note or Canvas it must rewrite cannot be
- *  planned. The message says which step failed:
- *  - "could not rewrite": the rewrite would leave `---` lines at the top of
- *    the note that the server cannot keep as properties. The error keeps its
- *    class, because the tool layer picks the remedy it appends by that class
- *    (tool-helpers.ts).
- *  - "could not read": any other failure. */
-const buildMoveAbortError = (params: { subject: string; error: unknown }): Error => {
-  const { subject, error } = params
-
-  if (error instanceof UnkeepableOpeningBlockError) {
-    return new UnkeepableOpeningBlockError(
-      `move aborted: could not rewrite ${subject}: ${error.message}. Nothing was written.`,
-      { cause: error },
-    )
-  }
-  return new Error(`move aborted: could not read ${subject}. Nothing was written.`, {
-    cause: error,
-  })
 }
 
 // ── Orchestration ───────────────────────────────────────────────
@@ -790,98 +178,6 @@ const listedSpellingForAliasedPath = async (params: {
   )
   const namesSameEntry = listedIdentity !== null && isSameEntry(inputIdentity, listedIdentity)
   return namesSameEntry ? listedSpelling : params.path
-}
-
-/** Refuses a move whose source or destination opens a hidden entry or one
- *  inside a protected folder, judged by the entries the paths open, and
- *  returns both stored paths for the checks that follow. moveNoteOrFile runs
- *  the same checks on the canonical spellings before the lock; a mount can
- *  open a guarded entry under a spelling they pass. The protected-folder
- *  errors quote the canonical paths. */
-const readGuardedStoredPaths = async (params: {
-  vaultPath: string
-  oldFullPath: string
-  canonicalOldPath: string
-  newFullPath: string
-  canonicalNewPath: string
-  protectedPaths: readonly string[]
-}): Promise<{ oldStoredPath: StoredPath; newStoredPath: StoredPath }> => {
-  const { vaultPath, protectedPaths } = params
-  const oldStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.oldFullPath })
-  const newStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.newFullPath })
-  const sourceIsProtected = await isInsideProtectedFolderEntry({
-    vaultPath,
-    storedPath: oldStoredPath,
-    protectedPaths,
-  })
-
-  if (sourceIsProtected) {
-    throw new Error(`cannot move protected path "${params.canonicalOldPath}"`)
-  }
-
-  const destinationIsProtected = await isInsideProtectedFolderEntry({
-    vaultPath,
-    storedPath: newStoredPath,
-    protectedPaths,
-  })
-
-  if (destinationIsProtected) {
-    throw new Error(`cannot move into protected path "${params.canonicalNewPath}"`)
-  }
-  return { oldStoredPath, newStoredPath }
-}
-
-/** The refusal for a spelling that opens an entry stored under another name:
- *  a character the filesystem ignores in names, a trailing dot a mount drops,
- *  or, for a destination folder, letter case as well. The message takes a
- *  filesystem error's form, which the path tools' "filesystem error code"
- *  entry covers. */
-const storedUnderAnotherNameMessage = (params: { path: string; storedPath: string }): string => {
-  return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`
-}
-
-/** Refuses a move whose existing source, or whose destination's existing
- *  parent folders, are stored under names other than the ones the move works
- *  with. The path lists, the backlink scan and every rewritten link carry the
- *  working spelling, so a source or a destination folder opened through an
- *  alias beyond the case fold would move the entry under its stored name
- *  while the links pointed at the alias. The destination's final name is the
- *  caller's to choose, so only its existing parents are compared. A source
- *  refusal quotes the canonical spelling the caller sent. */
-const assertMoveWorksWithStoredSpellings = (params: {
-  oldPath: string
-  oldStoredPath: StoredPath
-  canonicalOldPath: string
-  newPath: string
-  newStoredPath: StoredPath
-}): void => {
-  const { names: oldStoredNames, identities: oldStoredIdentities } = params.oldStoredPath
-  const storedOldPath = oldStoredNames.join("/")
-  // A missing source has no stored name, only the requested names past its
-  // last existing folder, so the not-found check reports it instead.
-  const sourceExists = oldStoredIdentities.length === oldStoredNames.length
-  const sourceStoredElsewhere = sourceExists && storedOldPath !== params.oldPath
-
-  if (sourceStoredElsewhere) {
-    throw new Error(
-      storedUnderAnotherNameMessage({ path: params.canonicalOldPath, storedPath: storedOldPath }),
-    )
-  }
-
-  const { names, identities } = params.newStoredPath
-  const existingSegmentCount = identities.length
-  const parentCount = names.length - 1
-  const existingParentCount = Math.min(existingSegmentCount, parentCount)
-  const requestedNames = params.newPath.split("/")
-  const requestedParents = requestedNames.slice(0, existingParentCount)
-  const storedParents = names.slice(0, existingParentCount)
-  const parentsMatch = requestedParents.every((name, index) => name === storedParents[index])
-
-  if (parentsMatch) return
-  const storedNewPath = [...storedParents, ...requestedNames.slice(existingParentCount)].join("/")
-  throw new Error(
-    storedUnderAnotherNameMessage({ path: params.newPath, storedPath: storedNewPath }),
-  )
 }
 
 /** What the commit puts at the destination: a note's content with its own
@@ -974,8 +270,9 @@ const placeFileBytes = async (
     }
   }
 
-  // The copy is still published by link: fs.protected_hardlinks refuses only a
-  // file the server does not own, and the server owns the staged copy.
+  // The copy is staged beside the destination and published by a link of its own.
+  // That one can work where the link above failed: it stays on one disk, and
+  // fs.protected_hardlinks refuses only a file the server does not own.
   await atomicCopyFileExclusive(
     {
       sourcePath: oldFullPath,
@@ -992,7 +289,7 @@ type CommitParams = {
   newFullPath: string
   oldPath: string
   newPath: string
-  moved: MovedContent
+  movedContent: MovedContent
   hardLinksSupported: boolean
 }
 
@@ -1007,14 +304,14 @@ type CommitParams = {
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. No note
  *  or file is written when it throws. */
-const commitDestination = async (
+const createAtNewPath = async (
   params: CommitParams & { oldFullPath: string },
   logger: Logger,
 ): Promise<number> => {
-  const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
+  const { oldFullPath, newFullPath, oldPath, newPath, movedContent, hardLinksSupported } = params
 
   try {
-    if (moved.kind === "file") {
+    if (movedContent.kind === "file") {
       await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
       return 0
     }
@@ -1025,24 +322,27 @@ const commitDestination = async (
     await atomicWriteFileExclusive(
       {
         filePath: newFullPath,
-        content: moved.content,
+        content: movedContent.content,
         hardLinksSupported,
         ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
       },
       logger,
     )
-    return moved.linksRewritten
+    return movedContent.linksRewritten
   } catch (error) {
     if (isErrnoException(error, "EEXIST")) {
       throw new Error(`destination exists: "${newPath}"`, {
         cause: error,
       })
     }
-    logger.error(`${moved.kind} move aborted: could not write the ${moved.kind} to its new path`, {
-      from: oldPath,
-      to: newPath,
-      error: describeError(error),
-    })
+    logger.error(
+      `${movedContent.kind} move aborted: could not write the ${movedContent.kind} to its new path`,
+      {
+        from: oldPath,
+        to: newPath,
+        error: describeError(error),
+      },
+    )
     throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
       cause: error,
     })
@@ -1053,35 +353,36 @@ const commitDestination = async (
  *  rewritten links over it. The old name is gone when this returns. Returns how
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
-  params: CommitParams &
-    Pick<MoveParams, "vaultPath" | "syncClient"> & {
-      rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
-    },
+  params: CommitParams & Pick<MoveOperation, "vaultPath" | "syncClient" | "pathsBeforeAndAfter">,
   logger: Logger,
 ): Promise<number> => {
-  const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
+  const { vaultPath, newFullPath, oldPath, newPath, movedContent, hardLinksSupported } = params
 
   await letterCaseRenamer.renameLetterCase(
     {
       vaultPath,
       oldPath,
       newPath,
-      kind: moved.kind,
+      kind: movedContent.kind,
       hardLinksSupported,
       syncClient: params.syncClient,
     },
     logger,
   )
 
-  const needsOwnLinksRewritten = moved.kind === "note" && moved.linksRewritten > 0
+  const needsOwnLinksRewritten = movedContent.kind === "note" && movedContent.linksRewritten > 0
 
   if (!needsOwnLinksRewritten) return 0
 
-  // The note is read again, because the planned text can be old by now. Another
+  // The note is read again, because the prepared text can be old by now. Another
   // program can save the note before it is parked, and on a Docker Desktop mount
   // a save at the new spelling can reach the parked note (letter-case-renamer.ts).
   try {
-    const rewrite = params.rewriteMovedNote(await readFile(newFullPath, "utf8"))
+    const rawContent = await readFile(newFullPath, "utf8")
+    const rewrite = rewriteLinksForMove(
+      { sourcePath: oldPath, rawContent },
+      params.pathsBeforeAndAfter,
+    )
 
     if (!rewrite) return 0
     await atomicWriteFile({ filePath: newFullPath, content: rewrite.content }, logger)
@@ -1100,7 +401,7 @@ const commitLetterCaseRename = async (
 }
 
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
-const REWRITE_CONCURRENCY = 10
+const FILE_CONCURRENCY = 10
 
 /** Max retries when the filesystem scan discovers backlink sources the index
  *  missed — each retry expands the lock set and re-verifies. */
@@ -1110,7 +411,7 @@ const MAX_BACKLINK_VERIFY_RETRIES = 3
  *  listLinkableNames's names) can take in a note's or Canvas's text, for a
  *  substring pre-filter before the full parse. A link that percent-encodes,
  *  escapes or references the name's characters holds the plain name in the
- *  decoded view someSearchableViewHolds tries, except an embed with a
+ *  decoded view rawOrDecodedTextHolds tries, except an embed with a
  *  malformed escape, which Obsidian stores with its percent text undecoded. */
 const listFoldedNameSpellings = (linkableName: string): string[] => {
   // Pre-filter names are folded so a link in another letter case or accent
@@ -1161,7 +462,7 @@ const decodeJsonStringEscape = ({ groups }: RegExpExecArray): string => {
  *  3. that text decoded the way a stored markdown link reads it, so a text
  *     card's `a\_b.md` reads as `a_b.md`.
  *  A view identical to an earlier one is not tried again. */
-const someSearchableViewHolds = (params: {
+const rawOrDecodedTextHolds = (params: {
   path: string
   content: string
   holdsSpelling: (view: string) => boolean
@@ -1211,7 +512,7 @@ const listLinkableNames = (params: { path: string; movedKind: MovedKind }): stri
 }
 
 /** Scans the vault's notes and Canvas files for ones the move has to rewrite and
- *  the caller did not already know about: the ones the preflight rewriter changes.
+ *  the caller did not already know about: the ones rewriteLinksForMove changes.
  *  - A name substring pre-filter runs before the parse. It looks for the old
  *    name and the new one, because a link the move redirects writes the new one.
  *    A note whose properties can hide a name passes it.
@@ -1220,20 +521,15 @@ const listLinkableNames = (params: { path: string; movedKind: MovedKind }): stri
 const discoverBacklinksFromFilesystem = async (
   params: {
     vaultPath: string
-    oldPath: string
-    newPath: string
+    paths: MovePaths
     movedKind: MovedKind
-    pathLists: MovePathLists
-    rewriteSource: (params: {
-      source: string
-      rawContent: string
-    }) => ReturnType<typeof rewriteNoteContent>
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
     knownPaths: ReadonlySet<string>
   },
   logger: Logger,
 ): Promise<string[]> => {
-  const { vaultPath, oldPath, newPath, movedKind, pathLists, knownPaths } = params
-  const linkableNames = [oldPath, newPath].flatMap((path) => {
+  const { vaultPath, paths, movedKind, pathsBeforeAndAfter, knownPaths } = params
+  const linkableNames = [paths.oldPath, paths.newPath].flatMap((path) => {
     return listLinkableNames({ path, movedKind })
   })
   // Each spelling is searched for once. A move to another folder keeps the name,
@@ -1246,13 +542,13 @@ const discoverBacklinksFromFilesystem = async (
   }
 
   const candidatePaths = [
-    ...pathLists.allNotePaths,
-    ...pathLists.allAssetPaths.filter(isCanvasPath),
+    ...pathsBeforeAndAfter.allNotePaths,
+    ...pathsBeforeAndAfter.allAssetPaths.filter(isCanvasPath),
   ]
   // The moved path is never its own backlink source: a moved note's own links
   // are rewritten separately, and a moved file's content is never edited.
   const isUnknownSource = (candidatePath: string): boolean => {
-    return candidatePath !== oldPath && !knownPaths.has(candidatePath)
+    return candidatePath !== paths.oldPath && !knownPaths.has(candidatePath)
   }
   const pathsToScan = candidatePaths.filter(isUnknownSource)
   const readSourceForScan = async (candidatePath: string): Promise<string | null> => {
@@ -1272,12 +568,15 @@ const discoverBacklinksFromFilesystem = async (
     if (rawContent === null) return null
     const candidate = { path: candidatePath, content: rawContent }
     const couldNeedRewrite =
-      someSearchableViewHolds({ ...candidate, holdsSpelling: holdsNameSpelling }) ||
+      rawOrDecodedTextHolds({ ...candidate, holdsSpelling: holdsNameSpelling }) ||
       propertiesCouldHideLinkName(candidate)
 
     if (!couldNeedRewrite) return null
     try {
-      const rewrite = params.rewriteSource({ source: candidatePath, rawContent })
+      const rewrite = rewriteLinksForMove(
+        { sourcePath: candidatePath, rawContent },
+        pathsBeforeAndAfter,
+      )
       return rewrite && candidatePath
     } catch (error) {
       // Preflight names a source whose rewritten properties cannot be saved.
@@ -1304,17 +603,11 @@ const discoverBacklinksFromFilesystem = async (
   }
   const scanResults = await mapWithConcurrency({
     items: pathsToScan,
-    concurrency: REWRITE_CONCURRENCY,
+    concurrency: FILE_CONCURRENCY,
     mapper: findSourceToRewrite,
   })
 
   return scanResults.filter((sourcePath) => sourcePath !== null)
-}
-
-/** Also true for two Unicode forms of one name and for "Maße" and "Masse",
- *  because a Mac's disk holds each pair as one file too. */
-const differOnlyInLetterCase = (params: { oldPath: string; newPath: string }): boolean => {
-  return foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
 }
 
 /** Refuses a letter-case rename that changes a folder's name. The caller has
@@ -1332,7 +625,7 @@ const assertKeepsFolderLetterCase = (params: { oldPath: string; newPath: string 
 }
 
 /** A backlink source with its links rewritten, ready to save. */
-type PlannedRewrite = {
+type PreparedRewrite = {
   source: string
   fullPath: string
   content: string
@@ -1364,53 +657,44 @@ export type MoveParams = {
   syncClient: SyncClient
 }
 
-/** Moves a note or a file and rewrites every link across the vault that
- *  resolves to it or that it would take from another file.
- *
- *  Three phases, each under an exclusive multi-file lock:
- *    1. Verify — filesystem scan confirms the backlink set is complete,
- *       catching sources the search index hasn't indexed yet.
- *    2. Preflight — reads all files and computes rewrites, aborting on any
- *       failure before touching the vault.
- *    3. Commit — writes the destination, updates backlink sources, deletes
- *       the original last (so a failure never loses data). A letter-case
- *       rename takes the original away first (letter-case-renamer.ts).
- *
- *  The lock covers every affected file (moved path, destination, backlink
- *  sources); the move rejects fail-fast when any of them already has a write
- *  in flight. If verification discovers sources the caller missed, the lock
- *  releases, the set expands, and the lock reacquires — capped at
- *  MAX_BACKLINK_VERIFY_RETRIES.
- *
- *  checkSourceEntry runs inside the lock after the hidden and protected
- *  checks, with the names the source's entry is stored under and its full
- *  path, so a wrapper can judge the kind and size of the entry that spelling
- *  opens while no other server write can change it. */
-const moveNoteOrFile = async (
-  params: MoveParams & {
-    movedKind: MovedKind
-    checkSourceEntry?: (source: { oldStoredPath: StoredPath; oldFullPath: string }) => Promise<void>
-  },
-  logger: Logger,
-): Promise<MoveResult> => {
-  const { vaultPath, protectedPaths, allNotePaths, allAssetPaths, pruneEmptyFolders, movedKind } =
-    params
-  // Canonicalize before every guard and comparison — an aliased spelling
-  // (traversal, separator variant) must not evade the protected check or the
-  // same-path comparison, and every downstream use (index queries, link
-  // rewriting, reported paths) expects the canonical form. Absolute input
-  // throws here.
-  const canonicalOldPath = resolveVaultRelativePath({
-    vaultPath,
-    notePath: params.oldPath,
-  })
+/** The spellings and places of one move, settled before its first lock. */
+type MovePaths = {
+  /** The source as the caller's path normalizes, for errors that quote it. */
+  canonicalOldPath: string
+  /** The source as the vault lists it. */
+  oldPath: string
+  newPath: string
+  oldFullPath: string
+  newFullPath: string
+  isLetterCaseRename: boolean
+}
+
+/** One move, with everything each of its steps reads. Its paths are only in
+ *  `paths`, so no step can take the spelling the caller sent by mistake. */
+type MoveOperation = Omit<MoveParams, "oldPath" | "newPath"> & {
+  movedKind: MovedKind
+  /** Runs inside the lock after the hidden and protected checks, with the names
+   *  the source's entry is stored under and its full path, so a wrapper can
+   *  judge the kind and size of the entry that spelling opens while no other
+   *  server write can change it. */
+  checkSourceEntry?: (source: { oldStoredPath: StoredPath; oldFullPath: string }) => Promise<void>
+  paths: MovePaths
+  pathsBeforeAndAfter: PathsBeforeAndAfterMove
+}
+
+/** Canonicalizes both paths and refuses a move its names alone rule out. An
+ *  aliased spelling (traversal, separator variant) must not evade the protected
+ *  check or the same-path comparison, and every downstream use (index queries,
+ *  link rewriting, reported paths) expects the canonical form. Absolute input
+ *  throws here. */
+const canonicalizeMovePaths = (
+  params: Pick<MoveParams, "vaultPath" | "oldPath" | "newPath" | "protectedPaths">,
+): { canonicalOldPath: string; newPath: string } => {
+  const { vaultPath, protectedPaths } = params
+  const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: params.oldPath })
   // The destination is the name the caller chose, so this canonical form is
-  // final. The source's is not: listedOldPath below replaces it with the
-  // spelling the moved kind's list has.
-  const newPath = resolveVaultRelativePath({
-    vaultPath,
-    notePath: params.newPath,
-  })
+  // final. The source's is not: the moved kind's list can spell it differently.
+  const newPath = resolveVaultRelativePath({ vaultPath, notePath: params.newPath })
 
   if (canonicalOldPath === newPath) {
     throw new Error("source and destination are the same path")
@@ -1421,21 +705,17 @@ const moveNoteOrFile = async (
   if (isProtectedPath({ path: newPath, protectedPaths })) {
     throw new Error(`cannot move into protected path "${newPath}"`)
   }
+  return { canonicalOldPath, newPath }
+}
 
-  // The name checks above use the canonical spelling. File operations, and
-  // the entry check inside the lock, open the source by the spelling the
-  // moved kind's list has for it.
-  // A listed path skips the await, so an ordinary move takes its file locks
-  // before the move returns its promise. A write the caller starts right after
-  // then finds the files locked instead of racing the move.
-  const movedKindPaths = movedKind === "note" ? allNotePaths : allAssetPaths
-  const listedOldPath = movedKindPaths.includes(canonicalOldPath)
-    ? canonicalOldPath
-    : await listedSpellingForAliasedPath({
-        vaultPath,
-        path: canonicalOldPath,
-        listedPaths: movedKindPaths,
-      })
+/** Settles the move's paths once the source's listed spelling is known. */
+const resolveMovePaths = (params: {
+  vaultPath: string
+  canonicalOldPath: string
+  listedOldPath: string
+  newPath: string
+}): MovePaths => {
+  const { vaultPath, canonicalOldPath, listedOldPath, newPath } = params
 
   // The caller wrote the source in another letter case, and it is already
   // stored under the name asked for.
@@ -1445,394 +725,451 @@ const moveNoteOrFile = async (
 
   if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
 
-  const oldFullPath = resolveStoredPath(vaultPath, listedOldPath)
-  const newFullPath = resolveSafePath(vaultPath, newPath)
-
-  const movedKindPathsAfter = movedKindPaths.map((path) =>
-    path === listedOldPath ? newPath : path,
-  )
-  const pathLists: MovePathLists = {
-    allNotePaths,
-    allNotePathsAfter: movedKind === "note" ? movedKindPathsAfter : allNotePaths,
-    allAssetPaths,
-    allAssetPathsAfter: movedKind === "file" ? movedKindPathsAfter : allAssetPaths,
+  return {
+    canonicalOldPath,
+    oldPath: listedOldPath,
+    newPath,
+    oldFullPath: resolveStoredPath(vaultPath, listedOldPath),
+    newFullPath: resolveStoredPath(vaultPath, newPath),
+    isLetterCaseRename,
   }
+}
 
-  // Bind rewriteTarget to a context for one source note, producing a simple
-  // callback. Backlink sources stay put (before === after); the moved note
-  // shifts old → new.
-  const rewriteLinkForSource = (sourceLocation: { before: string; after: string }): RewriteLink => {
-    const context: RewriteContext = {
-      movedKind,
-      oldSourcePath: sourceLocation.before,
-      newSourcePath: sourceLocation.after,
-      oldTargetPath: listedOldPath,
-      newTargetPath: newPath,
-      ...pathLists,
-    }
-    return (rewriteParams) => rewriteTarget(rewriteParams, context)
-  }
+type BacklinkSource = { source: string; fullPath: string }
 
-  const rewriteBacklinkSource = ({
-    source,
-    rawContent,
-  }: {
-    source: string
-    rawContent: string
-  }): { content: string; linksRewritten: number } | null => {
-    const rewriteLink = rewriteLinkForSource({ before: source, after: source })
-
-    if (isCanvasPath(source)) {
-      return rewriteCanvasContent({
-        rawContent,
-        rewriteLink,
-        oldTargetPath: listedOldPath,
-        newTargetPath: newPath,
+/** The files to rewrite, each once and without the moved path. */
+const resolveBacklinkSources = (
+  params: { operation: MoveOperation; backlinkSourcePaths: readonly string[] },
+  logger: Logger,
+): BacklinkSource[] => {
+  const { vaultPath, movedKind, paths } = params.operation
+  // Sources come from the search index and the filesystem scan, so each is a
+  // name as the vault stores it; a "\" in one is part of the name.
+  const resolvedSources = params.backlinkSourcePaths.map((source): BacklinkSource => {
+    try {
+      return { source, fullPath: resolveStoredPath(vaultPath, source) }
+    } catch (error) {
+      logger.error(`${movedKind} move aborted: could not resolve a backlink source path`, {
+        source,
+        from: paths.oldPath,
+        to: paths.newPath,
+        error: describeError(error),
       })
+      throw new Error(
+        `move aborted: could not resolve backlink source "${source}". Nothing was written.`,
+        { cause: error },
+      )
     }
-    return rewriteNoteContent(rawContent, rewriteLink)
+  })
+  // Dedupe by resolved path — duplicate or alias spellings of the same
+  // file must not produce two rewrite plans (double writes, over-counted
+  // links_updated). The moved path is excluded by resolved path too, so an
+  // alias of old_path can't slip in as a backlink source and receive a
+  // wrong-context rewrite.
+  const sourcesByFullPath = new Map(
+    resolvedSources
+      .filter((backlinkSource) => backlinkSource.fullPath !== paths.oldFullPath)
+      .map((backlinkSource) => [backlinkSource.fullPath, backlinkSource]),
+  )
+  return [...sourcesByFullPath.values()]
+}
+
+/** Refuses a move whose source is missing or cannot be carried, or whose
+ *  destination is taken. */
+const assertSourceExistsAndDestinationIsFree = async (params: {
+  movedKind: MovedKind
+  paths: MovePaths
+  newStoredPath: StoredPath
+}): Promise<void> => {
+  const { movedKind, paths, newStoredPath } = params
+  const { oldPath, newPath, oldFullPath, newFullPath } = paths
+  // A folder at the path is not found: a note never is one, and a file
+  // move must not hard-link a folder.
+  const sourceIsFile = Boolean((await statOrNull(oldFullPath))?.isFile())
+
+  if (!sourceIsFile) throw new Error(`${movedKind} not found: "${oldPath}"`)
+  if (movedKind === "file") await assertSymlinkKeepsItsTarget({ oldFullPath, oldPath, newPath })
+
+  // True where the new spelling opens the source itself, as on a Mac's
+  // disk. Two hard links to one file are two stored names, so a link at
+  // the new spelling still counts as an existing destination.
+  const destinationIsSource = paths.isLetterCaseRename && newStoredPath.names.join("/") === oldPath
+
+  if (destinationIsSource) return
+
+  // lstat, so a broken symlink counts as taken. A letter-case rename would
+  // otherwise find it only after parking the source in .vault-cortex-tmp/.
+  if (await lstatOrNull(newFullPath)) throw new Error(`destination exists: "${newPath}"`)
+}
+
+/** Everything a move writes, computed before its first write. */
+type PreparedWrites = { movedContent: MovedContent; linkRewrites: PreparedRewrite[] }
+
+/** Rewrites the moved note's self-links and source-relative links so they still
+ *  resolve from the new folder. A read failure aborts before any write. A moved
+ *  file is never decoded, so it has no content to prepare. */
+const prepareMovedContent = async (
+  operation: MoveOperation,
+  logger: Logger,
+): Promise<MovedContent> => {
+  const { movedKind, pathsBeforeAndAfter, paths } = operation
+
+  if (movedKind === "file") return { kind: "file" }
+
+  const { oldPath, newPath, oldFullPath } = paths
+  try {
+    const rawContent = await readFile(oldFullPath, "utf8")
+    const rewrite = rewriteLinksForMove({ sourcePath: oldPath, rawContent }, pathsBeforeAndAfter)
+    return {
+      kind: "note",
+      content: rewrite?.content ?? rawContent,
+      linksRewritten: rewrite?.linksRewritten ?? 0,
+    }
+  } catch (error) {
+    logger.error("note move aborted: could not read/plan the note being moved", {
+      from: oldPath,
+      to: newPath,
+      error: describeError(error),
+    })
+    throw buildMoveAbortError({ subject: `"${oldPath}"`, error })
+  }
+}
+
+/** Preflight: reads every file and computes its rewrite, mutating nothing. */
+const prepareWrites = async (
+  params: { operation: MoveOperation; backlinkSources: readonly BacklinkSource[] },
+  logger: Logger,
+): Promise<PreparedWrites> => {
+  const { movedKind, pathsBeforeAndAfter, paths } = params.operation
+  const movedContent = await prepareMovedContent(params.operation, logger)
+  const rewritesOrNull = await mapWithConcurrency({
+    items: params.backlinkSources,
+    concurrency: FILE_CONCURRENCY,
+    mapper: async ({ source, fullPath }): Promise<PreparedRewrite | null> => {
+      try {
+        const rawContent = await readFile(fullPath, "utf8")
+        const rewrite = rewriteLinksForMove({ sourcePath: source, rawContent }, pathsBeforeAndAfter)
+        return rewrite && { source, fullPath, ...rewrite }
+      } catch (error) {
+        logger.error(`${movedKind} move aborted: could not read/plan a backlink source`, {
+          source,
+          from: paths.oldPath,
+          to: paths.newPath,
+          error: describeError(error),
+        })
+        throw buildMoveAbortError({ subject: `backlink source "${source}"`, error })
+      }
+    },
+  })
+  return { movedContent, linkRewrites: rewritesOrNull.filter((rewrite) => rewrite !== null) }
+}
+
+/** The rewrite of a source's text as it is now. A letter-case rename
+ *  waits for seconds, and Obsidian or its Sync client can save the
+ *  source meanwhile, because the locks stop only the server's writes.
+ *  Returns null for a source that is gone or has no link left to
+ *  change, because saving the prepared text would undo that. */
+const rewriteCurrentText = async (
+  prepared: PreparedRewrite,
+  pathsBeforeAndAfter: PathsBeforeAndAfterMove,
+): Promise<PreparedRewrite | null> => {
+  const rawContent = await readFileOrNull(prepared.fullPath)
+
+  if (rawContent === null) return null
+  const rewrite = rewriteLinksForMove(
+    { sourcePath: prepared.source, rawContent },
+    pathsBeforeAndAfter,
+  )
+  return rewrite && { ...prepared, ...rewrite }
+}
+
+/** Saves the backlink sources once the moved entry is at its new path. Returns
+ *  the rewrites it wrote. */
+const saveRewrites = async (
+  params: { operation: MoveOperation; rewrites: readonly PreparedRewrite[] },
+  logger: Logger,
+): Promise<PreparedRewrite[]> => {
+  const { rewrites } = params
+  const { movedKind, pathsBeforeAndAfter, paths } = params.operation
+  const { oldPath, newPath, isLetterCaseRename } = paths
+  // Mutable so a mid-commit failure can report how far the writes got.
+  // Other writes may still be in flight when one fails, so the count it
+  // reports is a lower bound.
+  let sourcesWritten = 0
+  const rewritesOrNull = await mapWithConcurrency({
+    items: rewrites,
+    concurrency: FILE_CONCURRENCY,
+    mapper: async (prepared) => {
+      try {
+        const rewrite = isLetterCaseRename
+          ? await rewriteCurrentText(prepared, pathsBeforeAndAfter)
+          : prepared
+
+        if (!rewrite) return null
+        await atomicWriteFile({ filePath: rewrite.fullPath, content: rewrite.content }, logger)
+        sourcesWritten += 1
+        return rewrite
+      } catch (error) {
+        logger.error(`${movedKind} move failed while writing a backlink source`, {
+          source: prepared.source,
+          from: oldPath,
+          to: newPath,
+          sourcesWritten,
+          sourcesPlanned: rewrites.length,
+          error: describeError(error),
+        })
+        // Neither kind of move can simply be re-run:
+        // - a letter-case rename already renamed the entry, so a re-run
+        //   has nothing left to rename;
+        // - an ordinary move already wrote newPath, so a re-run fails
+        //   "destination exists" until that copy is deleted.
+        const partialStateRemediation = isLetterCaseRename
+          ? `The ${movedKind} was already renamed to "${newPath}"; update the remaining links directly.`
+          : `Original not deleted — delete "${newPath}", then re-run to finish.`
+        throw new Error(
+          `move incomplete: failed updating "${prepared.source}" (${sourcesWritten}/${rewrites.length} sources written). ${partialStateRemediation}`,
+          { cause: error },
+        )
+      }
+    },
+  })
+  return rewritesOrNull.filter((rewrite) => rewrite !== null)
+}
+
+/** Deletes the original last — if this fails, both copies exist but no data is
+ *  lost. A letter-case rename already took the old name away, and on a disk
+ *  that ignores letter case the old spelling opens the renamed entry, so it is
+ *  never passed here. */
+const deleteOriginal = async (
+  params: { operation: MoveOperation; sourcesUpdated: number; linksUpdated: number },
+  logger: Logger,
+): Promise<void> => {
+  const { operation, sourcesUpdated, linksUpdated } = params
+  const { movedKind, paths } = operation
+  const { oldPath, newPath } = paths
+  try {
+    await unlink(paths.oldFullPath)
+  } catch (error) {
+    logger.error(`${movedKind} move failed while deleting the original ${movedKind}`, {
+      from: oldPath,
+      to: newPath,
+      sourcesUpdated,
+      linksUpdated,
+      error: describeError(error),
+    })
+    throw new Error(
+      `move incomplete: "${newPath}" written but could not delete "${oldPath}". Delete "${oldPath}" manually to finish.`,
+      { cause: error },
+    )
+  }
+}
+
+/** Writes a prepared move. The vault changes from here on. */
+const commitMove = async (
+  params: { operation: MoveOperation; preparedWrites: PreparedWrites },
+  logger: Logger,
+): Promise<MoveResult> => {
+  const { operation, preparedWrites } = params
+  const { vaultPath, movedKind, pathsBeforeAndAfter, paths } = operation
+  const { oldPath, newPath, oldFullPath, newFullPath, isLetterCaseRename } = paths
+  const advisories = await checkNewNamesAndCreateParents({
+    vaultPath,
+    fullPath: newFullPath,
+    sourcePath: oldPath,
+    // The old name is the one sibling a letter-case rename may collide
+    // with, because the rename takes it away. On any other move, a
+    // sibling with that name is another note or file.
+    ignoredSiblingName: isLetterCaseRename ? posix.basename(oldPath) : undefined,
+  })
+
+  const commitParams: CommitParams = {
+    newFullPath,
+    oldPath,
+    newPath,
+    movedContent: preparedWrites.movedContent,
+    hardLinksSupported: !operation.windowsBindMount,
+  }
+  const movedLinksRewritten = isLetterCaseRename
+    ? await commitLetterCaseRename(
+        { ...commitParams, vaultPath, syncClient: operation.syncClient, pathsBeforeAndAfter },
+        logger,
+      )
+    : await createAtNewPath({ ...commitParams, oldFullPath }, logger)
+
+  const writtenRewrites = await saveRewrites(
+    { operation, rewrites: preparedWrites.linkRewrites },
+    logger,
+  )
+  const backlinkLinksRewritten = writtenRewrites
+    .map((rewrite) => rewrite.linksRewritten)
+    .reduce((sum, count) => sum + count, 0)
+  const linksUpdated = movedLinksRewritten + backlinkLinksRewritten
+  const sourcesUpdated = writtenRewrites.length
+
+  if (!isLetterCaseRename) {
+    await deleteOriginal({ operation, sourcesUpdated, linksUpdated }, logger)
   }
 
-  // ── Backlink verification + retry loop ──────────────────────────
-  // The backlink set from the index can miss a note: one written moments ago,
-  // or one whose only link is inside a Templater expression, which the index
-  // skips. From here on, a note whose link the move would
-  // redirect counts as a backlink source. Under the lock, the
-  // filesystem is scanned to verify completeness. If new sources are found,
-  // the lock releases, the set expands, and the lock reacquires — capped at
-  // MAX_BACKLINK_VERIFY_RETRIES.
+  // Prune from the OLD folder — a same-folder rename or a move into a
+  // subfolder leaves the source non-empty, so nothing is pruned in those cases.
+  const prunedFolderCount = operation.pruneEmptyFolders
+    ? await pruneEmptyParents({ vaultPath, path: oldPath }, logger)
+    : 0
 
+  logger.info(`${movedKind} move complete`, {
+    from: oldPath,
+    to: newPath,
+    linksUpdated,
+    sourcesUpdated,
+    prunedFolderCount,
+  })
+
+  return {
+    moved_to: newPath,
+    links_updated: linksUpdated,
+    updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
+    pruned_empty_folders: prunedFolderCount,
+    ...(advisories.length > 0 && { advisories }),
+  }
+}
+
+/** What one locked attempt ends with: the finished move, or the backlink sources
+ *  its scan found outside the locked set. */
+type AttemptOutcome =
+  { status: "moved"; result: MoveResult } | { status: "found-sources"; sources: string[] }
+
+/** Runs the whole move under one lock over the moved path, the destination and
+ *  the backlink sources it is given. Returns without writing anything when the
+ *  scan finds a source outside that set. */
+const attemptMove = (
+  params: { operation: MoveOperation; backlinkSourcePaths: readonly string[] },
+  logger: Logger,
+): Promise<AttemptOutcome> => {
+  const { operation } = params
+  const { vaultPath, movedKind, pathsBeforeAndAfter, paths } = operation
+  const { canonicalOldPath, oldPath, newPath, oldFullPath, newFullPath } = paths
+  const backlinkSources = resolveBacklinkSources(params, logger)
+  const lockPaths = [
+    oldFullPath,
+    newFullPath,
+    ...backlinkSources.map((backlinkSource) => backlinkSource.fullPath),
+  ]
+
+  return withExclusiveMultiFileLock(lockPaths, async () => {
+    const storedPaths = await readUnprotectedStoredPaths({
+      vaultPath,
+      oldFullPath,
+      canonicalOldPath,
+      newFullPath,
+      canonicalNewPath: newPath,
+      protectedPaths: operation.protectedPaths,
+    })
+    // The kind check runs first, so a spelling that opens a note says so
+    // rather than failing on its spelling.
+    await operation.checkSourceEntry?.({ oldStoredPath: storedPaths.oldStoredPath, oldFullPath })
+    assertPathsAreSpelledAsStored({ oldPath, canonicalOldPath, newPath, ...storedPaths })
+
+    // Filesystem verification: catch the sources the index missed.
+    // The destination is never scanned: a file already there makes the
+    // move refuse below, and scanning it first would only add a retry.
+    const knownPaths = new Set([
+      newPath,
+      ...backlinkSources.map((backlinkSource) => backlinkSource.source),
+    ])
+    const additionalSources = await discoverBacklinksFromFilesystem(
+      { vaultPath, paths, movedKind, pathsBeforeAndAfter, knownPaths },
+      logger,
+    )
+
+    if (additionalSources.length > 0) {
+      return { status: "found-sources", sources: additionalSources }
+    }
+
+    // After the scan, which can take seconds in a large vault. Obsidian or its
+    // Sync can remove the source or fill the destination in that time.
+    await assertSourceExistsAndDestinationIsFree({
+      movedKind,
+      paths,
+      newStoredPath: storedPaths.newStoredPath,
+    })
+    const preparedWrites = await prepareWrites({ operation, backlinkSources }, logger)
+    const result = await commitMove({ operation, preparedWrites }, logger)
+    return { status: "moved", result }
+  })
+}
+
+/** Moves a note or a file and rewrites every link across the vault that
+ *  resolves to it or that it would take from another file.
+ *
+ *  Each attempt runs under one exclusive lock over the moved path, the
+ *  destination and the backlink sources. The move is refused when any of them is
+ *  being written. */
+const moveNoteOrFile = async (
+  params: MoveParams & Pick<MoveOperation, "movedKind" | "checkSourceEntry">,
+  logger: Logger,
+): Promise<MoveResult> => {
+  const { vaultPath, allNotePaths, allAssetPaths } = params
+  const { canonicalOldPath, newPath } = canonicalizeMovePaths(params)
+
+  // The name checks above use the canonical spelling. File operations, and
+  // the entry check inside the lock, open the source by the spelling the
+  // moved kind's list has for it.
+  // A listed path skips the await, so an ordinary move takes its file locks
+  // before the move returns its promise. A write the caller starts right after
+  // then finds the files locked instead of racing the move.
+  const movedKindPaths = params.movedKind === "note" ? allNotePaths : allAssetPaths
+  const listedOldPath = movedKindPaths.includes(canonicalOldPath)
+    ? canonicalOldPath
+    : await listedSpellingForAliasedPath({
+        vaultPath,
+        path: canonicalOldPath,
+        listedPaths: movedKindPaths,
+      })
+  const paths = resolveMovePaths({ vaultPath, canonicalOldPath, listedOldPath, newPath })
+  const pathsBeforeAndAfter = listPathsBeforeAndAfterMove({
+    allNotePaths,
+    allAssetPaths,
+    newPathsByOldPath: new Map([[listedOldPath, newPath]]),
+  })
+  const operation: MoveOperation = { ...params, paths, pathsBeforeAndAfter }
+
+  // From here on, a note whose link the move would redirect counts as a backlink
+  // source. The index can miss a source (see the top of this file), so each
+  // attempt scans the filesystem under its lock to verify completeness. If it
+  // finds new sources, the lock releases, the set expands, and the lock
+  // reacquires — capped at MAX_BACKLINK_VERIFY_RETRIES.
   const backlinkSourcePaths = [
     ...params.backlinkSources,
-    ...listRedirectedSources(params.linksNamingDestination, pathLists),
+    ...listRedirectedSources(params.linksNamingDestination, pathsBeforeAndAfter),
   ]
   // Counts the retries made so far, so it is 0 on the first pass and the scan
   // runs at most MAX_BACKLINK_VERIFY_RETRIES + 1 times. Mutable because the
   // loop below advances it.
-  let attempt = 0
+  let retriesMade = 0
 
   while (true) {
-    // Sources come from the search index and the filesystem scan, so each is a
-    // name as the vault stores it; a "\" in one is part of the name.
-    const resolvedBacklinkSources = backlinkSourcePaths.map((source) => {
-      try {
-        return { source, fullPath: resolveStoredPath(vaultPath, source) }
-      } catch (error) {
-        logger.error(`${movedKind} move aborted: could not resolve a backlink source path`, {
-          source,
-          from: listedOldPath,
-          to: newPath,
-          error: describeError(error),
-        })
-        throw new Error(
-          `move aborted: could not resolve backlink source "${source}". Nothing was written.`,
-          {
-            cause: error,
-          },
-        )
-      }
+    const outcome = await attemptMove({ operation, backlinkSourcePaths }, logger)
+
+    if (outcome.status === "moved") return outcome.result
+
+    const additionalSources = outcome.sources
+    logger.info("backlink verification discovered sources the index missed", {
+      from: listedOldPath,
+      to: newPath,
+      additionalSources,
+      attempt: retriesMade,
     })
-    // Dedupe by resolved path — duplicate or alias spellings of the same
-    // file must not produce two rewrite plans (double writes, over-counted
-    // links_updated). The moved path is excluded by resolved path too, so an
-    // alias of old_path can't slip in as a backlink source and receive a
-    // wrong-context rewrite.
-    const backlinkSourcesByFullPath = new Map(
-      resolvedBacklinkSources
-        .filter((backlinkSource) => backlinkSource.fullPath !== oldFullPath)
-        .map((backlinkSource) => [backlinkSource.fullPath, backlinkSource]),
-    )
-    const backlinkSources = [...backlinkSourcesByFullPath.values()]
 
-    const lockPaths = [
-      oldFullPath,
-      newFullPath,
-      ...backlinkSources.map((backlinkSource) => backlinkSource.fullPath),
-    ]
-
-    const lockResult:
-      { retry: true; additionalSources: string[] } | { retry: false; result: MoveResult } =
-      await withExclusiveMultiFileLock(lockPaths, async () => {
-        const storedPaths = await readGuardedStoredPaths({
-          vaultPath,
-          oldFullPath,
-          canonicalOldPath,
-          newFullPath,
-          canonicalNewPath: newPath,
-          protectedPaths,
-        })
-        // The kind check runs first, so a spelling that opens a note says so
-        // rather than failing on its spelling.
-        await params.checkSourceEntry?.({ oldStoredPath: storedPaths.oldStoredPath, oldFullPath })
-        assertMoveWorksWithStoredSpellings({
-          oldPath: listedOldPath,
-          canonicalOldPath,
-          newPath,
-          ...storedPaths,
-        })
-
-        // ── Filesystem verification: catch backlinks the index missed ──
-        // The destination is never scanned: a file already there makes the
-        // move refuse below, and scanning it first would only add a retry.
-        const knownPaths = new Set([
-          newPath,
-          ...backlinkSources.map((backlinkSource) => backlinkSource.source),
-        ])
-        const additionalSources = await discoverBacklinksFromFilesystem(
-          {
-            vaultPath,
-            oldPath: listedOldPath,
-            newPath,
-            movedKind,
-            pathLists,
-            rewriteSource: rewriteBacklinkSource,
-            knownPaths,
-          },
-          logger,
-        )
-
-        if (additionalSources.length > 0) {
-          logger.info("backlink verification discovered sources the index missed", {
-            from: listedOldPath,
-            to: newPath,
-            additionalSources,
-            attempt,
-          })
-          return { retry: true as const, additionalSources }
-        }
-
-        // ── All backlinks accounted for — proceed with the move ──
-
-        // A folder at the path is not found: a note never is one, and a file
-        // move must not hard-link a folder.
-        const sourceIsFile = Boolean((await statOrNull(oldFullPath))?.isFile())
-
-        if (!sourceIsFile) {
-          throw new Error(`${movedKind} not found: "${listedOldPath}"`)
-        }
-        if (movedKind === "file") {
-          await assertSymlinkKeepsItsTarget({ oldFullPath, oldPath: listedOldPath, newPath })
-        }
-
-        // True where the new spelling opens the source itself, as on a Mac's
-        // disk. Two hard links to one file are two stored names, so a link at
-        // the new spelling still counts as an existing destination.
-        const destinationIsSource =
-          isLetterCaseRename && storedPaths.newStoredPath.names.join("/") === listedOldPath
-
-        // lstat, so a broken symlink counts as taken. A letter-case rename would
-        // otherwise find it only after parking the source in .vault-cortex-tmp/.
-        if (!destinationIsSource && (await lstatOrNull(newFullPath))) {
-          throw new Error(`destination exists: "${newPath}"`)
-        }
-
-        // ── Preflight: read every file and compute its rewrite, mutating nothing. ──
-
-        /** Rewrites the moved note's own links for its new path. A letter-case
-         *  rename runs it again on the text it reads after its wait, so an
-         *  edit made during the wait is kept. */
-        const rewriteMovedNote = (rawContent: string): ReturnType<typeof rewriteNoteContent> => {
-          return rewriteNoteContent(
-            rawContent,
-            rewriteLinkForSource({ before: listedOldPath, after: newPath }),
-          )
-        }
-
-        // Rewrite the moved note's self-links and source-relative links so they still
-        // resolve from the new folder. A read failure aborts before any write.
-        // A moved file is never decoded, so its content is not planned.
-        const planMovedNote = async (): Promise<MovedContent> => {
-          try {
-            const rawContent = await readFile(oldFullPath, "utf8")
-            const rewrite = rewriteMovedNote(rawContent)
-            return {
-              kind: "note",
-              content: rewrite?.content ?? rawContent,
-              linksRewritten: rewrite?.linksRewritten ?? 0,
-            }
-          } catch (error) {
-            logger.error("note move aborted: could not read/plan the note being moved", {
-              from: listedOldPath,
-              to: newPath,
-              error: describeError(error),
-            })
-            throw buildMoveAbortError({ subject: `"${listedOldPath}"`, error })
-          }
-        }
-        const moved: MovedContent = movedKind === "note" ? await planMovedNote() : { kind: "file" }
-
-        const plannedRewrites = (
-          await mapWithConcurrency({
-            items: backlinkSources,
-            concurrency: REWRITE_CONCURRENCY,
-            mapper: async ({ source, fullPath }): Promise<PlannedRewrite | null> => {
-              try {
-                const rawContent = await readFile(fullPath, "utf8")
-                const rewrite = rewriteBacklinkSource({ source, rawContent })
-                return rewrite && { source, fullPath, ...rewrite }
-              } catch (error) {
-                logger.error(`${movedKind} move aborted: could not read/plan a backlink source`, {
-                  source,
-                  from: listedOldPath,
-                  to: newPath,
-                  error: describeError(error),
-                })
-                throw buildMoveAbortError({ subject: `backlink source "${source}"`, error })
-              }
-            },
-          })
-        ).filter((planned) => planned !== null)
-
-        // ── Commit: all reads succeeded, so the vault changes from here on. ──
-
-        const advisories = await checkNewNamesAndCreateParents({
-          vaultPath,
-          fullPath: newFullPath,
-          sourcePath: listedOldPath,
-          // The old name is the one sibling a letter-case rename may collide
-          // with, because the rename takes it away. On any other move, a
-          // sibling with that name is another note or file.
-          ignoredSiblingName: isLetterCaseRename ? posix.basename(listedOldPath) : undefined,
-        })
-
-        const commitParams: CommitParams = {
-          newFullPath,
-          oldPath: listedOldPath,
-          newPath,
-          moved,
-          hardLinksSupported: !params.windowsBindMount,
-        }
-
-        const movedLinksRewritten = isLetterCaseRename
-          ? await commitLetterCaseRename(
-              { ...commitParams, vaultPath, syncClient: params.syncClient, rewriteMovedNote },
-              logger,
-            )
-          : await commitDestination({ ...commitParams, oldFullPath }, logger)
-
-        /** The rewrite of a source's text as it is now. A letter-case rename
-         *  waits for seconds, and Obsidian or its Sync client can save the
-         *  source meanwhile, because the locks stop only the server's writes.
-         *  Returns null for a source that is gone or has no link left to
-         *  change, because saving the planned text would undo that. */
-        const planFromCurrentText = async (
-          planned: PlannedRewrite,
-        ): Promise<PlannedRewrite | null> => {
-          const rawContent = await readFileOrNull(planned.fullPath)
-
-          if (rawContent === null) return null
-          const rewrite = rewriteBacklinkSource({ source: planned.source, rawContent })
-          return rewrite && { ...planned, ...rewrite }
-        }
-
-        // Mutable so a mid-commit failure can report how far the writes got.
-        // Other writes may still be in flight when one fails, so the count it
-        // reports is a lower bound.
-        let sourcesWritten = 0
-        const rewritesOrNull = await mapWithConcurrency({
-          items: plannedRewrites,
-          concurrency: REWRITE_CONCURRENCY,
-          mapper: async (planned) => {
-            try {
-              const rewrite = isLetterCaseRename ? await planFromCurrentText(planned) : planned
-
-              if (!rewrite) return null
-              await atomicWriteFile(
-                { filePath: rewrite.fullPath, content: rewrite.content },
-                logger,
-              )
-              sourcesWritten += 1
-              return rewrite
-            } catch (error) {
-              logger.error(`${movedKind} move failed while writing a backlink source`, {
-                source: planned.source,
-                from: listedOldPath,
-                to: newPath,
-                sourcesWritten,
-                sourcesPlanned: plannedRewrites.length,
-                error: describeError(error),
-              })
-              // Neither kind of move can simply be re-run:
-              // - a letter-case rename already renamed the entry, so a re-run
-              //   has nothing left to rename;
-              // - an ordinary move already wrote newPath, so a re-run fails
-              //   "destination exists" until that copy is deleted.
-              const partialStateRemediation = isLetterCaseRename
-                ? `The ${movedKind} was already renamed to "${newPath}"; update the remaining links directly.`
-                : `Original not deleted — delete "${newPath}", then re-run to finish.`
-              throw new Error(
-                `move incomplete: failed updating "${planned.source}" (${sourcesWritten}/${plannedRewrites.length} sources written). ${partialStateRemediation}`,
-                { cause: error },
-              )
-            }
-          },
-        })
-        const writtenRewrites = rewritesOrNull.filter((rewrite) => rewrite !== null)
-        const backlinkLinksRewritten = writtenRewrites
-          .map((rewrite) => rewrite.linksRewritten)
-          .reduce((sum, count) => sum + count, 0)
-        const linksUpdated = movedLinksRewritten + backlinkLinksRewritten
-
-        // Delete the original last — if this fails, both copies exist but no
-        // data is lost. A letter-case rename already took the old name away,
-        // and on a disk that ignores letter case the old spelling opens the
-        // renamed entry.
-        if (!isLetterCaseRename) {
-          try {
-            await unlink(oldFullPath)
-          } catch (error) {
-            logger.error(`${movedKind} move failed while deleting the original ${movedKind}`, {
-              from: listedOldPath,
-              to: newPath,
-              sourcesUpdated: writtenRewrites.length,
-              linksUpdated,
-              error: describeError(error),
-            })
-            throw new Error(
-              `move incomplete: "${newPath}" written but could not delete "${listedOldPath}". Delete "${listedOldPath}" manually to finish.`,
-              { cause: error },
-            )
-          }
-        }
-
-        // Prune from the OLD folder — a same-folder rename or a move into a
-        // subfolder leaves the source non-empty, so nothing is pruned in those cases.
-        const prunedFolderCount = pruneEmptyFolders
-          ? await pruneEmptyParents({ vaultPath, path: listedOldPath }, logger)
-          : 0
-
-        logger.info(`${movedKind} move complete`, {
-          from: listedOldPath,
-          to: newPath,
-          linksUpdated,
-          sourcesUpdated: writtenRewrites.length,
-          prunedFolderCount,
-        })
-
-        return {
-          retry: false as const,
-          result: {
-            moved_to: newPath,
-            links_updated: linksUpdated,
-            updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
-            pruned_empty_folders: prunedFolderCount,
-            ...(advisories.length > 0 && { advisories }),
-          },
-        }
-      })
-
-    if (!lockResult.retry) return lockResult.result
-
-    if (attempt >= MAX_BACKLINK_VERIFY_RETRIES) {
+    if (retriesMade >= MAX_BACKLINK_VERIFY_RETRIES) {
       throw new Error(
-        `move aborted: backlink set did not stabilize after ${MAX_BACKLINK_VERIFY_RETRIES} retries (${lockResult.additionalSources.length} new sources on last attempt). Nothing was written.`,
+        `move aborted: backlink set did not stabilize after ${MAX_BACKLINK_VERIFY_RETRIES} retries (${additionalSources.length} new sources on last attempt). Nothing was written.`,
       )
     }
 
     // Expand the backlink set with the newly-discovered sources and retry
     // with the wider lock set.
-    backlinkSourcePaths.push(...lockResult.additionalSources)
-    attempt++
+    backlinkSourcePaths.push(...additionalSources)
+    retriesMade++
   }
 }
 
@@ -1904,39 +1241,19 @@ const moveFile = async (
   return moveNoteOrFile({ ...params, movedKind: "file", checkSourceEntry }, logger)
 }
 
-/** The moves running now, each from before it lists the vault to its last save. */
-const runningMoves = new Set<{ vaultPath: string; isLetterCaseRename: boolean }>()
-
-/** Runs a whole move, its listing of the vault included, unless it would overlap a
- *  letter-case rename in the same vault. Both paths are canonical.
- *  - Such a rename takes its note or file out of the vault for seconds
- *    (letter-case-renamer.ts). A move that lists and scans the vault meanwhile
- *    would miss it, and leave the links in a missed note or Canvas broken.
- *  - The later call is refused, as it is when a file lock is taken.
- *  - Ordinary moves can overlap, because nothing is missing while they run. */
-const runUnlessLetterCaseRenameOverlaps = async <T>(
+/** Runs the move of one note or file through runMoveUnlessConflicting. Both paths are
+ *  canonical. Only a letter-case rename runs alone, because it takes its note or
+ *  file out of the vault for seconds (letter-case-renamer.ts). */
+const runNoteOrFileMoveUnlessConflicting = async <T>(
   params: { vaultPath: string; oldPath: string; newPath: string },
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {
-  const { vaultPath } = params
-  const isLetterCaseRename = differOnlyInLetterCase(params)
-  const overlapsLetterCaseRename = [...runningMoves].some((running) => {
-    return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
-  })
-
-  if (overlapsLetterCaseRename) throw new Error("concurrent write in progress")
-
-  const move = { vaultPath, isLetterCaseRename }
-  runningMoves.add(move)
-  try {
-    return await listVaultAndMove()
-  } finally {
-    runningMoves.delete(move)
-  }
+  const mustRunAlone = differOnlyInLetterCase(params)
+  return runMoveUnlessConflicting({ vaultPath: params.vaultPath, mustRunAlone }, listVaultAndMove)
 }
 
 export const mover = {
   moveNote,
   moveFile,
-  runUnlessLetterCaseRenameOverlaps,
+  runNoteOrFileMoveUnlessConflicting,
 }

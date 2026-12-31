@@ -1,5 +1,5 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
- *  the safe-handler wrappers, the vault-wide inputs both move tools read
+ *  the safe-handler wrappers, the vault-wide inputs of a note or file move
  *  (`readMoveInputs`), and the text a handler returns per call (`format*`).
  *  Text that two or more tool groups render into their descriptions lives in
  *  tool-description-text.ts. */
@@ -79,7 +79,7 @@ export type ToolRegistrationContext = ToolAvailability &
     approvedBy: string | undefined
   }
 
-/** Reads the vault-wide inputs both move tools hand the mover, once per call. */
+/** Reads the vault-wide inputs vault_move_note and vault_move_file hand the mover, once per call. */
 export const readMoveInputs = async (
   params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
     canonicalOldPath: string

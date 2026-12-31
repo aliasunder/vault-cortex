@@ -13,8 +13,8 @@
  *    every path all-or-nothing: if any is busy, rejects without locking the
  *    rest. Used by the mover, whose move writes the moved note or file's new
  *    path, removes its old one and rewrites every backlink source in one
- *    operation, and by the tag renamer, which writes every note that has the
- *    tag.
+ *    operation. The folder mover uses it too, for the folder's files and then
+ *    for the linking files. The tag renamer locks every note that has the tag.
  *
  *  The lock map is a module-level singleton — all importers in the same
  *  process share it, so a vault_update_memory and a vault_replace_in_note
@@ -24,7 +24,7 @@
  *  so two spellings of the same file mutually exclude on the filesystems
  *  where they ARE the same file (macOS/Windows bind mounts). */
 
-import { resolve } from "node:path"
+import { resolve, sep } from "node:path"
 import { caseFoldPath } from "./case-fold-path.js"
 
 // The map holds one promise per file path — that file's most recent write.
@@ -111,3 +111,18 @@ export const withExclusiveFileLock = <T>(
   filePath: string,
   operation: () => Promise<T>,
 ): Promise<T> => withExclusiveMultiFileLock([filePath], operation)
+
+/** Whether a write is in progress on any path below `folderPath`, leaving out
+ *  the locks on `ownLockedPaths`, which the caller holds itself. An operation on a
+ *  whole folder needs this check, because a lock on the folder covers that one
+ *  path and nothing below it. */
+export const isOtherWriteInsideFolder = (params: {
+  folderPath: string
+  ownLockedPaths: readonly string[]
+}): boolean => {
+  const folderPrefix = `${lockKeyForPath(params.folderPath)}${sep}`
+  const ownKeys = new Set(params.ownLockedPaths.map(lockKeyForPath))
+  return [...fileWriteLocks.keys()].some((key) => {
+    return key.startsWith(folderPrefix) && !ownKeys.has(key)
+  })
+}

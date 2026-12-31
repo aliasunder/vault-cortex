@@ -245,6 +245,24 @@ const namesRootOrAbove = (folder: string): boolean => {
   return ROOT_OR_ABOVE_FIRST_NAMES.has(firstFolderName)
 }
 
+/** The folded names of each protected folder setting, for the name checks below.
+ *  - A setting can carry a whitespace-only name its folder on disk lacks: a
+ *    daily-notes.json folder written as `Journal/ ` names `Journal`. So a
+ *    setting gives its names as written and again with the empty names dropped.
+ *  - A vault-root setting ("" or ".") or one above the root ("../Journal")
+ *    protects nothing and gives none. Its first name is read untrimmed: the
+ *    names are trimmed here, so a vault folder named " ", " ." or " .." would
+ *    otherwise match such a setting, and nothing in that folder could be deleted
+ *    or moved. A setting that names the vault folder " ." still protects it. */
+const listFoldedProtectedNames = (protectedPaths: readonly string[]): string[][] => {
+  return protectedPaths
+    .filter((folder) => !namesRootOrAbove(folder))
+    .flatMap((folder) => {
+      const folderNames = foldNamesForProtectedCheck(folder)
+      return [folderNames, folderNames.filter(Boolean)]
+    })
+}
+
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes). Both sides are folded the same way, name by name:
  *  - Letter case is folded, so a case-aliased spelling can't slip past the
@@ -254,39 +272,53 @@ const namesRootOrAbove = (folder: string): boolean => {
  *    reader returns plain spaces, as Obsidian names folders, so a folder whose
  *    stored name holds either still matches its setting. A sibling whose name
  *    differs from a protected folder's only in that whitespace is protected too.
- *  - A setting can carry a whitespace-only name its folder on disk lacks: a
- *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
- *    folder's names are tried as written and again with the empty names
- *    dropped. The path's names are never dropped, so a file whose last name
- *    is only whitespace still counts as inside its folder.
+ *  - The path's empty names are never dropped, so a file whose last name is
+ *    only whitespace still counts as inside its folder.
  *  The folders must already be in toCanonicalVaultPath's spelling, from
  *  vaultFolderName (config.ts) and normalizePathSetting (vault-paths.ts).
  *  The path is the caller's, from resolveVaultRelativePath, or the stored
  *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
- *  of its name. A vault-root entry ("" or ".") or one above the root
- *  ("../Journal") protects nothing. */
+ *  of its name. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
   const pathNames = foldNamesForProtectedCheck(params.path)
-  const isUnderFolder = (folder: string): boolean => {
-    // - The names below are trimmed, so a vault folder named " ", " ." or " .."
-    //   would match a root or above-root entry, and nothing in that folder
-    //   could be deleted or moved. This return drops such an entry before any
-    //   name is compared.
-    // - The entry's first name is read untrimmed, so an entry naming the vault
-    //   folder " ." still protects it.
-    if (namesRootOrAbove(folder)) return false
+  return listFoldedProtectedNames(params.protectedPaths).some((protectedNames) => {
+    return isInsideFolderNames({ pathNames, folderNames: protectedNames })
+  })
+}
 
-    const folderNames = foldNamesForProtectedCheck(folder)
-    const nonEmptyFolderNames = folderNames.filter(Boolean)
-    return (
-      isInsideFolderNames({ pathNames, folderNames }) ||
-      isInsideFolderNames({ pathNames, folderNames: nonEmptyFolderNames })
-    )
-  }
-  return params.protectedPaths.some(isUnderFolder)
+/** Whether a folder is a protected folder or sits in one, by name. Folded and
+ *  matched as isProtectedPath does, which answers only for what is inside. */
+export const isProtectedFolderOrInsideOne = (params: {
+  folder: string
+  protectedPaths: readonly string[]
+}): boolean => {
+  const { folder, protectedPaths } = params
+  // Anything directly in the folder would be protected.
+  return isProtectedPath({ path: `${folder}/entry`, protectedPaths })
+}
+
+/** Whether a protected folder lies below a folder, by name, so that moving the
+ *  folder would move the protected one with it. */
+const holdsProtectedFolder = (params: {
+  folder: string
+  protectedPaths: readonly string[]
+}): boolean => {
+  const outerFolderNames = foldNamesForProtectedCheck(params.folder)
+  return listFoldedProtectedNames(params.protectedPaths).some((protectedNames) => {
+    return isInsideFolderNames({ pathNames: protectedNames, folderNames: outerFolderNames })
+  })
+}
+
+/** Whether a folder is a protected folder, sits in one, or holds one, by name.
+ *  Moving such a folder would move protected notes. */
+export const overlapsProtectedFolderByName = (params: {
+  folder: string
+  protectedPaths: readonly string[]
+}): boolean => {
+  return isProtectedFolderOrInsideOne(params) || holdsProtectedFolder(params)
 }
 
 /** A folder name with whitespace at either end removed, unless the trimmed
@@ -304,6 +336,36 @@ const toTrimmedFolderName = (name: string): string => {
  *  `Journal/ ` to the folder this returns, `Journal`. */
 const toTrimmedFolderSetting = (folder: string): string => {
   return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
+}
+
+/** The protected folder settings to look up on disk, each as written and as
+ *  toTrimmedFolderSetting spells it, without those at the vault root or above. */
+const listProtectedFoldersToLookUp = (protectedPaths: readonly string[]): string[] => {
+  const spellings = protectedPaths.flatMap((folder) => [folder, toTrimmedFolderSetting(folder)])
+  return [...new Set(spellings)].filter((folder) => !namesRootOrAbove(folder))
+}
+
+/** Whether any of these entries is a folder that a protected folder setting
+ *  opens, compared by device and inode. */
+const includesProtectedFolder = async (params: {
+  vaultPath: string
+  identities: readonly EntryIdentity[]
+  protectedPaths: readonly string[]
+}): Promise<boolean> => {
+  const { vaultPath, identities, protectedPaths } = params
+
+  if (identities.length === 0) return false
+
+  const vaultRoot = resolve(vaultPath)
+  const protectedIdentitiesOrNull = await Promise.all(
+    listProtectedFoldersToLookUp(protectedPaths).map((folder) => {
+      return readIdentityOrNull(join(vaultRoot, folder))
+    }),
+  )
+  const protectedIdentities = protectedIdentitiesOrNull.filter((identity) => identity !== null)
+  return identities.some((identity) => {
+    return protectedIdentities.some((protectedIdentity) => isSameEntry(protectedIdentity, identity))
+  })
 }
 
 /** True when the stored path sits in a protected folder, judged by the
@@ -326,37 +388,62 @@ export const isInsideProtectedFolderEntry = async (params: {
   storedPath: StoredPath
   protectedPaths: readonly string[]
 }): Promise<boolean> => {
-  const { names, identities } = params.storedPath
+  const { vaultPath, storedPath, protectedPaths } = params
+  const { names, identities } = storedPath
 
   // A folder can be stored under a name the name check matches to its
   // setting while no lookup of the setting opens it, so the identity
   // comparison below would find nothing.
-  if (isProtectedPath({ path: names.join("/"), protectedPaths: params.protectedPaths })) {
-    return true
-  }
+  if (isProtectedPath({ path: names.join("/"), protectedPaths })) return true
 
   const folderCount = names.length - 1
-  const existingFolderIdentities = identities.slice(0, folderCount)
-
-  if (existingFolderIdentities.length === 0) return false
-
-  const vaultRoot = resolve(params.vaultPath)
-  const settingSpellings = params.protectedPaths.flatMap((folder) => {
-    return [folder, toTrimmedFolderSetting(folder)]
+  return includesProtectedFolder({
+    vaultPath,
+    identities: identities.slice(0, folderCount),
+    protectedPaths,
   })
-  const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
-    return !namesRootOrAbove(folder)
+}
+
+/** Whether a folder is a protected folder, sits in one, or holds one, judged by
+ *  the entries on disk as well as by its stored names. A mount can open one
+ *  folder under names that the name check keeps apart. */
+export const overlapsProtectedFolderOnDisk = async (params: {
+  vaultPath: string
+  storedPath: StoredPath
+  protectedPaths: readonly string[]
+}): Promise<boolean> => {
+  const { vaultPath, storedPath, protectedPaths } = params
+  const { names, identities } = storedPath
+
+  if (overlapsProtectedFolderByName({ folder: names.join("/"), protectedPaths })) return true
+
+  const isProtectedOrInsideOne = await includesProtectedFolder({
+    vaultPath,
+    identities,
+    protectedPaths,
   })
-  const protectedIdentitiesOrNull = await Promise.all(
-    protectedFolders.map((folder) => readIdentityOrNull(join(vaultRoot, folder))),
+
+  if (isProtectedOrInsideOne) return true
+
+  // Not the last identity: when the folder is missing, that one is its parent's.
+  const folderIdentity = identities.at(names.length - 1)
+
+  if (!folderIdentity) return false
+
+  // The folder holds a protected one when it is an entry on the way to it.
+  const vaultRoot = resolve(vaultPath)
+  // Every folder on the way to each protected one: `Life` and `Life/Journal`
+  // for `Life/Journal`.
+  const pathsToProtected = listProtectedFoldersToLookUp(protectedPaths).flatMap((folder) => {
+    const folderNames = folder.split("/")
+    return folderNames.map((_name, index) => folderNames.slice(0, index + 1).join("/"))
+  })
+  const identitiesOrNull = await Promise.all(
+    [...new Set(pathsToProtected)].map((path) => readIdentityOrNull(join(vaultRoot, path))),
   )
-  const protectedIdentities = protectedIdentitiesOrNull.filter((identity) => identity !== null)
-  const isProtectedFolderIdentity = (folderIdentity: EntryIdentity): boolean => {
-    return protectedIdentities.some((protectedIdentity) => {
-      return isSameEntry(protectedIdentity, folderIdentity)
-    })
-  }
-  return existingFolderIdentities.some(isProtectedFolderIdentity)
+  return identitiesOrNull.some((identity) => {
+    return identity !== null && isSameEntry(identity, folderIdentity)
+  })
 }
 
 /**
@@ -404,11 +491,43 @@ export const pruneEmptyParents = async (
   return pruneFrom(start, 0)
 }
 
-/** The serializing-lock key that every checkNewNamesAndCreateParents
- *  call for a vault shares. It is an in-memory key for file-write-lock's map,
- *  and it spells a hidden path no tool can open, so no entry's own lock uses
- *  it. */
+/** The serializing-lock key that every check of new names for a vault shares. It
+ *  is an in-memory key for file-write-lock's map, and it spells a hidden path no
+ *  tool can open, so no entry's own lock uses it. */
 const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
+
+/** A path about to be created. */
+type NewEntry = {
+  vaultPath: string
+  fullPath: string
+  /** The name a rename takes away. */
+  ignoredSiblingName?: string | undefined
+  /** The vault path a move takes its note, file or folder from, whose characters
+   *  its new names may keep. */
+  sourcePath?: string | undefined
+}
+
+/** The work of checkNewNamesAndCreateParents, for a caller that holds its lock. */
+const checkAndCreateParentsInsideLock = async (params: NewEntry): Promise<string[]> => {
+  const { vaultPath, fullPath, sourcePath } = params
+  const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
+  const collision = await findNewNameCollision({
+    rootPath: vaultPath,
+    storedPath,
+    ignoredName: params.ignoredSiblingName,
+  })
+
+  if (collision) {
+    throw new Error(
+      `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+    )
+  }
+
+  const addedPath = listNewNames(storedPath).join("/")
+  assertNewNameCharactersAllowed({ addedPath, sourcePath })
+  await mkdir(dirname(fullPath), { recursive: true })
+  return describeNewNameLimits({ addedPath, sourcePath })
+}
 
 /** Checks the names a path would add to the vault, then creates the path's
  *  missing folders. Returns the advisories for the allowed names, which the
@@ -425,38 +544,41 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *    both pass the checks and create both folders.
  *  - The caller must hold the file lock on `fullPath`. That lock's key is
  *    case-folded, so two spellings of one whole path are never checked at once,
- *    and this lock can end before the file is created.
- *  - `ignoredSiblingName` is the name a rename takes away.
- *  - `sourcePath` is the vault path a move takes its note or file from, whose
- *    characters its new names may keep.
+ *    and this lock can end before the file is created. A lock on a new folder
+ *    does not cover the paths below it, so a folder goes through
+ *    checkNewNamesAndMoveFolder.
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so a caller that catches EEXIST from the folder creation lets them through. */
-export const checkNewNamesAndCreateParents = async (params: {
-  vaultPath: string
-  fullPath: string
-  ignoredSiblingName?: string | undefined
-  sourcePath?: string | undefined
-}): Promise<string[]> => {
-  const { vaultPath, fullPath, sourcePath } = params
-  return withFileLock(newEntryLockKey(vaultPath), async () => {
-    const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
-    const collision = await findNewNameCollision({
-      rootPath: vaultPath,
-      storedPath,
-      ignoredName: params.ignoredSiblingName,
-    })
+export const checkNewNamesAndCreateParents = async (params: NewEntry): Promise<string[]> => {
+  return withFileLock(newEntryLockKey(params.vaultPath), () => {
+    return checkAndCreateParentsInsideLock(params)
+  })
+}
 
-    if (collision) {
-      throw new Error(
-        `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
-      )
-    }
-
-    const addedPath = listNewNames(storedPath).join("/")
-    assertNewNameCharactersAllowed({ addedPath, sourcePath })
-    await mkdir(dirname(fullPath), { recursive: true })
-    return describeNewNameLimits({ addedPath, sourcePath })
+/** Moves a folder to a path that is new to the vault, in this order:
+ *    1. checkBeforeCreatingParents, the caller's last look at both paths. It
+ *       runs first, so its refusal leaves no new parent folder behind.
+ *    2. The checks of the new names, as checkNewNamesAndCreateParents makes them.
+ *    3. The creation of the missing parent folders.
+ *    4. renameIntoPlace, the caller's rename of the folder.
+ *  Returns the advisories for the allowed names.
+ *
+ *  All four run under the lock that every check of a new name takes, because the
+ *  file lock on a folder's path does not cover the paths below it. Otherwise a
+ *  note written to "notes/b.md" between the check of a new "Notes" and the rename
+ *  would leave the vault with both spellings. */
+export const checkNewNamesAndMoveFolder = async (
+  params: NewEntry & {
+    checkBeforeCreatingParents: () => Promise<void>
+    renameIntoPlace: () => Promise<void>
+  },
+): Promise<string[]> => {
+  return withFileLock(newEntryLockKey(params.vaultPath), async () => {
+    await params.checkBeforeCreatingParents()
+    const advisories = await checkAndCreateParentsInsideLock(params)
+    await params.renameIntoPlace()
+    return advisories
   })
 }
 
@@ -1648,7 +1770,7 @@ const listNotes = async (
 }
 
 /** Lists non-.md files (assets — images, canvases, PDFs, …) under a folder
- *  (or the vault root). Same walk as listNotes, without its glob; both move
+ *  (or the vault root). Same walk as listNotes, without its glob; the move
  *  tools resolve file links against the vault-wide result. */
 const listAssets = async (
   params: { vaultPath: string; folder?: string | undefined },

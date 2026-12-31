@@ -441,9 +441,11 @@ export type VaultConfig = Readonly<{
   /** When false, the memory layer is fully disabled — bootstrap is skipped,
    *  memory tools are hidden, and server metadata omits memory references. */
   memoryEnabled: boolean
-  /** When false, file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files, vault_get_upload_link) are hidden —
-   *  tool registration is skipped and server metadata omits file tool
-   *  references. File config vars are still parsed when disabled. */
+  /** When false, file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file,
+   *  vault_move_folder, vault_list_files, vault_get_upload_link) are hidden —
+   *  tool registration is skipped, file content is left out of search, and server
+   *  metadata omits file tool references. File config vars are still parsed when
+   *  disabled. */
   fileToolsEnabled: boolean
   /** When true, the server is read-only: every tool that writes to the vault
    *  is hidden, the memory-review prompt is unregistered, memory bootstrap is

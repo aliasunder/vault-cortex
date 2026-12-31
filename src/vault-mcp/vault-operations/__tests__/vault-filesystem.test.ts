@@ -39,6 +39,9 @@ import {
   atomicCopyFileExclusive,
   carriedMode,
   checkNewNamesAndCreateParents,
+  checkNewNamesAndMoveFolder,
+  overlapsProtectedFolderOnDisk,
+  overlapsProtectedFolderByName,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -2166,6 +2169,54 @@ describe("checkNewNamesAndCreateParents", () => {
   })
 })
 
+describe("checkNewNamesAndMoveFolder", () => {
+  it("lets no other new name be checked from the look at the source until the folder is placed", async () => {
+    const events: string[] = []
+    // Mutable: started while the source is looked at, and awaited after the call.
+    let otherCheck: Promise<unknown> | undefined
+
+    await checkNewNamesAndMoveFolder({
+      vaultPath: vault,
+      fullPath: join(vault, "New"),
+      checkBeforeCreatingParents: async () => {
+        otherCheck = checkNewNamesAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "Other/a.md"),
+        }).then(() => events.push("other name checked"))
+        // Long enough for the other check to finish if nothing held it back.
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        events.push("source looked at")
+      },
+      renameIntoPlace: async () => {
+        await mkdir(join(vault, "New"))
+        events.push("folder placed")
+      },
+    })
+    await otherCheck
+
+    expect(events).toEqual(["source looked at", "folder placed", "other name checked"])
+    expect((await readdir(vault)).toSorted()).toEqual(["New", "Other"])
+  })
+
+  it("creates no parent folder and places nothing when the source has changed", async () => {
+    const renameIntoPlace = vi.fn(async () => {})
+
+    await expect(
+      checkNewNamesAndMoveFolder({
+        vaultPath: vault,
+        fullPath: join(vault, "Area/New"),
+        checkBeforeCreatingParents: async () => {
+          throw new Error("the source changed")
+        },
+        renameIntoPlace,
+      }),
+    ).rejects.toThrow(new Error("the source changed"))
+
+    expect(renameIntoPlace).not.toHaveBeenCalled()
+    expect(await readdir(vault)).toEqual([])
+  })
+})
+
 const DEFAULT_PROTECTED = ["About Me", "Daily Notes"]
 
 describe("deleteNote", () => {
@@ -2658,6 +2709,57 @@ describe("isProtectedPath", () => {
     })
 
     expect(protectedResults).toEqual([false, true])
+  })
+})
+
+describe("overlapsProtectedFolderByName", () => {
+  it.each([
+    { folder: "Life/Journal", expected: true },
+    { folder: "life/journal", expected: true },
+    { folder: "Life/Journal/2026", expected: true },
+    { folder: "Life", expected: true },
+    { folder: "LIFE", expected: true },
+    { folder: "Life/Journal 2", expected: false },
+    { folder: "Life/Work", expected: false },
+    { folder: "Li", expected: false },
+    { folder: "Journal", expected: false },
+  ])("answers $expected for $folder when Life/Journal is protected", ({ folder, expected }) => {
+    expect(overlapsProtectedFolderByName({ folder, protectedPaths: ["Life/Journal"] })).toBe(
+      expected,
+    )
+  })
+
+  it("protects nothing for a setting at the vault root or above it", () => {
+    const protectedPaths = ["", ".", "../Life/Journal"]
+
+    expect(overlapsProtectedFolderByName({ folder: "Life", protectedPaths })).toBe(false)
+  })
+})
+
+describe("overlapsProtectedFolderOnDisk", () => {
+  // Every entry reports inode 0, so only the stored names can tell the folders
+  // apart. folder-mover.test.ts covers a folder that only its entry on disk gives
+  // away.
+  it.each([
+    { label: "the protected folder", folder: "Life/Journal", expected: true },
+    { label: "a folder that holds it", folder: "Life", expected: true },
+    { label: "a folder beside it", folder: "Life/Work", expected: false },
+  ])("answers $expected for $label on a mount that reports inode 0", async (scenario) => {
+    await mkdir(join(vault, "Life/Journal"), { recursive: true })
+    await mkdir(join(vault, "Life/Work"))
+    stubZeroInodes()
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, scenario.folder),
+    })
+
+    const takesProtected = await overlapsProtectedFolderOnDisk({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["Life/Journal"],
+    })
+
+    expect(takesProtected).toBe(scenario.expected)
   })
 })
 

@@ -148,7 +148,7 @@
         },
         {
           "name": "FILE_TOOLS_ENABLED",
-          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_list_files, and vault_get_upload_link with UPLOAD_LINKS_ENABLED). When false, file tools are hidden and server metadata omits file tool references.",
+          "description": "Enable or disable file tools (vault_read_file, vault_write_file, vault_delete_file, vault_move_file, vault_move_folder, vault_list_files, and vault_get_upload_link with UPLOAD_LINKS_ENABLED). When false, file tools are hidden, file content is left out of search, and server metadata omits file tool references.",
           "default": "true"
         },
         {
@@ -251,7 +251,7 @@
         },
         {
           "name": "PROTECTED_PATHS",
-          "description": "Comma-separated vault folder names blocked from vault_delete_note, vault_delete_file, vault_move_note and vault_move_file. Default: MEMORY_DIR plus the daily notes folder, read from DAILY_NOTES_FOLDER or .obsidian/daily-notes.json (default Daily Notes; none when that setting is the vault root or empty). When set, overrides the default entirely."
+          "description": "Comma-separated vault folder names blocked from vault_delete_note, vault_delete_file, vault_move_note, vault_move_file and vault_move_folder. Default: MEMORY_DIR plus the daily notes folder, read from DAILY_NOTES_FOLDER or .obsidian/daily-notes.json (default Daily Notes; none when that setting is the vault root or empty). When set, overrides the default entirely."
         },
         {
           "name": "ORPHAN_EXCLUDE_FOLDERS",

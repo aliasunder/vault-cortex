@@ -1975,39 +1975,39 @@ describe("moveNote — asset link rewriting", () => {
     })
   })
 
-  it.each([
-    {
-      label: "a folder holding #",
-      file: "q#1/B.png",
-      content: "See ![[B]].\n",
-      oldPath: "note.md",
-      newPath: "B.md",
-    },
-    {
-      label: "an extension holding #",
-      file: "Galleries/q/B.txt#draft",
-      content: "See [[q/B|reference]].\n",
-      oldPath: "S/note.md",
-      newPath: "Galleries/q/B.md",
-    },
-  ])(
-    "leaves a moved note's file wikilink as written when every spelling of the file's path in $label reads back as another target",
-    async ({ file, content, oldPath, newPath }) => {
-      const { writeFixture, moveNote, readNote } = setupVault()
-      await writeFixture(file, "data")
-      await writeFixture(oldPath, content)
+  it("writes a file's bare name when no link can write the folder holding #", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("q#1/B.png", "data")
+    await writeFixture("note.md", "See ![[B]].\n")
 
-      const result = await moveNote({ oldPath, newPath })
+    const result = await moveNote({ oldPath: "note.md", newPath: "B.md" })
 
-      expect(await readNote(newPath)).toBe(content)
-      expect(result).toEqual({
-        moved_to: newPath,
-        links_updated: 0,
-        updated_notes: [],
-        pruned_empty_folders: 0,
-      })
-    },
-  )
+    // [[B]] now names the moved note, and [[q#1/B.png]] names a heading in q.
+    expect(await readNote("B.md")).toBe("See ![[B.png]].\n")
+    expect(result).toEqual({
+      moved_to: "B.md",
+      links_updated: 1,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves a moved note's file wikilink as written when every spelling of a file whose extension holds # reads back as another target", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    const content = "See [[q/B|reference]].\n"
+    await writeFixture("Galleries/q/B.txt#draft", "data")
+    await writeFixture("S/note.md", content)
+
+    const result = await moveNote({ oldPath: "S/note.md", newPath: "Galleries/q/B.md" })
+
+    expect(await readNote("Galleries/q/B.md")).toBe(content)
+    expect(result).toEqual({
+      moved_to: "Galleries/q/B.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
 
   it("rewrites a backlink to a renamed note that ends in a space with a spelling that keeps the space", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
@@ -8445,14 +8445,14 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
   })
 })
 
-describe("runUnlessLetterCaseRenameOverlaps", () => {
+describe("runNoteOrFileMoveUnlessConflicting", () => {
   const LETTER_CASE_RENAME = { vaultPath: "/vault", oldPath: "Beta.md", newPath: "beta.md" }
   const ORDINARY_MOVE = { vaultPath: "/vault", oldPath: "Solo.md", newPath: "Renamed.md" }
 
   /** Starts a move that stays running until `finish` is called. */
   const startMove = (paths: typeof ORDINARY_MOVE) => {
     const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
-    const move = mover.runUnlessLetterCaseRenameOverlaps(paths, () => moveResult)
+    const move = mover.runNoteOrFileMoveUnlessConflicting(paths, () => moveResult)
     const finish = (): void => resolveMove("moved")
     // The running moves are shared by the whole file, so a failed assertion must
     // not leave this one running
@@ -8487,14 +8487,14 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
     const { move, finish } = startMove(running)
     const laterMove = vi.fn(async () => "moved later")
 
-    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).rejects.toThrow(
+    await expect(mover.runNoteOrFileMoveUnlessConflicting(later, laterMove)).rejects.toThrow(
       new Error("concurrent write in progress"),
     )
     expect(laterMove).not.toHaveBeenCalled()
 
     finish()
     await expect(move).resolves.toBe("moved")
-    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).resolves.toBe(
+    await expect(mover.runNoteOrFileMoveUnlessConflicting(later, laterMove)).resolves.toBe(
       "moved later",
     )
   })
@@ -8514,7 +8514,7 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
     const { move, finish } = startMove(running)
 
     await expect(
-      mover.runUnlessLetterCaseRenameOverlaps(later, async () => "moved meanwhile"),
+      mover.runNoteOrFileMoveUnlessConflicting(later, async () => "moved meanwhile"),
     ).resolves.toBe("moved meanwhile")
 
     finish()
@@ -8522,13 +8522,13 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
   })
 
   it("lets other moves run after a letter-case rename fails", async () => {
-    const failedRename = mover.runUnlessLetterCaseRenameOverlaps(LETTER_CASE_RENAME, async () => {
+    const failedRename = mover.runNoteOrFileMoveUnlessConflicting(LETTER_CASE_RENAME, async () => {
       throw new Error("the rename failed")
     })
     await expect(failedRename).rejects.toThrow(new Error("the rename failed"))
 
     await expect(
-      mover.runUnlessLetterCaseRenameOverlaps(ORDINARY_MOVE, async () => "moved"),
+      mover.runNoteOrFileMoveUnlessConflicting(ORDINARY_MOVE, async () => "moved"),
     ).resolves.toBe("moved")
   })
 })

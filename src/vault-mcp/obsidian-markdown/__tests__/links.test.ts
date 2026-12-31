@@ -2486,6 +2486,25 @@ describe("pathToLinkName", () => {
   })
 })
 
+// ── listLinkNamesReaching ──────────────────────────────────────────────
+
+describe("listLinkNamesReaching", () => {
+  it("gives a file's full name and its name without the extension", () => {
+    expect(links.listLinkNamesReaching("Maps/Trip Route.canvas")).toEqual([
+      "trip route.canvas",
+      "trip route",
+    ])
+  })
+
+  it("drops only the last of two extensions", () => {
+    expect(links.listLinkNamesReaching("archive.tar.gz")).toEqual(["archive.tar.gz", "archive.tar"])
+  })
+
+  it("gives a note whose name ends in .md twice the name each spelling writes", () => {
+    expect(links.listLinkNamesReaching("x.MD.md")).toEqual(["x.md", "x"])
+  })
+})
+
 // ── resolveAsset ─────────────────────────────────────────────────
 
 describe("resolveAsset", () => {

@@ -1,4 +1,5 @@
-/** Asset tool registration — reading, writing, deleting, moving and discovering non-markdown vault files. */
+/** Asset tool registration — reading, writing, deleting, moving and discovering non-markdown vault
+ *  files, and moving a folder with the notes and files in it. */
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/server"
@@ -11,7 +12,9 @@ import {
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
+import { folderMover } from "../../vault-operations/folder-mover.js"
 import { mover } from "../../vault-operations/mover.js"
+import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import { TOOL_NAMES } from "../tool-registry.js"
@@ -150,6 +153,7 @@ export const registerAssetTools = ({
   safeHandler,
   safeHandlerContent,
   isToolEnabled,
+  formatEnabledToolList,
   whenToolEnabledText,
   vaultPath,
   search,
@@ -614,7 +618,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
           const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
           const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
 
-          return mover.runUnlessLetterCaseRenameOverlaps(
+          return mover.runNoteOrFileMoveUnlessConflicting(
             { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
             async () => {
               const moveInputs = await readMoveInputs(
@@ -638,6 +642,109 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
         (result) => {
           reqLogger.info("tool_result", {
             outcome: "moved",
+            linksUpdated: result.links_updated,
+            prunedFolderCount: result.pruned_empty_folders,
+          })
+          return JSON.stringify(result)
+        },
+      )
+    },
+  )
+
+  const folderListingTools = formatEnabledToolList([
+    TOOL_NAMES.VAULT_LIST_NOTES,
+    TOOL_NAMES.VAULT_LIST_FILES,
+  ])
+  const folderNotFoundRemedy = folderListingTools
+    ? `find the path with ${folderListingTools}`
+    : "check the path"
+
+  // The description names vault_move_note and vault_move_file outright, because
+  // this tool is served only while both are (folderMovesServed).
+  registerTool(
+    TOOL_NAMES.VAULT_MOVE_FOLDER,
+    {
+      title: "Move Folder",
+      description: `Move or rename a folder with everything in it, and rewrite every link the move would break or send to another file, as Obsidian does.
+
+Example: vault_move_folder({ old_path: "Inbox/Japan trip", new_path: "Travel/Japan trip" }) — moves it into Travel
+Example: vault_move_folder({ old_path: "Projects/Acme", new_path: "Projects/Acme Corp" }) — renames it in place
+
+When to use: Moving or renaming a whole folder in one call. For one note use vault_move_note; for one file, vault_move_file.
+
+Parameters:
+- new_path is the folder's whole new path, not the folder to put it in.
+- ${PRUNE_KEEPS_FOLDER_SENTENCE}
+
+Behavior:
+- Text that names the folder without being a link stays: a Base's folder filter, a Dataview FROM, a plugin's folder setting.
+- Protected paths can be neither moved nor moved into, and a folder holding one can't be moved: ${protectedPathsText}.
+- A call that timed out may still have moved the folder; look at new_path before retrying.
+
+Errors:
+- destination exists — folders are never merged; pick a free new_path.
+- folder not found at old_path (a note or file is not a folder) — ${folderNotFoundRemedy}.
+${SAME_PATH_MOVE_ERROR_ENTRY}.
+- cannot move folder into itself — pick a new_path outside old_path.
+- cannot move a protected path, or into one — pick other paths, or move what is not protected on its own.${describeDailyNotesConfigErrorEntry(config)}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}
+- cannot move folder, a symlink is on the path or would lose its target — ask the vault's owner to move it.
+${PATH_SAFETY_ERROR_ENTRY}
+${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
+- move aborted: a note or file was added to or removed from the folder — retry.
+- move aborted: could not rewrite — the message names the note and how to fix it; nothing was moved.
+- move aborted: the disk could not rename — new parent folders may remain; retry once, then ask the vault's owner to move the folder.
+- move incomplete — the folder moved, but links in the files the message names were not updated; correct the ones the move broke or redirected.
+${FILESYSTEM_ERROR_ENTRY}; nothing was moved.
+
+Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text.
+
+Returns: JSON with moved_to (the new path), notes_moved and files_moved (counts), links_updated (count of link occurrences rewritten), updated_notes (sorted paths, after the move, of the notes and Canvas files edited, moved ones included), pruned_empty_folders (count of empty parent folders removed), and sometimes advisories (characters in the new name that some devices or links can't use, or files whose links could not be checked).`,
+      inputSchema: {
+        old_path: z
+          .string()
+          .min(1)
+          .describe(
+            'Current vault-relative path of the folder (e.g. "Inbox/Japan trip"). Use the exact letter case.',
+          ),
+        new_path: z
+          .string()
+          .min(1)
+          .describe(
+            'Vault-relative path of the folder after the move (e.g. "Travel/Japan trip"). Parent folders are created as needed. Use the exact letter case of existing folders.',
+          ),
+        prune_empty_folders: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("When true, also remove parent folders the move leaves empty. Default false."),
+      },
+    },
+    async (
+      { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
+      reqLogger,
+    ) => {
+      reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
+      return safeHandler(
+        reqLogger,
+        async () => {
+          const protectedPaths = await resolveEffectiveProtectedPaths(
+            { config, vaultPath },
+            reqLogger,
+          )
+
+          // Unlike the file move, moveFolder lists the vault itself, so it also
+          // refuses overlapping moves itself.
+          return folderMover.moveFolder(
+            { vaultPath, oldPath, newPath, protectedPaths, pruneEmptyFolders },
+            reqLogger,
+          )
+        },
+        (result) => {
+          reqLogger.info("tool_result", {
+            outcome: "moved",
+            notesMoved: result.notes_moved,
+            filesMoved: result.files_moved,
             linksUpdated: result.links_updated,
             prunedFolderCount: result.pruned_empty_folders,
           })

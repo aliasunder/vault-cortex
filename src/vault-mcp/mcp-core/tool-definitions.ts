@@ -27,9 +27,20 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
   return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
 }
 
+/** A folder move moves notes and files, so vault_move_folder is served only while
+ *  vault_move_note and vault_move_file both are. An operator who disables one of
+ *  them keeps agents from moving that kind, inside a folder too. */
+const folderMovesServed = (config: VaultConfig): boolean => {
+  const { disabledTools } = config
+  return (
+    !disabledTools.has(TOOL_NAMES.VAULT_MOVE_NOTE) && !disabledTools.has(TOOL_NAMES.VAULT_MOVE_FILE)
+  )
+}
+
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
+ *  (memory, asset), the upload-link setting, folder moves' need for both other
+ *  move tools, read-only mode — which keeps exactly the tools whose own
  *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
  *  per-tool list. Subtractive only: no predicate can re-enable a tool
  *  another predicate removed. */
@@ -37,6 +48,7 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
+  if (entry.name === TOOL_NAMES.VAULT_MOVE_FOLDER && !folderMovesServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
   return true

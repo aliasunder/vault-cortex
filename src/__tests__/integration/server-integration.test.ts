@@ -175,6 +175,7 @@ const DEFAULT_TOOL_NAMES = [
   "vault_list_tasks",
   "vault_memory_recall",
   "vault_move_file",
+  "vault_move_folder",
   "vault_move_note",
   "vault_patch_note",
   "vault_read_file",
@@ -2079,6 +2080,62 @@ describe.each([
       expect(textContent(planAfter)).toBe(`See [[${folder}/m/agenda]].\n`)
     })
 
+    it("vault_move_folder — moves notes and a file, rewrites links on both sides, and search follows", async () => {
+      const folder = "Folder Move"
+      onTestFinished(() => rm(join(vaultPath, folder), { recursive: true, force: true }))
+      const notes = [
+        { path: `${folder}/Old/Plan.md`, body: "foldermovequartz [[Sub/Log]] ![[pic.png]]" },
+        { path: `${folder}/Old/Sub/Log.md`, body: `[p](../Plan.md) [h](../../Hub.md)` },
+        { path: `${folder}/Hub.md`, body: `See [[${folder}/Old/Plan|the plan]].` },
+      ]
+      for (const { path, body } of notes) {
+        await callTool({ client, name: "vault_write_note", args: { path, body } })
+      }
+      await callTool({
+        client,
+        name: "vault_write_file",
+        args: { path: `${folder}/Old/data.csv`, content: "a,b\n" },
+      })
+      const searchPaths = async (): Promise<string[]> => {
+        const found = await callTool({
+          client,
+          name: "vault_search",
+          args: { query: "foldermovequartz" },
+        })
+        return JSON.parse(textContent(found)).results.map((entry: { path: string }) => entry.path)
+      }
+      // The note is indexed at its old path first, so the search below shows that
+      // the index followed the move.
+      await expect.poll(searchPaths, { timeout: 15_000 }).toEqual([`${folder}/Old/Plan.md`])
+
+      const moved = await callTool({
+        client,
+        name: "vault_move_folder",
+        args: { old_path: `${folder}/Old`, new_path: `${folder}/Area/New` },
+      })
+
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: `${folder}/Area/New`,
+        notes_moved: 2,
+        files_moved: 1,
+        links_updated: 2,
+        updated_notes: [`${folder}/Area/New/Sub/Log.md`, `${folder}/Hub.md`],
+        pruned_empty_folders: 0,
+      })
+      const readFromDisk = (path: string): Promise<string> => {
+        return readFile(join(vaultPath, folder, path), "utf8")
+      }
+      await expect(readFromDisk("Hub.md")).resolves.toBe(
+        `See [[${folder}/Area/New/Plan|the plan]].\n`,
+      )
+      await expect(readFromDisk("Area/New/Sub/Log.md")).resolves.toBe(
+        "[p](../Plan.md) [h](../../../Hub.md)\n",
+      )
+      await expect(readFromDisk("Area/New/data.csv")).resolves.toBe("a,b\n")
+      await expect(statOrNull(join(vaultPath, folder, "Old"))).resolves.toBeNull()
+      await expect.poll(searchPaths, { timeout: 15_000 }).toEqual([`${folder}/Area/New/Plan.md`])
+    })
+
     it("vault_read_file — text with line paging", async () => {
       const result = await callTool({
         client,
@@ -3079,9 +3136,14 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     }
   })
 
-  it("lists 34 tools with expected survivors", async () => {
+  it("lists 34 tools, without the folder move that needs vault_move_note", async () => {
     expect(await toolNames(client)).toEqual(
-      defaultToolNamesWithout(["vault_delete_note", "vault_move_note", "vault_delete_memory"]),
+      defaultToolNamesWithout([
+        "vault_delete_note",
+        "vault_move_note",
+        "vault_move_folder",
+        "vault_delete_memory",
+      ]),
     )
   })
 
@@ -3266,6 +3328,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         "vault_write_file",
         "vault_delete_file",
         "vault_move_file",
+        "vault_move_folder",
       ]),
     )
   })
