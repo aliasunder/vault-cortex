@@ -81,9 +81,14 @@ const FAILING_SYNC_STOP_DEADLINE_MS = 90_000
 const FAILING_LOGIN_BOOT_DEADLINE_MS = BOOT_DEADLINE_MS + 75_000
 const FAILING_LOGIN_HOOK_TIMEOUT_MS = FAILING_LOGIN_BOOT_DEADLINE_MS + 60_000
 
-/** A hook that boots the container, restarts it and waits for each. Vitest must
- *  not end it before the second wait does, whose error carries the logs. */
+/** For a hook that boots the container, restarts it and waits for /healthz both
+ *  times. It is longer than the two waits together, so a failure shows the wait's
+ *  error, which carries the container's logs. */
 const RESTART_HOOK_TIMEOUT_MS = 2 * BOOT_DEADLINE_MS + 60_000
+
+/** For a test that waits for /healthz itself. It is longer than that wait, so a
+ *  failure shows the wait's error, which carries the container's logs. */
+const HEALTHZ_TEST_TIMEOUT_MS = BOOT_DEADLINE_MS + 30_000
 
 /** init-first-sync's progress, retry, and outcome lines all name the step:
  *  "First sync (attempt …)", "First sync failed …", "First sync did not
@@ -1985,7 +1990,7 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
       expect(health).toEqual({ ok: true, mode: "setup" })
       expect(logs).not.toContain("[vault-cortex] Setup complete")
     },
-    BOOT_DEADLINE_MS + 30_000,
+    HEALTHZ_TEST_TIMEOUT_MS,
   )
 })
 

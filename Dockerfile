@@ -206,9 +206,10 @@ RUN mkdir -p /vault && chown node:node /vault
 # IMAGE_VAULT_FOLDER names the folder created above. The server refuses to start
 # on it while nothing is mounted at or below it, because its notes would be lost
 # with the container (src/vault-mcp/vault-operations/image-vault-folder.ts). An
-# image built from this one that carries its own vault has two ways to start:
+# image built from this one can carry its own vault. The server uses that vault:
 #   - with a new volume at /vault, which Docker fills with that vault
-#   - without a mount, when it sets IMAGE_VAULT_FOLDER to an empty value
+#   - without a mount, when the image sets IMAGE_VAULT_FOLDER to an empty value;
+#     changes to the notes are then lost with the container
 ENV VAULT_PATH=/vault IMAGE_VAULT_FOLDER=/vault INDEX_DB_PATH=/data/index.db
 # The runtime is `node dist/...` only — npm, npx, corepack, and yarn are
 # never invoked in this image. Removing them drops their bundled

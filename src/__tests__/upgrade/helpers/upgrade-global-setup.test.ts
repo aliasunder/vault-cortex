@@ -40,9 +40,9 @@ describe("suppliedImage", () => {
     expect(() => {
       return suppliedImage({
         variableName: "LOCAL_IMAGE",
-        buildCommand: "docker build --target local .",
+        buildCommand: "npm run build:local-image",
       })
-    }).toThrow(new Error("LOCAL_IMAGE is required. Build it with docker build --target local ."))
+    }).toThrow(new Error("LOCAL_IMAGE is required. Build it with npm run build:local-image"))
   })
 
   it("returns the caller's image name", () => {

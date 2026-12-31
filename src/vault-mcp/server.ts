@@ -501,9 +501,7 @@ const isEntryPoint = resolve(process.argv[1] ?? "") === fileURLToPath(import.met
 
 if (isEntryPoint) {
   startServer().catch((err) => {
-    logger.error("failed to start server", {
-      error: describeError(err),
-    })
+    logger.error("failed to start server", describeErrorForLog(err))
     process.exit(1)
   })
 }

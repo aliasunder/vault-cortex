@@ -154,42 +154,59 @@ describe("local image boot", () => {
   )
 
   it.each([
-    { label: "with an empty vault folder", scenario: "no-mount", logEnv: {} },
+    {
+      label: "with an empty vault folder",
+      scenario: "no-mount",
+      folderEnv: {},
+      refusedPath: "/vault",
+    },
     {
       // The server creates LOG_DIR before it checks the mounts, so the folder isn't empty.
       label: "with LOG_DIR inside the vault folder",
       scenario: "no-mount-log-dir",
-      logEnv: { LOG_DIR: "/vault/logs" },
+      folderEnv: { LOG_DIR: "/vault/logs" },
+      refusedPath: "/vault",
     },
-  ])("refuses to start with nothing mounted, $label", async ({ scenario, logEnv }) => {
-    const { name, cleanup } = await runImageContainer({
-      name: uniqueName(scenario),
-      image: IMAGE,
-      env: { ...BASE_ENV, ...logEnv },
-      volumes: [],
-      publishPort: false,
-    })
-    onTestFinished(cleanup)
+    {
+      // Creating LOG_DIR also creates the vault folder that VAULT_PATH names.
+      label: "with VAULT_PATH and LOG_DIR in a folder below the vault folder",
+      scenario: "no-mount-subfolder",
+      folderEnv: { VAULT_PATH: "/vault/Notes", LOG_DIR: "/vault/Notes/logs" },
+      refusedPath: "/vault/Notes",
+    },
+  ])(
+    "refuses to start with nothing mounted, $label",
+    async ({ scenario, folderEnv, refusedPath }) => {
+      const { name, cleanup } = await runImageContainer({
+        name: uniqueName(scenario),
+        image: IMAGE,
+        env: { ...BASE_ENV, ...folderEnv },
+        volumes: [],
+        publishPort: false,
+      })
+      onTestFinished(cleanup)
 
-    await waitForStopped({ name, deadlineMs: STOP_DEADLINE_MS })
+      await waitForStopped({ name, deadlineMs: STOP_DEADLINE_MS })
 
-    expect(await containerExitCode(name)).toBe(1)
-    expect(await containerLogs(name)).toContain(
-      "VAULT_PATH must name a mounted folder, but nothing is mounted at /vault. In Docker, mount your vault folder or a volume at that path.",
-    )
-  })
+      expect(await containerExitCode(name)).toBe(1)
+      expect(await containerLogs(name)).toContain(
+        `VAULT_PATH must name a mounted folder, but nothing is mounted at ${refusedPath}. In Docker, mount your vault folder or a volume at that path.`,
+      )
+    },
+  )
 
   it(
-    "writes only to the mounted folder when just a folder below the vault folder is mounted, also with LOG_DIR inside the vault folder",
+    "writes only to the mounted folder when just a folder below the vault folder is mounted, and refuses a note in a LOG_DIR inside the vault folder",
     async () => {
       const workVolume = uniqueName("work")
-      // The image has no such folder whose owner Docker could give the volume.
+      // The image has no `/vault/My Work`, so Docker would leave the volume to root.
       await changeOwner(workVolume, SERVER_USER)
       const { name, cleanup } = await runImageContainer({
         name: uniqueName("mount-below"),
         image: IMAGE,
-        // With memory on, the start stops at the memory folder, which goes at the top level.
-        // The server creates LOG_DIR and owns it, so only the check keeps notes out of it.
+        // With memory on, the start would stop, because the server can't create the
+        // memory folder in the read-only top level. The server owns the LOG_DIR it
+        // creates, so only the guard keeps notes out of that folder.
         env: { ...BASE_ENV, MEMORY_ENABLED: "false", LOG_DIR: "/vault/logs" },
         // The kernel's list of mounts spells the space as an escape.
         volumes: [`${workVolume}:/vault/My Work`],

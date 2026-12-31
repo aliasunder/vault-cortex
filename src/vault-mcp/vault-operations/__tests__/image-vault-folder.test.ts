@@ -15,6 +15,7 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { readMountPoints } from "../../../utils/read-mount-points.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { guardImageVaultFolder } from "../image-vault-folder.js"
 
 vi.mock("node:fs/promises", { spy: true })
@@ -61,7 +62,9 @@ const expectedRefusal = (vaultPath: string): Error => {
 }
 
 const ONLY_BELOW_MOUNTED =
-  "only folders below the vault folder are mounted, so a note outside them would be lost with the container"
+  "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container"
+const ROOT_CAN_WRITE =
+  "the server runs as root, which can write to a read-only folder, so a note outside the mounted folders is lost with the container"
 
 describe("guardImageVaultFolder", () => {
   it("refuses the image's empty folder with nothing mounted at it", async () => {
@@ -118,35 +121,63 @@ describe("guardImageVaultFolder", () => {
     expect(warnSpy).not.toHaveBeenCalled()
   })
 
-  it("makes every folder that isn't mounted read-only when only a folder below is mounted, and keeps the modes in the mount", async () => {
-    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "My Work")])
-    const logFolder = join(imageVaultFolder, "logs")
-    await mkdir(join(imageVaultFolder, "My Work", "Plans"), { recursive: true, mode: 0o755 })
-    await mkdir(join(logFolder, "old"), { recursive: true, mode: 0o755 })
-    onTestFinished(async () => {
-      // A read-only folder can't be emptied until its owner may write again.
-      await chmod(logFolder, 0o755)
+  it.skipIf(runsAsRoot)(
+    "takes the write permission from every folder that isn't mounted when only a folder below is mounted, and keeps the modes in the mount",
+    async () => {
+      const imageVaultFolder = await createImageVaultFolder((folder) => [
+        join(folder, "Areas", "My Work"),
+      ])
+      const areasFolder = join(imageVaultFolder, "Areas")
+      const logFolder = join(imageVaultFolder, "logs")
+      await mkdir(join(areasFolder, "My Work", "Plans"), { recursive: true, mode: 0o755 })
+      await mkdir(join(logFolder, "private"), { recursive: true, mode: 0o755 })
+      await chmod(join(logFolder, "private"), 0o700)
+      onTestFinished(async () => {
+        // A read-only folder can't be emptied until its owner may write again.
+        await chmod(areasFolder, 0o755)
+        await chmod(logFolder, 0o755)
+      })
+      const warnSpy = spyOnWarnings()
+
+      await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+      expect({
+        vault: await readMode(imageVaultFolder),
+        logs: await readMode(logFolder),
+        "logs/private": await readMode(join(logFolder, "private")),
+        Areas: await readMode(areasFolder),
+        "Areas/My Work": await readMode(join(areasFolder, "My Work")),
+        "Areas/My Work/Plans": await readMode(join(areasFolder, "My Work", "Plans")),
+      }).toEqual({
+        vault: 0o555,
+        logs: 0o555,
+        "logs/private": 0o500,
+        Areas: 0o555,
+        "Areas/My Work": 0o755,
+        "Areas/My Work/Plans": 0o755,
+      })
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
+        vaultPath: imageVaultFolder,
+      })
+    },
+  )
+
+  it("warns that notes can still be lost when the server can write to the folder after the change, as root can", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    // What the kernel answers root, whatever the mode says.
+    vi.mocked(access).mockResolvedValue(undefined)
+    onTestFinished(() => {
+      vi.mocked(access).mockReset()
     })
     const warnSpy = spyOnWarnings()
 
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
-    expect({
-      vault: await readMode(imageVaultFolder),
-      logs: await readMode(logFolder),
-      "logs/old": await readMode(join(logFolder, "old")),
-      "My Work": await readMode(join(imageVaultFolder, "My Work")),
-      "My Work/Plans": await readMode(join(imageVaultFolder, "My Work", "Plans")),
-    }).toEqual({
-      vault: 0o555,
-      logs: 0o555,
-      "logs/old": 0o555,
-      "My Work": 0o755,
-      "My Work/Plans": 0o755,
-    })
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
-      vaultPath: imageVaultFolder,
-    })
+    expect(await readMode(imageVaultFolder)).toBe(0o555)
+    expect(warnSpy).toHaveBeenCalledTimes(2)
+    expect(warnSpy).toHaveBeenNthCalledWith(1, ONLY_BELOW_MOUNTED, { vaultPath: imageVaultFolder })
+    expect(warnSpy).toHaveBeenNthCalledWith(2, ROOT_CAN_WRITE, { vaultPath: imageVaultFolder })
   })
 
   it.each([
@@ -155,12 +186,16 @@ describe("guardImageVaultFolder", () => {
   ])("starts without a change of mode when the folder $label", async ({ code }) => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
     await mkdir(join(imageVaultFolder, "Work"))
-    vi.mocked(access).mockRejectedValueOnce(Object.assign(new Error(code), { code }))
+    vi.mocked(access).mockRejectedValue(Object.assign(new Error(code), { code }))
+    onTestFinished(() => {
+      vi.mocked(access).mockReset()
+    })
     spyOnWarnings()
 
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
-    expect(access).toHaveBeenCalledExactlyOnceWith(imageVaultFolder, constants.W_OK)
+    expect(access).toHaveBeenCalledWith(imageVaultFolder, constants.W_OK)
+    expect(readdir).toHaveBeenCalledWith(imageVaultFolder, { withFileTypes: true })
     expect(await readMode(imageVaultFolder)).toBe(0o755)
   })
 
@@ -181,6 +216,49 @@ describe("guardImageVaultFolder", () => {
       ),
     )
   })
+
+  it("stops the start when the server can't tell whether it may write to a folder", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    const accessError = Object.assign(new Error("EIO: i/o error, access"), { code: "EIO" })
+    vi.mocked(access).mockRejectedValueOnce(accessError)
+    spyOnWarnings()
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toBe(accessError)
+  })
+
+  it("refuses a vault in a folder of the image's folder with nothing mounted there", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "notes")])
+    // The logger creates this folder when LOG_DIR lies in it, here with another
+    // spelling than the mount's.
+    const vaultPath = join(imageVaultFolder, "Notes")
+    await mkdir(join(vaultPath, "logs"), { recursive: true })
+
+    await expect(guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)).rejects.toThrow(
+      expectedRefusal(vaultPath),
+    )
+  })
+
+  it.each([
+    { label: "is mounted itself", mountPointsFor: (folder: string) => [join(folder, "Notes")] },
+    { label: "is part of the mounted folder", mountPointsFor: (folder: string) => [folder] },
+  ])(
+    "accepts a vault in a folder of the image's folder that $label, and keeps its mode",
+    async ({ mountPointsFor }) => {
+      const imageVaultFolder = await createImageVaultFolder(mountPointsFor)
+      const vaultPath = join(imageVaultFolder, "Notes")
+      await mkdir(vaultPath, { mode: 0o755 })
+      const warnSpy = spyOnWarnings()
+
+      await guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)
+
+      expect(readMountPoints).toHaveBeenCalledTimes(1)
+      expect(await readMode(vaultPath)).toBe(0o755)
+      expect(warnSpy).not.toHaveBeenCalled()
+    },
+  )
 
   it("refuses the image's folder with nothing mounted at it when it already holds a log folder", async () => {
     const imageVaultFolder = await createImageVaultFolder(() => [])

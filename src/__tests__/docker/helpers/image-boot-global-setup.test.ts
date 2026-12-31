@@ -49,8 +49,8 @@ const allVolumes = async (): Promise<string[]> => {
   return outputLines(listing).toSorted()
 }
 
-/** Collects the lines `removeRunObjects` prints to the console, keeping them
- *  out of the test output. */
+/** Collects the lines the setup prints to the console, keeping them out of the
+ *  test output. */
 const capturePrintedLines = (): string[] => {
   const printedLines: string[] = []
   const logSpy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
@@ -82,14 +82,13 @@ const createFailingLocalBuildFolder = async (): Promise<string> => {
   return buildFolder
 }
 
-/** Sets the first image that the caller supplies, or `undefined` to have the
- *  run build it. The run always builds the second one. */
-const stubSuppliedRemoteImage = (remoteImage: string | undefined): void => {
+/** Sets the images that the caller supplies. The run builds each one left out. */
+const stubSuppliedImages = (suppliedImages: { remote?: string; local?: string }): void => {
   onTestFinished(() => {
     vi.unstubAllEnvs()
   })
-  vi.stubEnv("REMOTE_IMAGE", remoteImage)
-  vi.stubEnv("LOCAL_IMAGE", undefined)
+  vi.stubEnv("REMOTE_IMAGE", suppliedImages.remote)
+  vi.stubEnv("LOCAL_IMAGE", suppliedImages.local)
 }
 
 describe("assertSuppliedImagePresent", () => {
@@ -325,7 +324,7 @@ describe("prepareImages", () => {
     const runId = randomUUID()
     const builtImage = `vault-cortex:remote-boot-${runId}`
     const repositoryRoot = await createFailingLocalBuildFolder()
-    stubSuppliedRemoteImage(undefined)
+    stubSuppliedImages({})
     onTestFinished(async () => {
       // The cleanup under test should already have removed the image.
       await docker(["image", "rm", builtImage])
@@ -353,7 +352,7 @@ describe("prepareImages", () => {
     onTestFinished(async () => {
       await dockerOrThrow(["image", "rm", suppliedImage])
     })
-    stubSuppliedRemoteImage(suppliedImage)
+    stubSuppliedImages({ remote: suppliedImage })
     const printedLines = capturePrintedLines()
 
     await expect(prepareImages({ runId, repositoryRoot })).rejects.toThrow(
@@ -370,8 +369,12 @@ describe("prepareImages", () => {
     const runId = randomUUID()
     const missingImage = `vault-cortex:${uniqueName("never-built")}`
     const repositoryRoot = await createFailingLocalBuildFolder()
-    stubSuppliedRemoteImage(undefined)
-    vi.stubEnv("LOCAL_IMAGE", missingImage)
+    const builtImage = `vault-cortex:remote-boot-${runId}`
+    stubSuppliedImages({ local: missingImage })
+    onTestFinished(async () => {
+      // Exists only when a build ran by mistake.
+      await docker(["image", "rm", builtImage])
+    })
     const premiseInspection = await docker(["image", "inspect", missingImage])
     expect(premiseInspection.code).not.toBe(0)
     const printedLines = capturePrintedLines()
@@ -382,15 +385,15 @@ describe("prepareImages", () => {
       ),
     )
 
-    // A build that ran would have been removed again, which prints a summary.
     expect(printedLines).toEqual([])
+    expect(await dockerOrThrow(["image", "ls", "-q", builtImage])).toBe("")
   })
 
   it("throws the build's error, and prints the cleanup's, when the first image can't be removed either", async () => {
     const runId = randomUUID()
     const builtImage = `vault-cortex:remote-boot-${runId}`
     const repositoryRoot = await createFailingLocalBuildFolder()
-    stubSuppliedRemoteImage(undefined)
+    stubSuppliedImages({})
     const harness =
       await vi.importActual<typeof import("../docker-harness.js")>("../docker-harness.js")
     vi.mocked(docker).mockImplementation(async (args) => {

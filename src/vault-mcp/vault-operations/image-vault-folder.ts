@@ -7,20 +7,25 @@
  *    container is replaced, as every upgrade does. */
 
 import { constants } from "node:fs"
-import { access, chmod, readdir, realpath } from "node:fs/promises"
+import { access, chmod, readdir, realpath, stat } from "node:fs/promises"
 import { join } from "node:path"
 import type { Logger } from "../../logger.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { readMountPoints } from "../../utils/read-mount-points.js"
 
-/** Lets everyone list and open the folder, and nobody but root add to it. */
-const READ_ONLY_FOLDER_MODE = 0o555
+/** Every permission bit except the three that allow writing. */
+const PERMISSIONS_WITHOUT_WRITE = 0o7555
+
+const isAtOrBelow = (params: { path: string; folderPath: string }): boolean => {
+  const { path, folderPath } = params
+  return path === folderPath || path.startsWith(`${folderPath}/`)
+}
 
 /** False when the folder's mode shuts this process out (EACCES) or its disk is
  *  read-only (EROFS). */
-const isWritable = async (path: string): Promise<boolean> => {
+const isWritable = async (folderPath: string): Promise<boolean> => {
   try {
-    await access(path, constants.W_OK)
+    await access(folderPath, constants.W_OK)
     return true
   } catch (error) {
     if (isErrnoException(error, "EACCES") || isErrnoException(error, "EROFS")) return false
@@ -28,9 +33,24 @@ const isWritable = async (path: string): Promise<boolean> => {
   }
 }
 
-/** Takes away the write permission of the folder and of every folder below it,
- *  and leaves out what is mounted, because that is the user's own. Throws when a
- *  writable folder can't be changed, because a note there would be lost. */
+/** Takes the write permission away. Throws when that fails, because a note in the
+ *  folder would be lost. */
+const makeFolderReadOnly = async (folderPath: string): Promise<void> => {
+  const { mode } = await stat(folderPath)
+
+  try {
+    await chmod(folderPath, mode & PERMISSIONS_WITHOUT_WRITE)
+  } catch (error) {
+    throw new Error(
+      `${folderPath} is not mounted, so a note in it would be lost with the container, and the server can't make it read-only. In Docker, mount a folder or a volume at that path.`,
+      { cause: error },
+    )
+  }
+}
+
+/** Makes the folder and every folder below it read-only, and leaves out what is
+ *  mounted, because that is the user's own. Throws when a folder can't be listed,
+ *  or when a writable one can't be changed. */
 const makeUnmountedFoldersReadOnly = async (params: {
   folderPath: string
   mountPoints: ReadonlyArray<string>
@@ -38,6 +58,10 @@ const makeUnmountedFoldersReadOnly = async (params: {
   const { folderPath, mountPoints } = params
 
   if (mountPoints.includes(folderPath)) return
+
+  // A folder that the server can't write to needs no change. Changing its mode
+  // would fail when another user owns it or its disk is read-only.
+  if (await isWritable(folderPath)) await makeFolderReadOnly(folderPath)
 
   const entries = await readdir(folderPath, { withFileTypes: true })
   const subfolders = entries.filter((entry) => entry.isDirectory())
@@ -48,28 +72,22 @@ const makeUnmountedFoldersReadOnly = async (params: {
       mountPoints,
     })
   }
-
-  // A server that runs as another user than the folder's owner, or on a
-  // read-only disk, can't change the mode and doesn't need to.
-  if (!(await isWritable(folderPath))) return
-
-  try {
-    await chmod(folderPath, READ_ONLY_FOLDER_MODE)
-  } catch (error) {
-    throw new Error(
-      `${folderPath} is not mounted, so a note in it would be lost with the container, and the server can't make it read-only. In Docker, mount a folder or a volume at that path.`,
-      { cause: error },
-    )
-  }
 }
 
-/** Refuses the start when the vault is the image's own folder and nothing is
- *  mounted at or below it. It refuses a folder that holds files too, because the
- *  logger creates a LOG_DIR inside the folder before this check runs. These
- *  starts go on:
- *  - The vault is another folder, or something is mounted at it.
- *  - Only folders below it are mounted. Every folder that isn't mounted becomes
- *    read-only, LOG_DIR included, so that a note there is refused instead of lost. */
+/** Refuses the start when the vault is the image's own folder, or a folder in it,
+ *  and nothing is mounted there. It refuses a folder that holds files too, because
+ *  the logger creates a LOG_DIR, and with it the vault folder, before this check
+ *  runs. It lets these starts go on:
+ *  - The vault is outside the image's folder, or is mounted, itself or as part of
+ *    a mounted folder.
+ *  - Only folders below the vault are mounted. Every folder that isn't mounted
+ *    becomes read-only, so that a note there is refused instead of lost. The
+ *    server can't add to such a folder either:
+ *    - With memory on and no memory folder yet, the start stops later, when the
+ *      server creates that folder.
+ *    - A LOG_DIR there gets no new log file, so file logging stops the next day.
+ *    Root can write to a read-only folder, so a server that runs as root gets a
+ *    warning instead. */
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
@@ -85,27 +103,40 @@ export const guardImageVaultFolder = async (
 
   const realVaultPath = await realpath(vaultPath)
 
-  if (realVaultPath !== imageVaultFolder) return
+  if (!isAtOrBelow({ path: realVaultPath, folderPath: imageVaultFolder })) return
 
-  const mountPoints = await readMountPoints()
-
-  // Checked first, because a mounted folder is the user's own and its mode must never change.
-  if (mountPoints.includes(imageVaultFolder)) return
-
-  const hasMountBelow = mountPoints.some((mountPoint) => {
-    return mountPoint.startsWith(`${imageVaultFolder}/`)
+  const allMountPoints = await readMountPoints()
+  const mountPoints = allMountPoints.filter((mountPoint) => {
+    return isAtOrBelow({ path: mountPoint, folderPath: imageVaultFolder })
   })
 
-  if (hasMountBelow) {
-    logger.warn(
-      "only folders below the vault folder are mounted, so a note outside them would be lost with the container",
-      { vaultPath },
+  const isVaultMounted = mountPoints.some((mountPoint) => {
+    return isAtOrBelow({ path: realVaultPath, folderPath: mountPoint })
+  })
+
+  // Checked first, because a mounted folder is the user's own and its mode must never change.
+  if (isVaultMounted) return
+
+  const hasMountBelow = mountPoints.some((mountPoint) => {
+    return isAtOrBelow({ path: mountPoint, folderPath: realVaultPath })
+  })
+
+  if (!hasMountBelow) {
+    throw new Error(
+      `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
     )
-    await makeUnmountedFoldersReadOnly({ folderPath: imageVaultFolder, mountPoints })
-    return
   }
 
-  throw new Error(
-    `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
+  logger.warn(
+    "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container",
+    { vaultPath },
   )
+  await makeUnmountedFoldersReadOnly({ folderPath: realVaultPath, mountPoints })
+
+  if (await isWritable(realVaultPath)) {
+    logger.warn(
+      "the server runs as root, which can write to a read-only folder, so a note outside the mounted folders is lost with the container",
+      { vaultPath },
+    )
+  }
 }

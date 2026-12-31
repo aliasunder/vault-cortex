@@ -63,32 +63,6 @@ const OB_STUB_PATH = resolve(FIXTURES_PATH, "ob")
 /** Path of the server's built move module inside the image. */
 const MOVER_PATH_IN_IMAGE = "/app/dist/src/vault-mcp/vault-operations/mover.js"
 
-/** Run fixtures/sync-engine-oracle.ts inside the image against the image's
- *  own obsidian-headless CLI, and return what it prints: one JSON line per
- *  scenario. Runs `node` with the entrypoint bypassed, so the s6 init chain
- *  never starts. */
-const runOracleInImage = async (params: {
-  image: string
-  oracleArgs: string[]
-}): Promise<string> => {
-  return runCommandInImage({
-    image: params.image,
-    entrypoint: "node",
-    args: ["--no-warnings", "/fixtures/sync-engine-oracle.ts", ...params.oracleArgs],
-    volumes: [`${FIXTURES_PATH}:/fixtures:ro`],
-  })
-}
-
-/** What the engine does with the files init-first-sync queues or drops. */
-export const runSyncEngineOracle = async (image: string): Promise<string> => {
-  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE] })
-}
-
-/** What the engine pushes while the image's own server code renames a note. */
-export const runRenameOracle = async (image: string): Promise<string> => {
-  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE, MOVER_PATH_IN_IMAGE] })
-}
-
 /** Port the MCP server listens on inside the container (Dockerfile `PORT`). */
 const CONTAINER_PORT = 8000
 
@@ -171,13 +145,7 @@ export const runImageContainer = async ({
   // it back, so parallel runs never collide on a fixed port.
   const publishArgs = publishPort ? ["-p", `127.0.0.1::${CONTAINER_PORT}`] : []
 
-  const namedVolumes = volumes.map(namedVolumeOf).filter((volume) => volume !== undefined)
-
-  // Created here, before `docker run` would create them unlabelled, so the
-  // run teardown finds them even when this boot fails.
-  for (const volume of namedVolumes) {
-    await ensureRunVolume(volume)
-  }
+  const namedVolumes = await createNamedVolumes(volumes)
 
   // - `--pull=never` keeps Docker off the registries. The image under test is
   //   always local, and a pull for a missing tag could run a published image
@@ -246,6 +214,18 @@ const ensureRunVolume = async (name: string): Promise<void> => {
   }
 }
 
+/** Creates the named volumes among the mount specs with this run's label, and
+ *  returns their names. `docker run -v` would create a missing volume without the
+ *  label, and the run teardown would never find that volume. */
+const createNamedVolumes = async (volumes: ReadonlyArray<string>): Promise<string[]> => {
+  const namedVolumes = volumes.map(findNamedVolume).filter((volume) => volume !== undefined)
+
+  for (const volume of namedVolumes) {
+    await ensureRunVolume(volume)
+  }
+  return namedVolumes
+}
+
 /** Runs one command in a throwaway container of the image, in place of the
  *  image's own entrypoint, and returns what the command prints. */
 export const runCommandInImage = async (options: {
@@ -254,24 +234,18 @@ export const runCommandInImage = async (options: {
   args: ReadonlyArray<string>
   /** `docker run -v` specs. A named volume gets this run's label. */
   volumes: ReadonlyArray<string>
-  /** The image's own user when left out. */
+  /** When this is left out, the command runs as the image's own user. */
   user?: string
-  /** A name that Docker picks when left out. */
+  /** When this is left out, Docker picks a name. */
   name?: string
 }): Promise<string> => {
   const { image, entrypoint, args, volumes, user, name } = options
-  const namedVolumes = volumes.map(namedVolumeOf).filter((volume) => volume !== undefined)
-
-  // `docker run -v` would create a missing volume without the run's label,
-  // and `--rm` leaves named volumes behind, so the teardown would never find it.
-  for (const volume of namedVolumes) {
-    await ensureRunVolume(volume)
-  }
+  await createNamedVolumes(volumes)
 
   return dockerOrThrow([
     "run",
     "--rm",
-    // `runImageContainer` says what a pull could do.
+    // A pull could run a published image instead of the one under test.
     "--pull=never",
     ...runLabelArgs(),
     ...(name ? ["--name", name] : []),
@@ -282,6 +256,32 @@ export const runCommandInImage = async (options: {
     image,
     ...args,
   ])
+}
+
+/** Run fixtures/sync-engine-oracle.ts inside the image against the image's
+ *  own obsidian-headless CLI, and return what it prints: one JSON line per
+ *  scenario. Runs `node` with the entrypoint bypassed, so the s6 init chain
+ *  never starts. */
+const runOracleInImage = async (params: {
+  image: string
+  oracleArgs: string[]
+}): Promise<string> => {
+  return runCommandInImage({
+    image: params.image,
+    entrypoint: "node",
+    args: ["--no-warnings", "/fixtures/sync-engine-oracle.ts", ...params.oracleArgs],
+    volumes: [`${FIXTURES_PATH}:/fixtures:ro`],
+  })
+}
+
+/** What the engine does with the files init-first-sync queues or drops. */
+export const runSyncEngineOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE] })
+}
+
+/** What the engine pushes while the image's own server code renames a note. */
+export const runRenameOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE, MOVER_PATH_IN_IMAGE] })
 }
 
 /** Node one-liner that prints how many files the sync state under a config
@@ -589,7 +589,7 @@ export const startContainer = async (name: string): Promise<void> => {
 /** The named-volume half of a `name:/path` mount spec, or undefined for a bind
  *  mount (absolute host path) — Docker treats a source without a leading
  *  slash as a volume name. */
-const namedVolumeOf = (spec: string): string | undefined => {
+const findNamedVolume = (spec: string): string | undefined => {
   const source = spec.split(":")[0] ?? ""
   return source.startsWith("/") ? undefined : source
 }

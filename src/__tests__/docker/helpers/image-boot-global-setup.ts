@@ -2,11 +2,11 @@
  *  run owns its images and every Docker object it labels. The upgrade tests'
  *  setup shares everything exported here, except `prepareImages`.
  *  1. Picks a run ID.
- *  2. Builds the `:remote` and `:latest` images under tags of its own. When
- *     REMOTE_IMAGE or LOCAL_IMAGE names an image the caller built (CI, or a
- *     reused local build), it checks that the image exists instead.
- *  3. Hands the images and run ID to the tests (`inject`).
- *  4. On teardown, prints then removes every container left with the run's
+ *  2. Checks that Docker has each image that REMOTE_IMAGE or LOCAL_IMAGE names
+ *     (CI, or a reused local build).
+ *  3. Builds the other images under tags of its own.
+ *  4. Hands the images and run ID to the tests (`inject`).
+ *  5. On teardown, prints then removes every container left with the run's
  *     label, removes the run's labelled volumes, then the images it built. */
 
 import { spawn } from "node:child_process"
@@ -40,10 +40,7 @@ export const printLine = (line: string): void => {
  *  builds it, for each Dockerfile target. */
 export const SUPPLIED_IMAGE_SETTINGS = {
   remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
-  local: {
-    variableName: "LOCAL_IMAGE",
-    buildCommand: "npm run build:local-image",
-  },
+  local: { variableName: "LOCAL_IMAGE", buildCommand: "npm run build:local-image" },
 } as const
 
 type ImageTarget = keyof typeof SUPPLIED_IMAGE_SETTINGS
@@ -206,7 +203,7 @@ const listImagesBuiltByRun = (preparedImages: ReadonlyArray<PreparedImage>): str
   return preparedImages.filter(({ builtByRun }) => builtByRun).map(({ image }) => image)
 }
 
-/** Checks the images the caller named first, so that a mistyped name fails before
+/** First checks the images the caller named, so that a mistyped name fails before
  *  a build that takes minutes. Then prepares both images, one after the other, so
  *  the second build reuses the stages the first one made. */
 export const prepareImages = async (params: {
