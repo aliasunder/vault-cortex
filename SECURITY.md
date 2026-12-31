@@ -253,11 +253,10 @@ These are by design:
 - A new note or file can hold code that a plugin runs in Obsidian, outside the
   server's control, such as a `dataviewjs` block or a
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
-- Under Obsidian Sync the server knows only the files that have reached it. A
-  client can create a file at the path of one that has not, and Sync can then
-  keep the client's in its place. For a note, the remote guide's
-  [`CONFLICT_STRATEGY`](./deploy/remote/README.md#configuration) row has the way
-  back.
+- Under Obsidian Sync, a client can create a file at the path of one that has
+  not reached the server yet, and Sync can then keep the client's. The remote
+  guide's [`CONFLICT_STRATEGY`](./deploy/remote/README.md#configuration) row has
+  the way back for a note.
 
 ### TOCTOU race prevention
 
