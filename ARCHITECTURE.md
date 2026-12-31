@@ -648,11 +648,9 @@ Both limits pass over a call that is still running and an operation that is bein
 
 **Undoing.** `vault_undo_operation` puts back everything one operation changed. The undo is an operation too, so it can be undone.
 
-- **Each file is compared with what the operation left there,** by its content, inside the file's write lock. A file that still has that content gets its exact earlier bytes back, or is deleted when the operation created it. A deleted file is created again while nothing is at its path. Any other file is left alone and named in the answer with the reason.
-- **A moved file goes back through the mover,** which works from the text every note has now. So a note edited since keeps its edits, and its links work. Then every file that nobody has changed since gets its exact earlier bytes, because a link can keep a longer spelling after a move back. A file keeps the mover's text when a link in its earlier text would now lead to a note made since.
-- **A move that stopped halfway leaves two files.** The undo refuses, and names the new one as the file to delete first: a link that was not updated yet still leads to the old one.
-- **An image or a PDF that the operation added stays,** because no version of it is kept, so the undo could not be undone.
-- **The ID** is in the answer of a tag rename and of both moves, and in the error of any call that failed after it had changed files. `vault_list_versions` finds it for every other call.
+- **Each file is compared by its content with what the operation left.** One that differs is left alone and named, and the others get their exact earlier bytes back.
+- **A moved file goes back through the mover,** which works from the text every note has now, so later edits stay and links work. The notes nobody has edited since then get their exact earlier text, unless a link in it would lead to a newer note.
+- **After a move that stopped halfway,** the undo refuses and names the new file as the one to delete, because a link that was not updated yet still leads to the old one.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
 
