@@ -660,11 +660,10 @@ the pinned version:
 
 ## Files that track feature surface
 
-Several files outside `src/` describe what the project does, so a change to a
-feature updates them in the same PR. The list says, for each file, which
-change touches it. Skip the files your change does not touch.
+Several files outside `src/` describe what the project does. Before you finish a
+PR, walk this list and update each file whose entry names your change.
 [AGENTS.md](./AGENTS.md#files-that-track-feature-surface) names the files for
-the most common changes.
+the most common changes and holds the rules for editing them.
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.

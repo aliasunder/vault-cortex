@@ -1513,8 +1513,8 @@ Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
 Several files outside `src/` describe what the project does. Before you finish
-or review a PR that changes a feature, a setting, a command, a module's name or
-a deployment, walk the list in
+or review a PR that changes a feature, a setting, a command, a module's name, a
+deployment, a workflow, a credential or a security protection, walk the list in
 [CONTRIBUTING.md → Files that track feature surface](./CONTRIBUTING.md#files-that-track-feature-surface).
 The most common changes:
 
@@ -1531,11 +1531,9 @@ Rules for these files:
 - **The README's opening and its "What you get" list** take only what would
   change a reader's decision. Fit a new feature into an existing item, or
   regroup the items to hold it, before adding a bullet.
-- **Never edit generated text by hand.** Run its script when its source
-  changes: `npm run generate:dockerhub-readme` for `DOCKERHUB.md`,
-  `npm run snapshot:update` for the tool-surface snapshots, and
-  `npm run sync:cli-env-blocks` for the optional blocks in
-  `cli/src/rules/env-templates.ts`.
+- **Never edit generated text by hand:** `DOCKERHUB.md`, the tool-surface
+  snapshots, and the optional blocks in `cli/src/rules/env-templates.ts`. When
+  the source changes, run the script that the file's entry in the list names.
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
   says so in its description. No test checks the live template, and only the
