@@ -55,6 +55,8 @@ export const readFileAt = async (params: {
   if (!existsOnDisk || !hasThisName) return { kind: "absent" }
   const state = await readFileState(fullPath)
 
+  // No recorded change has this fingerprint, so such a link never counts as what the
+  // operation left
   if (state.kind === "absent") return { kind: "other", mode: 0, fingerprint: "broken link" }
   return state
 }

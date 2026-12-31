@@ -179,8 +179,9 @@ export const registerVersionTools = ({
   const versionErrorEntries = `- no such version — ${findOperationIdRemedy}
 - no earlier text — the operation created the file, or no version of this kind of file is kept; ${findKeptTextRemedy}`
 
-  // As for vault_move_file: only an upload link places a PDF or an image over the
-  // text-write limit, and an undone move must not give it another kind
+  // Only an upload link places an image or a PDF over the text-write limit. An undone
+  // move must not give such a file another kind's extension, which vault_move_file
+  // refuses too.
   const maxTextBytes = isToolEnabled("vault_get_upload_link")
     ? uploadLinks.limits.maxTextBytes
     : undefined

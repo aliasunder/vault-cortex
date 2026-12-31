@@ -77,8 +77,8 @@ const moveNote = async (params: IndexedMoveParams, logger: Logger): Promise<Move
   })
 }
 
-/** `maxTextBytes` is the mover's: set it while a client can write a larger image or
- *  PDF than it can write text. */
+/** `maxTextBytes` is the limit that `mover.moveFile` checks. Set it while a client
+ *  can write a larger image or PDF than it can write text. */
 const moveFile = async (
   params: IndexedMoveParams & { maxTextBytes: number | undefined },
   logger: Logger,

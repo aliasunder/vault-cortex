@@ -54,8 +54,9 @@ type MovedFilePlace =
   | Readonly<{ kind: "at the old path"; isAsBefore: boolean }>
   | Readonly<{ kind: "at the new path"; keepsLaterEdits: boolean }>
 
-/** Whether a file has the content from before the move. A move leaves a file of
- *  which no text is kept as it is, so the content from after it is the same. */
+/** Whether a file has the content from before the move. No text is kept of an image
+ *  or a PDF, but a move does not change its content, so it is compared with what the
+ *  move left. */
 const hasContentFromBefore = (
   params: { state: FileState; movedFile: MovedFile; context: DecisionContext },
   logger: Logger,
@@ -136,7 +137,7 @@ const describeLinkingFile = (decision: UndoDecision, path: string): FileOutcome 
       "it was changed since, so it keeps its text; its links to the moved file are updated"
     return { kind: "not undone", file: { path, reason }, wasChangedSince: true }
   }
-  // The mover updates the links in it without the tool that writes such a file
+  // The mover updates the links in this file, which needs only the move tool
   if (decision.kind === "step not allowed") return describeUpdatedLinks(path)
   return describeDecision(decision, path)
 }
@@ -144,7 +145,8 @@ const describeLinkingFile = (decision: UndoDecision, path: string): FileOutcome 
 type LinkingFile = Readonly<{ file: UnmovedFile; outcome: FileOutcome }>
 
 /** Decides for the operation's other files while they are as they were before the
- *  move back. The texts are read again later, so that no move holds all of them. */
+ *  move back. It returns no texts, so that they are never all in memory at once. A
+ *  file that cannot be read fails the whole undo here, before anything has moved. */
 const decideLinkingFiles = async (
   params: { otherFiles: readonly UnmovedFile[]; context: DecisionContext },
   logger: Logger,
@@ -176,6 +178,8 @@ const describeMovedBack = (movedFile: MovedFile, keepsLaterEdits: boolean): File
 type MoveToUndo = Readonly<{
   movedFile: MovedFile
   keepsLaterEdits: boolean
+  /** The files whose links the move changed. A move creates and deletes no other
+   *  file. */
   otherFiles: readonly UnmovedFile[]
 }>
 
@@ -198,8 +202,9 @@ export const previewMoveUndo = async (
 const CHANGE_TIME_LAG_MS = 20
 
 /** The notes and canvases that nobody has written since a time, in epoch
- *  milliseconds. In doubt a file counts as written: one written just before that
- *  time does, and so does every file of a vault copied since.
+ *  milliseconds. When a file's times leave a doubt, it counts as written. That
+ *  includes a file written just before that time, and every file of a vault that was
+ *  copied since.
  *  - A write moves the inode change time, which no program can set back.
  *  - On a FAT disk that can be the file's creation time, so the modification time
  *    has to be earlier too. */
@@ -252,7 +257,8 @@ const writeOverMoveBack = async (
   })
 }
 
-/** What the move back did to each file, by the path the file has after it. */
+/** What the move back did to each file, by the path the file has after it. The undo
+ *  still runs, but each change is on record before it is made. */
 const readMoveBackChanges = (
   { versionHistory, changeRecorder }: MoveUndoContext,
   logger: Logger,
@@ -283,7 +289,8 @@ const putExactTextBack = async (
   const { versionHistory } = context
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
-  // A file of which no text is kept was moved with its content as it is
+  // Only the moved file can have no kept text here, and a move leaves its content as
+  // it is
   if (!text) return true
   const textBeforeMoveBack =
     moveBackChange && readEarlierTextOrNull({ versionHistory, file: moveBackChange }, logger)
@@ -299,8 +306,9 @@ const putExactTextBack = async (
 
 /** Takes back what the move back did to a note that the undone operation left as it
  *  was and that nobody has written since. Such a note was right as it stood. An
- *  example is a link to a name that no note had until the undone move gave it to
- *  one. Returns whether the note has its text now. */
+ *  example is a link `[[Plan]]` from when no note had that name: after the undone
+ *  move of `Draft.md` to `Plan.md`, the move back turns it into `[[Draft]]`. Returns
+ *  whether the note has its text now. */
 const restoreTextBeforeMoveBack = async (
   params: { path: string; moveBackChange: NetChange | undefined; context: MoveUndoContext },
   logger: Logger,
@@ -326,6 +334,8 @@ export const undoMove = async (
 ): Promise<FileOutcome[]> => {
   const { operationStartedAt, movedFile, keepsLaterEdits, otherFiles, context } = params
   const { path: oldPath, newPath } = movedFile
+
+  // Both of these look at the files before the mover writes to any of them
   const untouchedPaths = await listFilesUntouchedSince(
     { vaultPath: context.vaultPath, since: operationStartedAt },
     logger,

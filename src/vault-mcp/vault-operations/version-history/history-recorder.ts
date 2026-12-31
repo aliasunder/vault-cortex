@@ -282,8 +282,8 @@ export const createHistoryRecorder = (params: {
 
       const touchedPath = touchedPaths.get(path)
 
-      // A move deletes the old file as its last step, and the move's own record
-      // holds that text already.
+      // The call's first record of this path holds this text already. A move gets
+      // here, because it deletes the old file as its last step.
       const isSameFileAgain =
         fingerprintBefore !== null && touchedPath?.firstFingerprint === fingerprintBefore
 
