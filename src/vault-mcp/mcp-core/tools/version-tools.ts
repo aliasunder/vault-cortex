@@ -359,7 +359,7 @@ When to use: Taking back an edit, an overwrite or a delete.${whenToolEnabledText
 
 Behavior:
 - The text it replaces is kept as a version too.
-- It changes one file.${whenToolEnabledText("vault_undo_operation", " To take back everything the operation changed, use vault_undo_operation.")} At the old path of a moved file it makes a copy${moveBackText}.
+- It changes one file. At the old path of a moved file it makes a copy${moveBackText}.${whenToolEnabledText("vault_undo_operation", " To take back everything the operation changed, use vault_undo_operation.")}
 
 Errors:
 ${versionErrorEntries}
@@ -410,6 +410,8 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
     "vault_list_versions",
     "; find the ID with vault_list_versions",
   )
+  const otherMoveErrorsLabel = moveToolNames && `, or another error of ${moveToolNames}`
+  const moveRemedySource = moveToolNames && ", and that tool's Errors say what to do"
 
   registerTool(
     TOOL_NAMES.VAULT_UNDO_OPERATION,
@@ -427,7 +429,7 @@ Parameters:
 
 Behavior:
 - Undoing a move is the exception to "left alone": a file that was edited since goes back with its edits, and links to it are updated in every note, also in notes edited or written since. A dry run does not list the notes written since.
-- Only the text decides what "changed since" means. When somebody made the same change again since, this takes that one back.
+- When somebody made the same change again since, an undo takes that change back too.
 - No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
 - An undo is an operation too, so it can be undone by its own operation_id.
 - The same call again finishes an undo that stopped or left files out, and changes nothing when all is done. A large undo goes on after a client stops waiting for it.
@@ -436,11 +438,11 @@ Errors:
 - no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
 - operation is still running or being undone — wait, then retry
 - cannot undo the move, nothing was changed — the message names the files that stand in the way and what to do
-- move aborted, or move incomplete — the message says what it left and the next step
+- move aborted, move incomplete${otherMoveErrorsLabel} — the message says what stopped the move back${moveRemedySource}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit. operation_id is this undo's own, absent from a dry run and when nothing changed. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
+Returns: JSON with undone_operation with operation_id, changed_at, tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit. operation_id is this undo's own, absent from a dry run and when nothing changed. pruned_empty_folders (a count) and advisories (warnings about a name it created) appear only when there are any. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
       inputSchema: {
         operation_id: z
           .string()

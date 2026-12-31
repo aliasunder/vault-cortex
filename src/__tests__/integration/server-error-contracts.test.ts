@@ -6174,7 +6174,7 @@ describe("cannot read trash config", () => {
 })
 
 describe("cannot read daily notes config", () => {
-  it("an unreadable daily-notes.json refuses delete and move until it is repaired", async () => {
+  it("an unreadable daily-notes.json refuses delete, move and the undo of a move until it is repaired", async () => {
     const server = await startServer(await freePort())
     onTestFinished(() => server.cleanup())
     const dailyNotesConfigPath = join(server.vaultPath, ".obsidian", "daily-notes.json")
@@ -6189,6 +6189,17 @@ describe("cannot read daily notes config", () => {
       name: "vault_write_file",
       args: { path: "Scratch/keep.canvas", content: "{}" },
     })
+    await callTool({
+      client: ownClient,
+      name: "vault_write_note",
+      args: { path: "Scratch/before.md", body: "kept" },
+    })
+    const moved = await callTool({
+      client: ownClient,
+      name: "vault_move_note",
+      args: { old_path: "Scratch/before.md", new_path: "Scratch/after.md" },
+    })
+    const { operation_id: moveId } = JSON.parse(textContent(moved))
 
     // A refused delete while the file is valid: the folder has been read once.
     const refusedWhileValid = await callTool({
@@ -6222,6 +6233,11 @@ describe("cannot read daily notes config", () => {
       name: "vault_move_file",
       args: { old_path: "Scratch/keep.canvas", new_path: "Scratch/moved.canvas" },
     })
+    const undoMoveWhileUnreadable = await callTool({
+      client: ownClient,
+      name: "vault_undo_operation",
+      args: { operation_id: moveId },
+    })
 
     // Asserting the whole result keeps the cause out of every part of it.
     expect(deleteWhileUnreadable).toEqual({
@@ -6236,6 +6252,10 @@ describe("cannot read daily notes config", () => {
     expect(moveWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(deleteFileWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(moveFileWhileUnreadable).toEqual(deleteWhileUnreadable)
+    expect(undoMoveWhileUnreadable).toEqual(deleteWhileUnreadable)
+    await expect(readFile(join(server.vaultPath, "Scratch", "after.md"), "utf8")).resolves.toBe(
+      "kept\n",
+    )
     await expect(readFile(join(server.vaultPath, "Scratch", "keep.canvas"), "utf8")).resolves.toBe(
       "{}",
     )
