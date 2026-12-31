@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest"
 import { caseFoldPath, foldPathAsAnyDevice } from "../case-fold-path.js"
+import {
+  assertLinearGrowth,
+  measureCpuMedians,
+  TIMING_FLOOR_MS,
+} from "../../vault-mcp/obsidian-markdown/__tests__/helpers/linear-timing.js"
 
 describe("foldPathAsAnyDevice", () => {
   // The letter-case and accent pairs are what macOS did on APFS: one name of the
@@ -71,6 +76,26 @@ describe("foldPathAsAnyDevice", () => {
     expect(foldPathAsAnyDevice("/Vault/Acme Inc./04 - Work /Plan.md")).toBe(
       "/vault/acme inc/04 - work/plan.md",
     )
+  })
+
+  it("takes linear time on one long run of dots inside a name", () => {
+    const sizes = [20_000, 80_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => {
+        const path = `${".".repeat(size)}a.md`
+        return () => {
+          foldPathAsAnyDevice(path)
+        }
+      },
+    })
+
+    assertLinearGrowth({
+      label: "folding a long run of dots",
+      sizes,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
   })
 })
 

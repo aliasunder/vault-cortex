@@ -26,7 +26,7 @@
  *       the lock releases and reacquires when verification widens the source
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. A
- *       rename that changes only letter case goes through
+ *       rename to another spelling of the same name goes through
  *       letter-case-renamer.ts.
  *    6. Overlap check (runUnlessLetterCaseRenameOverlaps) — a caller lists the
  *       vault and moves inside it, because moveNote and moveFile do not check

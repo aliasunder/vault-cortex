@@ -1621,8 +1621,8 @@ Docker hardening, and durability seatbelts above.
     mutates no file.
   - **The source goes last.** The destination is written first by exclusive
     create and the source deleted last, so a failure at any step leaves both
-    copies rather than losing content. A rename that changes only letter case
-    is the exception (see **Names that are the same on some device**).
+    copies rather than losing content. A rename to another spelling of the
+    same name is the exception (see **Names that are the same on some device**).
 - **Plan-then-write tag rename** (`tag-renamer.ts`): a tag rename can change
   hundreds of notes in one call, and three rules keep it from losing an edit or
   ending half-done without saying so:
