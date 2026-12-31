@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { existsSync, writeFileSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { DateTime } from "luxon"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { logger } from "../../../../logger.js"
 import { createSwitchedOffHistory } from "../switched-off-history.js"
 import type { VersionHistory } from "../version-history.js"
@@ -104,6 +105,32 @@ describe("a history that is switched off", () => {
 
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it.skipIf(runsAsRoot)(
+    "tries again a day after an expiry that could not reach the files",
+    async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
+      setClock("2026-01-01T12:00:00Z")
+      const { dbPath, save } = await createTestHistory()
+      await save("Plan.md", "text")
+      const logError = vi.fn()
+      switchOff(dbPath).startExpirySchedule({ ...logger, error: logError })
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
+      const dataFolder = dirname(dbPath)
+      onTestFinished(() => chmod(dataFolder, 0o700))
+
+      setClock("2026-01-31T12:00:01Z")
+      await chmod(dataFolder, 0)
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      await vi.waitFor(() => expect(logError).toHaveBeenCalledTimes(1))
+      await chmod(dataFolder, 0o700)
+      expect(existsSync(dbPath)).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      await vi.waitFor(() => expect(existsSync(dbPath)).toBe(false))
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
 
   it("removes a damaged copy that has no history beside it", async () => {
     const { dbPath } = await createDataFolders()
