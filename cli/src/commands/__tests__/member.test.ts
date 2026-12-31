@@ -2006,6 +2006,14 @@ describe("runMemberRemove", () => {
       ])
     })
 
+    // The owner deleted the whole setting by hand, and the server no longer starts.
+    it("adds no MEMBER_SECRETS line to a .env without one", async () => {
+      const removed = await runRemoveSam("MEMBER_ACCESS=sam:read-only")
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv("MEMBER_ACCESS="))
+    })
+
     it("deletes every entry of theirs, and names the limit from the one that is well formed", async () => {
       const removed = await runRemoveSam(
         `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:readonly,alex:read-only,sam:create-only`,

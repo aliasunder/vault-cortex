@@ -382,9 +382,9 @@ export const removeMemberFromEnv = (params: {
   return {
     kind: "ok",
     envContent: applyEnvValues(envContent, {
-      [MEMBER_SECRETS_SETTING]: newSetting,
-      // Only when an entry was removed, because applyEnvValues would add an
-      // empty MEMBER_ACCESS line to a .env without one.
+      // Each setting only when it had an entry to remove, because applyEnvValues
+      // would add an empty line for it to a .env without one.
+      ...(hasSecretEntry ? { [MEMBER_SECRETS_SETTING]: newSetting } : {}),
       ...(hasAccessEntry ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
     }),
     removedAccess: removedAccessEntries.find(({ access }) => access)?.access,
