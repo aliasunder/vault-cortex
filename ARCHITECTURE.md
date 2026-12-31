@@ -1667,7 +1667,9 @@ Docker hardening, and durability seatbelts above.
 - **Symlink safety** (`filterValidSymlinks` in
   `utils/filter-valid-symlinks.ts`): broken symlinks and symlinks to
   non-file targets or the server's own folders are filtered from directory
-  listings before indexing or tool output.
+  listings before indexing or tool output. Those folders are its runtime,
+  data and Obsidian Sync configuration folders
+  ([SECURITY.md → Symlink safety](./SECURITY.md#symlink-safety)).
 
 #### Path traversal + boundary enforcement
 
@@ -1698,9 +1700,9 @@ Docker hardening, and durability seatbelts above.
   backlink scans and sources, a move's source in its listed spelling, folder
   pruning, and `readAsset`, which serves
   PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
-  caller's `\` as `/`. PDF indexing calls `readAsset` directly, so the
-  only stored-entry check below that covers it is the refusal of links to the
-  server's own folders.
+  caller's `\` as `/`. PDF indexing calls `readAsset` directly, which
+  runs none of the stored-entry checks below, so the PDF child itself refuses
+  a link to the server's own folders before it reads.
   - Linux stores `\` inside a name, so converting a stray name such as
     `a\..\..\x.png` would fail a whole listing page or a move with a
     traversal error.
@@ -1716,8 +1718,8 @@ Docker hardening, and durability seatbelts above.
     other link as the link itself.
   - A segment that does not exist yet keeps its requested spelling, and the
     operation creates it or refuses it with its own error.
-  - It costs one folder listing per existing segment; the identity scan
-    runs only for a spelling the folder does not list.
+  - It costs one folder listing per existing segment. The listed names are
+    compared by device and inode only for a spelling the folder does not list.
   - The file tools also refuse a stored name that is a note.
     `vault_write_file`'s checks of the stored name's kind are step 3 of its
     list under [Files](#files).
