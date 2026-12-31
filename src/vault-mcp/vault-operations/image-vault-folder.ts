@@ -45,7 +45,11 @@ export const guardImageVaultFolder = async (
 ): Promise<void> => {
   const { vaultPath, imageVaultFolder } = params
 
-  if (!imageVaultFolder || (await realpath(vaultPath)) !== imageVaultFolder) return
+  if (!imageVaultFolder) return
+
+  const realVaultPath = await realpath(vaultPath)
+
+  if (realVaultPath !== imageVaultFolder) return
 
   const mountPoints = await readMountPoints()
 
@@ -66,8 +70,9 @@ export const guardImageVaultFolder = async (
 
   const folderEntries = await readdir(imageVaultFolder)
 
-  if (folderEntries.length > 0) return
-  throw new Error(
-    `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
-  )
+  if (folderEntries.length === 0) {
+    throw new Error(
+      `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
+    )
+  }
 }

@@ -205,7 +205,7 @@ jobs:
 
       # Both variables name images the buildx steps above built, so the
       # suite's global setup builds none of its own and leaves these.
-      - name: Image boot tests (stubbed Sync client)
+      - name: Image boot tests (remote and local)
         run: npm run test:remote-boot
         env:
           LOCAL_IMAGE: vault-cortex:smoke

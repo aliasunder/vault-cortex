@@ -151,8 +151,11 @@ export const removeRunObjects = async ({
   for (const ownedImage of ownedImages) {
     const removal = await docker(["image", "rm", ownedImage])
 
-    if (removal.code === 0) removed.push(`image ${ownedImage}`)
-    else failures.push(`image ${ownedImage}: ${removal.stderr.trim()}`)
+    if (removal.code !== 0) {
+      failures.push(`image ${ownedImage}: ${removal.stderr.trim()}`)
+      continue
+    }
+    removed.push(`image ${ownedImage}`)
   }
 
   printLine(`container test run ${runId}: removed ${removed.length} Docker object(s)`)
@@ -197,7 +200,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const repositoryRoot = project.config.root
 
   printLine(
-    `container test run ${runId}: Docker objects carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
+    `container test run ${runId}: containers and volumes carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
   )
 
   // One after the other, so the second build reuses the stages the first one made.
