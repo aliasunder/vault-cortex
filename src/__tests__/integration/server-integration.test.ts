@@ -224,16 +224,19 @@ const DEFAULT_TOOL_NAMES = [
   "vault_list_property_values",
   "vault_list_tags",
   "vault_list_tasks",
+  "vault_list_versions",
   "vault_memory_recall",
   "vault_move_file",
   "vault_move_note",
   "vault_patch_note",
   "vault_read_file",
   "vault_read_note",
+  "vault_read_version",
   "vault_recent_notes",
   "vault_rename_tag",
   "vault_replace_in_note",
   "vault_replace_span",
+  "vault_restore_version",
   "vault_search",
   "vault_search_by_folder",
   "vault_search_by_property",
@@ -279,7 +282,7 @@ const SERVER_INFO_META = {
   },
 }
 
-// ── Default config (37 tools, 3 prompts), on both protocols ───
+// ── Default config (40 tools, 3 prompts), on both protocols ───
 
 describe.each([
   { protocolVersion: "2025-11-25", resultMeta: {} },
@@ -307,7 +310,7 @@ describe.each([
   })
 
   describe("surface", () => {
-    it("lists 37 tools", async () => {
+    it("lists 40 tools", async () => {
       const names = await toolNames(client)
       expect(names).toEqual(DEFAULT_TOOL_NAMES)
     })
@@ -2984,7 +2987,7 @@ describe("TRUST_CDN_CLIENT_IP_HEADER=true", () => {
   })
 })
 
-// ── Read-only mode (20 tools, 2 prompts) ──────────────────────
+// ── Read-only mode (22 tools, 2 prompts) ──────────────────────
 
 /** Every setting that makes the server read-only. The one-way Sync modes carry
  *  the READONLY_MODE=false that the deploy compose files write by default. */
@@ -3027,7 +3030,7 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
     }
   })
 
-  it("lists 20 tools", async () => {
+  it("lists 22 tools", async () => {
     expect(await toolNames(client)).toEqual([
       "vault_find_orphans",
       "vault_get_backlinks",
@@ -3041,9 +3044,11 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
       "vault_list_property_values",
       "vault_list_tags",
       "vault_list_tasks",
+      "vault_list_versions",
       "vault_memory_recall",
       "vault_read_file",
       "vault_read_note",
+      "vault_read_version",
       "vault_recent_notes",
       "vault_search",
       "vault_search_by_folder",
@@ -3108,7 +3113,7 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
   })
 })
 
-// ── DISABLED_TOOLS (selective, 34 tools) ──────────────────────
+// ── DISABLED_TOOLS (selective, 37 tools) ──────────────────────
 
 describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory", () => {
   let client: Client
@@ -3130,7 +3135,7 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     }
   })
 
-  it("lists 34 tools with expected survivors", async () => {
+  it("lists 37 tools with expected survivors", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout(["vault_delete_note", "vault_move_note", "vault_delete_memory"]),
     )
@@ -3192,7 +3197,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
     }
   })
 
-  it("lists 36 tools", async () => {
+  it("lists 39 tools", async () => {
     expect(await toolNames(client)).toEqual(defaultToolNamesWithout(["vault_update_memory"]))
   })
 
@@ -3202,7 +3207,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
-// ── MEMBER_SECRETS + AUTHOR_PROPERTY (37 tools, no gating) ──
+// ── MEMBER_SECRETS + AUTHOR_PROPERTY (40 tools, no gating) ──
 
 describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   // One server for the combo, booted once and shared by its tests.
@@ -3229,7 +3234,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
     }
   })
 
-  it("lists the default config's 37 tools, since neither setting gates a tool", async () => {
+  it("lists the default config's 40 tools, since neither setting gates a tool", async () => {
     expect(await toolNames(client)).toEqual(DEFAULT_TOOL_NAMES)
   })
 
@@ -3247,7 +3252,7 @@ describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   })
 })
 
-// ── MEMORY_ENABLED=false (32 tools, 2 prompts) ───────────────
+// ── MEMORY_ENABLED=false (35 tools, 2 prompts) ───────────────
 
 describe("MEMORY_ENABLED=false", () => {
   let client: Client
@@ -3269,7 +3274,7 @@ describe("MEMORY_ENABLED=false", () => {
     }
   })
 
-  it("lists 32 tools — no memory group", async () => {
+  it("lists 35 tools — no memory group", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout([
         "vault_get_memory",
@@ -3287,7 +3292,7 @@ describe("MEMORY_ENABLED=false", () => {
   })
 })
 
-// ── FILE_TOOLS_ENABLED=false (32 tools) ──────────────────────
+// ── FILE_TOOLS_ENABLED=false (35 tools) ──────────────────────
 
 describe("FILE_TOOLS_ENABLED=false", () => {
   let client: Client
@@ -3309,7 +3314,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     }
   })
 
-  it("lists 32 tools — no asset tools", async () => {
+  it("lists 35 tools — no asset tools", async () => {
     expect(await toolNames(client)).toEqual(
       defaultToolNamesWithout([
         "vault_read_file",
@@ -3330,6 +3335,35 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   it("all 3 prompts present", async () => {
     const names = await promptNames(client)
     expect(names).toEqual(["daily-review", "memory-review", "vault-orientation"])
+  })
+})
+
+// ── VERSION_HISTORY_ENABLED=false (37 tools) ─────────────────
+
+describe("VERSION_HISTORY_ENABLED=false", () => {
+  it("lists 37 tools — no version tools — and starts no history file", async () => {
+    const server = await startServer(await freePort(), { VERSION_HISTORY_ENABLED: "false" })
+    onTestFinished(server.cleanup)
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+
+    const writeResult = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Projects/alpha.md", body: "Rewritten.", overwrite: true },
+    })
+
+    expect(textContent(writeResult)).toBe("Wrote Projects/alpha.md")
+    expect(await toolNames(client)).toEqual(
+      defaultToolNamesWithout([
+        "vault_list_versions",
+        "vault_read_version",
+        "vault_restore_version",
+      ]),
+    )
+    expect(client.getInstructions()).not.toContain("version")
+    const dataFiles = await readdir(server.dataDir)
+    expect(dataFiles.filter((name) => name.startsWith("history"))).toEqual([])
   })
 })
 

@@ -52,8 +52,9 @@ notes below describe what the maintainer uses.
 - **Outbound download at sign-in** — a client can name an `https` address that
   the server downloads its details from, before anyone has signed in (see
   [Client metadata documents](#client-metadata-documents))
-- **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
-  search queries are parameterized, not interpolated
+- **SQLite** — FTS5 search index, OAuth token persistence and earlier versions
+  of notes and text files. User-supplied search queries are parameterized, not
+  interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
@@ -196,8 +197,19 @@ These effects are by design:
   format check; while [upload links](#upload-links) are on, a large image or
   PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
-  alike. Under Obsidian Sync it is permanent on the server, and Sync's
-  version history is the recovery path.
+  alike. Under Obsidian Sync it reaches every device, and version history,
+  the server's and Sync's, is the recovery path.
+- The server keeps the text a note or text file had before a tool changes or
+  deletes it, for 30 days by default, in `history.db` on the data volume. Any
+  signed-in client can read those versions, in read-only mode too, and restore
+  them. A secret removed from a note therefore stays readable until its versions
+  expire, and on the disk up to a day longer. The guides say how to delete them
+  at once ([local](./deploy/local/README.md#version-history),
+  [remote](./deploy/remote/README.md#version-history)), and
+  `VERSION_HISTORY_ENABLED=false` keeps none.
+- A client that makes enough changes can fill `VERSION_HISTORY_MAX_BYTES`, which
+  removes the oldest versions of other notes before their time.
+- A version records what the client calls itself. Nothing checks that name.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
@@ -216,7 +228,7 @@ These effects are by design:
   mode on too, whatever `READONLY_MODE` says.
 - The memory template bootstrap (the one server-initiated vault write)
   is also skipped; only infrastructure writes outside the vault (search
-  index, OAuth database) remain.
+  index, OAuth database, the expiry of old versions) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
 - The file tools that write, delete or move refuse a markdown note in any
@@ -352,6 +364,9 @@ These gaps are by design:
   Obsidian later trashed under a recorded name is kept. It cannot catch a
   note restored by hand and trashed again within a minute, or a file
   swapped in during the instant between the check and the delete
+- Earlier-version guard: a change whose file's current text cannot be kept in
+  the version history is refused, so no tool drops a text without a way back.
+  Images, PDFs and files over 5 MiB have none
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

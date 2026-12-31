@@ -102,6 +102,22 @@ MAX_PDF_RENDER_PAGES=5
 # empty .trash by hand to remove them.
 TRASH_RETENTION_DAYS=30
 
+# Keep earlier versions of notes (default: true).
+# Before a connected agent edits, overwrites, moves or deletes a note, or another
+# text file up to 5 MiB, the server keeps the text it had, so the agent can list
+# the versions and put one back. They are stored in history.db on the server's
+# data volume, outside your vault. Set to false to hide the three version tools
+# and keep no more versions; the ones already kept still expire on their dates.
+VERSION_HISTORY_ENABLED=true
+
+# Days a version is kept (default: 30). Whole number, 1 or more. Text you remove
+# from a note on purpose stays in its versions this long too.
+VERSION_HISTORY_RETENTION_DAYS=30
+
+# The most disk space the versions take, in bytes (default: 524288000 = 500 MiB).
+# Past it, the oldest versions go first.
+VERSION_HISTORY_MAX_BYTES=524288000
+
 # Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
 # {{time}} of a note made from a template.
 # TZ=America/New_York
@@ -440,6 +456,22 @@ MAX_IMAGE_OUTPUT_BYTES=49152
 # vault_read_file (default: 5). The per-page byte budget is MAX_IMAGE_OUTPUT_BYTES
 # divided evenly across the rendered pages. Fewer pages = higher quality each.
 MAX_PDF_RENDER_PAGES=5
+
+# Keep earlier versions of notes (default: true).
+# Before a connected agent edits, overwrites, moves or deletes a note, or another
+# text file up to 5 MiB, the server keeps the text it had, so the agent can list
+# the versions and put one back. They are stored in history.db on the server's
+# data volume, outside your vault. Set to false to hide the three version tools
+# and keep no more versions; the ones already kept still expire on their dates.
+VERSION_HISTORY_ENABLED=true
+
+# Days a version is kept (default: 30). Whole number, 1 or more. Text you remove
+# from a note on purpose stays in its versions this long too.
+VERSION_HISTORY_RETENTION_DAYS=30
+
+# The most disk space the versions take, in bytes (default: 524288000 = 500 MiB).
+# Past it, the oldest versions go first.
+VERSION_HISTORY_MAX_BYTES=524288000
 
 # Enable or disable the memory layer (default: true).
 # Set to false to hide memory tools and skip memory-folder creation.

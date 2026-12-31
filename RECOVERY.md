@@ -33,8 +33,8 @@ Pulumi-driven replacement and `sst remove`.
 - **Cost:** ~$0.50–1.50/mo at typical usage (snapshot storage is $0.05/GB-month
   on used disk space, not allocated; daily incremental deltas are small).
 - **Security:** snapshots inherit account-level IAM access. Treat them as
-  sensitive — the disk image contains `/opt/vault-cortex/.env` and
-  `oauth.db`. Same handling discipline as the `.env` itself.
+  sensitive — the disk image contains `/opt/vault-cortex/.env`, `oauth.db` and
+  the earlier versions of your notes (`history.db`). Same handling discipline as the `.env` itself.
 
 ## Restore scenarios
 

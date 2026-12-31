@@ -549,6 +549,7 @@ describe("resolveDataPaths", () => {
     expect(resolveDataPaths(indexDbPathSetting)).toEqual({
       searchDbPath: "/data/search.db",
       oauthDbPath: "/data/oauth.db",
+      historyDbPath: "/data/history.db",
       modelCacheDir: "/data/models",
     })
   })
@@ -560,6 +561,7 @@ describe("resolveDataPaths", () => {
       expectedPaths: {
         searchDbPath: "/persist/data/index.db",
         oauthDbPath: "/persist/data/oauth.db",
+        historyDbPath: "/persist/data/history.db",
         modelCacheDir: "/persist/data/models",
       },
     },
@@ -569,6 +571,7 @@ describe("resolveDataPaths", () => {
       expectedPaths: {
         searchDbPath: ".data/index.db",
         oauthDbPath: ".data/oauth.db",
+        historyDbPath: ".data/history.db",
         modelCacheDir: ".data/models",
       },
     },
@@ -578,11 +581,12 @@ describe("resolveDataPaths", () => {
       expectedPaths: {
         searchDbPath: "index.db",
         oauthDbPath: "./oauth.db",
+        historyDbPath: "./history.db",
         modelCacheDir: "./models",
       },
     },
   ])(
-    "puts the OAuth database and the search models beside INDEX_DB_PATH when it is $label",
+    "puts the other databases and the search models beside INDEX_DB_PATH when it is $label",
     ({ indexDbPathSetting, expectedPaths }) => {
       expect(resolveDataPaths(indexDbPathSetting)).toEqual(expectedPaths)
     },

@@ -49,7 +49,7 @@
 - **[Tasks](https://github.com/aliasunder/vault-cortex#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by topic, status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
 - **[Obsidian-native](https://github.com/aliasunder/vault-cortex#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](https://github.com/aliasunder/vault-cortex#daily-notes). The agent can [read just one section](https://github.com/aliasunder/vault-cortex#tools) of a long note, edit a single line or property in place, and move notes and files without breaking the links to them, even while Obsidian is closed. The link graph is there too: backlinks, outgoing links, and orphan detection across the vault.
 - **[Files](https://github.com/aliasunder/vault-cortex#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and small images and PDFs can be saved; with upload links on, an agent that can run `curl` saves larger ones. Any non-markdown file can be deleted or moved.
-- **[On your terms](https://github.com/aliasunder/vault-cortex#configuration)** — make the whole server read-only, [give the agent only part of your vault](https://github.com/aliasunder/vault-cortex#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](https://github.com/aliasunder/vault-cortex#search-in-another-language).
+- **[On your terms](https://github.com/aliasunder/vault-cortex#configuration)** — make the whole server read-only, [give the agent only part of your vault](https://github.com/aliasunder/vault-cortex#data-integrity), [take back what it changed](https://github.com/aliasunder/vault-cortex#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](https://github.com/aliasunder/vault-cortex#search-in-another-language).
 - **[Guided workflows](https://github.com/aliasunder/vault-cortex#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
 **Tested across a 15-day trip through Europe.** 30+ sessions from a phone, 216 tool calls, zero laptop access needed. Writes in one session were immediately available in the next, across cities and days.
@@ -66,7 +66,7 @@ See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quic
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
 
 | Category | Tool | Description |
-| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| --------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
 |  | `vault_write_note` | Create a note, from scratch or from a template (fails if the note already exists; set `overwrite` to replace it) |
 |  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
@@ -75,7 +75,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 |  | `vault_replace_span` | Replace a block of lines by short anchors with new content |
 |  | `vault_insert_at_anchor` | Insert content before or after a line identified by a short anchor |
 |  | `vault_list_notes` | List notes with optional glob/folder filter |
-|  | `vault_delete_note` | Delete a note — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
+|  | `vault_delete_note` | Delete a note — trashed per Obsidian's "Deleted files" setting, or removed from every device under Sync (protected paths enforced) |
 |  | `vault_move_note` | Move or rename a note, rewriting links across the vault |
 |  | `vault_rename_tag` | Rename a tag and its nested tags in every note's properties and text (fails if the new tag exists; `merge` joins the two tags) |
 | **Search** | `vault_search` | Hybrid search with tag/folder/property/date filters |
@@ -101,9 +101,12 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | **Files** | `vault_read_file` | Read a non-markdown file — images delivered as images, canvases as readable outlines |
 |  | `vault_write_file` | Create or replace a canvas, Base or other text file (JSON and YAML checked first), or a small image or PDF |
 |  | `vault_get_upload_link` | Get a one-time link that saves a file sent with `curl`, so its bytes skip the conversation (with `UPLOAD_LINKS_ENABLED`) |
-|  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
+|  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, or removed from every device under Sync (protected paths enforced) |
 |  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
+| **Versions** | `vault_list_versions` | The changes made to a note or text file, every file one change touched, or the vault's newest changes |
+|  | `vault_read_version` | Read the text a note had before a change, whole or by lines |
+|  | `vault_restore_version` | Put back the text a note had before a change, a deleted note included |
 | **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note, or the path and template for a day with no note yet |
 
 ---
@@ -143,7 +146,7 @@ Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+forma
 Settings are environment variables, set in `.env`, or in the service's **Variables** tab on Railway or **Environment** tab on Render. The table lists the required settings and the switches most installs change. Every optional setting, with its default and limits, is in the [local](https://github.com/aliasunder/vault-cortex/tree/main/deploy/local/README.md#configuration) and [remote](https://github.com/aliasunder/vault-cortex/tree/main/deploy/remote/README.md#configuration) guides' Configuration tables; the remote guide's table also covers Obsidian Sync's own settings.
 
 | Variable | Required for | Default | Description |
-| ---------------------- | ------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------- | ------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MCP_AUTH_TOKEN` | All | — | Bearer token for authentication (also the JWT signing key) |
 | `VAULT_PATH` | Local | — | Host path to your vault. Must not contain `*`, `?`, or `[`. |
 | `PUBLIC_URL` | Remote | — | Public URL clients connect to, used for OAuth discovery. Filled in automatically on Render and Railway when left unset |
@@ -157,6 +160,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
 | `TZ` | — | `UTC` | IANA timezone for timestamps, daily note resolution and template dates |
 | `TRASH_RETENTION_DAYS` | — | `30` | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
+| `VERSION_HISTORY_ENABLED` | — | `true` | Keeps the text a note had before the agent changes or deletes it, for 30 days, so the agent can put it back. Set `false` to hide the version tools and keep no more versions. |
 
 
 ## Deployment Options

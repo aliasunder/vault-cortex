@@ -2929,8 +2929,10 @@ describe("concurrent write in progress", () => {
   const lockedNote = "Projects/alpha.md"
   const lockedFile = "test-data.txt"
 
-  // Without the lock, each of these calls would succeed on the fixture vault,
-  // so the lock is the only reason for its refusal.
+  // Without the lock, each of these calls but the restore would succeed on the
+  // fixture vault, so the lock is the only reason for its refusal. The restore
+  // names an operation the server never recorded, and takes its lock before it
+  // looks the operation up.
   const refusedWrites: { toolName: string; args: Record<string, unknown> }[] = [
     {
       toolName: "vault_write_note",
@@ -2947,6 +2949,10 @@ describe("concurrent write in progress", () => {
     {
       toolName: "vault_replace_span",
       args: { path: lockedNote, start_anchor: "Some notes", content: "Other notes." },
+    },
+    {
+      toolName: "vault_restore_version",
+      args: { path: lockedNote, operation_id: "never-recorded" },
     },
     {
       toolName: "vault_insert_at_anchor",
@@ -6672,5 +6678,223 @@ describe("refusals on a server that serves upload links", () => {
       ],
       isError: true,
     })
+  })
+})
+
+// ── Version history ──────────────────────────────────────────
+
+describe("version history refusals", () => {
+  const UNKNOWN_OPERATION = "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d"
+  const VERSION_TOOLS = ["vault_list_versions", "vault_read_version", "vault_restore_version"]
+
+  /** Runs a tool that changes a file and returns the operation it recorded. */
+  const changeFile = async (
+    tool: string,
+    args: Record<string, unknown>,
+    path: string,
+  ): Promise<string> => {
+    const changed = await callTool({ client, name: tool, args })
+
+    if (changed.isError) throw new Error(textContent(changed))
+    const listing = await callTool({ client, name: "vault_list_versions", args: { path } })
+    const { versions } = z
+      .object({ versions: z.array(z.object({ operation_id: z.string() })) })
+      .parse(JSON.parse(textContent(listing)))
+    const [newestVersion] = versions
+
+    if (!newestVersion) throw new Error(`no version of ${path}`)
+    return newestVersion.operation_id
+  }
+
+  /** Overwrites a note planted with `text`, so that `text` is a version of it. */
+  const overwritePlantedNote = async (path: string, text: string): Promise<string> => {
+    await plantNote(path, text)
+    return changeFile("vault_write_note", { path, body: "new\n", overwrite: true }, path)
+  }
+
+  it.each(VERSION_TOOLS)("%s refuses an absolute, a traversing and a hidden path", async (name) => {
+    const callWith = (path: string): Promise<CallToolResult> => {
+      return callTool({ client, name, args: { path, operation_id: UNKNOWN_OPERATION } })
+    }
+
+    expect(await callWith("/etc/plan.md")).toEqual(
+      toolErrorResult('[Error]: absolute path blocked: "/etc/plan.md" must be vault-relative'),
+    )
+    expect(await callWith("../plan.md")).toEqual(
+      toolErrorResult('[Error]: path traversal blocked: "../plan.md" escapes vault root'),
+    )
+    expect(await callWith(".trash/plan.md")).toEqual(
+      toolErrorResult(
+        '[Error]: hidden path blocked: ".trash/plan.md" targets a hidden file or folder',
+      ),
+    )
+  })
+
+  it.each(VERSION_TOOLS)("%s gives a filesystem error with its code and remedy", async (name) => {
+    const pathOverLimit = `${"a/".repeat(2_100)}plan.md`
+
+    expect(
+      await callTool({
+        client,
+        name,
+        args: { path: pathOverLimit, operation_id: UNKNOWN_OPERATION },
+      }),
+    ).toEqual(
+      toolErrorResult(
+        `[Error]: ENAMETOOLONG: name too long, '${pathOverLimit}'. ${PATH_TOO_LONG_REMEDY}`,
+      ),
+    )
+  })
+
+  it.each(["vault_read_version", "vault_restore_version"])(
+    "%s refuses an operation that is not in the path's history",
+    async (name) => {
+      expect(
+        await callTool({
+          client,
+          name,
+          args: { path: "Projects/alpha.md", operation_id: UNKNOWN_OPERATION },
+        }),
+      ).toEqual(
+        toolErrorResult(
+          `[Error]: no such version: operation "${UNKNOWN_OPERATION}" is not in the history of "Projects/alpha.md"`,
+        ),
+      )
+    },
+  )
+
+  it.each(["vault_read_version", "vault_restore_version"])(
+    "%s refuses the operation that created a file, and one on an image",
+    async (name) => {
+      const notePath = `versions-created-${name}.md`
+      const imagePath = `versions-image-${name}.png`
+      onTestFinished(() => rm(join(serverVaultPath, notePath), { force: true }))
+      const createOperation = await changeFile(
+        "vault_write_note",
+        { path: notePath, body: "new\n" },
+        notePath,
+      )
+      await writeFile(join(serverVaultPath, imagePath), Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"))
+      const deleteOperation = await changeFile("vault_delete_file", { path: imagePath }, imagePath)
+
+      expect(
+        await callTool({
+          client,
+          name,
+          args: { path: notePath, operation_id: createOperation },
+        }),
+      ).toEqual(
+        toolErrorResult(
+          `[Error]: no earlier text: operation "${createOperation}" created "${notePath}"`,
+        ),
+      )
+      expect(
+        await callTool({
+          client,
+          name,
+          args: { path: imagePath, operation_id: deleteOperation },
+        }),
+      ).toEqual(
+        toolErrorResult(
+          `[Error]: no earlier text: "${imagePath}" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept`,
+        ),
+      )
+    },
+  )
+
+  it("vault_read_version refuses a whole version over 100 KiB, and a start line past its end", async () => {
+    const path = "versions-large.md"
+    const operationId = await overwritePlantedNote(path, `${"a".repeat(99)}\n`.repeat(1_100))
+    const readVersion = (args: Record<string, unknown>): Promise<CallToolResult> => {
+      return callTool({
+        client,
+        name: "vault_read_version",
+        args: { path, operation_id: operationId, ...args },
+      })
+    }
+
+    expect(await readVersion({})).toEqual(
+      toolErrorResult(
+        `[Error]: text output too large: "${path}" renders to 110000 bytes (cap 102400 bytes)`,
+      ),
+    )
+    expect(await readVersion({ start_line: 1_101 })).toEqual(
+      toolErrorResult(`[Error]: start line past the end: "${path}" renders to 1100 lines`),
+    )
+  })
+
+  it("vault_restore_version refuses a file changed outside the server until overwrite is set", async () => {
+    const path = "versions-changed.md"
+    const operationId = await overwritePlantedNote(path, "first\n")
+    await writeFile(join(serverVaultPath, path), "from Obsidian\n")
+    const restore = (args: Record<string, unknown>): Promise<CallToolResult> => {
+      return callTool({
+        client,
+        name: "vault_restore_version",
+        args: { path, operation_id: operationId, ...args },
+      })
+    }
+
+    expect(await restore({})).toEqual(
+      toolErrorResult(
+        `[Error]: changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`,
+      ),
+    )
+    expect(await restore({ overwrite: true })).toEqual({
+      content: [{ type: "text", text: `Restored ${path} (6 bytes)` }],
+    })
+  })
+
+  it("vault_restore_version refuses a file whose content it could not keep, a folder and a broken link", async () => {
+    const plantFile = async (path: string, content: string | Buffer): Promise<void> => {
+      await writeFile(join(serverVaultPath, path), content)
+      onTestFinished(() => rm(join(serverVaultPath, path), { recursive: true, force: true }))
+    }
+    const deletePlantedFile = async (path: string): Promise<string> => {
+      await plantFile(path, "a,b\n")
+      return changeFile("vault_delete_file", { path }, path)
+    }
+    const restore = (path: string, operationId: string): Promise<CallToolResult> => {
+      return callTool({
+        client,
+        name: "vault_restore_version",
+        args: { path, operation_id: operationId, overwrite: true },
+      })
+    }
+    const binaryOperation = await deletePlantedFile("versions-binary.csv")
+    const folderOperation = await deletePlantedFile("versions-folder.csv")
+    const linkOperation = await deletePlantedFile("versions-link.csv")
+    await writeFile(join(serverVaultPath, "versions-binary.csv"), Buffer.from([0, 1, 2]))
+    await mkdir(join(serverVaultPath, "versions-folder.csv"))
+    await symlink("missing.csv", join(serverVaultPath, "versions-link.csv"))
+
+    expect(await restore("versions-binary.csv", binaryOperation)).toEqual(
+      toolErrorResult(
+        '[Error]: cannot restore "versions-binary.csv": its current content is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+      ),
+    )
+    expect(await restore("versions-folder.csv", folderOperation)).toEqual(
+      toolErrorResult('[Error]: not a file: "versions-folder.csv" is a folder'),
+    )
+    expect(await restore("versions-link.csv", linkOperation)).toEqual(
+      toolErrorResult('[Error]: not a file: "versions-link.csv" is a link that leads nowhere'),
+    )
+  })
+
+  it("the version tools refuse a file that is no note while FILE_TOOLS_ENABLED is false", async () => {
+    const server = await startServer(await freePort(), { FILE_TOOLS_ENABLED: "false" })
+    onTestFinished(server.cleanup)
+    const notesClient = await createTestClient(server.port)
+    onTestFinished(() => notesClient.close())
+
+    for (const name of VERSION_TOOLS) {
+      expect(
+        await callTool({
+          client: notesClient,
+          name,
+          args: { path: "Boards/test.canvas", operation_id: UNKNOWN_OPERATION },
+        }),
+      ).toEqual(toolErrorResult('[Error]: path must end in ".md" (received "Boards/test.canvas")'))
+    }
   })
 })

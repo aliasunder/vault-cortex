@@ -77,7 +77,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
-    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files)
+    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore)
       pdf-*.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use; notably utils/page-html (the document that pages share, with its content policy, and their token field), utils/form-scripts (the browser code their forms share)
     mcp-core/ # MCP protocol surface; notably mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets)
@@ -148,7 +148,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`, `VERSION_HISTORY_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
     mode via each tool's own `readOnlyHint`, and the subtractive
     `DISABLED_TOOLS` list. Each group registers through its gated
     `registerTool`, which skips disabled names and injects the annotations. A
@@ -894,7 +894,16 @@ the description and each parameter's Zod `.describe()` text.
      `mkdir`. It refuses a new name that differs from an existing one only in
      letter case, or that holds a colon or a control character, and creates
      the parent folders. Add the advisories it returns to the tool's result.
-4. **Tests** — unit tests for the data-layer function beside its module,
+4. **Version history** — a data-layer function that changes the vault takes
+   `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`),
+   and its handler passes on the `changeRecorder` it gets as its third argument.
+   - `atomicWriteFile` records the save itself.
+   - A create, a move or a delete wraps the one call that changes the vault in
+     `changeRecorder.recordChange`. The compiler does not notice when that is
+     missing, but the tool's case in `WRITE_CASES`
+     (`server-version-history.test.ts`) fails.
+   - An `EarlierTextNotKeptError` has to reach the client with its own message.
+5. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
@@ -910,16 +919,16 @@ the description and each parameter's Zod `.describe()` text.
        (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
        Mac's disk opens both names as one.
      - Call the function with a new name holding a colon.
-5. **Availability keying** — if the tool's description names other
+6. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
-6. **Snapshot baseline** — run `npm run snapshot:update` and commit the
+7. **Snapshot baseline** — run `npm run snapshot:update` and commit the
    regenerated `__snapshots__/tool-surface/` files; any change to the
    tool surface fails the drift test until the baseline matches. The
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-7. **Feature-surface docs** — update the files listed for a new tool under
+8. **Feature-surface docs** — update the files listed for a new tool under
    "Files that track feature surface" below.
 
 ### Adding a new prompt
@@ -1179,7 +1188,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 **Always add:**
 
 - New tool → happy-path test in `server-integration.test.ts` + fixture
-  data if needed.
+  data if needed. A tool that changes the vault gets a case in `WRITE_CASES`
+  in `server-version-history.test.ts` as well, which compares its tools with
+  the registry's.
 - New error path in a tool's `Errors:` section → test in
   `server-error-contracts.test.ts` asserting the distinctive message
   prefix (include test-controlled variable parts like paths and
@@ -1187,8 +1198,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes one tool's words,
-  not just a number, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead for
+  a setting that changes one tool's words, not just a number, or whose texts
+  depend on no other axis.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1208,6 +1220,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
 - `server-oauth-integration.test.ts` holds OAuth flows.
+- `server-version-history.test.ts` holds what each write leaves in version
+  history, and restores.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error
@@ -1567,7 +1581,7 @@ By file:
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
 - `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules and tools — never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names).
-- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 6 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
+- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 7 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
 - `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment

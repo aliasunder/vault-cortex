@@ -1071,6 +1071,68 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("version history settings", () => {
+    it.each([
+      { label: "unset", env: EMPTY_ENV },
+      {
+        // The deploy compose files pass a setting the user leaves out as a blank
+        label: "blank",
+        env: {
+          VERSION_HISTORY_ENABLED: "",
+          VERSION_HISTORY_RETENTION_DAYS: " ",
+          VERSION_HISTORY_MAX_BYTES: "",
+        },
+      },
+    ])("keeps 30 days and up to 500 MiB when the settings are $label", ({ env }) => {
+      expect(loadConfig(env)).toMatchObject({
+        versionHistoryEnabled: true,
+        versionHistoryRetentionDays: 30,
+        versionHistoryMaxBytes: 524_288_000,
+      })
+    })
+
+    it("takes each setting's own value", () => {
+      expect(
+        loadConfig({
+          VERSION_HISTORY_ENABLED: "false",
+          VERSION_HISTORY_RETENTION_DAYS: "7",
+          VERSION_HISTORY_MAX_BYTES: "1000",
+        }),
+      ).toMatchObject({
+        versionHistoryEnabled: false,
+        versionHistoryRetentionDays: 7,
+        versionHistoryMaxBytes: 1_000,
+      })
+    })
+
+    it.each([
+      {
+        env: { VERSION_HISTORY_ENABLED: "none" },
+        error: new EnvVarError(
+          '"VERSION_HISTORY_ENABLED" should be either "true", "false", "TRUE", "FALSE", 1, or 0',
+        ),
+      },
+      {
+        env: { VERSION_HISTORY_RETENTION_DAYS: "0" },
+        error: new Error('env-var: "VERSION_HISTORY_RETENTION_DAYS" must be greater than 0'),
+      },
+      {
+        env: { VERSION_HISTORY_RETENTION_DAYS: "none" },
+        error: new EnvVarError('"VERSION_HISTORY_RETENTION_DAYS" should be a valid integer'),
+      },
+      {
+        env: { VERSION_HISTORY_MAX_BYTES: "0" },
+        error: new Error('env-var: "VERSION_HISTORY_MAX_BYTES" must be greater than 0'),
+      },
+      {
+        env: { VERSION_HISTORY_MAX_BYTES: "500MB" },
+        error: new EnvVarError('"VERSION_HISTORY_MAX_BYTES" should be a valid integer'),
+      },
+    ])("refuses $env", ({ env, error }) => {
+      expect(() => loadConfig(env)).toThrow(error)
+    })
+  })
+
   describe("TRUST_PROXY_HOPS", () => {
     it("defaults to 0 when unset", () => {
       const config = loadConfig(EMPTY_ENV)
