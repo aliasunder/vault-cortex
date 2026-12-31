@@ -1506,7 +1506,8 @@ A PR title takes its type from the table in
 [CONTRIBUTING.md → Pull Request Process](./CONTRIBUTING.md#pull-request-process).
 `feat` and `fix` are only for what this repo ships: the server's Docker images
 and the `vault-cortex` npm CLI. Claude Code hooks, dev scripts and other local
-tooling never take them, as the changelog lists both types.
+tooling never take them, because the changelog would list them under Features
+or Bug Fixes.
 
 ### Files that track feature surface
 

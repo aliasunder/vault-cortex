@@ -671,14 +671,14 @@ the most common changes and holds more rules for editing them.
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes
 - `ROADMAP.md`: A priority moves between Planned and Exploring, or a non-goal is decided. Not updated per feature PR: periodic passes remove completed Planned entries, and shipped items never move to Delivered
 - `server.json`: Description changes (100 code points at most; CI guards it), and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names)
-- `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
+- `Dockerfile`: The `server.json` description changes — update the `image.description` labels to match, here and in `deploy.yml`
 - `assets/social-preview.svg` + `.png`: Feature category changes — edit the SVG, then run `npm run render:social-preview`
-- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). A purpose says what the page covers and which modules and tools, never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names)
+- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). A purpose says what the page covers and which modules and tools, never capability narratives, counts, or tuning values. The Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names)
 - `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions, or a dependency bump that changes the MCP SDK's schema serialization — run `npm run snapshot:update` and commit the result in the same PR
 - `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in each affected folder
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: The image tag or a shipped default changes (plan, disk size, hop count, health path, port), or a variable the image needs at boot is added or renamed. For a table under [Railway template](#railway-template), follow the steps there
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
-- `cli/README.md` (the npmjs.com page): Feature description or search capability changes
+- `cli/README.md` (the npmjs.com page): A CLI command or flag, the feature description, or a search capability changes
 - `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
 - `cli/src/rules/env-templates.ts`: A `deploy/*/.env.example` file changes — run `npm run sync:cli-env-blocks`
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
