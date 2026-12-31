@@ -10,8 +10,10 @@ import type { Logger } from "../../../logger.js"
 import { createVersionsStore, UnknownHistoryLayoutError } from "./db/versions-store.js"
 import type { VersionsStore } from "./db/versions-store.js"
 
-/** SQLite keeps recent writes in two files beside the database. */
-const DATABASE_FILE_SUFFIXES = ["", "-wal", "-shm"] as const
+/** SQLite keeps recent writes in two files beside the database. The database
+ *  itself comes last, because a later run looks only for it: a removal that fails
+ *  on a side file is then tried again. */
+const DATABASE_FILE_SUFFIXES = ["-wal", "-shm", ""] as const
 
 export type HistoryFile = {
   /** Runs `work` on the open database. When the file turns out to be damaged,

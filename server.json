@@ -276,7 +276,7 @@
         },
         {
           "name": "VERSION_HISTORY_MAX_BYTES",
-          "description": "The most disk space the earlier versions take, in bytes. Past it, the oldest versions go first.",
+          "description": "The most disk space the earlier versions take, in bytes, at least 1048576 (1 MiB). Past it, the oldest versions go first.",
           "default": "524288000",
           "format": "number"
         },

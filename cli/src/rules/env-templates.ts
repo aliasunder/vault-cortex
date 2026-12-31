@@ -117,7 +117,7 @@ VERSION_HISTORY_ENABLED=true
 VERSION_HISTORY_RETENTION_DAYS=30
 
 # The most disk space the versions take, in bytes (default: 524288000 = 500 MiB).
-# Past it, the oldest versions go first.
+# Past it, the oldest versions go first. At least 1048576 (1 MiB).
 VERSION_HISTORY_MAX_BYTES=524288000
 
 # Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and
@@ -474,7 +474,7 @@ VERSION_HISTORY_ENABLED=true
 VERSION_HISTORY_RETENTION_DAYS=30
 
 # The most disk space the versions take, in bytes (default: 524288000 = 500 MiB).
-# Past it, the oldest versions go first.
+# Past it, the oldest versions go first. At least 1048576 (1 MiB).
 VERSION_HISTORY_MAX_BYTES=524288000
 
 # Enable or disable the memory layer (default: true).

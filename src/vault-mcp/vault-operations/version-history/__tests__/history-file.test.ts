@@ -192,6 +192,28 @@ describe("history file", () => {
     expect(await readdir(dirname(dbPath))).toEqual([])
   })
 
+  it.each(["-wal", "-shm"])(
+    "finds a damaged copy again when its %s file could not be removed",
+    async (suffix) => {
+      const dbPath = await createDbPath()
+      const copyPath = dbPath.replace(".db", ".damaged.db")
+      const historyFile = openHistoryFile(dbPath, logger)
+      writeFileSync(copyPath, "damaged")
+      // A folder cannot be removed as a file is
+      await mkdir(`${copyPath}${suffix}`)
+      expect(() => historyFile.removeDamagedCopyBefore(Number.MAX_SAFE_INTEGER)).toThrow(
+        /^Path is a directory/,
+      )
+      await rm(`${copyPath}${suffix}`, { recursive: true })
+      writeFileSync(`${copyPath}${suffix}`, "damaged")
+
+      historyFile.removeDamagedCopyBefore(Number.MAX_SAFE_INTEGER)
+
+      const remainingNames = await readdir(dirname(dbPath))
+      expect(remainingNames.filter((name) => name.includes("damaged"))).toEqual([])
+    },
+  )
+
   it.skipIf(runsAsRoot)("can remove the files later when a first try failed", async () => {
     const dbPath = await createDbPath()
     const historyFile = openHistoryFile(dbPath, logger)

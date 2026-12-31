@@ -28,8 +28,17 @@ describe("readFileState", () => {
     })
   })
 
+  it("keeps a text file that holds a NUL byte", async () => {
+    const bytes = Buffer.from("a,b\u0000\n")
+
+    expect(await readFileState(await createFile("data.csv", bytes))).toMatchObject({
+      kind: "text",
+      bytes,
+    })
+  })
+
   it.each([
-    { label: "holds no text", name: "notes.zip", bytes: Buffer.from([0x50, 0x4b, 0x00]) },
+    { label: "is not UTF-8", name: "notes.zip", bytes: Buffer.from([0x50, 0x4b, 0xff]) },
     // Its content reads as text, so only a file that is never read passes
     { label: "is a PDF, which it does not read", name: "Scan.PDF", bytes: Buffer.from("abc") },
     { label: "is an image, which it does not read", name: "photo.png", bytes: Buffer.from("abc") },

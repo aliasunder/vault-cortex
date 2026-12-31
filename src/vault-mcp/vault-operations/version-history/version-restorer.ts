@@ -43,9 +43,11 @@ const createRestoredFile = async (
     windowsBindMount: boolean
   } & ChangeRecording,
   logger: Logger,
-): Promise<string[]> => {
+): Promise<void> => {
   const { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder } = params
-  const advisories = await checkNewNamesAndCreateParents({ vaultPath, fullPath })
+  // The vault had this name before, so a character that no new name may hold is
+  // allowed in it, and no advice on the name is due
+  await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath: path })
 
   // A Windows-drive bind mount ignores Unix modes
   const restoresMode = modeBefore !== null && !windowsBindMount
@@ -68,7 +70,6 @@ const createRestoredFile = async (
     }
     throw error
   }
-  return advisories
 }
 
 /** What the caller should know about a text that comes from another path. */
@@ -113,7 +114,7 @@ const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
-      const nameAdvisories = await createRestoredFile(
+      await createRestoredFile(
         {
           vaultPath,
           fullPath,
@@ -126,13 +127,15 @@ const restoreVersion = async (
         logger,
       )
       logger.info("restored version", { path, operationId, created: true })
-      return { ...restored, advisories: [...originAdvisories, ...nameAdvisories] }
+      return { ...restored, advisories: originAdvisories }
     }
 
     if (currentState.kind === "other") {
-      throw new Error(
-        `cannot restore "${path}": what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB, so no version of it could be kept`,
-      )
+      // The text of a note is always kept, so only a folder can be in its way
+      const obstacle = path.endsWith(".md")
+        ? "a folder has this name now"
+        : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB`
+      throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
     }
     if (currentState.bytes.equals(text)) {
       return { path, outcome: "unchanged", bytes: text.length, advisories: [] }

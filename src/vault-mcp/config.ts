@@ -178,6 +178,11 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
   }
 }
 
+/** The smallest size limit for version history. An empty history.db takes 48 KiB,
+ *  so a value meant in megabytes, such as 500, would keep only the last change,
+ *  and nobody would notice before a version is needed. */
+const MIN_VERSION_HISTORY_BYTES = 1024 * 1024
+
 /** Parses the three VERSION_HISTORY_* settings. A blank setting means the
  *  default. */
 const parseVersionHistorySettings = (
@@ -197,10 +202,15 @@ const parseVersionHistorySettings = (
   // 500 MiB is a tenth of the 5 GB disk the one-click hosts give the server, and
   // holds more than three months of the heaviest use that was measured, about
   // 140 MB a month.
-  const versionHistoryMaxBytes = requireNonZero(
-    "VERSION_HISTORY_MAX_BYTES",
-    readBlankAsUnset(env, "VERSION_HISTORY_MAX_BYTES").default("524288000").asIntPositive(),
-  )
+  const versionHistoryMaxBytes = readBlankAsUnset(env, "VERSION_HISTORY_MAX_BYTES")
+    .default("524288000")
+    .asIntPositive()
+
+  if (versionHistoryMaxBytes < MIN_VERSION_HISTORY_BYTES) {
+    throw new Error(
+      `env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least ${MIN_VERSION_HISTORY_BYTES} (1 MiB)`,
+    )
+  }
   return { versionHistoryEnabled, versionHistoryRetentionDays, versionHistoryMaxBytes }
 }
 

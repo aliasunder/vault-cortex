@@ -1096,12 +1096,12 @@ describe("loadConfig", () => {
         loadConfig({
           VERSION_HISTORY_ENABLED: "false",
           VERSION_HISTORY_RETENTION_DAYS: "7",
-          VERSION_HISTORY_MAX_BYTES: "1000",
+          VERSION_HISTORY_MAX_BYTES: "1048576",
         }),
       ).toMatchObject({
         versionHistoryEnabled: false,
         versionHistoryRetentionDays: 7,
-        versionHistoryMaxBytes: 1_000,
+        versionHistoryMaxBytes: 1_048_576,
       })
     })
 
@@ -1124,9 +1124,18 @@ describe("loadConfig", () => {
         error: new EnvVarError('"VERSION_HISTORY_RETENTION_DAYS" should be a valid integer'),
       },
       {
-        label: "VERSION_HISTORY_MAX_BYTES=0",
-        env: { VERSION_HISTORY_MAX_BYTES: "0" },
-        error: new Error('env-var: "VERSION_HISTORY_MAX_BYTES" must be greater than 0'),
+        label: "VERSION_HISTORY_MAX_BYTES=500, meant in megabytes",
+        env: { VERSION_HISTORY_MAX_BYTES: "500" },
+        error: new Error(
+          'env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least 1048576 (1 MiB)',
+        ),
+      },
+      {
+        label: "VERSION_HISTORY_MAX_BYTES one byte under 1 MiB",
+        env: { VERSION_HISTORY_MAX_BYTES: "1048575" },
+        error: new Error(
+          'env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least 1048576 (1 MiB)',
+        ),
       },
       {
         label: "VERSION_HISTORY_MAX_BYTES=500MB",

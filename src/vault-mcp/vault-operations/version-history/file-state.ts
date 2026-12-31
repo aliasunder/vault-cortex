@@ -1,10 +1,10 @@
 /** What version history reads of a file before and after a change: whether it
  *  exists, its text when that is kept, and a fingerprint to compare it by. */
 
+import { isUtf8 } from "node:buffer"
 import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
-import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { isMissingPathError } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
@@ -79,7 +79,7 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   // A note is kept with bytes that are not UTF-8 too, because the edit tools
   // change such a note
-  const isKept = bytes && (isNote || decodeTextBuffer(bytes).status === "text")
+  const isKept = bytes && (isNote || isUtf8(bytes))
 
   if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
