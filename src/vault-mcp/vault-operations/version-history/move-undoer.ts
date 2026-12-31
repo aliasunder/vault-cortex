@@ -8,12 +8,17 @@
 
 import type { Logger } from "../../../logger.js"
 import { describeError } from "../../../utils/describe-error.js"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import {
+  withExclusiveFileLock,
+  withExclusiveMultiFileLock,
+} from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
 import { mapWithConcurrency } from "../../../utils/map-with-concurrency.js"
 import { isCanvasPath } from "../../obsidian-markdown/file-kinds.js"
 import { atomicWriteFile, resolveStoredPath, vaultFs } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
+import { wouldLinkElsewhere } from "./earlier-links.js"
+import type { VaultPaths } from "./earlier-links.js"
 import { contentFingerprint } from "./file-state.js"
 import type { FileState } from "./file-state.js"
 import type { MovedFile, NetChange, UnmovedFile } from "./net-changes.js"
@@ -52,7 +57,7 @@ type MovedFilePlace =
   /** Only the old path has a file, so nothing is left to move. `isAsBefore` is false
    *  for one that was changed since the move, or is another file. */
   | Readonly<{ kind: "at the old path"; isAsBefore: boolean }>
-  | Readonly<{ kind: "at the new path"; keepsLaterEdits: boolean }>
+  | Readonly<{ kind: "at the new path"; isAsLeft: boolean }>
 
 /** Whether a file has the content from before the move. No text is kept of an image
  *  or a PDF, but a move does not change its content, so it is compared with what the
@@ -69,6 +74,28 @@ const hasContentFromBefore = (
   return hasText(state, text)
 }
 
+/** Reads the files at the two paths of a move. While another call moves the file, both
+ *  exist for an instant, so two files are read again under their write locks, which
+ *  refuses while that call runs. */
+const readBothPaths = async (params: {
+  vaultPath: string
+  oldPath: string
+  newPath: string
+}): Promise<[FileState, FileState]> => {
+  const { vaultPath, oldPath, newPath } = params
+  const readStates = (): Promise<[FileState, FileState]> => {
+    return Promise.all([
+      readFileAt({ vaultPath, path: oldPath }),
+      readFileAt({ vaultPath, path: newPath }),
+    ])
+  }
+  const states = await readStates()
+
+  if (states.some((state) => state.kind === "absent")) return states
+  const fullPaths = [oldPath, newPath].map((path) => resolveStoredPath(vaultPath, path))
+  return withExclusiveMultiFileLock(fullPaths, readStates)
+}
+
 /** Finds the moved file. Throws, with nothing changed, when it cannot be moved
  *  back. */
 export const locateMovedFile = async (
@@ -77,10 +104,7 @@ export const locateMovedFile = async (
 ): Promise<MovedFilePlace> => {
   const { versionHistory, vaultPath, isStepAllowed } = context
   const { path: oldPath, newPath, lastChangeId } = movedFile
-  const [stateAtOldPath, stateAtNewPath] = await Promise.all([
-    readFileAt({ vaultPath, path: oldPath }),
-    readFileAt({ vaultPath, path: newPath }),
-  ])
+  const [stateAtOldPath, stateAtNewPath] = await readBothPaths({ vaultPath, oldPath, newPath })
   const isAtOldPath = stateAtOldPath.kind !== "absent"
   const isAtNewPath = stateAtNewPath.kind !== "absent"
   const isAsLeft = isAsOperationLeftIt(stateAtNewPath, movedFile)
@@ -122,7 +146,7 @@ export const locateMovedFile = async (
       `cannot undo the move of "${newPath}", nothing was changed: ${describeStepNotAllowed("move")}`,
     )
   }
-  return { kind: "at the new path", keepsLaterEdits: !isAsLeft }
+  return { kind: "at the new path", isAsLeft }
 }
 
 const describeUpdatedLinks = (path: string): FileOutcome => {
@@ -162,7 +186,7 @@ const decideLinkingFiles = async (
   })
 }
 
-const describeMovedBack = (movedFile: MovedFile, keepsLaterEdits: boolean): FileOutcome => {
+const describeMovedBack = (movedFile: MovedFile, isAsBefore: boolean): FileOutcome => {
   const { path: oldPath, newPath } = movedFile
   return {
     kind: "undone",
@@ -170,14 +194,15 @@ const describeMovedBack = (movedFile: MovedFile, keepsLaterEdits: boolean): File
       path: newPath,
       action: "moved_back",
       pathNow: oldPath,
-      ...(keepsLaterEdits && { keepsLaterEdits }),
+      ...(!isAsBefore && { isAsBefore }),
     },
   }
 }
 
 type MoveToUndo = Readonly<{
   movedFile: MovedFile
-  keepsLaterEdits: boolean
+  /** Whether the moved file is as the operation left it. */
+  isAsLeft: boolean
   /** The files whose links the move changed. A move creates and deletes no other
    *  file. */
   otherFiles: readonly UnmovedFile[]
@@ -189,12 +214,17 @@ export const previewMoveUndo = async (
   params: MoveToUndo & { context: DecisionContext },
   logger: Logger,
 ): Promise<FileOutcome[]> => {
-  const { movedFile, keepsLaterEdits, otherFiles, context } = params
+  const { movedFile, isAsLeft, otherFiles, context } = params
   const linkingFiles = await decideLinkingFiles({ otherFiles, context }, logger)
-  return [
-    describeMovedBack(movedFile, keepsLaterEdits),
-    ...linkingFiles.map(({ outcome }) => outcome),
-  ]
+  return [describeMovedBack(movedFile, isAsLeft), ...linkingFiles.map(({ outcome }) => outcome)]
+}
+
+const listVaultPaths = async (vaultPath: string, logger: Logger): Promise<VaultPaths> => {
+  const [allPaths, allAssetPaths] = await Promise.all([
+    vaultFs.listNotes({ vaultPath }, logger),
+    vaultFs.listAssets({ vaultPath }, logger),
+  ])
+  return { allPaths, allAssetPaths }
 }
 
 /** How far a file's change time can lie before the moment it was written. Linux
@@ -212,12 +242,9 @@ const listFilesUntouchedSince = async (
   { vaultPath, since }: { vaultPath: string; since: number },
   logger: Logger,
 ): Promise<ReadonlySet<string>> => {
-  const [notePaths, assetPaths] = await Promise.all([
-    vaultFs.listNotes({ vaultPath }, logger),
-    vaultFs.listAssets({ vaultPath }, logger),
-  ])
+  const { allPaths, allAssetPaths } = await listVaultPaths(vaultPath, logger)
   const untouchedPaths = await mapWithConcurrency({
-    items: [...notePaths, ...assetPaths.filter(isCanvasPath)],
+    items: [...allPaths, ...allAssetPaths.filter(isCanvasPath)],
     concurrency: FILE_CONCURRENCY,
     mapper: async (path) => {
       const stats = await statOrNull(resolveStoredPath(vaultPath, path))
@@ -274,19 +301,24 @@ const readMoveBackChanges = (
  *  - Where the move back changed the file, that change has to start from what the
  *    undone operation left, or from the earlier text. It does not when somebody
  *    saved the file in between.
- *  - Where it did not, the file has to be as the undone operation left it. */
+ *  - Where it did not, the file has to be as the undone operation left it.
+ *  - A file whose earlier link would lead to another note now keeps the mover's text,
+ *    which spells that link out. */
 const putExactTextBack = async (
   params: {
     /** The path the file has after the move back. */
     path: string
     file: NetChange
     moveBackChange: NetChange | undefined
+    movedFilePath: string
+    /** The vault's files after the move back. */
+    vaultPaths: VaultPaths
     context: MoveUndoContext
   },
   logger: Logger,
 ): Promise<boolean> => {
-  const { path, file, moveBackChange, context } = params
-  const { versionHistory } = context
+  const { path, file, moveBackChange, movedFilePath, vaultPaths, context } = params
+  const { versionHistory, vaultPath } = context
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   // Only the moved file can have no kept text here, and a move leaves its content as
@@ -300,6 +332,12 @@ const putExactTextBack = async (
     !expectedFingerprintsBeforeMoveBack.includes(contentFingerprint(textBeforeMoveBack))
 
   if (wasSavedInBetween) return false
+  const stateNow = await readFileAt({ vaultPath, path })
+  const linksToCheck = { path, earlierText: text, movedFilePath, vaultPaths }
+  const canTakeEarlierText =
+    stateNow.kind === "text" && !wouldLinkElsewhere({ ...linksToCheck, textNow: stateNow.bytes })
+
+  if (!canTakeEarlierText) return false
   const expectedFingerprint = (moveBackChange ?? file).resultFingerprint
   return writeOverMoveBack({ path, text, expectedFingerprint, context }, logger)
 }
@@ -332,7 +370,7 @@ export const undoMove = async (
   },
   logger: Logger,
 ): Promise<FileOutcome[]> => {
-  const { operationStartedAt, movedFile, keepsLaterEdits, otherFiles, context } = params
+  const { operationStartedAt, movedFile, isAsLeft, otherFiles, context } = params
   const { path: oldPath, newPath } = movedFile
 
   // Both of these look at the files before the mover writes to any of them
@@ -344,6 +382,7 @@ export const undoMove = async (
 
   const moveResult = await context.moveFile({ fromPath: newPath, toPath: oldPath }, logger)
   const moveBackChanges = readMoveBackChanges(context, logger)
+  const vaultPaths = await listVaultPaths(context.vaultPath, logger)
 
   /** The links work by now, so a text that cannot be written fails nothing. */
   const tryToWriteText = async (
@@ -364,13 +403,14 @@ export const undoMove = async (
   const tryToPutExactTextBack = (path: string, file: NetChange): Promise<boolean> => {
     const moveBackChange = moveBackChanges.get(path)
     return tryToWriteText(path, () => {
-      return putExactTextBack({ path, file, moveBackChange, context }, logger)
+      return putExactTextBack(
+        { path, file, moveBackChange, movedFilePath: oldPath, vaultPaths, context },
+        logger,
+      )
     })
   }
 
-  // Also true for a file that somebody saved while the move back ran
-  const wentBackWithLaterEdits =
-    keepsLaterEdits || !(await tryToPutExactTextBack(oldPath, movedFile))
+  const isAsBefore = isAsLeft && (await tryToPutExactTextBack(oldPath, movedFile))
 
   const linkingOutcomes = await mapWithConcurrency({
     items: linkingFiles,
@@ -405,7 +445,7 @@ export const undoMove = async (
   })
 
   const movedOutcome = {
-    ...describeMovedBack(movedFile, wentBackWithLaterEdits),
+    ...describeMovedBack(movedFile, isAsBefore),
     prunedFolderCount: moveResult.pruned_empty_folders,
     advisories: moveResult.advisories ?? [],
   }

@@ -5156,7 +5156,7 @@ describe("version tool handlers", () => {
         path: "New.md",
         action: "moved_back" as const,
         pathNow: "Old.md",
-        keepsLaterEdits: true as const,
+        isAsBefore: false as const,
       }
       stubUndo({
         undone: [movedNote, ...restoredNotes],
@@ -5181,7 +5181,7 @@ describe("version tool handlers", () => {
         not_undone: notUndone.slice(0, 100),
         not_undone_not_listed: 1,
         undone: [
-          { path: "New.md", action: "moved_back", new_path: "Old.md", keeps_later_edits: true },
+          { path: "New.md", action: "moved_back", new_path: "Old.md", as_before: false },
           ...restoredNotes.slice(0, 99),
         ],
         undone_not_listed: 2,

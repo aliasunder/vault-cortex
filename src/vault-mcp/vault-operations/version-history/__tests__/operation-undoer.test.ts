@@ -4,7 +4,10 @@ import { chmod, link, rename, rm, stat, symlink, unlink, utimes } from "node:fs/
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { logger } from "../../../../logger.js"
-import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
+import {
+  withExclusiveFileLock,
+  withExclusiveMultiFileLock,
+} from "../../../../utils/file-write-lock.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { stubRenameWait } from "../../__tests__/helpers/stub-rename-wait.js"
 import { linkAdvisory } from "../../../../__tests__/helpers/new-name-messages.js"
@@ -745,7 +748,7 @@ describe("undoing a move", () => {
       path: "Z/Renamed.md",
       action: "moved_back",
       pathNow: "A/Note.md",
-      keepsLaterEdits: true,
+      isAsBefore: false,
     })
     expect((await vault.readVault())["A/Note.md"]).toBe("Rewritten since.\n")
   })
@@ -872,6 +875,43 @@ describe("undoing a move", () => {
     })
   })
 
+  it("keeps the mover's spelling where the earlier link would lead to a note made since", async () => {
+    const cardWithLink = (link: string): string => {
+      // As Obsidian and the mover format a Canvas
+      return `{\n\t"nodes":[\n\t\t{"id":"1","type":"text","text":"See ${link}","x":0,"y":0,"width":1,"height":1}\n\t],\n\t"edges":[]\n}`
+    }
+    const vault = await createUndoVault({
+      "Work/Plan.md": "I am [[Plan]].\n",
+      "Log.md": "See [[Plan]].\n",
+      "Exact.md": "See [[Work/Plan]].\n",
+      "Board.canvas": cardWithLink("[[Plan]]"),
+    })
+    const moveId = await vault.move("Work/Plan.md", "Archive/Old plan.md")
+    await vault.writeOutside("Plan.md", "A new plan.\n")
+
+    const { undone, notUndone } = await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual({
+      "Work/Plan.md": "I am [[Work/Plan]].\n",
+      "Log.md": "See [[Work/Plan]].\n",
+      "Exact.md": "See [[Work/Plan]].\n",
+      "Board.canvas": cardWithLink("[[Work/Plan]]"),
+      "Plan.md": "A new plan.\n",
+    })
+    expect(notUndone).toEqual([])
+    expect(undone).toEqual([
+      {
+        path: "Archive/Old plan.md",
+        action: "moved_back",
+        pathNow: "Work/Plan.md",
+        isAsBefore: false,
+      },
+      { path: "Board.canvas", action: "links_updated" },
+      { path: "Exact.md", action: "text_restored" },
+      { path: "Log.md", action: "links_updated" },
+    ])
+  })
+
   it("moves an image back, also one that was replaced since", async () => {
     const vault = await createUndoVault({
       "photo.png": PNG_BYTES,
@@ -903,7 +943,7 @@ describe("undoing a move", () => {
       path: "images/page.png",
       action: "moved_back",
       pathNow: "scan.png",
-      keepsLaterEdits: true,
+      isAsBefore: false,
     })
     expect(await vault.readVault()).toEqual({
       "Plan.md": "![[photo.png]] ![[scan.png]]\n",
@@ -929,7 +969,7 @@ describe("undoing a move", () => {
     expect(vaultNow["A/Bare.md"]).toBe("saved in Obsidian meanwhile")
     expect(vaultNow["A/Note.md"]).toBe("saved in Obsidian too")
     expect(undone).toEqual([
-      { path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md", keepsLaterEdits: true },
+      { path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md", isAsBefore: false },
       { path: "A/Bare.md", action: "links_updated" },
       { path: "Board.canvas", action: "text_restored" },
       { path: "Other.md", action: "text_restored" },
@@ -979,7 +1019,7 @@ describe("undoing a move", () => {
     expect(vaultNow["Other.md"]).toBe("Saved in Obsidian, with [[A/Note]].\n")
     expect(vaultNow["A/Note.md"]).toBe("Saved in Obsidian too.\n")
     expect(undone).toEqual([
-      { path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md", keepsLaterEdits: true },
+      { path: "Z/Renamed.md", action: "moved_back", pathNow: "A/Note.md", isAsBefore: false },
       { path: "A/Bare.md", action: "text_restored" },
       { path: "Board.canvas", action: "text_restored" },
       { path: "Other.md", action: "links_updated" },
@@ -1231,6 +1271,27 @@ describe("undoing a move that stopped halfway", () => {
       new Error(
         'cannot undo the move, nothing was changed: "photo.png" and "images/photo.png" both exist; "photo.png" has the content from before the move, and "images/photo.png" is as the move left it; delete "images/photo.png", then undo the operation again',
       ),
+    )
+  })
+})
+
+describe("undoing a move while another call moves the file", () => {
+  it("names no file to delete, because one of the two is about to go", async () => {
+    const vault = await createUndoVault({ "Old.md": "text\n" })
+    const moveId = await vault.move("Old.md", "New.md")
+    // The other call has made the file at its next path and holds both files
+    await vault.writeOutside("Old.md", "text\n")
+    const runningMove = Promise.withResolvers<string>()
+    const paths = ["Old.md", "New.md"].map((path) => join(vault.vaultPath, path))
+    const otherCall = withExclusiveMultiFileLock(paths, () => runningMove.promise)
+
+    await expect(vault.preview(moveId)).rejects.toThrow(new Error("concurrent write in progress"))
+    await expect(vault.undo(moveId)).rejects.toThrow(new Error("concurrent write in progress"))
+
+    runningMove.resolve("moved")
+    await otherCall
+    await expect(vault.preview(moveId)).rejects.toThrow(
+      /^cannot undo the move, nothing was changed/,
     )
   })
 })

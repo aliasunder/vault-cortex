@@ -84,8 +84,9 @@ export type VersionsStore = {
    *  there, its changes from before the move. */
   listChangesOfPath: (path: string) => RecordedChange[]
   /** The first change of each file an operation changed, in the order they were
-   *  made. Only a letter-case rename changes a file twice: it renames the note,
-   *  then edits its links at the new name. */
+   *  made. Two calls change a file twice: a letter-case rename renames the note, then
+   *  edits its links at the new name, and the undo of a move updates a file's links,
+   *  then puts its exact text back. */
   listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** Every change of an operation, in the order they were made. */
   listChangesOfOperation: (operationId: string) => RecordedChange[]

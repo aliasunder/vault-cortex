@@ -5,6 +5,7 @@ import {
   DISK_PROPERTY_TIMEOUT_MS,
   fixedRuns,
 } from "../../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
+import { links } from "../../../obsidian-markdown/links.js"
 import { stubRenameWait } from "../../__tests__/helpers/stub-rename-wait.js"
 import { createUndoVault } from "./helpers/create-undo-vault.js"
 import type { UndoVault } from "./helpers/create-undo-vault.js"
@@ -119,6 +120,86 @@ it(
       "moved_back",
       "text_restored",
     ])
+  },
+  DISK_PROPERTY_TIMEOUT_MS,
+)
+
+/** Paths that notes made after a move can get. Several share a name with a note of
+ *  the vault, so a bare link can lead to the new one. */
+const laterPathArbitrary = fc.constantFrom("A.md", "B.md", "C.md", "Sub/B.md", "Sub/Deep/C.md")
+
+/** The note that each line's link leads to; null for a line with none. */
+const findTargetsByLine = (vaultNow: Record<string, string>, path: string): (string | null)[] => {
+  const allPaths = Object.keys(vaultNow)
+  const lines = (vaultNow[path] ?? "").split("\n")
+  return lines.map((line) => {
+    const target = links.extractFromBody(line).at(0)
+
+    if (target === undefined) return null
+    const linkedFile = links.resolveNoteOrAsset({
+      target,
+      sourcePath: path,
+      allPaths,
+      allAssetPaths: [],
+    })
+    return linkedFile?.path ?? null
+  })
+}
+
+it(
+  "leads every link to the same note after the undo of a move, also when notes were made since",
+  async () => {
+    let checkedLinks = 0
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.dictionary(
+          pathArbitrary,
+          fc.array(lineArbitrary, { maxLength: 4 }).map((lines) => lines.join("\n")),
+          { noNullPrototype: true, minKeys: 2, maxKeys: 5 },
+        ),
+        fc.nat(4),
+        fc.constantFrom("New.md", "Sub/Deep/A.md", "D/B.md"),
+        fc.array(laterPathArbitrary, { maxLength: 2 }),
+        async (files, movedIndex, newPath, laterPaths) => {
+          // Its name differs from a later note's only in letter case
+          fc.pre(!("a.md" in files))
+          const paths = Object.keys(files)
+          const oldPath = paths[movedIndex % paths.length] ?? "A.md"
+          const vault = await createUndoVault(files)
+          const vaultBefore = await vault.readVault()
+          const moveId = await vault.move(oldPath, newPath)
+          const freePaths = laterPaths.filter((path) => path !== oldPath && !(path in files))
+          for (const path of freePaths) await vault.writeOutside(path, "made since")
+          const vaultBeforeUndo = await vault.readVault()
+
+          await vault.undo(moveId)
+
+          const vaultAfter = await vault.readVault()
+          for (const path of paths) {
+            const targetsBefore = findTargetsByLine(vaultBefore, path)
+            const pathBeforeUndo = path === oldPath ? newPath : path
+            const targetsBeforeUndo = findTargetsByLine(vaultBeforeUndo, pathBeforeUndo)
+            // A saved note ends in a line break, so it can have a line more
+            const targetsAfter = findTargetsByLine(vaultAfter, path).slice(0, targetsBefore.length)
+
+            // A new note can take a link by its name alone, before any undo
+            const isStillRight = (target: string | null, lineIndex: number): boolean => {
+              const targetNow = targetsBeforeUndo[lineIndex]
+              return target !== null && target === (targetNow === newPath ? oldPath : targetNow)
+            }
+            const rightTargets = targetsBefore.map((target, lineIndex) => {
+              return isStillRight(target, lineIndex) ? target : targetsAfter[lineIndex]
+            })
+            checkedLinks += targetsBefore.filter(isStillRight).length
+            expect({ path, targets: targetsAfter }).toEqual({ path, targets: rightTargets })
+          }
+        },
+      ),
+      fixedRuns(150),
+    )
+
+    expect(checkedLinks).toBeGreaterThan(200)
   },
   DISK_PROPERTY_TIMEOUT_MS,
 )

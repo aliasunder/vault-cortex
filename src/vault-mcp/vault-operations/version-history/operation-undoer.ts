@@ -221,8 +221,8 @@ const undoFiles = async (
       : { kind: "not undone", file: { path: movedFile.path, reason } }
     return [movedOutcome, ...outcomes.map((outcome) => nameLinksLeftBehind(outcome, movedFile))]
   }
-  const { keepsLaterEdits } = place
-  const moveToUndo = { movedFile, keepsLaterEdits, otherFiles, context }
+  const { isAsLeft } = place
+  const moveToUndo = { movedFile, isAsLeft, otherFiles, context }
   return dryRun
     ? previewMoveUndo(moveToUndo, logger)
     : undoMove({ ...moveToUndo, operationStartedAt: operation.startedAt }, logger)

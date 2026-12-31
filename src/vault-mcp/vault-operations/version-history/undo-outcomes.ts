@@ -10,8 +10,9 @@ export type UndoneFile = Readonly<{
   action: "text_restored" | "created_again" | "deleted" | "moved_back" | "links_updated"
   /** Where a moved file is now. */
   pathNow?: string
-  /** Set for a moved file that was changed since the operation. */
-  keepsLaterEdits?: true
+  /** Set for a moved file whose content is not known to be the earlier one: somebody
+   *  changed it since, or its links are spelled differently now. */
+  isAsBefore?: false
 }>
 
 export type NotUndoneFile = Readonly<{ path: string; reason: string }>

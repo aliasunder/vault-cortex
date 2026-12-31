@@ -112,12 +112,12 @@ const describeRestore = ({ path, outcome, bytes, advisories }: RestoreResult): s
 
 const formatUndoResult = (result: UndoResult): Record<string, unknown> => {
   const { operation, undone, notUndone, unchangedCount, prunedFolderCount, advisories } = result
-  const undoneEntries = undone.map(({ path, action, pathNow, keepsLaterEdits }) => {
+  const undoneEntries = undone.map(({ path, action, pathNow, isAsBefore }) => {
     return {
       path,
       action,
       ...(pathNow && { new_path: pathNow }),
-      ...(keepsLaterEdits && { keeps_later_edits: keepsLaterEdits }),
+      ...(isAsBefore === false && { as_before: isAsBefore }),
     }
   })
   return {
@@ -443,7 +443,7 @@ Errors:
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and keeps_later_edits. operation_id is this undo's own, absent from a dry run and when nothing changed. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
+Returns: JSON with undone_operation (operation_id, changed_at, tool, member, app); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit. operation_id is this undo's own, absent from a dry run and when nothing changed. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
       inputSchema: {
         operation_id: z
           .string()
