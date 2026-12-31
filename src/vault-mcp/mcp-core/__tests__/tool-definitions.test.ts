@@ -2477,19 +2477,19 @@ describe("WRITABLE_FOLDERS", () => {
 
   it.each([
     {
-      label: "the read tools and the tools that write the path they are given",
+      label: "read tools and given-path write tools",
       env: { WRITABLE_FOLDERS: "Inbox" },
       writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH,
     },
     {
-      label: "no upload link tool with upload links off",
+      label: "no upload link tool with links off",
       env: { WRITABLE_FOLDERS: "Inbox", UPLOAD_LINKS_ENABLED: "false" },
       writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH.filter((toolName) => {
         return toolName !== "vault_get_upload_link"
       }),
     },
     {
-      label: "the memory write tools too, when the memory folder is listed",
+      label: "memory write tools for a listed folder",
       env: { WRITABLE_FOLDERS: "Inbox,About Me" },
       writeTools: [
         ...TOOLS_THAT_WRITE_THE_GIVEN_PATH,
@@ -2498,7 +2498,7 @@ describe("WRITABLE_FOLDERS", () => {
       ],
     },
     {
-      label: "the memory write tools too, when the memory folder lies in a listed one",
+      label: "memory write tools below a listed folder",
       env: { WRITABLE_FOLDERS: "Agent", MEMORY_DIR: "Agent/Memory" },
       writeTools: [
         ...TOOLS_THAT_WRITE_THE_GIVEN_PATH,

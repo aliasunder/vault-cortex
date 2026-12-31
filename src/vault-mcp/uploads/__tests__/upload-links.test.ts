@@ -230,14 +230,22 @@ describe("createLink", () => {
       return `attachments/file-${linkIndex}.png`
     })
 
+    const madeLink = { status: "fulfilled", value: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }
+    const refusedLink = {
+      status: "rejected",
+      reason: new Error(
+        "10 upload links are already waiting or being uploaded; use one, or wait for one to expire",
+      ),
+    }
+
     const outcomes = await Promise.allSettled(
       paths.map((path) => createTestLink(uploadLinks, path)),
     )
 
-    expect(outcomes.map((outcome) => outcome.status)).toEqual([
-      ...Array.from({ length: MAX_OPEN_LINKS }, () => "fulfilled"),
-      "rejected",
-      "rejected",
+    expect(outcomes).toEqual([
+      ...Array.from({ length: MAX_OPEN_LINKS }, () => madeLink),
+      refusedLink,
+      refusedLink,
     ])
   })
 

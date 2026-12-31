@@ -283,6 +283,20 @@ describe("proxy body limit in the compose files", () => {
   })
 })
 
+describe("the write limit in the compose files", () => {
+  // Without this line a limit set in .env never reaches the server, which starts without one.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes WRITABLE_FOLDERS through, blank by default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.WRITABLE_FOLDERS).toBe(
+      "${WRITABLE_FOLDERS:-}",
+    )
+  })
+})
+
 describe("reranker settings in the compose files", () => {
   // The root Compose files pass on only the settings they name, and nothing reports one
   // they leave out. An empty default, as in `${RERANKER_MODEL:-}`, leaves the value to

@@ -429,4 +429,18 @@ describe("deploy workflows", () => {
     expect(releaseStep.env?.BIND_ADDRESS).toBe("${{ vars.BIND_ADDRESS }}")
     expect(releaseStep.run?.split("\n")).toContain(bindAddressLine)
   })
+
+  // Pinned on its own for the same reason: without it a release starts the
+  // server with no write limit.
+  it("write WRITABLE_FOLDERS into the instance .env when the repo Variable is set", () => {
+    const releaseStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+    const writableFoldersLine =
+      'if [ -n "$WRITABLE_FOLDERS" ]; then echo "WRITABLE_FOLDERS=$WRITABLE_FOLDERS" >> "$RUNNER_TEMP/lightsail.env"; fi'
+
+    expect(releaseStep.env?.WRITABLE_FOLDERS).toBe("${{ vars.WRITABLE_FOLDERS }}")
+    expect(releaseStep.run?.split("\n")).toContain(writableFoldersLine)
+  })
 })

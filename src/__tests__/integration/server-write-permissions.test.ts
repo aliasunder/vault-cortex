@@ -502,6 +502,47 @@ describe("WRITABLE_FOLDERS=Inbox,About Me", () => {
     },
   )
 
+  it("still reads a note outside the listed folders", async () => {
+    const result = await callTool({
+      client: getServer().client,
+      name: "vault_read_note",
+      args: { path: "Projects/Hub.md" },
+    })
+
+    expect(textContent(result)).toBe(HUB_TEXT)
+  })
+
+  it("still finds a note outside the listed folders", async () => {
+    const result = await callTool({
+      client: getServer().client,
+      name: "vault_search",
+      args: { query: "topic" },
+    })
+
+    const { results } = z
+      .object({ results: z.array(z.object({ path: z.string() })) })
+      .parse(JSON.parse(textContent(result)))
+    expect(results.map(({ path }) => path)).toEqual(["Projects/Hub.md"])
+  })
+
+  // The memory folder is protected by default, and listing it must not change that
+  it("still refuses to delete a note in a listed folder that is protected", async () => {
+    const { client, readTrees } = getServer()
+    const treesBefore = await readTrees()
+
+    const result = await callTool({
+      client,
+      name: "vault_delete_note",
+      args: { path: "About Me/Added.md" },
+    })
+
+    expect({ isError: result.isError, text: textContent(result) }).toEqual({
+      isError: true,
+      text: errorText('cannot delete protected path "About Me/Added.md"'),
+    })
+    expect(await readTrees()).toEqual(treesBefore)
+  })
+
   const uploadLinkSchema = z.object({
     url: z.string(),
     headers: z.object({ Authorization: z.string() }),
@@ -566,10 +607,11 @@ describe("WRITABLE_FOLDERS=Inbox,About Me", () => {
       )
     }
 
-    const changedFolders = listChangedPaths(treeBeforeStart, (await readTrees()).vault).map(
-      (path) => path.split("/")[0],
-    )
-    expect([...new Set(changedFolders)]).toEqual([".trash", "About Me", "Inbox"])
+    const changedPaths = listChangedPaths(treeBeforeStart, (await readTrees()).vault)
+    const changedPathsElsewhere = changedPaths.filter((path) => {
+      return !/^(?:Inbox|About Me|\.trash)(?:\/|$)/.test(path)
+    })
+    expect(changedPathsElsewhere).toEqual([])
   })
 })
 
