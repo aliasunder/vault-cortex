@@ -649,7 +649,7 @@ Both limits pass over a call that is still running and an operation that is bein
 
 **Undoing.** `vault_undo_operation` puts back everything one operation changed. An undo is an operation too, so it can be undone.
 
-- **Each file is compared by its content with what the operation left.** One that differs is left alone and named. Of the others, a created file is deleted, and an edited or deleted one gets its exact earlier bytes back. A file of which no version is kept, such as an image, is left as it is.
+- **Each file is compared by its content with what the operation left.** One that differs is left alone and named. Of the others, a created file is deleted, and an edited or deleted one gets its exact earlier bytes back. A file with no kept version, such as an image, stays as it is.
 - **A moved file goes back through the mover,** so later edits stay and links work. The notes nobody has edited since the move get their exact earlier text, unless a link in it would lead to a newer note.
 - **After a move that stopped halfway,** both copies exist, so the undo refuses and names the one to delete before another try.
 
