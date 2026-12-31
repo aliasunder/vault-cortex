@@ -891,9 +891,10 @@ the description and each parameter's Zod `.describe()` text.
      `PROTECTED_PATHS` folders);
    - a write that can create a note, file or folder: last,
      `checkNewNamesAndCreateParents` (`vault-filesystem.ts`) in place of
-     `mkdir`. It refuses a new name that differs from an existing one only in
-     letter case, or that holds a colon or a control character, and creates
-     the parent folders. Add the advisories it returns to the tool's result.
+     `mkdir`. It refuses a new name that Obsidian Sync or a device treats as an
+     existing one (`foldPathAsAnyDevice`), that holds a colon or a control
+     character, or that has the form of a Windows short name, and creates the
+     parent folders. Add the advisories it returns to the tool's result.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -905,10 +906,8 @@ the description and each parameter's Zod `.describe()` text.
      the refusal and that the operation never ran.
    - For `checkNewNamesAndCreateParents`, in the same test file, two tests
      that call the data-layer function and assert the refusal:
-     - Create one name, then call the function with that name in another
-       letter case. Mark this test `it.skipIf(tempDiskIgnoresLetterCase)`
-       (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
-       Mac's disk opens both names as one.
+     - Create one name, then call the function with its look-alike from
+       `src/__tests__/helpers/look-alike-names.ts`.
      - Call the function with a new name holding a colon.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their

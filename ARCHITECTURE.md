@@ -275,7 +275,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Canvas files:** links in text cards are rewritten like note links. A file card or a group background that holds the moved path gets its new path. Obsidian opens a file card, and draws a background, by its exact path, so one that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, leave a `./` or `../` path that names no file, send it to another file, or keep the file's old letter case or extension. For example, `[[real]]` in `p/s.md` reaches `m/real.md`, and moving `archive/real.md` to `p/x/real.md` would take that link, so it becomes `[[m/real]]`. When a rename changes or adds an extension, a link that wrote the whole file name gets the new one, and any other link stays extensionless while it reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
-- **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
+- **Letter case:** a move can change the letter case of a file name, or another difference that some device ignores, but never that of a folder (see **Names that are the same on some device** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
 `vault_rename_tag` renames a tag and the tags nested under it in every note, in the `tags` property and as `#tag` in the text, by the rules of Rename in Obsidian's Tags view (`obsidian-markdown/tag-rename-rules.ts`). **Plan-then-write tag rename** under [Data Integrity](#data-integrity) describes the writes. These choices are the server's own:
@@ -1622,7 +1622,7 @@ Docker hardening, and durability seatbelts above.
   - **The source goes last.** The destination is written first by exclusive
     create and the source deleted last, so a failure at any step leaves both
     copies rather than losing content. A rename that changes only letter case
-    is the exception (see **Names that differ only in letter case**).
+    is the exception (see **Names that are the same on some device**).
 - **Plan-then-write tag rename** (`tag-renamer.ts`): a tag rename can change
   hundreds of notes in one call, and three rules keep it from losing an edit or
   ending half-done without saying so:
@@ -1633,16 +1633,24 @@ Docker hardening, and durability seatbelts above.
     the plan is kept and gets the rename too.
   - **A failed write leaves the tag renamed in the other notes.** The error
     names the notes that still have the old tag and says how to finish.
-- **Names that differ only in letter case** (`vault-filesystem.ts`,
-  `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
-  as one file. When a synced vault has both, even for an instant, Obsidian Sync
-  can delete the note on every device or replace its text.
+- **Names that are the same on some device** (`utils/case-fold-path.ts`,
+  `vault-filesystem.ts`, `letter-case-renamer.ts`): a Mac or a Windows PC holds
+  `Spec.md` and `spec.md` as one file. When a synced vault has both, even for an
+  instant, Obsidian Sync can delete the note on every device or replace its text.
+  - **One comparison covers every such difference:**
+    - letter case and the form of an accent
+    - a no-break space in place of a plain one, which Obsidian Sync reads as the
+      same
+    - invisible characters, which an Android phone ignores, such as the selector
+      that makes a symbol an emoji
+    - dots and spaces at the end of a name, which a FAT drive drops
   - **The server refuses to create a second spelling** of a note, file or
-    folder.
-  - **A case-only rename takes the old name away first.** The note or file waits
-    in a folder in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
-    name back when Sync does not. Sync skips that folder. Other moves are refused
-    meanwhile, because they would miss the links in a waiting note.
+    folder. The per-file lock uses the same comparison, so two calls can't create
+    both at once.
+  - **A rename to another spelling takes the old name away first.** The note or
+    file waits in a folder in `.vault-cortex-tmp/` until Sync has noticed, and
+    gets its old name back when Sync does not. Sync skips that folder. Other moves
+    are refused meanwhile, because they would miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;
@@ -1659,6 +1667,10 @@ Docker hardening, and durability seatbelts above.
   - **A name the vault already has is never checked,** and a move or rename
     may keep a colon or a control character that the path it leaves already
     holds.
+  - **A name in the form of a Windows short name is refused,** such as
+    `MEETIN~1.md`, whatever the folder holds. Windows opens a file under its long
+    name and under a short one that each device gives out itself, so the server
+    can't tell which short names are taken. A moved note gets no exemption.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating
