@@ -159,12 +159,12 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
-/** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
+/** The move tools' Errors entry for a letter-case rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is
  *  "" on a server that runs no Sync client, which never raises these. */
 export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
   if (!config.obsidianSyncEnabled) return ""
-  return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.`
+  return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a rename to another spelling) — nothing was renamed; the message says what to do.`
 }
 
 /** The Errors entry for an unreadable daily-notes.json, starting with a line

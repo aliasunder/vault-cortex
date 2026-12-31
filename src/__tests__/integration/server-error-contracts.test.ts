@@ -3788,7 +3788,7 @@ describe("new-name error contracts", () => {
       })
       expect(result).toEqual(
         toolErrorResult(
-          `[Error]: move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of "${oldPath}" is safe. Nothing was written. Ask the server's operator to restart the server.`,
+          `[Error]: move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming "${oldPath}" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.`,
         ),
       )
     }

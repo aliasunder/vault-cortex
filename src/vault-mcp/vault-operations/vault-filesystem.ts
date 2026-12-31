@@ -421,12 +421,12 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *    first, because its message names the spelling to use.
  *
  *  How it works:
- *  - The checks and the folder creation share one lock per vault. "Notes/a.md"
- *    and "notes/b.md" have separate file locks, so two calls could otherwise
- *    both pass the checks and create both folders.
- *  - The caller must hold the file lock on `fullPath`. That lock's key is folded
- *    as the names are here, so two spellings of one whole path are never checked
- *    at once, and this lock can end before the file is created.
+ *  - Two locks keep two calls from creating two spellings at once:
+ *    - For a folder, the checks and its creation share one lock per vault,
+ *      because "Notes/a.md" and "notes/b.md" have separate file locks.
+ *    - For the note or file itself, the caller must hold the file lock on
+ *      `fullPath`. That lock's key is folded as the names are here, so the
+ *      vault's lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - `sourcePath` is the vault path a move takes its note or file from, whose
  *    characters its new names may keep.

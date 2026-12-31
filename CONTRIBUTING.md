@@ -584,9 +584,10 @@ regression and re-verify each contract against the new source before merging:
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case, or only another difference that
   `foldPathAsAnyDevice` leaves out (`letter-case-renamer.ts`), waits for that
-  row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`) runs
-  one rename of each kind against the engine. It does not cover these three, so
-  re-check them by hand:
+  row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`) runs a
+  letter-case rename and one from a no-break space to a plain one against the
+  engine, and checks that the old name's deletion is uploaded before the new
+  name. It does not cover these three, so re-check them by hand:
   1. The engine removes a file's row and its own in-memory entry for the file
      in one step.
   2. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F

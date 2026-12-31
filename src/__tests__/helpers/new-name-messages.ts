@@ -12,7 +12,7 @@ export const secondSpellingMessage = (params: {
 
 /** The refusal of a new name in the form of a Windows short name. */
 export const windowsShortNameMessage = (name: string): string => {
-  return `EINVAL: "${name}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name that doesn't end in "~" and a number`
+  return `EINVAL: "${name}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name without the "~" and the number`
 }
 
 /** The refusal of a new name holding a colon. `addedPath` is the part of the

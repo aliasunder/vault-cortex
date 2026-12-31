@@ -40,9 +40,10 @@ const fileWriteLocks = new Map<string, Promise<unknown>>()
  *    that create two spellings at once must share a key, or neither check sees
  *    the other's note.
  *
- *  Keys never touch disk. Two files that a disk keeps apart under one key at
- *  worst hit a spurious fail-fast rejection or a harmless queue, so
- *  caseFoldPath can join "ı" and "i" as well. */
+ *  caseFoldPath runs on top, so "ı" and "i" share a key too, in case some disk
+ *  joins them. Joining too much costs little, because keys never touch disk. Two
+ *  files under one key at worst hit a spurious fail-fast rejection or a harmless
+ *  queue. */
 const lockKeyForPath = (filePath: string): string => {
   return caseFoldPath(foldPathAsAnyDevice(resolve(filePath)))
 }

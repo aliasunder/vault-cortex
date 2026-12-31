@@ -37,7 +37,8 @@ const EDGE_SLASH_RE = /^\/|\/$/g
 
 /** Normalizes a path setting Obsidian saved (the daily notes folder, the
  *  new-note folder, a template) to the spelling two comparisons need: the
- *  delete and move guard's, and the daily template's in findDailyNoteTitle.
+ *  delete and move guard's in isProtectedPath, and the daily template's in
+ *  findDailyNoteTitle.
  *  The first and last steps match Obsidian's normalizePath:
  *  - Slash runs (either direction) become one "/", and leading and trailing
  *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".

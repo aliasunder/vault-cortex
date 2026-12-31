@@ -1670,7 +1670,8 @@ Docker hardening, and durability seatbelts above.
   - **A name in the form of a Windows short name is refused,** such as
     `MEETIN~1.md`, whatever the folder holds. Windows opens a file under its long
     name and under a short one that each device gives out itself, so the server
-    can't tell which short names are taken. A moved note gets no exemption.
+    can't tell which short names are taken. A moved note that has such a name is
+    refused too, because its new folder can hold the file the name stands for.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating

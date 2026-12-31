@@ -5379,7 +5379,7 @@ describe("DISABLED_TOOLS", () => {
 
     it("lists the Sync client's errors when the server runs one", () => {
       expect(findSyncErrorEntry({ OBSIDIAN_SYNC: "true" })).toBe(
-        "- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.",
+        "- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a rename to another spelling) — nothing was renamed; the message says what to do.",
       )
     })
 

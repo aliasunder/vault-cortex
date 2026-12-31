@@ -16,8 +16,9 @@ const foldToFixedPoint = (text: string): string => {
  *  spellings that name the same file on a case-insensitive filesystem
  *  (macOS/Windows bind mounts) compare equal. The upper-then-lower map folds
  *  the pairs a bare toLowerCase misses ("ς"/"σ", "ß"/"ss"). Folded values are
- *  for comparison only and never name a file on disk; the search index stores
- *  them as trash-entry keys. */
+ *  for comparison only and never name a file on disk. The search index stores
+ *  them as trash-entry keys, so a changed map would miss rows stored before the
+ *  change. */
 export const caseFoldPath = (path: string): string => {
   // - The map runs on decomposed text because NFC merges a combining iota
   //   subscript (U+0345) into its vowel. The iota the map makes from it would
@@ -37,19 +38,20 @@ const DOTLESS_I = "ı"
  *  soft hyphen or the selector that makes a symbol an emoji. */
 const INVISIBLE_CHARACTER_RE = /\p{Default_Ignorable_Code_Point}/gu
 
-/** Matches the dots and spaces at the end of each name in a path. A match starts
- *  only where such a run starts, so a long run inside a name is read once. */
+/** Matches the dots and spaces at the end of each name in a path. The lookbehind
+ *  lets a match start only where such a run starts, so a long run inside a name
+ *  can't make the match slow. */
 const NAME_END_DOTS_AND_SPACES_RE = /(?<![. ])[. ]+(?=\/|$)/g
 
 /** Folds a path so that two paths with equal results are one entry for Obsidian
  *  Sync or for some device it syncs to. Four differences are left out:
  *  - Letter case and the form of an accent, which a Mac's disk ignores. Windows
  *    and Android ignore letter case too.
- *  - A no-break space in place of a plain one. Obsidian Sync reads both as a
- *    plain space.
+ *  - A no-break space in place of a plain one. Obsidian Sync turns it into a
+ *    plain one.
  *  - Invisible characters, which Android's shared storage ignores.
- *  - Dots and spaces at the end of a name, which FAT drives and many Windows
- *    programs drop.
+ *  - Dots and spaces at the end of a whole name ("Plan.md.", not "Plan .md"),
+ *    which FAT drives and many Windows programs drop.
  *
  *  Use it to refuse or classify a name, where joining too much would reject two
  *  names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits

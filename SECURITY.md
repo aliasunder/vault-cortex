@@ -327,9 +327,9 @@ These gaps are by design:
   kind of space, invisible characters, or dots and spaces at the end, and any
   name in the form of a Windows short name (`MEETIN~1.md`). Names already in the
   vault are not judged
-- Letter-case renames: a rename that changes only letter case, or only another
-  of the differences above, takes the new name once the remote image's Sync
-  client has dropped the old one. The local image only pauses 5 seconds, so a
+- Renames to another spelling: a rename that changes only letter case, or only
+  another of the differences above, takes the new name once the remote image's
+  Sync client has dropped the old one. The local image only pauses 5 seconds, so a
   slower Obsidian app can still delete the note or file on every device; Sync's
   version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to

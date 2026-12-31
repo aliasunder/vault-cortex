@@ -63,8 +63,9 @@ const PARKING_FOLDER = ".vault-cortex-tmp"
 const UNOBSERVED_PAUSE_MS = 5_000
 
 /** The wait for the list to drop the old name, UNOBSERVED_PAUSE_MS included when
- *  it comes first. The server's shutdown gives a running call 10 seconds, and
- *  the move still has to place the entry and update the links. */
+ *  it comes first. The server's shutdown gives a running call 10 seconds
+ *  (`forceExitMs` in server.ts), and the move still has to place the entry and
+ *  update the links. */
 const LIST_WAIT_MS = 6_000
 
 const LIST_POLL_INTERVAL_MS = 50
@@ -119,7 +120,7 @@ const openSyncObservationOrNull = (
       error: describeError(error),
     })
     throw new Error(
-      `move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of "${oldPath}" is safe. Nothing was written. Ask the server's operator to restart the server.`,
+      `move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming "${oldPath}" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.`,
       { cause: error },
     )
   }
@@ -210,9 +211,10 @@ const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<stri
  *  - When the list did not hold the entry, the client may not have noticed it yet
  *    and can still add it. So the pause comes first, and the list is read after
  *    it.
- *  - The first poll that finds the name gone decides, with no second poll to
- *    confirm it, because an upload that is already running can write the row
- *    back after the client has stopped syncing the file.
+ *  - The first poll that finds the name gone decides, because the client drops
+ *    its own entry for the file in the same step (sync-client-record.ts). No
+ *    second poll confirms it, because an upload that is already running can write
+ *    the row back afterwards.
  *  - A list that stops being readable proves nothing, so it resolves false. */
 const waitForOldNameToLeave = async (
   params: { observation: SyncObservation | null; oldPath: string },

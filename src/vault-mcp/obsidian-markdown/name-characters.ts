@@ -90,7 +90,7 @@ export const assertNoWindowsShortName = (addedPath: string): void => {
 
   if (!shortName) return
   throw new Error(
-    `EINVAL: "${shortName}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name that doesn't end in "~" and a number`,
+    `EINVAL: "${shortName}" has the form of the short names that Windows gives files and folders, so a Windows device can't keep it apart from other names; use a name without the "~" and the number`,
   )
 }
 

@@ -190,7 +190,8 @@ const listNamesOrNone = async (folderPath: string): Promise<string[]> => {
 
 /** A path that would be created, and the existing one that Obsidian Sync or some
  *  device can't tell from it (foldPathAsAnyDevice). Both start at the walk's
- *  root and end at the colliding name. */
+ *  root and end at the colliding name. `newPath` ends in the renamed entry's
+ *  current name when the new spelling opens that entry. */
 export type NewNameCollision = Readonly<{ newPath: string; existingPath: string }>
 
 /** Compares the first name a path would create with its folder's other names.

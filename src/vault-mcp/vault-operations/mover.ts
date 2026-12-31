@@ -1049,7 +1049,7 @@ const commitDestination = async (
   }
 }
 
-/** Gives the moved note or file its new letter case, then saves a note's own
+/** Gives the moved note or file its new spelling, then saves a note's own
  *  rewritten links over it. The old name is gone when this returns. Returns how
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
@@ -1368,7 +1368,7 @@ export type MoveParams = {
 /** Moves a note or a file and rewrites every link across the vault that
  *  resolves to it or that it would take from another file.
  *
- *  Three phases, each under an exclusive multi-file lock:
+ *  Three phases, all under one exclusive multi-file lock:
  *    1. Verify — filesystem scan confirms the backlink set is complete,
  *       catching sources the search index hasn't indexed yet.
  *    2. Preflight — reads all files and computes rewrites, aborting on any
@@ -1616,8 +1616,9 @@ const moveNoteOrFile = async (
         }
 
         // True where the new spelling opens the source itself, as on a Mac's
-        // disk. Two hard links to one file are two stored names, so a link at
-        // the new spelling still counts as an existing destination.
+        // disk, because the walk then returns the source's stored name. Two hard
+        // links to one file have two stored names, so a link at the new spelling
+        // still counts as an existing destination.
         const destinationIsSource =
           isLetterCaseRename && storedPaths.newStoredPath.names.join("/") === listedOldPath
 
@@ -1684,7 +1685,8 @@ const moveNoteOrFile = async (
           })
         ).filter((planned) => planned !== null)
 
-        // ── Commit: all reads succeeded, so the vault changes from here on. ──
+        // ── Commit: all reads succeeded. The vault changes once the new name
+        // has passed its checks. ──
 
         const advisories = await checkNewNamesAndCreateParents({
           vaultPath,
