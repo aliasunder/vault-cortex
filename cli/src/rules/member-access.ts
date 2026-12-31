@@ -58,7 +58,7 @@ export const describeMemberAccessProblem = (params: {
     const entryLabel = `MEMBER_ACCESS entry ${position}`
 
     if (!text) {
-      return `${entryLabel} is empty. Keep all entries on one line, with a comma between entries`
+      return `${entryLabel} is empty. Keep all entries on one line, with commas only between them`
     }
     if (!access) {
       return `${entryLabel} must be in the form name:read-only or name:create-only`

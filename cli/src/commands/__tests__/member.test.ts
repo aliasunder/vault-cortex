@@ -2068,6 +2068,19 @@ describe("runMemberRemove", () => {
         `MEMBER_ACCESS entry 2 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
       ])
     })
+
+    it("writes nothing when a comma after their entry leaves a blank one, which the server refuses", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only,`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 2 is empty. Keep all entries on one line, with commas only between them. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
   })
 
   it("deletes a bad hand-typed entry the server refuses, and every entry with the name", async () => {

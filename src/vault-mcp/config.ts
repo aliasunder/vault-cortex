@@ -395,11 +395,11 @@ export const parseMemberAccess = ({
   for (const [index, entry] of entries.entries()) {
     const entryLabel = `env-var: "MEMBER_ACCESS" entry ${index + 1}`
 
-    // A .env setting ends with its line. A list that goes on after a comma on the
-    // next line arrives with a blank last entry, and without the limits below it.
+    // A .env setting ends with its line. A list broken after a comma arrives with a
+    // blank last entry, and without the limits on the lines below.
     if (!entry) {
       throw new Error(
-        `${entryLabel} is empty. Keep all entries on one line, with a comma between entries`,
+        `${entryLabel} is empty. Keep all entries on one line, with commas only between them`,
       )
     }
 

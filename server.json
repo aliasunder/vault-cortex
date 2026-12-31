@@ -214,7 +214,7 @@
         },
         {
           "name": "MEMBER_ACCESS",
-          "description": "Limits people or agents that MEMBER_SECRETS lists, as name:access entries separated by commas. The access is read-only (read and search) or create-only (also create notes and files, but never change, replace, move or delete one that exists). Anyone it does not name has full access. The server refuses to start on any other access, a repeated name or a name MEMBER_SECRETS does not list.",
+          "description": "Limits people or agents that MEMBER_SECRETS lists, as name:access entries separated by commas. The access is read-only (read and search) or create-only (also create notes and files, but never change, replace, move or delete one that exists). Anyone it does not name has full access. The server refuses to start on any other access, a comma at the end, a repeated name or a name MEMBER_SECRETS does not list.",
           "default": ""
         },
         {

@@ -1462,14 +1462,14 @@ describe("parseMemberAccess", () => {
 
   it.each([
     {
-      label: "a list that goes on after its comma on a second line of .env",
+      label: "a list broken after a comma in .env",
       memberAccessSetting: "alice:read-only,",
     },
     { label: "two commas in a row", memberAccessSetting: "alice:read-only,,bob:read-only" },
   ])("refuses the blank entry of $label", ({ memberAccessSetting }) => {
     expect(() => parseForAliceAndBob(memberAccessSetting)).toThrow(
       new Error(
-        'env-var: "MEMBER_ACCESS" entry 2 is empty. Keep all entries on one line, with a comma between entries',
+        'env-var: "MEMBER_ACCESS" entry 2 is empty. Keep all entries on one line, with commas only between them',
       ),
     )
   })
