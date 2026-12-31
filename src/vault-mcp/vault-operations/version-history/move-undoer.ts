@@ -224,9 +224,10 @@ const listVaultPaths = async (vaultPath: string, logger: Logger): Promise<VaultP
   return { allPaths, allAssetPaths }
 }
 
-/** How far a file's change time can lie before the moment it was written. Linux
- *  takes it from a clock that ticks every 10 ms at most, and the rest is room. */
-const CHANGE_TIME_LAG_MS = 20
+/** How far a file's change time can lie before the moment it was written. A FAT disk,
+ *  such as a USB stick, stores times in steps of two seconds. Linux takes them from a
+ *  clock that ticks every 10 ms at most, and the rest is room. */
+const CHANGE_TIME_LAG_MS = 2_020
 
 /** The notes and canvases that nobody has written since a time, in epoch
  *  milliseconds. When a file's times leave a doubt, it counts as written. That

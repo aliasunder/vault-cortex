@@ -38,6 +38,15 @@ const NOTHING = {
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
 
+/** Lets the next calls start five seconds after the files' real times. A note written
+ *  in the last two seconds before a move counts as written since. */
+const startCallsLater = (): void => {
+  vi.useFakeTimers({ toFake: ["Date"], now: DateTime.now().plus({ seconds: 5 }).toMillis() })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
 /** Makes the saves of one file fail until the returned function is called. By name
  *  and not by turn, because several files are saved at once. */
 const failSavesOf = async (fileName: string, error: Error): Promise<() => void> => {
@@ -765,11 +774,12 @@ describe("undoing a move", () => {
       "Board.canvas":
         '{"nodes":[{"id":"1","type":"text","text":"[[Project X]]","x":0,"y":0,"width":1,"height":1}],"edges":[]}',
     })
-    // A note written in the last 20 ms before the move counts as written since
-    await sleep(50)
+    startCallsLater()
     const vaultBefore = await vault.readVault()
     const moveId = await vault.move("Draft.md", "Project X.md")
     await vault.writeOutside("Written since.md", "About [[Project X]]\n")
+    const inAnHour = DateTime.now().plus({ hours: 1 }).toJSDate()
+    await utimes(join(vault.vaultPath, "Written since.md"), inAnHour, inAnHour)
 
     const { undone } = await vault.undo(moveId)
 
@@ -791,7 +801,7 @@ describe("undoing a move", () => {
     // Stands for a FAT disk, whose change time can be the file's creation time
     const inAnHour = DateTime.now().plus({ hours: 1 }).toJSDate()
     await utimes(join(vault.vaultPath, "Ideas.md"), inAnHour, inAnHour)
-    await sleep(50)
+    startCallsLater()
     const moveId = await vault.move("Draft.md", "Project X.md")
 
     const { undone } = await vault.undo(moveId)
@@ -819,13 +829,15 @@ describe("undoing a move", () => {
     ])
   })
 
-  it("counts a note as written since that was saved 10 ms before the move", async () => {
+  it("counts a note as written since whose times lie two seconds before the move", async () => {
+    // A FAT disk rounds the time of a write down by up to two seconds, so a note saved
+    // right after the move can look like this
     const vault = await createUndoVault({
       "Draft.md": "to be renamed\n",
       "Ideas.md": "One day: [[Project X]]\n",
     })
     const { ctimeMs } = await stat(join(vault.vaultPath, "Ideas.md"))
-    vi.useFakeTimers({ toFake: ["Date"], now: Math.ceil(ctimeMs) + 10 })
+    vi.useFakeTimers({ toFake: ["Date"], now: Math.ceil(ctimeMs) + 2_000 })
     onTestFinished(() => {
       vi.useRealTimers()
     })
