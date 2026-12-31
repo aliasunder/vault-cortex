@@ -675,20 +675,20 @@ the most common changes and holds more rules for editing them.
 - `assets/social-preview.svg` + `.png`: Feature category changes — edit the SVG, then run `npm run render:social-preview`
 - `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). A purpose says what the page covers and which modules and tools, never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names)
 - `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions, or a dependency bump that changes the MCP SDK's schema serialization — run `npm run snapshot:update` and commit the result in the same PR
-- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update that folder's `.env.example` and `README.md`
-- `render.yaml` + `deploy/render/` + `deploy/railway/`: The image tag, a variable the image needs at boot, or a shipped default changes (plan, disk size, hop count, health path, port). For a table under [Railway template](#railway-template), follow the steps there
+- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in each affected folder
+- `render.yaml` + `deploy/render/` + `deploy/railway/`: The image tag or a shipped default changes (plan, disk size, hop count, health path, port), or a variable the image needs at boot is added or renamed. For a table under [Railway template](#railway-template), follow the steps there
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md` (the npmjs.com page): Feature description or search capability changes
 - `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
 - `cli/src/rules/env-templates.ts`: A `deploy/*/.env.example` file changes — run `npm run sync:cli-env-blocks`
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
-- `GOVERNANCE.md`: A registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. Update the Access list and the Continuity paragraph, which name the credentials
-- `SECURITY.md`: A protection changes, or an endpoint, auth layer, guard, scanner, or credential kind is new. Update the scope, hardening, setup-mode, and Secrets Management sections it affects
+- `GOVERNANCE.md`: A registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. Update the Access list and the Continuity paragraph
+- `SECURITY.md`: The attack surface or a protection changes, such as a new endpoint, auth layer, guard, scanner, or credential kind. Update every section it affects
 - `VERSIONING.md`: A route, image tag, volume path or vault convention the server reads is added or removed, a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed
 - `DOCKERHUB.md`: `README.md` changes — run `npm run generate:dockerhub-readme`. Do not edit manually
-- `.github/workflows/dockerhub-description.yml`: The Docker Hub short description changes (100 UTF-8 **bytes** at most; CI guards it)
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
+- `.github/workflows/dockerhub-description.yml`: The `server.json` description changes — update the Docker Hub short description to match (100 UTF-8 **bytes** at most; CI guards it)
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it
 
 ## Environment variables
 
