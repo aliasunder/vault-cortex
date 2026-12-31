@@ -25,7 +25,7 @@ export type UndoDecision =
   | Readonly<{ kind: "write text"; text: Buffer }>
   | Readonly<{ kind: "create again"; text: Buffer }>
   | Readonly<{ kind: "delete" }>
-  /** Somebody gave the file another text since the operation. */
+  /** The file is not as the operation left it. */
   | Readonly<{ kind: "changed since" }>
   | Readonly<{ kind: "step not allowed"; step: UndoStep }>
   /** Any other reason to leave the file alone. */

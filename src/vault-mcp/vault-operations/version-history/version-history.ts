@@ -68,9 +68,9 @@ export type VersionHistory = {
   holdOperation: <T>(operationId: string, work: () => Promise<T>) => Promise<T>
   /** Throws what holdOperation rejects with, for a caller that only looks. */
   assertOperationNotInUse: (operationId: string) => void
-  /** The path at which the recorded changes after a given one leave the file at
-   *  `path`; null when they deleted it. A move made outside the server is not on
-   *  record. */
+  /** Where a file is now: a given change left it at `path`, and the later recorded
+   *  changes moved it on. Null when one of them deleted it. Throws when the given
+   *  change is no longer on record. A move made outside the server never is. */
   findPathNow: (params: { path: string; afterChangeId: number }, logger: Logger) => string | null
   /** What one operation did to each file, in the order it was done. */
   listOperationFiles: (
@@ -200,6 +200,12 @@ export const createVersionHistory = (
    *  file that was moved in a circle. */
   const findPathNow: VersionHistory["findPathNow"] = ({ path, afterChangeId }, readLogger) => {
     return readHistory((store) => {
+      // A history started in place of a damaged one holds none of the moves. The file
+      // would then seem to be at its old path, where another note can be.
+      if (!store.hasChangeThatLeftFileAt({ changeId: afterChangeId, path })) {
+        throw new Error("the change is no longer on record")
+      }
+
       // A loop holds where the file is, because one call per move would overflow the
       // stack for a note that was moved some thousand times.
       let pathNow = path

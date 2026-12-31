@@ -1604,19 +1604,18 @@ Docker hardening, and durability seatbelts above.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
-- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
-  lock map. `withFileLock` (serializing) queues writes behind the
-  previous write on the same path — used by memory-store where
-  append/delete must read inside the lock. `withExclusiveFileLock`
+- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one lock
+  map. `withFileLock` (serializing) queues writes behind the previous write on
+  the same path — used by memory-store and by an undo that puts text back,
+  because both must read the file inside the lock. `withExclusiveFileLock`
   (fail-fast) rejects immediately if a write is in progress — used by
   patch/replace/write where callers work from stale state.
-  `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all
-  locks in one synchronous tick — used by the mover, which must lock the
-  source, destination, and every backlink source for the whole
-  read-plan-write span, and by the tag rename, which locks the notes it
-  changes while it writes them. The trash move and the cleanup in
-  `trash-sweeper.ts` share one serializing key for the whole `.trash/`
-  domain.
+  `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all locks
+  in one synchronous tick — used by the mover, which must lock the source,
+  destination, and every backlink source for the whole read-plan-write span,
+  and by the tag rename, which locks the notes it changes while it writes
+  them. The trash move and the cleanup in `trash-sweeper.ts` share one
+  serializing key for the whole `.trash/` domain.
 - **Properties-block guard** (`frontmatter.ts`,
   `properties-block-edits.ts`): a write leaves the text of every property it
   does not change, refuses a block it cannot merge into, and refuses body

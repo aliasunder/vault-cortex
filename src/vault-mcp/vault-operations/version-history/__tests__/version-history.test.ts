@@ -225,8 +225,7 @@ describe("version history", () => {
       await moveFile({ oldPath: "B.md", newPath: "C.md" })
 
       expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("C.md")
-      // From after the first move, the file at A.md is another one
-      expect(history.findPathNow({ path: "A.md", afterChangeId: 2 }, logger)).toBe("A.md")
+      expect(history.findPathNow({ path: "B.md", afterChangeId: 2 }, logger)).toBe("C.md")
     })
 
     it("follows the file itself, not another one that left its old path later", async () => {
@@ -246,6 +245,20 @@ describe("version history", () => {
       await moveFile({ oldPath: "B.md", newPath: "A.md" })
 
       expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("A.md")
+      expect(history.findPathNow({ path: "A.md", afterChangeId: 3 }, logger)).toBe("A.md")
+    })
+
+    it("refuses when the change it starts from is not on record, as in a new history", async () => {
+      const { history, moveFile, save } = await createTestHistory()
+      await save("A.md", "text")
+      await moveFile({ oldPath: "A.md", newPath: "B.md" })
+      const refusal = new Error(
+        "EIO: the server could not read its version history; ask the server's operator to read the server log",
+      )
+
+      expect(() => history.findPathNow({ path: "B.md", afterChangeId: 9 }, logger)).toThrow(refusal)
+      // In a new history, the ID can be another change's
+      expect(() => history.findPathNow({ path: "C.md", afterChangeId: 2 }, logger)).toThrow(refusal)
     })
 
     it("follows a file through 20,000 moves", async () => {
@@ -272,7 +285,7 @@ describe("version history", () => {
         logger,
       )
 
-      const pathNow = history.findPathNow({ path: "Note 0.md", afterChangeId: 0 }, logger)
+      const pathNow = history.findPathNow({ path: "Note 1.md", afterChangeId: 1 }, logger)
 
       expect(pathNow).toBe("Note 20000.md")
     })

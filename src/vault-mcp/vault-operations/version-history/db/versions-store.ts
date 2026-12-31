@@ -90,6 +90,9 @@ export type VersionsStore = {
   listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** Every change of an operation, in the order they were made. */
   listChangesOfOperation: (operationId: string) => RecordedChange[]
+  /** Whether a change left its file at a path. Change IDs start again too when a
+   *  damaged file is replaced. */
+  hasChangeThatLeftFileAt: (params: { changeId: number; path: string }) => boolean
   /** The next change after a given one that takes the file away from a path: a move
    *  or a delete. */
   findNextDeparture: (params: {
@@ -290,6 +293,11 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     WHERE changes.operation_id = ?
     ORDER BY changes.change_id
   `)
+  const selectChangeThatLeftFileAtStmt = db
+    .prepare<[{ changeId: number; path: string }], number>(
+      "SELECT 1 FROM changes WHERE change_id = @changeId AND path_after = @path",
+    )
+    .pluck()
   const selectNextDepartureStmt = db.prepare<
     [{ path: string; afterChangeId: number }],
     { changeId: number; pathAfter: string | null }
@@ -441,6 +449,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })
     },
     listChangesOfOperation: (operationId) => selectChangesOfOperationStmt.all(operationId),
+    hasChangeThatLeftFileAt: (params) => selectChangeThatLeftFileAtStmt.get(params) !== undefined,
     findNextDeparture: (params) => selectNextDepartureStmt.get(params),
     listOperations: ({ limit, notesOnly }) => {
       return selectOperationsStmt.all({ limit, notesOnly: Number(notesOnly) })
