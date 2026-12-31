@@ -167,7 +167,9 @@ mechanism-level detail.
 
 A signed-in client can read, write, delete and move visible notes and files,
 except that the protected folders refuse deletes and moves. `READONLY_MODE`
-and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)).
+and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)), and
+`WRITABLE_FOLDERS` limits every write to listed folders (see
+[Writable folders](#writable-folders)).
 These effects are by design:
 
 - `vault_read_file` returns any visible non-markdown file whose bytes are
@@ -230,6 +232,36 @@ These effects are by design:
   input schema still names it.
 - Unknown tool names stop the server at startup rather than silently
   disabling nothing.
+
+### Writable folders
+
+While `WRITABLE_FOLDERS` is set, no client can write, create or delete outside
+the folders it lists, whichever token or member secret it signed in with:
+
+- Each write is judged inside its file lock by the names its path is stored
+  under, compared exactly. A path outside the list is refused before anything is
+  read or created, and so is a path through a symlink below a listed folder.
+  A listed folder may be a symlink itself, because the operator named it.
+- An [upload link](#upload-links) is checked when it is made and again when the
+  file arrives.
+- The move tools and `vault_rename_tag` also change notes the caller does not
+  name, so they are not served. The memory write tools and the memory template
+  bootstrap run only when the memory folder is listed.
+- A list that names no folder, the vault root or a hidden folder stops the server
+  at startup.
+
+These are by design:
+
+- Reads and search cover the whole vault.
+- Inside the listed folders a client can replace, edit and delete existing notes
+  and files. A delete can move them to `.trash/`, which no tool can read or
+  write.
+- A note can hold code that a plugin runs in Obsidian, outside the server's
+  control: a `dataviewjs` block when the note is opened, or
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands
+  as soon as the note appears, with "Trigger Templater on new file creation" on.
+- Obsidian Sync, Obsidian and other programs with access to the vault folder
+  write as before.
 
 ### TOCTOU race prevention
 
@@ -703,7 +735,8 @@ accepts a sign-in already made whether the setting is `true` or `false`.
 - The path checks judge a symlink as the link itself, never by what it
   points to. Reads follow a visible symlink, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
+  folder or outside the vault. While `WRITABLE_FOLDERS` is set, a write follows
+  one only down to a listed folder, never below it. Creating a symlink requires direct filesystem
   access — no tool can create one or change what it points to, and anyone
   with that access can already read and write those files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
@@ -723,6 +756,9 @@ a real fixture vault on disk. Security-relevant coverage:
   at registration (verified by asserting each write tool is absent and reads
   still work); `DISABLED_TOOLS` removes exactly the named tools (verified by
   asserting survivors by name, not just count); unknown names reject the boot
+- **Write permissions on disk** — for read-only mode, disabled write tools,
+  protected folders and `WRITABLE_FOLDERS`, the write tools are called and the
+  whole vault, hidden entries included, is compared before and after
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test
