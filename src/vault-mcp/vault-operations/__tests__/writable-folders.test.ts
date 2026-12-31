@@ -22,6 +22,7 @@ import { vaultFs } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
 import { listChangedPaths, readFolderTree } from "../../../__tests__/helpers/folder-tree.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { withFileLock } from "../../../utils/file-write-lock.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 /** A vault with a folder beside it that no tool may reach, both removed when
@@ -740,6 +741,54 @@ describe("every write function", () => {
 
       const changedPaths = listChangedPaths(treeBefore, await readFolderTree(root))
       expect(changedPaths).toEqual([`vault/Inbox/${fileName}`])
+    },
+  )
+
+  /** Holds the write lock of a path until `release` is called, or the test ends. */
+  const holdWriteLock = (fullPath: string): { release: () => Promise<void> } => {
+    const { promise: lockReleased, resolve: releaseLock } = Promise.withResolvers<undefined>()
+    const holdingWrite = withFileLock(fullPath, () => lockReleased)
+    const release = async (): Promise<void> => {
+      releaseLock(undefined)
+      await holdingWrite
+    }
+    onTestFinished(release)
+    return { release }
+  }
+
+  // A check that ran before the lock would answer with the list here. The folders
+  // could then change between that check and the write.
+  const isMemoryCall = ({ label }: WriteCall): boolean => label.endsWith("Memory")
+  it.each(WRITE_CALLS.filter((writeCall) => !isMemoryCall(writeCall)))(
+    "$label checks the list only once it has the path's lock",
+    async ({ fileName, write }) => {
+      const { vaultPath } = await createVaultWithLinkedFolder()
+      const path = `Projects/${fileName}`
+      holdWriteLock(join(vaultPath, path))
+
+      await expect(
+        write({ vaultPath, folder: "Projects", path, writableFolders: ["Inbox"] }),
+      ).rejects.toThrow(new Error("concurrent write in progress"))
+    },
+  )
+
+  // The memory store waits for the lock instead of refusing.
+  it.each(WRITE_CALLS.filter(isMemoryCall))(
+    "$label refuses a file that became a link while it waited for the lock",
+    async ({ fileName, write }) => {
+      const { root, vaultPath } = await createVaultWithLinkedFolder()
+      const path = `Inbox/${fileName}`
+      const { release } = holdWriteLock(join(vaultPath, path))
+
+      const waitingWrite = write({ vaultPath, folder: "Inbox", path, writableFolders: ["Inbox"] })
+      await rm(join(vaultPath, path))
+      await symlink(join(vaultPath, "Projects", fileName), join(vaultPath, path))
+      const treeBefore = await readFolderTree(root)
+      const refusal = expect(waitingWrite).rejects.toThrow(new Error(linkMessage(path)))
+      await release()
+      await refusal
+
+      expect(await readFolderTree(root)).toEqual(treeBefore)
     },
   )
 
