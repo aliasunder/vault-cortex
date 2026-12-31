@@ -69,6 +69,15 @@ const formatDailyNoteLine = (params: {
   return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
 }
 
+/** The step on follow-ups: they go into the daily note when the agent can edit
+ *  it, and otherwise to the user. */
+const formatFollowUpsStep = (canPatchDailyNote: boolean): string => {
+  if (canPatchDailyNote) {
+    return "**Capture follow-ups** as concrete next actions; with my OK, append them to the daily note with vault_patch_note."
+  }
+  return "**Capture follow-ups** as concrete next actions and list them for me to record."
+}
+
 /** Assembles the outgoing links section with a broken-link summary. */
 const formatOutgoingLinksSection = (
   noteExists: boolean,
@@ -380,9 +389,7 @@ export const registerDailyReviewPrompt = ({
           : []
         const reviewSection = [
           "**Reconcile the day** — what got done, what's still open, what changed — cross-referencing the notes and links above.",
-          isToolEnabled("vault_patch_note")
-            ? "**Capture follow-ups** as concrete next actions; with my OK, append them to the daily note with vault_patch_note."
-            : "**Capture follow-ups** as concrete next actions and list them for me to record.",
+          formatFollowUpsStep(isToolEnabled("vault_patch_note")),
           memoryStep,
           taskReviewStep,
           ...noteContextSteps,
