@@ -16,7 +16,15 @@ import { TOOL_REGISTRY } from "../../vault-mcp/mcp-core/tool-registry.js"
 import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { listChangedPaths, readFolderTree } from "../helpers/folder-tree.js"
 import type { FolderTree } from "../helpers/folder-tree.js"
-import { callTool, createTestClient, freePort, startServer, textContent } from "./test-harness.js"
+import {
+  callTool,
+  createTestClient,
+  freePort,
+  promptNames,
+  startServer,
+  textContent,
+  toolNames,
+} from "./test-harness.js"
 
 const NOTE_TEXT = "---\nstatus: open\n---\n## Log\n\n- [ ] First ^first\n\nold text\n"
 const ROWS_TEXT = "a,b\n1,2\n"
@@ -427,6 +435,18 @@ describe("CREATE_ONLY_MODE=true", () => {
       answer: '400 [Error]: file already exists: "Projects/written.csv"\n',
     },
   ]
+
+  it("serves the read tools, the three tools that create, and no memory-review", async () => {
+    const { client } = getServer()
+    const readTools = TOOL_REGISTRY.filter((entry) => entry.annotations.readOnlyHint).map(
+      (entry) => entry.name,
+    )
+
+    expect(await toolNames(client)).toEqual(
+      [...readTools, "vault_get_upload_link", "vault_write_file", "vault_write_note"].toSorted(),
+    )
+    expect(await promptNames(client)).toEqual(["daily-review", "vault-orientation"])
+  })
 
   it("leaves the vault as it was before the start, whatever is called", async () => {
     const { client, readTrees, treeBeforeStart } = getServer()

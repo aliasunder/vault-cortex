@@ -162,6 +162,11 @@
           "default": "false"
         },
         {
+          "name": "CREATE_ONLY_MODE",
+          "description": "Let clients read and create notes and files, but never change, replace, move or delete one that exists. Every tool that does is hidden, also the ones that add a task or a memory entry to a note. READONLY_MODE wins when both are on.",
+          "default": "false"
+        },
+        {
           "name": "DISABLED_TOOLS",
           "description": "Hide individual tools by name, comma-separated. Subtractive only — it cannot re-enable a tool another setting hides; an unknown tool name stops the server at startup.",
           "default": ""

@@ -143,14 +143,17 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `vault-filesystem.ts`, even when it would work on any file, as an atomic
   write does.
 - **`mcp-core/`** — the MCP protocol surface.
-  - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
-    annotations in one leaf module with zero imports, so config validation and
-    tests read it without loading the tool layer.
+  - **`tool-registry.ts`** holds every tool's wire name, feature group, MCP
+    annotations and, for a write tool, when it changes what exists, in one leaf
+    module with zero imports, so config validation and tests read it without
+    loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
     (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
-    mode via each tool's own `readOnlyHint`, and the subtractive
-    `DISABLED_TOOLS` list. Each group registers through its gated
+    mode via each tool's own `readOnlyHint`, create-only mode via each write
+    tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. It also
+    decides `overwriteAllowed`, which the tools that create read from the
+    registration context. Each group registers through its gated
     `registerTool`, which skips disabled names and injects the annotations. A
     new gating axis is one new predicate, never new branching in group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
@@ -219,7 +222,8 @@ and tests exempt.
 **Tool-surface rules are lint-enforced too,** and each error names the fix.
 In `mcp-core/`, lint bans:
 
-- `config.readOnlyMode` outside `tool-definitions.ts`.
+- `config.readOnlyMode` and `config.createOnlyMode` outside
+  `tool-definitions.ts`.
 - A local `TOOL_NAMES` in `tools/` or `prompts/`.
 - Runtime imports between `tools/` and `prompts/`.
 
@@ -871,7 +875,12 @@ the description and each parameter's Zod `.describe()` text.
 ### Adding a new tool
 
 1. **Registry entry** — add the name to `TOOL_NAMES`, then an entry to
-   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
+   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, annotations and, for a
+   write tool, `changesExisting`. Declare `"only-with-overwrite"` only when a
+   call without `overwrite: true` changes nothing that exists, because
+   `CREATE_ONLY_MODE` keeps serving that tool. It then takes the input from
+   `buildOverwriteInput` and leaves out all text about replacing when
+   `overwriteAllowed` is false.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool
@@ -898,6 +907,8 @@ the description and each parameter's Zod `.describe()` text.
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
+   - For a write tool, a call in `server-write-permissions.test.ts` that changes
+     something that exists. A test there fails until every write tool has one.
    - For a path guard, in the data-layer function's test file: a test that
      makes `lstat` report the same entry for a second spelling
      (`stubLstatAliases` in
@@ -1187,8 +1198,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes one tool's words,
-  not just a number, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead
+  for a setting that changes one tool's words, not just a number, or whose
+  text is the same whatever else is set.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1207,6 +1219,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   so an assertion on a whole tool result there spreads `resultMeta`.
 - `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
+- `server-write-permissions.test.ts` calls the write tools under a setting that
+  limits what they may change, and compares the whole vault before and after.
 - `server-oauth-integration.test.ts` holds OAuth flows.
 
 **When to split a test file:** when it holds distinct concerns that share

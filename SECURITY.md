@@ -167,7 +167,8 @@ mechanism-level detail.
 
 A signed-in client can read, write, delete and move visible notes and files,
 except that the protected folders refuse deletes and moves. `READONLY_MODE`
-and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)).
+and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)), and
+so does `CREATE_ONLY_MODE` (see [Create-only mode](#create-only-mode)).
 These effects are by design:
 
 - `vault_read_file` returns any visible non-markdown file whose bytes are
@@ -230,6 +231,32 @@ These effects are by design:
   input schema still names it.
 - Unknown tool names stop the server at startup rather than silently
   disabling nothing.
+
+### Create-only mode
+
+While `CREATE_ONLY_MODE` is on, no client can change, replace, move or delete a
+note or file that exists, whichever token or member secret it signed in with:
+
+- Every tool that does is hidden at registration, also the ones that add a task
+  or a memory entry to a note.
+- `vault_write_note`, `vault_write_file` and `vault_get_upload_link` are served
+  without their `overwrite` input. A call that sends it is refused, and so is a
+  call for a path that exists.
+- The server deletes nothing from `.trash/`.
+- `READONLY_MODE` wins when both are on.
+
+These are by design:
+
+- Reads and search cover the whole vault.
+- A client can create any visible note or file, a memory file that later sessions
+  read included.
+- A new note can hold code that a plugin runs in Obsidian, outside the server's
+  control: a `dataviewjs` block when the note is opened, or
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands
+  as soon as the note appears, with "Trigger Templater on new file creation" on.
+- Under Obsidian Sync the server knows only the files that have reached it. A
+  client can create a note at the path of one that has not, and Sync then
+  settles the two as `CONFLICT_STRATEGY` says.
 
 ### TOCTOU race prevention
 
@@ -723,6 +750,9 @@ a real fixture vault on disk. Security-relevant coverage:
   at registration (verified by asserting each write tool is absent and reads
   still work); `DISABLED_TOOLS` removes exactly the named tools (verified by
   asserting survivors by name, not just count); unknown names reject the boot
+- **Create-only mode on disk** — every write tool is called on a note or file
+  that exists, and the whole vault, hidden entries included, is the same
+  afterwards. Without the setting, each of those calls changes its file
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test

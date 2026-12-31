@@ -180,6 +180,12 @@ UPLOAD_LINKS_ENABLED=false
 # Set to true to hide every tool that changes the vault — clients can only
 # read and search. The memory folder is not auto-created in this mode.
 READONLY_MODE=false
+# Run the server in create-only mode (default: false).
+# Set to true to let clients read and create notes and files, but never change,
+# replace, move or delete one that exists. Every tool that does is hidden,
+# also the ones that add a task or a memory entry to a note.
+# Read-only mode wins when both are on.
+CREATE_ONLY_MODE=false
 # Hide individual tools by name, comma-separated (default: none hidden).
 # Names match the README tools table: https://github.com/aliasunder/vault-cortex#tools
 # Subtractive only — it cannot re-enable a tool another setting hides; an
@@ -466,6 +472,12 @@ UPLOAD_LINKS_ENABLED=false
 # read and search. The memory folder is not auto-created in this mode.
 # Always on when SYNC_MODE is pull-only or mirror-remote.
 READONLY_MODE=false
+# Run the server in create-only mode (default: false).
+# Set to true to let clients read and create notes and files, but never change,
+# replace, move or delete one that exists. Every tool that does is hidden,
+# also the ones that add a task or a memory entry to a note.
+# Read-only mode wins when both are on.
+CREATE_ONLY_MODE=false
 # Hide individual tools by name, comma-separated (default: none hidden).
 # Names match the README tools table: https://github.com/aliasunder/vault-cortex#tools
 # Subtractive only — it cannot re-enable a tool another setting hides; an
