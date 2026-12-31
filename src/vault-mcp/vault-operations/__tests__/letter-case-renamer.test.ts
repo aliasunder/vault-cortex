@@ -573,7 +573,7 @@ describe("renameLetterCase with the container's own Sync client", () => {
 
     await expect(renameSpec({ syncClient: { kind: "in-container", stateDbPath } })).rejects.toThrow(
       new Error(
-        "move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of \"Notes/Spec.md\" is safe. Nothing was written. Ask the server's operator to restart the server.",
+        "move aborted: cannot read Obsidian Sync's record of the vault, which shows when renaming \"Notes/Spec.md\" to another spelling is safe. Nothing was written. Ask the server's operator to restart the server.",
       ),
     )
     expect(await readdir(vault)).toEqual(["Notes"])
