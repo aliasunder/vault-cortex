@@ -76,9 +76,9 @@ What it does:
    - **Remote** — a VPS with [Obsidian Sync](https://obsidian.md/sync),
      reachable from any device
 2. Offers the most common optional settings: memory layer and folder, daily
-   notes folder and format, file tools, upload links, read-only mode, semantic
-   search, port and timezone, plus sync direction for remote. Press enter to
-   keep the defaults, or pick the ones you want to change
+   notes folder and format, file tools, upload links, read-only mode,
+   create-only mode, semantic search, port and timezone, plus sync direction for
+   remote. Press enter to keep the defaults, or pick the ones you want to change
 3. Generates a `.env` file with a securely generated `MCP_AUTH_TOKEN`
 4. Optionally starts the container and waits for the health check
 5. Prints how to connect an app, with the server's address and your auth token

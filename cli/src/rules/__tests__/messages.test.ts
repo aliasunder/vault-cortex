@@ -19,6 +19,7 @@ import {
   buildInUseNameQuestion,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  buildCreateOnlyAdvice,
   buildUploadLinksAdvice,
   describeComposeFileConfigureRefusal,
   describeComposeInstallRefusal,
@@ -178,6 +179,7 @@ describe("setup guide links", () => {
       messages: [
         describeComposeManagement(["local"]),
         buildUploadLinksAdvice("local"),
+        buildCreateOnlyAdvice("local"),
         httpConnectMessage("local"),
         ...memberGuideMessages("local"),
         ...managerGuideMessages("local"),
@@ -185,6 +187,7 @@ describe("setup guide links", () => {
       expectedAnchors: [
         "updating",
         "upload-links",
+        "create-only-mode",
         "connect-your-mcp-client",
         ...memberAnchors,
         ...managerAnchors,
@@ -195,6 +198,7 @@ describe("setup guide links", () => {
       messages: [
         describeComposeManagement(["remote"]),
         buildUploadLinksAdvice("remote"),
+        buildCreateOnlyAdvice("remote"),
         httpConnectMessage("remote"),
         ...memberGuideMessages("remote"),
         ...managerGuideMessages("remote"),
@@ -202,6 +206,7 @@ describe("setup guide links", () => {
       expectedAnchors: [
         "updating",
         "upload-links",
+        "create-only-mode",
         "https-access",
         ...memberAnchors,
         ...managerAnchors,

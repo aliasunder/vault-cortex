@@ -233,6 +233,9 @@ const CONFIGURATION_SECTION = "#configuration"
 /** The guides' section on what an upload link needs and which files it takes. */
 const UPLOAD_LINKS_SECTION = "#upload-links"
 
+/** The guides' section on what create-only mode does and does not stop. */
+const CREATE_ONLY_SECTION = "#create-only-mode"
+
 const ALL_MODES: ReadonlyArray<Mode> = ["local", "remote"]
 
 /**
@@ -269,6 +272,17 @@ export const buildUploadLinksAdvice = (mode: Mode): string => {
   - the server is on the latest release
 What an upload needs:
   ${SETUP_GUIDE_URLS[mode]}${UPLOAD_LINKS_SECTION}`
+}
+
+/**
+ * Printed as soon as the user turns create-only mode on, because an older image
+ * ignores the setting without a message, and its agents can still change notes.
+ */
+export const buildCreateOnlyAdvice = (mode: Mode): string => {
+  return `To check that create-only mode is on, ask your agent to create a note, then to replace its text. The text must stay the same.
+If the text changes, the server is older than this setting. Upgrade it, then check again.
+What the mode does not stop:
+  ${SETUP_GUIDE_URLS[mode]}${CREATE_ONLY_SECTION}`
 }
 
 /**

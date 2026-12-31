@@ -68,6 +68,8 @@ services:
         value: "true"
       - key: READONLY_MODE
         value: "false"
+      - key: CREATE_ONLY_MODE
+        value: "false"
       - key: FILE_TOOLS_ENABLED
         value: "true"
       - key: UPLOAD_LINKS_ENABLED

@@ -61,13 +61,16 @@ Ask only what you can't find out yourself, and say why you ask.
    doesn't want to pay for hosting, ask whether the computer with the vault can stay on.
 3. **Do you have a server of your own, or should a hosting service run Vault Cortex?**
    Ask this only when the answer to question 2 is yes.
-4. **May the apps change your notes, or only read them?** By default they can change
-   them. Read-only applies only to what goes through Vault Cortex. An app such as Claude
-   Code can still change files on this computer with its own tools.
+4. **May the apps change your notes, only add new ones, or only read them?** By default
+   they can change them. Apps that only add can create notes and files, but can't change
+   or delete any that exist. So they can't tick off a task, or add one to a note that is
+   already there. Both limits apply only to what goes through Vault Cortex. An app such as
+   Claude Code can still change files on this computer with its own tools.
 5. **May the server keep a memory folder in your vault?** By default the server creates
    the folder `About Me/` with starter notes, where the apps save what they learn about
    the user. Skip this question when the apps only read, because then the server creates
-   no folder.
+   no folder. When the apps only add, suggest no folder, because they can't add to its
+   notes.
 
 ## 2. Choose
 
@@ -125,10 +128,11 @@ first.
    main settings without the token:
 
    ```bash
-   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
+   node -e "const fs=require('fs'),[f,...sets]=process.argv.slice(1);let s=fs.readFileSync(f,'utf8');for(const x of sets){const k=x.split('=')[0],r=['','# ?'].map(p=>new RegExp('^'+p+k+'=.*','m')).find(r=>r.test(s));s=r?s.replace(r,()=>x):s+x+'\n'}if(sets.length)fs.writeFileSync(f,s);console.log(s.match(/^(INSTANCE_NAME|VAULT_PATH|VAULT_NAME|TZ|READONLY_MODE|CREATE_ONLY_MODE|MEMORY_ENABLED|PORT|PUBLIC_URL|BIND_ADDRESS|TRUST_PROXY_HOPS|WINDOWS_MODE|UPLOAD_LINKS_ENABLED)=.*/gm))" "<install folder>/.env" "TZ=<the user's timezone, such as America/Toronto>"
    ```
 
    - If the apps only read: add `"READONLY_MODE=true"`.
+   - If the apps only add: add `"CREATE_ONLY_MODE=true"`.
    - If the user wants no memory folder: add `"MEMORY_ENABLED=false"`.
    - In WSL, with the vault under `/mnt/`: add `"WINDOWS_MODE=true"`.
 
@@ -252,9 +256,10 @@ the local guide, in this order:
    download command is `curl.exe`, not `curl`.
 3. In `.env`, the user sets `MCP_AUTH_TOKEN` and `VAULT_PATH`, and sets `TZ` to their
    timezone. They also set `READONLY_MODE=true` if the apps only read,
-   `MEMORY_ENABLED=false` for no memory folder, and `WINDOWS_MODE=true` on Windows. A
-   setting whose line starts with `#` is off, so they also delete the `#` on each line
-   they set. Ask them to read these settings to you, all but the token.
+   `CREATE_ONLY_MODE=true` if they only add, `MEMORY_ENABLED=false` for no memory
+   folder, and `WINDOWS_MODE=true` on Windows. A setting whose line starts with `#` is
+   off, so they also delete the `#` on each line they set. Ask them to read these
+   settings to you, all but the token.
 4. The user runs `docker compose pull` and then `docker compose up -d` in that folder.
    `<address>` is `http://localhost:8000/mcp`, with the user's own port if it
    isn't 8000. For an install that was already here, ask the user for its `PUBLIC_URL`.
@@ -280,11 +285,16 @@ below. Steps 1, 2, 3 and 5 are named after the sections of that guide:
 3. **Your URL and token.** Ask the user for the address, which is `https://<host>`
    below. The user saves the token, `MCP_AUTH_TOKEN`, in a safe place such as a password
    manager, because the setup page and each app ask for it.
-4. **Read only, or no memory folder.** Skip this step if the apps may change notes and
-   the user wants the memory folder. In the same place as the token, the user sets
-   `READONLY_MODE` to `true` for read only, or `MEMORY_ENABLED` to `false` for no memory
-   folder. They deploy the change. Wait until it is live before step 5, because the
-   server creates the memory folder once the user has signed in to Obsidian.
+4. **Read only, add only, or no memory folder.** Skip this step if the apps may change
+   notes and the user wants the memory folder. The user sets what applies, in the same
+   place as the token, and deploys the change:
+   - read only: `READONLY_MODE` to `true`
+   - add only: `CREATE_ONLY_MODE` to `true`
+   - no memory folder: `MEMORY_ENABLED` to `false`
+
+   Wait until the change is live before step 5, because the server creates the memory
+   folder once the user has signed in to Obsidian.
+
 5. **Sign in to Obsidian Sync.** The user opens the server's setup page,
    `https://<host>/setup`, and keeps it open until it says that the vault is ready.
 6. **Check the server.** `curl https://<host>/healthz` answers `{"ok":true}` once the
@@ -337,8 +347,9 @@ command to the user. Steps 1 to 3 are named after the sections of the
      `<install folder>`.
    - When `init` asks for the public URL, the user enters `<https address>`.
    - In the list of optional settings, the user picks **Timezone**. If the apps only
-     read, the user also picks **Read-only mode** and turns it on. For no memory folder,
-     the user also picks **Memory layer** and turns it off.
+     read, the user also picks **Read-only mode** and turns it on. If they only add, the
+     user picks **Create-only mode** and turns it on. For no memory folder, the user also
+     picks **Memory layer** and turns it off.
    - At the end, `init` offers to start the server. The user says no, because step 4
      comes first.
 
@@ -418,10 +429,14 @@ command to the user. Steps 1 to 3 are named after the sections of the
    it. You search in the app you run in, and the user searches in the others. An app
    that was open during the install, yours included, may need a new session before it
    can use the server.
-2. **On Railway or Render, offer the steps under Security** in that guide, two-factor
+2. **Only if the apps only add: check the limit.** With the user's yes, create a note
+   through Vault Cortex, and then try to replace its text. The text must stay the same.
+   If it changes, the server is older than this setting. Update it as the guide for the
+   setup says under **Updating**, and check again. The user deletes the note in Obsidian.
+3. **On Railway or Render, offer the steps under Security** in that guide, two-factor
    sign-in for the hosting account first. On Railway, one step seals the token, which
    hides it for good. Before that step, make sure that the user has saved the token.
-3. **Tell the user what they have now:**
+4. **Tell the user what they have now:**
    - the setup, its address and the connected apps
    - for this computer or their own server: the install folder, and how to see the token
      again, as in section 6, step 1
@@ -437,7 +452,7 @@ command to the user. Steps 1 to 3 are named after the sections of the
      [switch the 180-day limit off](https://tailscale.com/kb/1028/key-expiry) for the
      computer that runs the server
    - one thing to try first, such as asking for the open tasks in their vault
-4. **Show the user what else they can set.** Give each setting one sentence and its
+5. **Show the user what else they can set.** Give each setting one sentence and its
    link, and offer to help. To build a setting's link, take its cell in the column for
    the user's setup and put
    `https://github.com/aliasunder/vault-cortex/blob/main/deploy/` in front of it:

@@ -199,9 +199,9 @@ describe("init local", () => {
   it("navigates optional settings with selections", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
 
-    // PORT is index 8, TZ is index 9 in the settings list.
-    // Navigate: 8× down to PORT, space to select, 1× down to TZ, space to select, enter.
-    const downToPort = DOWN.repeat(8)
+    // PORT is index 9, TZ is index 10 in the settings list.
+    // Navigate: 9× down to PORT, space to select, 1× down to TZ, space to select, enter.
+    const downToPort = DOWN.repeat(9)
     const selectPortDownToTz = " " + DOWN
     const selectTzAndSubmit = " \r"
 
@@ -378,6 +378,37 @@ describe("configure", () => {
 
     const envContent = readFileSync(join(configDir, ".env"), "utf8")
     expect(envContent).toMatch(/^READONLY_MODE=true$/m)
+  })
+
+  it("turns create-only mode on in a .env that has no line for it, and prints how to check it", async () => {
+    const { vaultDir, configDir } = createPtyWorkDir()
+    seedEnv({ configDir, vaultDir })
+
+    // CREATE_ONLY_MODE is index 7 in the settings list: 7× down, space, enter
+    const navigateToCreateOnly = DOWN.repeat(7) + " \r"
+
+    const prompts: PtyPrompt[] = [
+      {
+        match: "Any optional settings",
+        send: navigateToCreateOnly,
+        label: "select CREATE_ONLY_MODE",
+      },
+      { match: "create-only mode", send: "y\r", label: "create-only → yes" },
+      { match: "Restart the container", send: "n\r", label: "restart → no" },
+    ]
+
+    const result = await drivePty({
+      args: ["configure", "--dir", configDir],
+      workDir: vaultDir,
+      prompts,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.promptsAnswered).toBe(result.totalPrompts)
+    expect(result.transcript).toContain("deploy/local/README.md#create-only-mode")
+
+    const envContent = readFileSync(join(configDir, ".env"), "utf8")
+    expect(envContent.match(/^CREATE_ONLY_MODE=.*$/gm)).toEqual(["CREATE_ONLY_MODE=true"])
   })
 
   it("turns upload links on in a .env that has no line for them, and prints the guide", async () => {

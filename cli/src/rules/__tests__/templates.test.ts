@@ -141,6 +141,7 @@ const HOSTED_OPTIONAL_ENV = {
   MEMORY_ENABLED: String(imageDefaults.memoryEnabled),
   EMBEDDING_ENABLED: String(imageDefaults.embeddingEnabled),
   READONLY_MODE: String(imageDefaults.readOnlyMode),
+  CREATE_ONLY_MODE: String(imageDefaults.createOnlyMode),
   FILE_TOOLS_ENABLED: String(imageDefaults.fileToolsEnabled),
   UPLOAD_LINKS_ENABLED: String(imageDefaults.uploadLinksEnabled),
   SYNC_MODE: "bidirectional",

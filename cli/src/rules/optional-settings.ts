@@ -3,7 +3,7 @@
 import type { Mode } from "../adapters/docker.js"
 import type { SelectOption } from "../adapters/prompts.js"
 import { readEnvValue, type EnvValues } from "./env-values.js"
-import { buildUploadLinksAdvice } from "./messages.js"
+import { buildCreateOnlyAdvice, buildUploadLinksAdvice } from "./messages.js"
 import { DEFAULT_PORT } from "./ports.js"
 
 type OptionalSettingBase = {
@@ -166,6 +166,15 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
   },
   {
     kind: "toggle",
+    name: "CREATE_ONLY_MODE",
+    label: "Create-only mode",
+    question:
+      "Run the server in create-only mode (agents can add notes and files but not change any that exist, so they can't add tasks or memory entries either)?",
+    defaultEnabled: false,
+    buildAdviceAfterEnabling: buildCreateOnlyAdvice,
+  },
+  {
+    kind: "toggle",
     name: "EMBEDDING_ENABLED",
     label: "Semantic search",
     question:
@@ -219,8 +228,8 @@ type DefaultedSetting = Extract<OptionalSetting, { kind: "toggle" | "port" | "fo
  * - An unset line means the setting's default, and so does an empty one for
  *   every kind but a toggle.
  * - A toggle reads as "true" or "false" from any spelling the server accepts.
- *   Any other text stops the server at boot, and so does an empty line, because
- *   `docker run --env-file` passes it on as an empty value. Either one is
+ *   Any other text stops the server at boot, and so does an empty line for most
+ *   toggles, because `docker run --env-file` passes it on as an empty value. Either one is
  *   returned as written, so it matches no answer and confirming the toggle
  *   rewrites the line.
  */

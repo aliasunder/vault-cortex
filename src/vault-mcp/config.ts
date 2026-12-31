@@ -635,8 +635,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
   const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
-  // A blank counts as off, so that a hosted deploy form can offer this setting as
-  // an optional field and send it empty. The forms pre-fill READONLY_MODE.
+  // A blank counts as off, because `docker run --env-file` passes an empty .env
+  // line on as a blank value.
   const createOnlyMode = readBlankAsUnset(env, "CREATE_ONLY_MODE").default("false").asBool()
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()

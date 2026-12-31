@@ -20,6 +20,7 @@ describe("askOptionalSettings chooser", () => {
       "FILE_TOOLS_ENABLED",
       "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
+      "CREATE_ONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
       "TZ",
@@ -42,6 +43,7 @@ describe("askOptionalSettings chooser", () => {
       "FILE_TOOLS_ENABLED",
       "UPLOAD_LINKS_ENABLED",
       "READONLY_MODE",
+      "CREATE_ONLY_MODE",
       "EMBEDDING_ENABLED",
       "PORT",
       "TZ",
@@ -65,6 +67,7 @@ describe("askOptionalSettings chooser", () => {
       "FILE_TOOLS_ENABLED · currently not set",
       "UPLOAD_LINKS_ENABLED · currently not set",
       "READONLY_MODE · currently not set",
+      "CREATE_ONLY_MODE · currently not set",
       "EMBEDDING_ENABLED · currently not set",
       "PORT · currently 9000",
       "TZ · currently not set",
@@ -260,6 +263,44 @@ describe("askOptionalSettings per-setting prompts", () => {
   - DISABLED_TOOLS names neither that tool nor vault_write_file
   - the server is on the latest release
 What an upload needs:
+  ${guideUrl}`,
+      ])
+    },
+  )
+
+  it.each([
+    {
+      mode: "local" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#create-only-mode",
+    },
+    {
+      mode: "remote" as const,
+      guideUrl:
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#create-only-mode",
+    },
+  ])(
+    "asks about create-only mode from No, then prints how to check it and the $mode guide after a yes",
+    async ({ mode, guideUrl }) => {
+      const scripted = createScriptedPrompts([["CREATE_ONLY_MODE"], true])
+
+      const overrides = await askOptionalSettings(
+        { portsInUse: new Map(), mode, envContent: "" },
+        scripted.prompts,
+      )
+
+      expect(scripted.confirmCalls).toEqual([
+        {
+          message:
+            "Run the server in create-only mode (agents can add notes and files but not change any that exist, so they can't add tasks or memory entries either)?",
+          initialValue: false,
+        },
+      ])
+      expect(overrides).toEqual({ CREATE_ONLY_MODE: "true" })
+      expect(scripted.logs).toEqual([
+        `To check that create-only mode is on, ask your agent to create a note, then to replace its text. The text must stay the same.
+If the text changes, the server is older than this setting. Upgrade it, then check again.
+What the mode does not stop:
   ${guideUrl}`,
       ])
     },
