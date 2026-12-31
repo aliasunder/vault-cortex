@@ -1,4 +1,4 @@
-/** Global setup of `npm run test:remote-boot`, which boots both images. One test
+/** Global setup of `npm run test:image-boot`, which boots both images. One test
  *  run owns its images and every Docker object it labels. The upgrade tests'
  *  setup shares everything exported here, except `prepareImages`.
  *  1. Picks a run ID.

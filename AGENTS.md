@@ -1251,7 +1251,7 @@ Image boot tests (`src/__tests__/docker/`) boot both built images:
   the guards that stop the container on bad state (such as the deletion-storm
   guard).
 
-Run them via `npm run test:remote-boot`, which uses a separate vitest config
+Run them via `npm run test:image-boot`, which uses a separate vitest config
 excluded from `npm test`; [CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives
 the images it builds and the cleanup after a killed run.
 

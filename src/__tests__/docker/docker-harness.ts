@@ -1,4 +1,4 @@
-/** Container harness shared by the remote-boot and upgrade tiers.
+/** Container harness shared by the image-boot and upgrade tiers.
  *
  *  - Every Docker call goes through `execFile` with an argv array, never a
  *    shell string, so container names, env values, and mount paths are
@@ -16,8 +16,9 @@ import { inject } from "vitest"
 const execFileAsync = promisify(execFile)
 
 /** The label every container and named volume of one test run carries. The
- *  global teardown (helpers/remote-boot-global-setup.ts) removes exactly the
- *  objects whose label holds its run's ID. */
+ *  global teardown (helpers/image-boot-global-setup.ts) removes exactly the
+ *  objects whose label holds its run's ID. arch_smoke.yml finds every run's
+ *  objects by the key alone. */
 const RUN_LABEL_KEY = "vault-cortex.test-run"
 
 /** The `key=value` label of the run with this ID. */
@@ -30,9 +31,7 @@ const currentRunId = (): string => inject("dockerRunId")
 export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
 
 /** A new container, volume or image name, which tells a reader of `docker ps` or
- *  of arch_smoke.yml's container diagnostics which run and scenario left it.
- *  arch_smoke.yml finds containers and volumes by the suite's prefix, and the run
- *  teardown finds them by their label. */
+ *  of arch_smoke.yml's container diagnostics which run and scenario left it. */
 export const uniqueRunName = (suite: "remote-boot" | "local-boot", scenario: string): string => {
   // The dashes go so that the run is one segment of the dash-separated name.
   // Twelve hex characters keep names short and still tell runs apart.

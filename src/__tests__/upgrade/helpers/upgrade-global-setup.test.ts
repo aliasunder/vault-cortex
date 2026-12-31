@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { printLine } from "../../docker/helpers/remote-boot-global-setup.js"
+import { printLine } from "../../docker/helpers/image-boot-global-setup.js"
 import { releasedImage, suppliedImage } from "./upgrade-global-setup.js"
 
 const { execFileMock } = vi.hoisted(() => {
@@ -23,7 +23,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   }
 })
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn().mockResolvedValue(undefined) }))
-vi.mock("../../docker/helpers/remote-boot-global-setup.js", { spy: true })
+vi.mock("../../docker/helpers/image-boot-global-setup.js", { spy: true })
 
 afterEach(() => {
   vi.resetAllMocks()

@@ -12,7 +12,7 @@ import {
   assertSuppliedImagePresent,
   printLine,
   removeRunObjects,
-} from "../../docker/helpers/remote-boot-global-setup.js"
+} from "../../docker/helpers/image-boot-global-setup.js"
 
 const execFileAsync = promisify(execFile)
 const RELEASE_REGISTRY = "ghcr.io/aliasunder/vault-cortex"

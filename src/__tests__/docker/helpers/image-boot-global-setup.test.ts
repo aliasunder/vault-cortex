@@ -1,4 +1,4 @@
-/** Remote-boot global setup tests.
+/** Image-boot global setup tests.
  *  - `assertSuppliedImagePresent` stops the run when REMOTE_IMAGE or
  *    LOCAL_IMAGE names an image Docker cannot inspect.
  *  - `removeRunObjects` removes exactly the Docker objects of one run: its
@@ -7,7 +7,7 @@
  *    current run's.
  *  - `prepareImages`, when the second build fails, removes the first image only
  *    if the run built it.
- *  Needs Docker, like the rest of the remote-boot tier. */
+ *  Needs Docker, like the rest of the image-boot tier. */
 
 import { randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -19,7 +19,7 @@ import {
   assertSuppliedImagePresent,
   prepareImages,
   removeRunObjects,
-} from "./remote-boot-global-setup.js"
+} from "./image-boot-global-setup.js"
 
 const IMAGE = inject("remoteImage")
 
@@ -55,7 +55,7 @@ const capturePrintedLines = (): string[] => {
 /** A folder whose Dockerfile builds an empty `remote` image within seconds and
  *  fails on the `local` one, with no base image to pull. */
 const createFailingLocalBuildFolder = async (): Promise<string> => {
-  const buildFolder = await mkdtemp(join(tmpdir(), "remote-boot-build-"))
+  const buildFolder = await mkdtemp(join(tmpdir(), "image-boot-build-"))
   onTestFinished(async () => {
     await rm(buildFolder, { recursive: true, force: true })
   })

@@ -63,7 +63,7 @@ to get started.
    npx vitest run src/functions
    ```
 
-`npm test` runs the default suite (the CLI PTY, remote-boot, upgrade and embedding
+`npm test` runs the default suite (the CLI PTY, image-boot, upgrade and embedding
 tiers have their own `npm run test:*` commands): unit tests for individual
 modules, and integration tests that boot a real server as a child process and
 call every tool and prompt over real HTTP. The integration tests verify that
@@ -83,7 +83,7 @@ on your machine; CI always runs them.
 `npm run test:coverage` runs the same suite with a statement-coverage
 report (V8 provider); the `coverage/` output directory is gitignored.
 
-`npm run test:remote-boot` boots the `:remote` image with a stubbed Sync
+`npm run test:image-boot` boots the `:remote` image with a stubbed Sync
 client, and the `:latest` image with the vault mounted in several ways and with
 no mount. It needs Docker. Each run builds both images; set `LOCAL_IMAGE` or
 `REMOTE_IMAGE` to use one you built instead, as the `npm run test:upgrade`
@@ -314,7 +314,7 @@ removed setting also walks [Environment variables](#environment-variables).
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
      and boots it on a native runner for each architecture, then runs the
      upgrade tests (`npm run test:upgrade`) and the image boot tests
-     (`npm run test:remote-boot`)
+     (`npm run test:image-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
@@ -648,7 +648,7 @@ the pinned version:
      `sync-setup`;
    - the minified names in `fixtures/load-sync-engine.ts`: the closing
      `x.parse();` call, and `is` as the engine class's name.
-2. Run the remote-boot tests (those two among them) and the init-script
+2. Run the image boot tests (those two among them) and the init-script
    tests.
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the

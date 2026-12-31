@@ -1,7 +1,7 @@
-/** Remote-boot harness tests — the two error paths of `runContainer` that the
+/** Container harness tests — the two error paths of `runContainer` that the
  *  boot scenarios never take: a start that fails after Docker created the
  *  container, and refusing a named volume this run did not create.
- *  Needs Docker, like the rest of the remote-boot tier. */
+ *  Needs Docker, like the rest of the image-boot tier. */
 
 import { describe, expect, inject, it, onTestFinished } from "vitest"
 import {

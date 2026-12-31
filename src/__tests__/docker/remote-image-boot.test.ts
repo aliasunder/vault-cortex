@@ -7,7 +7,7 @@
  *  the safety checks that stop the container. The per-script tests in
  *  `src/vault-mcp/__tests__/` cannot see these cross-script interactions.
  *
- *  Needs Docker; `npm run test:remote-boot` builds both images for the run,
+ *  Needs Docker; `npm run test:image-boot` builds both images for the run,
  *  runs the suite and removes what the run created (REMOTE_IMAGE and
  *  LOCAL_IMAGE name images you built instead, which the run leaves in place).
  *
@@ -51,7 +51,7 @@ import {
 } from "./docker-harness.js"
 import type { ContainerHandle } from "./docker-harness.js"
 
-// The global setup (helpers/remote-boot-global-setup.ts) builds this run's
+// The global setup (helpers/image-boot-global-setup.ts) builds this run's
 // image unless REMOTE_IMAGE names one, and gives every run an ID.
 const IMAGE = inject("remoteImage")
 
