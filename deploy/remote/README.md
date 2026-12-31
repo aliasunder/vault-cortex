@@ -555,6 +555,10 @@ docker restart vault-cortex
 >   name never reaches the container, and no message says so.
 > - **`docker run`,** with three volumes or one: remove the container
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
+>
+> An app keeps the list of tools it read when it connected. After a change that
+> shows or hides tools, start a new session in each app. If the list is still the
+> old one, reconnect the app.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot.
@@ -764,9 +768,11 @@ server runs without it.
 
 When enabled, the server creates a memory folder (default: `About Me/`) with
 starter template files on first startup, and agents grow it from there. A
-[read-only](#read-only-mode) server creates no folder. See
-[Memory](../../README.md#memory) in the main README for how the layer works,
-and [templates/memory](../../templates/memory/README.md) for the file format.
+[read-only](#read-only-mode) server creates no folder. A
+[create-only](#create-only-mode) server creates it, but agents can't add to
+those files, so you fill them in Obsidian. See [Memory](../../README.md#memory)
+in the main README for how the layer works, and
+[templates/memory](../../templates/memory/README.md) for the file format.
 
 ## File Tools
 
@@ -814,8 +820,10 @@ limit ([5 MB on Standard, 200 MB on Plus](https://obsidian.md/sync)).
 
 ## Read-only mode
 
-Set `READONLY_MODE=true` in your `.env` to hide every tool that edits,
-creates, moves, or deletes notes or files. The memory folder is not auto-created.
+Set `READONLY_MODE=true` in your `.env` to hide every tool that edits, creates,
+moves, or deletes notes or files, then re-create the container as
+**Changed `.env`?** under [Restart](#restart) says. The memory folder is not
+auto-created.
 Connected clients can read and search but never edit.
 
 The server is also read-only in the one-way sync modes, `SYNC_MODE=pull-only`
@@ -852,9 +860,10 @@ mode off here and connect that agent to a second install, set up as
 place of `READONLY_MODE=true`.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
-because each changes an existing note, and so is `memory-review`, the prompt that
-proposes memory entries. The agent can still read your tasks and memory, and
-create a new note with tasks or a new memory file.
+because each changes an existing note, and so is `memory-review`, the prompt
+that proposes memory entries. The agent can still read your tasks and memory,
+and create a new note with tasks or a new memory file. If the memory folder is
+missing, the server still creates it with its starter files ([Memory](#memory)).
 
 **Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
 and then to replace its text. The note appears, and its text stays the same.
