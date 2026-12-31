@@ -1495,9 +1495,9 @@ The local target (`:latest`) has no s6, no init chain and no sync; tini runs
 the MCP server as PID 1's only child.
 
 The image creates `/vault` for the server's user, because Docker gives a new,
-empty volume the owner of the image's folder. The server refuses to start on
-that folder while nothing is mounted there, because its notes would be lost
-with the container.
+empty volume the owner of the image's folder at that path. The server refuses
+to start on that folder while nothing is mounted at or below it, because notes
+written there would be lost with the container.
 
 ### Docker runtime hardening
 

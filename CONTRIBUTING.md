@@ -84,13 +84,13 @@ on your machine; CI always runs them.
 report (V8 provider); the `coverage/` output directory is gitignored.
 
 `npm run test:remote-boot` boots the `:remote` image with a stubbed Sync
-client, and the `:latest` image with each way of mounting the vault. It needs
-Docker. Each run builds its own images unless `LOCAL_IMAGE` and `REMOTE_IMAGE`
-name images you built, as the `npm run test:upgrade` commands below show. The
-run labels every container and named volume it creates with
-`vault-cortex.test-run=<run ID>` (the ID is printed when the run starts), and
-removes them and any image it built when it ends. If a run is killed before it
-ends, remove what it left with its ID (the last command applies only to a run
+client, and the `:latest` image with the vault mounted in several ways and with
+no mount. It needs Docker. Each run builds both images; set `LOCAL_IMAGE` or
+`REMOTE_IMAGE` to use one you built instead, as the `npm run test:upgrade`
+commands below show. The run labels every container and named volume it creates
+with `vault-cortex.test-run=<run ID>` (the ID is printed when the run starts),
+and removes them and any image it built when it ends. If a run is killed before
+it ends, remove what it left with its ID (the last command applies only to a run
 that built its own images):
 
 ```bash
@@ -662,8 +662,8 @@ pattern. Not every var goes in every file:
 
 - Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
   hardcoded in compose and skip `.env.example` and the guides' Configuration
-  tables. `IMAGE_VAULT_FOLDER` is set in the `Dockerfile` only, because the
-  compose files always mount the folder it names.
+  tables. `IMAGE_VAULT_FOLDER` is set in the `Dockerfile` only, because it
+  names the folder that the `local` stage creates there.
 - A var that `.env` must not change gets a hardcoded line in the deploy compose
   files, even an empty one (`STORAGE_ROOT: ""`), because they pass every line of
   `.env` to the container.

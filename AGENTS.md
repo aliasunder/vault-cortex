@@ -1241,24 +1241,28 @@ from `npm test`).
 
 Image boot tests (`src/__tests__/docker/`) boot both built images:
 
-- **`:latest`** (`local-image-boot.test.ts`): the tests check what the server
-  does with each way of mounting `/vault`.
+- **`:latest`** (`local-image-boot.test.ts`): each scenario mounts `/vault`
+  another way, or not at all. The tests catch what the unit tests of
+  `image-vault-folder.ts` cannot: the owner of the folder and the mounts of a
+  real container.
 - **`:remote`**: the Sync CLI is replaced by the `fixtures/ob` stub. The tests
   catch what a single script's test file cannot: the ordering of init scripts,
   the `container_environment` files the init chain writes, the volume layout, and
   the guards that stop the container on bad state (such as the deletion-storm
   guard).
 
-Run them via `npm run test:remote-boot`,
-which uses a separate vitest config excluded from `npm test`; that config's
-global setup builds each image unless `REMOTE_IMAGE` or `LOCAL_IMAGE` names one.
+Run them via `npm run test:remote-boot`, which uses a separate vitest config
+excluded from `npm test`; [CONTRIBUTING.md](./CONTRIBUTING.md#quick-start) gives
+the images it builds and the cleanup after a killed run.
 
-Tests in a `describe` block share one booted container. A scenario with
-its own environment, mounts or exit outcome boots its own container.
+The `:remote` tests in a `describe` block share one booted container. A scenario
+with its own environment, mounts or exit outcome boots its own container, as
+every `:latest` scenario does.
 
 **Always add:**
 
-- Change to the folders, user or mounts of the `:latest` image → a scenario in
+- Change to the folders the `:latest` image creates, the user its server runs
+  as, or the check of what is mounted at `/vault` → a scenario in
   `local-image-boot.test.ts`.
 - New init script or ordering change → extend the expected `ob` call
   sequence.
