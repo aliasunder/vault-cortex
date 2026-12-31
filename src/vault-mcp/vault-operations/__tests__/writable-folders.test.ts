@@ -264,6 +264,24 @@ describe("readWritableStoredPath", () => {
       ).toEqual(["Inbox", "new.md"])
     })
 
+    it("refuses a listed folder that is a link to the server's own files", async () => {
+      const { vaultPath, outsideFolder } = await createVaultBesideOutsideFolder([])
+      vi.stubEnv("VAULT_PATH", vaultPath)
+      vi.stubEnv("INDEX_DB_PATH", join(outsideFolder, "index.db"))
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
+      await symlink(outsideFolder, join(vaultPath, "Inbox"))
+
+      await expect(
+        readWritableNames({ vaultPath, path: "Inbox/new.md", writableFolders: ["Inbox"] }),
+      ).rejects.toThrow(
+        new Error(
+          'path traversal blocked: "Inbox/new.md" follows a link to the server\'s own files',
+        ),
+      )
+    })
+
     it("allows a listed folder that lies below a linked one", async () => {
       const { vaultPath, outsideFolder } = await createVaultBesideOutsideFolder([])
       await mkdir(join(outsideFolder, "Inbox"))

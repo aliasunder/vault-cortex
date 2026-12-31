@@ -69,6 +69,32 @@ describe("listNewNames", () => {
 })
 
 describe("readStoredPath", () => {
+  it("refuses a link inside an allowed outside folder before entering the data folder", async () => {
+    const vault = await createVault({
+      "Data/state.md": "server state",
+      "Outside/note.md": "ordinary",
+    })
+    vi.stubEnv("VAULT_PATH", join(vault, "Notes"))
+    vi.stubEnv("INDEX_DB_PATH", join(vault, "Data/index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await mkdir(join(vault, "Notes"))
+    await symlink(join(vault, "Outside"), join(vault, "Notes", "outside"))
+    await symlink(join(vault, "Data"), join(vault, "Outside", "state"))
+
+    await expect(
+      readStoredPath({
+        rootPath: join(vault, "Notes"),
+        fullPath: join(vault, "Notes/outside/state/state.md"),
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'path traversal blocked: "outside/state/state.md" follows a link to the server\'s own files',
+      ),
+    )
+  })
+
   it("returns an exactly listed path's names and every segment's identity", async () => {
     const vault = await createVault({ "Projects/Plan.md": "plan" })
 
@@ -477,6 +503,19 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     await expect(readStoredPath({ rootPath: vault, fullPath: notePath })).rejects.toThrow(
       permissionDenied({ syscall: "lstat", path: notePath }),
     )
+  })
+
+  it.skipIf(runsAsRoot)("fails closed when a link's target cannot be resolved", async () => {
+    const { vault, notePath } = await createLockedVault(0o000)
+    await symlink(notePath, join(vault, "linked.md"))
+    const reading = readStoredPath({ rootPath: vault, fullPath: join(vault, "linked.md") })
+
+    // Node's message can hold the server's real path, so only the cause has it.
+    await expect(reading).rejects.toHaveProperty(
+      "message",
+      'path traversal blocked: "linked.md" cannot resolve a link target',
+    )
+    await expect(reading).rejects.toHaveProperty("cause.code", "EACCES")
   })
 
   it.skipIf(runsAsRoot)("fails closed when a folder on the path cannot be listed", async () => {

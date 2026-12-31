@@ -3451,6 +3451,7 @@ describe("hybridSearch — vectors of a path the index has no row for", () => {
     const runUpdate = () => {
       return index.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: unusedPdfExtractor,

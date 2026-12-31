@@ -84,6 +84,9 @@ type FileWatcherOptions = Readonly<{
 
 type WatchVaultParams = Readonly<{
   vaultPath: string
+  /** Whether a path goes through a link to the server's own files, so it is
+   *  never followed. */
+  leadsToServerFolder: (path: string) => boolean
   search: SearchIndex
   /** Finds each note's body tags off the main thread, for the startup passes and for
    *  every changed note. */
@@ -122,7 +125,8 @@ type ChangeIndexResult =
   // before the read finished, so its content was dropped.
   | { status: "superseded" }
   // A note's read, stat or index write failed, or a non-md file's stat or
-  // asset-table write did; already logged. A non-md file whose content alone
+  // asset-table write did, or the file is the server's own; already logged. A
+  // non-md file whose content alone
   // could not be read, extracted or indexed is still "file-indexed".
   | { status: "failed" }
 
@@ -163,6 +167,32 @@ type HoldingWatcher = Readonly<{
  */
 const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingWatcher => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
+  const { leadsToServerFolder } = params
+
+  const skipsDatabaseFile = (path: string): boolean => {
+    try {
+      return search.isDatabaseFile(path)
+    } catch (error) {
+      logger.warn("cannot check index database file, skipping", {
+        path: relative(vaultPath, path),
+        error: describeError(error),
+      })
+      return true
+    }
+  }
+
+  /** A path that cannot be checked is refused too. */
+  const refusesServerPath = (path: string): boolean => {
+    try {
+      return leadsToServerFolder(path)
+    } catch (error) {
+      logger.warn("cannot check server folder, skipping", {
+        path: relative(vaultPath, path),
+        error: describeError(error),
+      })
+      return true
+    }
+  }
 
   // Each path's latest embedding job.
   // - A new job for the path starts after this one settles, so the watcher
@@ -552,6 +582,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     relativePath: string
     eventToken: symbol
   }): Promise<ChangeIndexResult> => {
+    if (skipsDatabaseFile(params.filePath)) return Promise.resolve({ status: "failed" })
+    if (refusesServerPath(params.filePath)) {
+      logger.warn("file in server folder, skipping", { path: params.relativePath })
+      return Promise.resolve({ status: "failed" })
+    }
     if (params.filePath.endsWith(".md")) return indexChangedNote(params)
     return indexChangedNonMdFile(params)
   }
@@ -686,11 +721,17 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
   const watcher = watch(vaultPath, {
     // Skip dotfiles/directories (.obsidian/, .trash/) but allow the vault root itself
-    ignored: (path: string) => {
+    ignored: (path: string, stats?: Stats) => {
       const relativePath = relative(vaultPath, path)
 
       if (!relativePath) return false
-      return hasHiddenPathSegment(relativePath)
+      if (hasHiddenPathSegment(relativePath)) return true
+      if (skipsDatabaseFile(path)) return true
+      // chokidar asks again with the link's own stats before it follows one
+      if (!stats) return false
+      if (stats.isSymbolicLink()) return refusesServerPath(path)
+      // A link that changed after chokidar followed it arrives as a directory
+      return stats.isDirectory() && refusesServerPath(path)
     },
     persistent: true,
     ignoreInitial: true,
@@ -782,6 +823,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       logger.debug("rescan skipped, watcher closed", { path: relative(vaultPath, dirPath) })
       return
     }
+    if (refusesServerPath(dirPath)) {
+      logger.debug("rescan skipped, link to a server folder", {
+        path: relative(vaultPath, dirPath),
+      })
+      return
+    }
 
     // The listing does not enter symlinked directories; the loop below rescans
     // those.
@@ -819,6 +866,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const relativePath = relative(vaultPath, fullPath)
 
       if (hasHiddenPathSegment(relativePath)) continue
+      if (skipsDatabaseFile(fullPath)) continue
+      if (entry.isSymbolicLink() && refusesServerPath(fullPath)) {
+        logger.debug("rescan skipped, link to a server folder", { path: relativePath })
+        continue
+      }
 
       // getWatched() keys are resolved paths (chokidar resolves internally).
       const trackedSiblings = watchedChildren[resolvePath(entry.parentPath)]
@@ -933,6 +985,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     filePath: string,
     listFolderOnce: (folderPath: string) => Promise<FolderListing>,
   ): Promise<HeldPathPresence> => {
+    // The path's read runs next, refuses the link again and logs it
+    if (refusesServerPath(filePath)) return "unknown"
+
     const pathSegments = relative(vaultPath, filePath).split(sep)
 
     // Walks down from the vault root: the vault root must list the first
@@ -1186,6 +1241,12 @@ export const watchVaultAndUpdateIndex = async (
   logger: Logger,
 ): Promise<UpdateResult> => {
   const { vaultPath, search, bodyTagParser, pdfExtractor, maxFileBytes, watcherOptions } = params
+  const { leadsToServerFolder } = params
+
+  if (typeof leadsToServerFolder !== "function") {
+    throw new TypeError("leadsToServerFolder must be a function")
+  }
+
   const holdingWatcher = startHoldingWatcher(params, logger)
   await holdingWatcher.ready
 
@@ -1194,7 +1255,7 @@ export const watchVaultAndUpdateIndex = async (
   const updateIndexOrCloseWatcher = async (): Promise<UpdateResult> => {
     try {
       return await search.updateFromVault(
-        { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes },
+        { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes, leadsToServerFolder },
         logger,
       )
     } catch (error) {

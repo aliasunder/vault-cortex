@@ -831,6 +831,93 @@ describe("atomicWriteFileExclusive", () => {
   })
 })
 
+describe("links to server folders", () => {
+  const createLinkedData = async () => {
+    const root = await mkdtemp(join(tmpdir(), "linked-data-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await writeFile(join(data, "state.md"), "server state")
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await symlink(data, join(vaultPath, "linked"))
+    return { vaultPath, data }
+  }
+
+  it.each([
+    {
+      label: "a write",
+      run: (vaultPath: string) =>
+        writeNote(
+          {
+            vaultPath,
+            path: "linked/state.md",
+            body: "replacement",
+            overwrite: true,
+            windowsBindMount: false,
+          },
+          logger,
+        ),
+      path: "linked/state.md",
+    },
+    {
+      label: "a delete",
+      run: (vaultPath: string) =>
+        deleteNote(
+          {
+            vaultPath,
+            path: "linked/state.md",
+            protectedPaths: [],
+            pruneEmptyFolders: false,
+            trashOption: "none",
+          },
+          logger,
+        ),
+      path: "linked/state.md",
+    },
+    {
+      label: "a folder listing",
+      run: (vaultPath: string) => listNotes({ vaultPath, folder: "linked" }, logger),
+      path: "linked",
+    },
+  ])("refuses $label through a link to the data folder", async ({ run, path }) => {
+    const { vaultPath, data } = await createLinkedData()
+    await expect(run(vaultPath)).rejects.toThrow(
+      new Error(`path traversal blocked: "${path}" follows a link to the server's own files`),
+    )
+    expect(await readFile(join(data, "state.md"), "utf8")).toBe("server state")
+  })
+
+  it("leaves a refused link out of a listing and logs the skipped path", async () => {
+    const { vaultPath, data } = await createLinkedData()
+    await symlink(join(data, "state.md"), join(vaultPath, "state.md"))
+    await writeFile(join(vaultPath, "ordinary.md"), "ordinary")
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    expect(await listNotes({ vaultPath }, logger)).toEqual(["ordinary.md"])
+    expect(warn).toHaveBeenCalledWith("symlink target refused, skipping", { path: "state.md" })
+  })
+
+  it("reads links to ordinary files and folders inside and outside the vault", async () => {
+    const { vaultPath } = await createLinkedData()
+    const outside = join(vaultPath, "..", "notes")
+    await mkdir(outside)
+    await writeFile(join(outside, "ordinary.md"), "outside note")
+    await writeFile(join(vaultPath, "inside.md"), "inside note")
+    await symlink(outside, join(vaultPath, "outside"))
+    await symlink(join(outside, "ordinary.md"), join(vaultPath, "external.md"))
+    await symlink("inside.md", join(vaultPath, "internal.md"))
+    expect(await readNote({ vaultPath, path: "outside/ordinary.md" }, logger)).toBe("outside note")
+    expect(await readNote({ vaultPath, path: "external.md" }, logger)).toBe("outside note")
+    expect(await readNote({ vaultPath, path: "internal.md" }, logger)).toBe("inside note")
+  })
+})
+
 describe("path traversal", () => {
   it("resolves a child entry when the vault is the filesystem root", () => {
     expect(resolveSafePath("/", "note.md")).toBe("/note.md")
@@ -1366,6 +1453,20 @@ describe("markdown path requirement", () => {
 })
 
 describe("readNote", () => {
+  it("refuses a note that links to the data folder", async () => {
+    const data = await mkdtemp(join(tmpdir(), "note-data-"))
+    onTestFinished(() => rm(data, { recursive: true, force: true }))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await writeFile(join(data, "state.md"), "server state")
+    await symlink(join(data, "state.md"), join(vault, "linked.md"))
+    await expect(readNote({ vaultPath: vault, path: "linked.md" }, logger)).rejects.toThrow(
+      new Error('path traversal blocked: "linked.md" follows a link to the server\'s own files'),
+    )
+  })
+
   it("reads an existing file", async () => {
     await writeFile(join(vault, "test.md"), "hello world", "utf8")
     const content = await readNote({ vaultPath: vault, path: "test.md" }, logger)

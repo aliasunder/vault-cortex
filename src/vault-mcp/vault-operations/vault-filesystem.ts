@@ -22,6 +22,7 @@ import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from 
 import { describeError } from "../../utils/describe-error.js"
 import { createGlobFilter } from "../../utils/glob-filter.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
+import { leadsToServerFolder } from "./server-folders.js"
 import {
   lstatOrNull,
   readFileOrNull,
@@ -1583,10 +1584,11 @@ const listVaultFilePaths = async (
 
   // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
   // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we
-  // follow suit. Only broken symlinks and non-file targets are excluded.
+  // follow suit while refusing links to the server's own files.
   const entries = await filterValidSymlinks({
     entries: allEntries,
     normalizedRoot: normalizedVault,
+    refusesLink: leadsToServerFolder,
     logger,
   })
 

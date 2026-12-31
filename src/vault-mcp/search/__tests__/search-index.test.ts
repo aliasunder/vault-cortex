@@ -15,12 +15,13 @@ import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
 import { createSearchIndex } from "../search-index.js"
+import { leadsToServerFolder } from "../../vault-operations/server-folders.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
 import { links } from "../../obsidian-markdown/links.js"
 import { logger } from "../../../logger.js"
-import { readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
+import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
 import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { extractPdfText, type PdfTextResult } from "../../obsidian-markdown/pdf.js"
 import { buildLongTextPdf, buildPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
@@ -82,6 +83,9 @@ created: 2025-08-12T09:00:00-07:00
 - Prefer reversible decisions when context is thin
 - Avoid burnout by setting boundaries early
 `
+
+const PRINCIPLES_SNIPPET =
+  "\n# Principles\n\n## Decision heuristics\n\n- Prefer reversible decisions when context is thin\n- Avoid burnout by setting boundaries early\n"
 
 const NOTE_MINIMAL = `# Just a note
 
@@ -870,11 +874,16 @@ describe("leading callout", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.leading_callout).toEqual({
-      type: "info",
-      title: "Scope of this file",
-      body: "**Contains:** identity facts.\n**Convention:** append newest first.",
-    })
+    expect(results.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+      },
+    ])
   })
 
   it("returns callout null for a note without a leading callout", () => {
@@ -887,7 +896,9 @@ describe("leading callout", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.leading_callout).toBeNull()
+    expect(results.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      { path: "notes/plain.md", leading_callout: null },
+    ])
   })
 
   it("omits the callout from fullTextSearch by default, includes it on request", () => {
@@ -901,14 +912,27 @@ describe("leading callout", () => {
     )
 
     const withoutFlag = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(withoutFlag.map((result) => result.path)).toEqual(["About Me/Me.md"])
-    expect(withoutFlag[0]?.leading_callout).toBeUndefined()
+    expect(
+      withoutFlag.map((result) => ({
+        path: result.path,
+        hasCallout: Object.hasOwn(result, "leading_callout"),
+      })),
+    ).toEqual([{ path: "About Me/Me.md", hasCallout: false }])
 
     const withFlag = index.fullTextSearch(
       { query: "burnout", include_leading_callout: true },
       logger,
     )
-    expect(withFlag[0]?.leading_callout?.title).toBe("Scope of this file")
+    expect(withFlag.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+      },
+    ])
   })
 
   it("adds the leading_callout column to a pre-existing notes table (warm-DB migration)", async () => {
@@ -944,8 +968,19 @@ describe("leading callout", () => {
       )
     }).not.toThrow()
     const results = warmIndex.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.leading_callout?.title).toBe("Scope of this file")
-    expect(results[0]?.bytes).toBe(100)
+    expect(
+      results.map(({ path, leading_callout, bytes }) => ({ path, leading_callout, bytes })),
+    ).toEqual([
+      {
+        path: "About Me/Me.md",
+        leading_callout: {
+          type: "info",
+          title: "Scope of this file",
+          body: "**Contains:** identity facts.\n**Convention:** append newest first.",
+        },
+        bytes: 100,
+      },
+    ])
   })
 
   it("adds the bytes column to a pre-existing non_md_files table (warm-DB migration)", async () => {
@@ -1002,7 +1037,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.bytes).toBe(42)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "notes/sized.md", bytes: 42 },
+    ])
   })
 
   it("includes bytes in full text search results", () => {
@@ -1015,7 +1052,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.fullTextSearch({ query: "searchable" }, logger)
-    expect(results[0]?.bytes).toBe(256)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "sized.md", bytes: 256 },
+    ])
   })
 
   it("includes bytes in recent notes results", () => {
@@ -1028,7 +1067,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.recentNotes({}, logger)
-    expect(results[0]?.bytes).toBe(128)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "recent.md", bytes: 128 },
+    ])
   })
 
   it("stores and retrieves a bytes value of 0", () => {
@@ -1041,7 +1082,9 @@ describe("bytes", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.bytes).toBe(0)
+    expect(results.map(({ path, bytes }) => ({ path, bytes }))).toEqual([
+      { path: "notes/zero.md", bytes: 0 },
+    ])
   })
 })
 
@@ -1056,9 +1099,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["About Me/Principles.md"])
-    expect(results[0]?.title).toBe("Principles")
-    expect(results[0]?.tags).toEqual(["principles", "self"])
+    expect(results.map(({ path, title, tags }) => ({ path, title, tags }))).toEqual([
+      { path: "About Me/Principles.md", title: "Principles", tags: ["principles", "self"] },
+    ])
   })
 
   it("extracts title from frontmatter", () => {
@@ -1071,7 +1114,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "About Me" }, logger)
-    expect(results[0]?.title).toBe("Principles")
+    expect(results.map(({ path, title }) => ({ path, title }))).toEqual([
+      { path: "About Me/Principles.md", title: "Principles" },
+    ])
   })
 
   it("falls back to filename for title when no frontmatter title", () => {
@@ -1084,7 +1129,9 @@ describe("upsertNote", () => {
       logger,
     )
     const results = index.searchByFolder({ folder: "notes" }, logger)
-    expect(results[0]?.title).toBe("random")
+    expect(results.map(({ path, title }) => ({ path, title }))).toEqual([
+      { path: "notes/random.md", title: "random" },
+    ])
   })
 
   it("indexes a note whose block is not valid YAML from its body, with no properties, and warns", () => {
@@ -1318,7 +1365,9 @@ describe("upsertNote", () => {
       logger,
     )
     const recent = index.recentNotes({}, logger)
-    expect(recent[0]?.folder).toBe("")
+    expect(recent.map(({ path, folder }) => ({ path, folder }))).toEqual([
+      { path: "root.md", folder: "" },
+    ])
   })
 
   it("updates existing note on re-index", () => {
@@ -1774,26 +1823,34 @@ describe("fullTextSearch", () => {
 
   it("returns snippets without HTML markup", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results[0]?.snippet).not.toContain("<mark>")
-    expect(results[0]?.snippet).toContain("burnout")
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: PRINCIPLES_SNIPPET },
+    ])
   })
 
   it("includes type in search results", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(results[0]?.type).toBe("about-me")
+    expect(results.map(({ path, type }) => ({ path, type }))).toEqual([
+      { path: "About Me/Principles.md", type: "about-me" },
+    ])
   })
 
   it("rounds score to at most 4 significant figures", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    const score = results[0]?.score
-    expect(score).toBeDefined()
-    expect(score).toBe(Number(score?.toPrecision(4)))
+    expect(results.map((result) => result.path)).toEqual(["About Me/Principles.md"])
+    for (const { score } of results) {
+      expect(score).toBe(Number(score.toPrecision(4)))
+    }
   })
 
   it("omits created when null", () => {
     const results = index.fullTextSearch({ query: "content without" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["notes/random.md"])
-    expect(results[0]).not.toHaveProperty("created")
+    expect(
+      results.map((result) => ({
+        path: result.path,
+        hasCreated: Object.hasOwn(result, "created"),
+      })),
+    ).toEqual([{ path: "notes/random.md", hasCreated: false }])
   })
 
   it("includes created when present", () => {
@@ -1805,14 +1862,20 @@ describe("fullTextSearch", () => {
 
   it("returns modified as ISO 8601 string", () => {
     const results = index.fullTextSearch({ query: "burnout" }, logger)
-    expect(typeof results[0]?.modified).toBe("string")
-    expect(results[0]?.modified).toBe(DateTime.fromMillis(1000).toISO())
+    expect(results.map(({ path, modified }) => ({ path, modified }))).toEqual([
+      { path: "About Me/Principles.md", modified: DateTime.fromMillis(1000).toISO() },
+    ])
   })
 
   it("respects custom snippet_tokens", () => {
     const short = index.fullTextSearch({ query: "burnout", snippet_tokens: 5 }, logger)
     const long = index.fullTextSearch({ query: "burnout", snippet_tokens: 60 }, logger)
-    expect(long[0]?.snippet?.length).toBeGreaterThan(short[0]?.snippet?.length ?? 0)
+    expect(short.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: "...thin\n- Avoid burnout by setting..." },
+    ])
+    expect(long.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "About Me/Principles.md", snippet: PRINCIPLES_SNIPPET },
+    ])
   })
 
   it("respects folder filter", () => {
@@ -1906,8 +1969,8 @@ describe("fullTextSearch", () => {
       .fullTextSearch({ query: "notes" }, logger)
       .map((result) => result.path)
     const results = index.fullTextSearch({ query: "notes", limit: 1 }, logger)
-    expect(unlimitedPaths.length).toBeGreaterThan(1)
-    expect(results.map((result) => result.path)).toEqual(unlimitedPaths.slice(0, 1))
+    expect(unlimitedPaths).toEqual(["Projects/notes.md", "notes/random.md"])
+    expect(results.map((result) => result.path)).toEqual(["Projects/notes.md"])
   })
 
   it("returns empty for no matches", () => {
@@ -2144,10 +2207,12 @@ describe("metadata search", () => {
 
   it("snippet contains body text, not metadata, for a frontmatter-only match", () => {
     const results = index.fullTextSearch({ query: "overdue" }, logger)
-    expect(results.map((result) => result.path)).toEqual(["garden/fence.md"])
-    expect(results[0]?.snippet).not.toContain("status")
-    expect(results[0]?.snippet).not.toContain("overdue")
-    expect(results[0]?.snippet).toContain("rotted posts")
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      {
+        path: "garden/fence.md",
+        snippet: "\n# Fence Repair\n\nReplace the rotted posts on the north side.\n",
+      },
+    ])
   })
 
   it("does not match notes that lack the queried frontmatter term", () => {
@@ -2276,7 +2341,11 @@ describe("note names in keyword search", () => {
     const scores = results.map((result) => result.score)
     const [exactNameScore, nextScore] = scores
 
-    expect(results[0]?.path).toBe("People/Avery Quinn.md")
+    expect(results.map((result) => result.path)).toEqual([
+      "People/Avery Quinn.md",
+      "Trips/Mom and Daughter Trip.md",
+      "Trips/Session log.md",
+    ])
     expect(exactNameScore).toBeGreaterThan(nextScore ?? Number.POSITIVE_INFINITY)
     expect(scores).toEqual(scores.toSorted((left, right) => right - left))
   })
@@ -4516,6 +4585,7 @@ describe("updateFromVault deferred PDF content", () => {
     const runUpdate = (maxFileBytes = 1000) => {
       return search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor,
@@ -5206,6 +5276,7 @@ describe("a long PDF's later pages", () => {
     const runUpdate = (pdfExtractor: PdfExtractor) => {
       return search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor,
@@ -5614,6 +5685,7 @@ describe("updateFromVault PDF embedding completion", () => {
     }
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5680,6 +5752,7 @@ describe("updateFromVault PDF embedding completion", () => {
     const updateLogger = { ...logger, error: vi.fn() }
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5809,6 +5882,7 @@ describe("updateFromVault bounded I/O", () => {
       openDatabases.push(database)
       const pendingUpdate = search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -5892,6 +5966,7 @@ describe("updateFromVault bounded I/O", () => {
     const pdfExtractor = createHeldPdfExtractor(vaultPath)
     const pendingUpdate = search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
@@ -5940,6 +6015,220 @@ describe("updateFromVault bounded I/O", () => {
 })
 
 describe("updateFromVault filesystem failures", () => {
+  it("rejects a missing link policy before reading disk or changing existing index rows", async () => {
+    const root = await mkdtemp(join(tmpdir(), "update-policy-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const databasePath = join(root, "index.db")
+    const search = createSearchIndex(databasePath)
+    search.upsertNote(
+      withBodyTags({ filePath: "kept.md", rawContent: "keptamber", fileStat: testStat(1000) }),
+      logger,
+    )
+    search.upsertNonMdFile("kept.png", 25)
+    const inspect = new Database(databasePath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const noteRows = inspect.prepare("SELECT * FROM notes ORDER BY path").all()
+    const assetRows = inspect.prepare("SELECT * FROM non_md_files ORDER BY path").all()
+    const prepareSpy = vi.spyOn(Database.prototype, "prepare")
+    const execSpy = vi.spyOn(Database.prototype, "exec")
+    const listingSpy = vi.mocked(readDescendantEntriesOrNull).mockClear()
+    const statSpy = vi.mocked(statOrNull).mockClear()
+    const directStatSpy = vi.mocked(stat).mockClear()
+    const readSpy = vi.mocked(readFile).mockClear()
+    const textReadSpy = vi.mocked(readFileTextPrefix).mockClear()
+    onTestFinished(() => {
+      prepareSpy.mockRestore()
+      execSpy.mockRestore()
+    })
+
+    const updating = Reflect.apply(search.updateFromVault, undefined, [
+      {
+        vaultPath: root,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    ])
+
+    await expect(updating).rejects.toThrow(new TypeError("leadsToServerFolder must be a function"))
+    expect(prepareSpy).not.toHaveBeenCalled()
+    expect(execSpy).not.toHaveBeenCalled()
+    expect(listingSpy).not.toHaveBeenCalled()
+    expect(statSpy).not.toHaveBeenCalled()
+    expect(directStatSpy).not.toHaveBeenCalled()
+    expect(readSpy).not.toHaveBeenCalled()
+    expect(textReadSpy).not.toHaveBeenCalled()
+    expect(inspect.prepare("SELECT * FROM notes ORDER BY path").all()).toEqual(noteRows)
+    expect(inspect.prepare("SELECT * FROM non_md_files ORDER BY path").all()).toEqual(assetRows)
+  })
+
+  it("skips a name-only file replaced by a refused link after listing before reading metadata", async () => {
+    const root = await mkdtemp(join(tmpdir(), "update-metadata-link-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const dataPath = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(dataPath)
+    const filePath = join(vaultPath, "swapped.png")
+    await writeFile(filePath, "ordinary image")
+    await writeFile(join(dataPath, "state.png"), "synthetic server state")
+    await writeFile(join(vaultPath, "healthy.md"), "healthyamber\n![[swapped.png]]")
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(dataPath, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const databasePath = join(root, "index.db")
+    const search = createSearchIndex(databasePath, undefined, undefined, { fileToolsEnabled: true })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const listingSpy = vi
+      .mocked(readDescendantEntriesOrNull)
+      .mockImplementationOnce(async (path) => {
+        const entries = await actualFs.readDescendantEntriesOrNull(path)
+        await rm(filePath)
+        await symlink(join(dataPath, "state.png"), filePath)
+        return entries
+      })
+    const statSpy = vi.mocked(statOrNull).mockClear()
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      listingSpy.mockRestore()
+      warnSpy.mockRestore()
+    })
+
+    const update = await search.updateFromVault(
+      {
+        vaultPath,
+        leadsToServerFolder,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
+    await update.rereadStoredFiles()
+
+    expect(listingSpy).toHaveBeenCalledExactlyOnceWith(vaultPath)
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
+      path: "swapped.png",
+    })
+    expect(statSpy).not.toHaveBeenCalledWith(filePath)
+    const inspect = new Database(databasePath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([])
+    expect(inspect.prepare("SELECT path FROM file_content ORDER BY path").all()).toEqual([])
+    expect(
+      search
+        .getOutgoingLinks(
+          { path: "healthy.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
+          logger,
+        )
+        .map((link) => ({ path: link.path, exists: link.exists })),
+    ).toEqual([{ path: "swapped.png", exists: false }])
+    expect(
+      search.fullTextSearch({ query: "healthyamber" }, logger).map((note) => note.path),
+    ).toEqual(["healthy.md"])
+  })
+
+  it("removes a refused link from a kept database and keeps allowed links indexed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "update-server-folders-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await writeFile(join(data, "state.md"), "serverquartz")
+    await writeFile(join(root, "external.md"), "ordinaryopal")
+    await writeFile(join(vaultPath, "inside.md"), "ordinaryopal")
+    await symlink(join(data, "state.md"), join(vaultPath, "state.md"))
+    await symlink(join(root, "external.md"), join(vaultPath, "external.md"))
+    await symlink("inside.md", join(vaultPath, "linked-inside.md"))
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const databasePath = join(root, "kept.db")
+    const firstIndex = createSearchIndex(databasePath)
+    const updateParams = {
+      leadsToServerFolder: () => false,
+      vaultPath,
+      bodyTagParser: inProcessBodyTagParser,
+      pdfExtractor: unusedPdfExtractor,
+      maxFileBytes: 10_000_000,
+    }
+    const firstPass = await firstIndex.updateFromVault(updateParams, logger)
+    await Promise.all([firstPass.embedding, firstPass.bodyTags, firstPass.pdfPass])
+    expect(
+      firstIndex.fullTextSearch({ query: "serverquartz" }, logger).map((entry) => entry.path),
+    ).toEqual(["state.md"])
+    const search = createSearchIndex(databasePath)
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    const update = await search.updateFromVault({ ...updateParams, leadsToServerFolder }, logger)
+    await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
+    await update.rereadStoredFiles()
+    expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    expect(
+      search
+        .fullTextSearch({ query: "ordinaryopal" }, logger)
+        .map((entry) => entry.path)
+        .toSorted(),
+    ).toEqual(["external.md", "inside.md", "linked-inside.md"])
+    expect(warn).toHaveBeenCalledWith("symlink target refused, skipping", { path: "state.md" })
+  })
+
+  it.each([{ fileName: "swapped.md" }, { fileName: "swapped.txt" }])(
+    "does not read $fileName when a link to the server's files replaced it after the listing",
+    async ({ fileName }) => {
+      const vaultPath = await mkdtemp(join(tmpdir(), "update-swapped-"))
+      onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+      await writeFile(join(vaultPath, "healthy.md"), "healthyamber")
+      await writeFile(join(vaultPath, fileName), "swappedquartz")
+      // The stat accepts the path, so only the check before the read can refuse it.
+      let targetChecks = 0
+      const filePolicy = (path: string): boolean => {
+        if (path !== join(vaultPath, fileName)) return false
+        targetChecks += 1
+        return targetChecks > 1
+      }
+      const search = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      const warnSpy = vi.spyOn(logger, "warn")
+      onTestFinished(() => warnSpy.mockRestore())
+
+      const update = await search.updateFromVault(
+        {
+          leadsToServerFolder: filePolicy,
+          vaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: unusedPdfExtractor,
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      )
+      await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
+
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
+        path: fileName,
+      })
+      expect((await search.hybridSearch({ query: "swappedquartz" }, logger)).results).toEqual([])
+      expect(
+        (await search.hybridSearch({ query: "healthyamber" }, logger)).results.map(
+          (entry) => entry.path,
+        ),
+      ).toEqual(["healthy.md"])
+    },
+  )
+
   const createVaultToIndex = async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "update-error-"))
     onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
@@ -5967,6 +6256,7 @@ describe("updateFromVault filesystem failures", () => {
     })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6004,6 +6294,7 @@ describe("updateFromVault filesystem failures", () => {
     statSpy.mockRestore()
     const recovered = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6039,6 +6330,7 @@ describe("updateFromVault filesystem failures", () => {
     await expect(
       search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: missingVaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(missingVaultPath),
@@ -6066,6 +6358,7 @@ describe("updateFromVault filesystem failures", () => {
     })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6120,6 +6413,7 @@ describe("updateFromVault filesystem failures", () => {
       })
       const update = await search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6165,6 +6459,7 @@ describe("updateFromVault filesystem failures", () => {
     })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6212,6 +6507,7 @@ describe("updateFromVault filesystem failures", () => {
     })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6248,6 +6544,7 @@ describe("updateFromVault filesystem failures", () => {
     })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6270,6 +6567,7 @@ describe("updateFromVault filesystem failures", () => {
     expect((await search.hybridSearch({ query: "recoveredopal" }, logger)).results).toEqual([])
     const recovered = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -6308,6 +6606,7 @@ describe("updateFromVault", () => {
   it("indexes all visible .md files", async () => {
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6321,6 +6620,7 @@ describe("updateFromVault", () => {
   it("skips hidden directories", async () => {
     const { count: indexedCount } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6344,6 +6644,7 @@ describe("updateFromVault", () => {
     )
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6358,6 +6659,7 @@ describe("updateFromVault", () => {
   it("makes indexed notes searchable", async () => {
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6380,6 +6682,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6419,6 +6722,7 @@ describe("updateFromVault", () => {
     taskInsertPoison.arm()
     const { count } = await poisonedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6453,6 +6757,7 @@ describe("updateFromVault", () => {
     taskInsertPoison.arm()
     const { count } = await poisonedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6488,6 +6793,7 @@ describe("updateFromVault", () => {
 
     const { count } = await linkFailureIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6553,6 +6859,7 @@ describe("updateFromVault", () => {
     )
     const firstBuild = await memoryIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6587,6 +6894,7 @@ describe("updateFromVault", () => {
     taskInsertPoison.arm()
     const secondBuild = await memoryIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6617,6 +6925,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6639,6 +6948,7 @@ describe("updateFromVault", () => {
     )
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6668,6 +6978,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "linker.md"), "# Linker\n\nSee [[broken]].\n", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6706,6 +7017,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "z-target.md"), "# Z Target\n\nBody.\n", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6726,6 +7038,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "Trip Route.canvas"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6771,6 +7084,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "photo.png"), "png-bytes", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6818,6 +7132,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "canvases/Dashboard.canvas"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6864,6 +7179,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "views/Inventory.base"), "filters: []\n", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6906,6 +7222,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "other/Inventory.canvas"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6930,6 +7247,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "foo/aXb/c.canvas"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6953,6 +7271,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "Route.canvas"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -6994,6 +7313,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, ".obsidian/config.json"), "{}", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7016,6 +7336,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "photo.png"), "binary", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7058,6 +7379,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "source.md"), "# Source\n\nSee [[Report]].\n", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7092,6 +7414,7 @@ describe("updateFromVault", () => {
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7131,6 +7454,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7153,6 +7477,7 @@ describe("updateFromVault", () => {
 
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7187,6 +7512,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7208,6 +7534,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7231,6 +7558,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7251,6 +7579,7 @@ describe("updateFromVault", () => {
 
     const { count } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -7322,12 +7651,12 @@ describe("getBacklinks", () => {
 
   it("includes title in results", () => {
     const backlinks = index.getBacklinks({ path: "spoke-a.md" }, logger)
-    expect(backlinks[0]?.title).toBe("hub")
+    expect(backlinks).toEqual([{ path: "hub.md", title: "hub", bytes: 100 }])
   })
 
   it("includes bytes in results", () => {
     const backlinks = index.getBacklinks({ path: "spoke-a.md" }, logger)
-    expect(backlinks[0]?.bytes).toBe(100)
+    expect(backlinks).toEqual([{ path: "hub.md", title: "hub", bytes: 100 }])
   })
 })
 
@@ -7935,9 +8264,16 @@ describe("frontmatter links in the graph", () => {
       { path: "session.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
       logger,
     )
-    expect(links.map((link) => link.path)).toEqual(["task-board.md"])
-    expect(links[0]?.exists).toBe(true)
-    expect(links[0]?.kind).toBe("note")
+    expect(links).toEqual([
+      {
+        path: "task-board.md",
+        title: "task-board",
+        exists: true,
+        kind: "note",
+        bytes: 100,
+        daily_note_forward_ref: false,
+      },
+    ])
   })
 
   it("surfaces a frontmatter-only source in getBacklinks", () => {
@@ -8312,6 +8648,7 @@ describe("links table schema", () => {
     const reopened = createSearchIndex(dbPath)
     const update = await reopened.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -8529,6 +8866,7 @@ describe("links after a file is added or removed", () => {
     const freshIndex = createSearchIndex(":memory:")
     const update = await freshIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -9289,6 +9627,7 @@ describe("links that differ from their file only in letter case", () => {
 
     await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -10963,6 +11302,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const { count, embedding } = await embeddingIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -10995,6 +11335,7 @@ It has multiple sentences to verify chunking works correctly.
       onTestFinished(() => warnSpy.mockRestore())
       const { count, embedding } = await embeddingIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11038,6 +11379,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const { embedding } = await embeddingIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11081,6 +11423,7 @@ It has multiple sentences to verify chunking works correctly.
 
       const firstUpdate = await embeddingIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11106,6 +11449,7 @@ It has multiple sentences to verify chunking works correctly.
       await rm(join(vaultDir, "ephemeral.txt"))
       const secondUpdate = await embeddingIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11135,6 +11479,7 @@ It has multiple sentences to verify chunking works correctly.
       const runUpdate = () => {
         return embeddingIndex.updateFromVault(
           {
+            leadsToServerFolder: () => false,
             vaultPath: vaultDir,
             bodyTagParser: inProcessBodyTagParser,
             pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -11684,6 +12029,7 @@ describe("canvas note catalog reuse", () => {
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
     const update = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -11731,6 +12077,7 @@ describe("canvas note catalog reuse", () => {
     await expect(
       search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -11746,6 +12093,7 @@ describe("canvas note catalog reuse", () => {
     expect(outgoingPaths(search)).toEqual(["Target.canvas"])
     const recovered = await search.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: directory,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(directory),
@@ -11945,6 +12293,7 @@ describe("path lists links resolve against", () => {
   }
   const updateParams = (vaultPath: string) => {
     return {
+      leadsToServerFolder: () => false,
       vaultPath,
       bodyTagParser: inProcessBodyTagParser,
       pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -13136,6 +13485,7 @@ describe("canvas file content and links", () => {
       const search = createSearchIndex(":memory:")
       const update = await search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -13183,6 +13533,7 @@ describe("canvas file content and links", () => {
       })
       const update = await search.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: directory,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(directory),
@@ -13598,6 +13949,7 @@ describe("files with an uppercase extension", { timeout: 15_000 }, () => {
     })
     const update = await fileIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -13699,6 +14051,7 @@ describe("HTML pages", () => {
     })
     const update = await fileIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -13826,6 +14179,7 @@ describe("SVG files", () => {
     })
     const update = await fileIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: params.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(params.vaultPath),
@@ -14001,6 +14355,7 @@ describe("scripts", () => {
     })
     const update = await fileIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -14169,6 +14524,7 @@ describe("files indexed by name only", () => {
     const runUpdate = async (): Promise<void> => {
       const update = await fileIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -14611,6 +14967,7 @@ describe("text formats at a start", () => {
   const indexTextVault = async (fileIndex: SearchIndex, vaultDir: string) => {
     return await fileIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -14737,6 +15094,71 @@ describe("text formats at a start", () => {
       leftToWatcher: 1,
       failed: 0,
       durationMs: expect.any(Number),
+    })
+  })
+
+  it("does not read a file that a link to the data folder replaced while the pass read an earlier file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(root, { recursive: true }))
+    const vaultDir = join(root, "vault")
+    const dataDir = join(root, "data")
+    await mkdir(vaultDir)
+    await mkdir(dataDir)
+    vi.stubEnv("VAULT_PATH", vaultDir)
+    vi.stubEnv("INDEX_DB_PATH", join(dataDir, "index.db"))
+    // Each file is larger than its 100 KiB search row, so the pass schedules both
+    const filler = "x ".repeat(60_000)
+    const fileNames = ["first.log", "second.log"]
+    for (const fileName of fileNames) {
+      await writeFile(join(vaultDir, fileName), filler)
+    }
+    await writeFile(join(dataDir, "state.log"), `${filler}servertopaz`)
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    // The pass reads each file's first 4 MiB; the first read waits until the test releases it
+    const firstDeepRead = Promise.withResolvers<string>()
+    const releaseFirstDeepRead = Promise.withResolvers<undefined>()
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
+      if (params.maxBytes === 4_194_304) {
+        firstDeepRead.resolve(params.path)
+        await releaseFirstDeepRead.promise
+      }
+      return actualFs.readFileTextPrefix(params)
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      releaseFirstDeepRead.resolve(undefined)
+      prefixReadSpy.mockRestore()
+      warnSpy.mockRestore()
+      vi.unstubAllEnvs()
+    })
+
+    const update = await fileIndex.updateFromVault(
+      {
+        vaultPath: vaultDir,
+        leadsToServerFolder,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(vaultDir),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    const rereadPass = update.rereadStoredFiles()
+    const firstReadPath = await firstDeepRead.promise
+    const [laterFileName = ""] = fileNames.filter(
+      (fileName) => join(vaultDir, fileName) !== firstReadPath,
+    )
+    await rm(join(vaultDir, laterFileName))
+    await symlink(join(dataDir, "state.log"), join(vaultDir, laterFileName))
+    releaseFirstDeepRead.resolve(undefined)
+    await rereadPass
+
+    expect(await hybridSearchPaths(fileIndex, "servertopaz")).toEqual([])
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
+      path: laterFileName,
     })
   })
 
@@ -15119,6 +15541,7 @@ describe("committed embedding source versions", () => {
     fixture.embedder.embedPassage.mockImplementationOnce(() => model.promise)
     const { embedding, rereadStoredFiles } = await fixture.searchIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15219,6 +15642,7 @@ describe("committed embedding source versions", () => {
     await expect(
       index.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15239,6 +15663,7 @@ describe("committed embedding source versions", () => {
     poison.disarm()
     const recovered = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15281,6 +15706,7 @@ describe("committed embedding source versions", () => {
     })
     const initial = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15303,24 +15729,26 @@ describe("committed embedding source versions", () => {
         vectorTable: "note_vectors",
         parentTable: "note_chunks",
         vectorKey: "chunk_id",
-        expectedParents: 2,
+        expectedParents: [{ id: 1 }, { id: 2 }],
       },
       {
         vectorTable: "file_content_vectors",
         parentTable: "file_content_chunks",
         vectorKey: "chunk_id",
-        expectedParents: 1,
+        expectedParents: [{ id: 1 }],
       },
       {
         vectorTable: "memory_entry_vectors",
         parentTable: "memory_entries",
         vectorKey: "entry_id",
-        expectedParents: 1,
+        expectedParents: [{ id: 1 }],
       },
     ]
     const retainedStores = stores.map((store) => {
-      const parents = inspect.prepare(`SELECT * FROM ${store.parentTable} ORDER BY id`).all()
-      expect(parents).toHaveLength(store.expectedParents)
+      const parents = inspect
+        .prepare<[], { id: number }>(`SELECT * FROM ${store.parentTable} ORDER BY id`)
+        .all()
+      expect(parents.map(({ id }) => ({ id }))).toEqual(store.expectedParents)
       const vectors = inspect
         .prepare(
           `SELECT ${store.vectorKey}, hex(embedding) AS embedding FROM ${store.vectorTable} ORDER BY ${store.vectorKey}`,
@@ -15331,7 +15759,7 @@ describe("committed embedding source versions", () => {
          WHERE vector.embedding MATCH ? AND vector.k = ? ORDER BY vector.distance, parent.id`,
       )
       const expectedHits = nearestParents.all(queryBytes, 2)
-      expect(expectedHits).toHaveLength(store.expectedParents)
+      expect(expectedHits).toEqual(store.expectedParents)
       const insertOrphan = inspect.prepare(
         `INSERT INTO ${store.vectorTable} (${store.vectorKey}, embedding) VALUES (?, ?)`,
       )
@@ -15348,6 +15776,7 @@ describe("committed embedding source versions", () => {
 
     const update = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15387,6 +15816,7 @@ describe("committed embedding source versions", () => {
     infoSpy.mockClear()
     const repeated = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15474,6 +15904,7 @@ describe("embedding job queue", () => {
     fixture.embedder.embedPassage.mockImplementationOnce(() => startModel.promise)
     const { embedding, pdfPass } = await fixture.searchIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -15632,7 +16063,12 @@ describe("embedding a source stored past the chunk count cap", () => {
       sourcePath: "big.md",
       chunkTexts: sectionIndices.map(sectionChunkText),
     })
-    expect(fixture.chunks()).toHaveLength(20_000)
+    expect(fixture.chunks()).toEqual(
+      sectionIndices.map((sectionIndex) => ({
+        chunk_index: sectionIndex,
+        chunk_text: sectionChunkText(sectionIndex),
+      })),
+    )
 
     await fixture.searchIndex.embedNote({ notePath: "big.md", sourceVersion }, logger)
 
@@ -15665,7 +16101,12 @@ describe("embedding a source stored past the chunk count cap", () => {
       sourcePath: fixture.path,
       chunkTexts: Array.from({ length: 17_000 }, () => sectionChunkText),
     })
-    expect(fixture.chunks()).toHaveLength(17_000)
+    expect(fixture.chunks()).toEqual(
+      Array.from({ length: 17_000 }, (_, chunkIndex) => ({
+        chunk_index: chunkIndex,
+        chunk_text: sectionChunkText,
+      })),
+    )
 
     await fixture.embed(sourceVersion)
 
@@ -15968,6 +16409,7 @@ describe("file content vector embeddings", () => {
 
     const update = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultPath),
@@ -16176,6 +16618,7 @@ describe("trash entries (retention-sweep bookkeeping)", () => {
 
     await trashIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: emptyVault,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(emptyVault),
@@ -16541,7 +16984,15 @@ describe("body tags", () => {
       { path: "property-only.md", tags: ["prop"], body_tags: undefined },
       { path: "both.md", tags: ["prop"], body_tags: ["b", "a", "B"] },
     ])
-    expect(Object.hasOwn(results[0] ?? {}, "body_tags")).toBe(false)
+    expect(
+      results.map((result) => ({
+        path: result.path,
+        hasBodyTags: Object.hasOwn(result, "body_tags"),
+      })),
+    ).toEqual([
+      { path: "property-only.md", hasBodyTags: false },
+      { path: "both.md", hasBodyTags: true },
+    ])
   })
 
   /** A vault folder holding the given notes, removed when the test finishes. */
@@ -16601,6 +17052,7 @@ describe("body tags", () => {
 
     const { bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: stubParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16645,6 +17097,7 @@ describe("body tags", () => {
 
     const { count, bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16666,6 +17119,7 @@ describe("body tags", () => {
     const updatedIndex = createSearchIndex(":memory:")
     const firstUpdate = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16679,6 +17133,7 @@ describe("body tags", () => {
 
     const secondUpdate = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16701,6 +17156,7 @@ describe("body tags", () => {
     const updatedIndex = createSearchIndex(":memory:")
     const { bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16742,6 +17198,7 @@ describe("body tags", () => {
     const updatedIndex = createSearchIndex(":memory:")
     const firstUpdate = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16758,6 +17215,7 @@ describe("body tags", () => {
 
     const secondUpdate = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: unavailableParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16791,6 +17249,7 @@ describe("body tags", () => {
 
     const { bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: closedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16842,6 +17301,7 @@ describe("body tags", () => {
     const updatedIndex = createSearchIndex(":memory:")
     const { bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: gatedParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16881,6 +17341,7 @@ describe("body tags", () => {
 
     const { count, bodyTags } = await updatedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: throwingParser,
         pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16937,6 +17398,7 @@ describe("body tags", () => {
       const updatedIndex = createSearchIndex(databasePath)
       const firstUpdate = await updatedIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser: inProcessBodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -16956,6 +17418,7 @@ describe("body tags", () => {
 
       const { rereadStoredFiles } = await updatedIndex.updateFromVault(
         {
+          leadsToServerFolder: () => false,
           vaultPath: vaultDir,
           bodyTagParser,
           pdfExtractor: createInProcessPdfExtractor(vaultDir),
@@ -17071,6 +17534,7 @@ describe("stored vectors when the embedding settings change", () => {
     const searchIndex = createSearchIndex(paths.dbPath, embedder, undefined, features)
     const update = await searchIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: paths.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),
@@ -17196,6 +17660,7 @@ describe("stored vectors when the embedding settings change", () => {
     )
     const interrupted = await interruptedIndex.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: paths.vaultPath,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),

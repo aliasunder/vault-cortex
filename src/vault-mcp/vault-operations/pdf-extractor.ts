@@ -73,9 +73,18 @@ const execFileAsync = promisify(execFile)
 const CHILD_ENTRY = fileURLToPath(
   siblingModuleUrl({ name: "pdf-extraction-child", besideModule: import.meta.url }),
 )
-// The child's paths and byte cap arrive over IPC, so it gets only what Node and tsx need to run;
-// the server's tokens and vault settings never enter the process that parses untrusted PDFs.
-const CHILD_ENVIRONMENT_NAMES = ["PATH", "HOME", "TMPDIR", "TZ", "LANG"] as const
+// The child gets what Node and tsx need to run, and the settings its link check reads beside the
+// vault's path. The server's tokens never enter the process that parses untrusted PDFs.
+const CHILD_ENVIRONMENT_NAMES = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TZ",
+  "LANG",
+  "INDEX_DB_PATH",
+  "OBSIDIAN_SYNC",
+  "XDG_CONFIG_HOME",
+] as const
 
 const childEnvironment = (): Record<string, string> => {
   return Object.fromEntries(
@@ -249,7 +258,7 @@ const failureCodeFor = (child: ExtractionChild): FailureCode => {
  * Spawns the child and wires up the events this module reads from it. Nothing is awaited here,
  * so the `ready` message the child sends on start lands in `messages` instead of being missed.
  */
-const startChild = (): ExtractionChild => {
+const startChild = (vaultPath: string): ExtractionChild => {
   // The child takes this process's Node flags, as Node's fork() does, so a run from source passes
   // on the TypeScript loader the .ts child needs. The heap flag comes last, so it wins over one
   // this process runs with.
@@ -262,6 +271,7 @@ const startChild = (): ExtractionChild => {
     // The environment is the allowlist above, so NODE_OPTIONS is dropped.
     env: {
       ...childEnvironment(),
+      VAULT_PATH: vaultPath,
       // The child's logger writes nowhere; it reports failures over IPC and this process logs them.
       LOG_DIR: "none",
       // A run from source loads esbuild in the child, and esbuild's worker isolate would count
@@ -780,7 +790,7 @@ export const createPdfExtractor = (params: {
     // A current child here has exited or lost its IPC channel (a live one is reused). One that
     // only lost its channel is still exiting, and nothing waits for it: it can take no request.
     void stopChild()
-    const child = startChild()
+    const child = startChild(vaultPath)
     currentChild = child
     return child
   }
