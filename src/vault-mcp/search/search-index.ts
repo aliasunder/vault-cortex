@@ -71,7 +71,6 @@ import {
   type SearchRowReader,
 } from "./search-row-text.js"
 import {
-  assertNoRefusedLink,
   compareVaultWithIndex,
   createStoredFileIndexes,
   listVaultFiles,
@@ -3080,15 +3079,19 @@ export const createSearchIndex = (
   ): Promise<FileReading> => {
     const { file, maxFileBytes, maxTextFileBytes, refusesLink } = params
 
-    // A path that cannot be checked is refused too, so search keeps no text for it
+    // The link is judged again, because a file can be read long after its stat. A path that cannot be
+    // checked is not read either.
     try {
-      assertNoRefusedLink({ path: file.absolutePath, refusesLink })
+      if (refusesLink(file.absolutePath)) {
+        logger.warn("skipped a link to the server's own files", { path: file.relativePath })
+        return { status: "unreadable", accessDenied: true }
+      }
     } catch (error) {
       logger.warn("skipped unreadable file", {
         path: file.relativePath,
         error: describeError(error),
       })
-      return { status: "unreadable", accessDenied: true }
+      return { status: "unreadable", accessDenied: isAccessDenied(error) }
     }
 
     if (file.relativePath.endsWith(".md")) {
@@ -3573,7 +3576,8 @@ export const createSearchIndex = (
     | { status: "text-written"; sourceVersion: symbol }
     | { status: "nothing-to-embed" }
     // The file changed or went, or a later write or removal replaced its version: the watcher's
-    // event for it decides what the index holds
+    // event for it decides what the index holds. The rows of a file that became a refused link stay
+    // until the next start, because the watcher skips such a link.
     | { status: "left-to-watcher" }
     // Already logged; the stored rows stay, unless the server may no longer read the file
     | { status: "failed" }

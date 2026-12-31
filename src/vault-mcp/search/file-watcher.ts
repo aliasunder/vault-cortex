@@ -985,6 +985,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     filePath: string,
     listFolderOnce: (folderPath: string) => Promise<FolderListing>,
   ): Promise<HeldPathPresence> => {
+    // The path's read runs next, refuses the link again and logs it
+    if (refusesServerPath(filePath)) return "unknown"
+
     const pathSegments = relative(vaultPath, filePath).split(sep)
 
     // Walks down from the vault root: the vault root must list the first

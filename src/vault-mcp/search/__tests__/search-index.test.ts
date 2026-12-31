@@ -6114,9 +6114,8 @@ describe("updateFromVault filesystem failures", () => {
     await update.rereadStoredFiles()
 
     expect(listingSpy).toHaveBeenCalledExactlyOnceWith(vaultPath)
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a file that could not be statted", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
       path: "swapped.png",
-      error: "[Error]: a link to the server's own files",
     })
     expect(statSpy).not.toHaveBeenCalledWith(filePath)
     const inspect = new Database(databasePath)
@@ -6218,9 +6217,8 @@ describe("updateFromVault filesystem failures", () => {
       )
       await Promise.all([update.embedding, update.bodyTags, update.pdfPass])
 
-      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
         path: fileName,
-        error: "[Error]: a link to the server's own files",
       })
       expect((await search.hybridSearch({ query: "swappedquartz" }, logger)).results).toEqual([])
       expect(
@@ -15159,9 +15157,8 @@ describe("text formats at a start", () => {
     await rereadPass
 
     expect(await hybridSearchPaths(fileIndex, "servertopaz")).toEqual([])
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a file that could not be statted", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
       path: laterFileName,
-      error: "[Error]: a link to the server's own files",
     })
   })
 

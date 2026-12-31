@@ -401,6 +401,30 @@ describe("a start on a stored index", () => {
     expect(after.vectorCounts).toEqual(before.vectorCounts)
   })
 
+  it("leaves out a file whose link check fails, and indexes the others", async () => {
+    const vault = await createVault({
+      "healthy.md": "healthyamber",
+      "unchecked.md": "uncheckedopal",
+    })
+    const uncheckedPath = join(vault.vaultPath, "unchecked.md")
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const { index } = await startServer(vault, {
+      leadsToServerFolder: (path) => {
+        if (path === uncheckedPath) throw new Error("controlled link check failure")
+        return false
+      },
+    })
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a file that could not be statted", {
+      path: "unchecked.md",
+      error: "[Error]: controlled link check failure",
+    })
+    expect(searchPaths(index, "healthyamber")).toEqual(["healthy.md"])
+    expect(searchPaths(index, "uncheckedopal")).toEqual([])
+  })
+
   it("counts a note it cannot read as skipped in its log line", async () => {
     const vault = await createVault({ "kept.md": "keptamber", "broken.md": "brokenopal" })
     await failReadsOf(join(vault.vaultPath, "broken.md"))
@@ -1294,7 +1318,7 @@ describe("the re-read pass", () => {
     },
   )
 
-  it("leaves a kept file that a link to the data folder replaced to the watcher", async () => {
+  it("does not read a kept file that a link to the data folder replaced, and keeps its rows", async () => {
     const vault = await createVault({ "note.md": "keptamber", "data.txt": "keptamber" })
     const dataFolder = join(vault.directory, "data")
     await mkdir(dataFolder)
@@ -1315,7 +1339,11 @@ describe("the re-read pass", () => {
       await symlink(serverFile, path)
     }
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
-    onTestFinished(() => infoSpy.mockRestore())
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => {
+      infoSpy.mockRestore()
+      warnSpy.mockRestore()
+    })
 
     await finishPasses()
 
@@ -1325,6 +1353,11 @@ describe("the re-read pass", () => {
       failed: 0,
       durationMs: expect.any(Number),
     })
+    expect(warnSpy).toHaveBeenCalledTimes(2)
+    for (const path of ["note.md", "data.txt"]) {
+      expect(warnSpy).toHaveBeenCalledWith("skipped a link to the server's own files", { path })
+    }
+    expect(searchPaths(index, "keptamber")).toEqual(["note.md"])
     expect(searchPaths(index, "serveropl")).toEqual([])
     expect(
       openDatabase(vault.dbPath).prepare("SELECT path, content FROM file_content").all(),
@@ -1356,12 +1389,49 @@ describe("the re-read pass", () => {
       await finishPasses()
 
       expect(refusesThirdCheck.mock.calls).toEqual([[filePath], [filePath], [filePath]])
-      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped a link to the server's own files", {
         path: fileName,
-        error: "[Error]: a link to the server's own files",
       })
       expect(readFile).not.toHaveBeenCalled()
       expect(storedContents()).toEqual([])
+    },
+  )
+
+  it.each([
+    { fileName: "note.md", code: "EIO", keptContents: ["keptamber"] },
+    { fileName: "page.html", code: "EIO", keptContents: ["keptamber"] },
+    { fileName: "note.md", code: "EACCES", keptContents: [] },
+    { fileName: "page.html", code: "EACCES", keptContents: [] },
+  ])(
+    "treats a failed link check ($code) of a kept $fileName like a failed read",
+    async ({ fileName, code, keptContents }) => {
+      const vault = await createVault({ [fileName]: "keptamber" })
+      await startAndFinish(vault)
+      // The start and the pass each stat the file once, and the pass then reads it
+      const failsThirdCheck = vi
+        .fn<(path: string) => boolean>()
+        .mockReturnValueOnce(false)
+        .mockReturnValueOnce(false)
+        .mockImplementation(() => {
+          throw Object.assign(new Error("controlled link check failure"), { code })
+        })
+      const { finishPasses } = await startServer(vault, { leadsToServerFolder: failsThirdCheck })
+      const storedContents = () => {
+        const query = "SELECT content FROM notes UNION ALL SELECT content FROM file_content"
+        return openDatabase(vault.dbPath).prepare(query).pluck().all()
+      }
+      vi.mocked(readFile).mockClear()
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+      onTestFinished(() => warnSpy.mockRestore())
+
+      await finishPasses()
+
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file", {
+        path: fileName,
+        error: "[Error]: controlled link check failure",
+      })
+      expect(readFile).not.toHaveBeenCalled()
+      expect(storedContents()).toEqual(keptContents)
     },
   )
 

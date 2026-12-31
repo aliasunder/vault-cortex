@@ -14,7 +14,7 @@ import {
 } from "node:fs/promises"
 import { once } from "node:events"
 import { realpathSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { watch, FSWatcher } from "chokidar"
 import Database from "better-sqlite3"
@@ -3468,6 +3468,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     /** "held" gives the in-process extractor the real one's hold, so index requests wait
      *  for `pdfExtractor.startIndexing()`; by default they are served at once. */
     pdfExtractor?: "held"
+    leadsToServerFolder?: (path: string) => boolean
   }) => {
     const testVault = await mkdtemp(join(tmpdir(), "watcher-startup-vault-"))
     const dataDirectory = await mkdtemp(join(tmpdir(), "watcher-startup-data-"))
@@ -3527,6 +3528,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
         watcherOptions,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
+        leadsToServerFolder: setup?.leadsToServerFolder ?? (() => false),
       },
       logger,
     )
@@ -3650,6 +3652,33 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       ["back.md"],
     )
     expect(search.fullTextSearch({ query: "oldtext" }, logger)).toEqual([])
+  })
+
+  it("neither lists nor stats a held path whose folder became a link to a server folder", async () => {
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
+      leadsToServerFolder: (path) => basename(dirname(path)) === "replaced",
+    })
+    const warnSpy = spyOnLogger("warn")
+    for (const folder of ["replaced", "ordinary"]) {
+      await mkdir(join(testVault, folder))
+      await writeFile(join(testVault, folder, "note.md"), "heldamber\n")
+      await fire("add", `${folder}/note.md`)
+    }
+    vi.mocked(readdir).mockClear()
+    vi.mocked(stat).mockClear()
+
+    finishUpdate()
+    await startup
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file in server folder, skipping", {
+      path: "replaced/note.md",
+    })
+    // The ordinary folder shows that both calls go through the spies
+    expect(readdir).toHaveBeenCalledWith(join(testVault, "ordinary"))
+    expect(stat).toHaveBeenCalledWith(join(testVault, "ordinary", "note.md"))
+    expect(readdir).not.toHaveBeenCalledWith(join(testVault, "replaced"))
+    expect(stat).not.toHaveBeenCalledWith(join(testVault, "replaced", "note.md"))
+    expect(notePaths()).toEqual([{ path: "ordinary/note.md" }])
   })
 
   // chokidar sends an unlink for every file it tracks, so the batch leaves a

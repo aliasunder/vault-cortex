@@ -1,5 +1,6 @@
-/** Compares the vault's files with what the index stored for them, so a start reads only the files
- *  that are new or changed before the server listens (updateFromVault in search-index.ts). */
+/** Lists the vault's files that the index may read, and compares them with what the index stored, so
+ *  a start reads only the files that are new or changed before the server listens (updateFromVault
+ *  in search-index.ts). */
 
 import type { Dirent } from "node:fs"
 import { join, relative, resolve } from "node:path"
@@ -25,14 +26,9 @@ export type VaultFile = Readonly<{
 /** Whether a path goes through a link to the server's own files, which the index never reads. */
 export type RefusesLink = (path: string) => boolean
 
-/** Throws when a path is now a link to the server's own files. A file can be read long after the
- *  listing judged it, so each stat and read asks again. */
-export const assertNoRefusedLink = (params: { path: string; refusesLink: RefusesLink }): void => {
-  if (params.refusesLink(params.path)) throw new Error("a link to the server's own files")
-}
-
-/** Stats a file, or returns null for one that vanished, that is a refused link or that cannot be
- *  statted. The last two are logged. */
+/** Stats a file, or returns null for a file that vanished. It also returns null for a refused link
+ *  and for a file that cannot be statted, and logs both of those cases. The link is judged again
+ *  here, because the file can be statted long after the listing judged it. */
 export const statVaultFile = async (
   params: { file: Pick<VaultFile, "relativePath" | "absolutePath">; refusesLink: RefusesLink },
   logger: Logger,
@@ -40,7 +36,10 @@ export const statVaultFile = async (
   const { file, refusesLink } = params
 
   try {
-    assertNoRefusedLink({ path: file.absolutePath, refusesLink })
+    if (refusesLink(file.absolutePath)) {
+      logger.warn("skipped a link to the server's own files", { path: file.relativePath })
+      return null
+    }
     const fileStat = await statOrNull(file.absolutePath)
 
     if (!fileStat) return null
@@ -101,7 +100,7 @@ export const listVaultFiles = async (
   }
 
   const isFileEntry = (entry: Dirent): boolean => entry.isFile() || entry.isSymbolicLink()
-  const visibleFiles = entries
+  const indexableFiles = entries
     .filter(isFileEntry)
     .map((entry) => join(entry.parentPath, entry.name))
     .map((absolutePath) => ({
@@ -112,7 +111,7 @@ export const listVaultFiles = async (
 
   const isNote = (file: { relativePath: string }): boolean => file.relativePath.endsWith(".md")
   const statResults = await mapWithConcurrency({
-    items: [...visibleFiles.filter(isNote), ...visibleFiles.filter((file) => !isNote(file))],
+    items: [...indexableFiles.filter(isNote), ...indexableFiles.filter((file) => !isNote(file))],
     concurrency: STAT_CONCURRENCY,
     mapper: (file) => statVaultFile({ file, refusesLink }, logger),
   })
