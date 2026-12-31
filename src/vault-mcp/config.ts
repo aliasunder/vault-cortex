@@ -359,8 +359,8 @@ export const parseMemberSecrets = ({
 }
 
 /** What a member's apps can do when MEMBER_ACCESS names the member:
- *  - `read-only`: what a client of a READONLY_MODE server can do;
- *  - `create-only`: what a client of a CREATE_ONLY_MODE server can do. */
+ *  - `read-only`: read and search, as on a READONLY_MODE server;
+ *  - `create-only`: read, search and add, as on a CREATE_ONLY_MODE server. */
 export type MemberAccess = "read-only" | "create-only"
 
 /** The members MEMBER_ACCESS limits, by name. Any other member has the same

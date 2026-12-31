@@ -240,7 +240,8 @@ export const findRepeatedName = (
 /**
  * The .env text with a member added, or why not: the name is already listed,
  * the current or the new MEMBER_SECRETS is one the server would refuse, or
- * MEMBER_ACCESS is one it would refuse beside the new list.
+ * MEMBER_ACCESS is one it would refuse beside the new list. An entry of
+ * MEMBER_ACCESS that already has the new name stays, and limits them.
  * `memberName` is already trimmed and checked with describeInvalidMemberName.
  */
 export const addMemberToEnv = (params: {
@@ -286,7 +287,8 @@ export const addMemberToEnv = (params: {
 }
 
 export type MemberRemoval =
-  /** `removedAccess` is the limit MEMBER_ACCESS set for the member, if any. */
+  /** `removedAccess` is the limit MEMBER_ACCESS set for the member. It is undefined
+   *  when they had no entry there, or only one the server refuses. */
   | { kind: "ok"; envContent: string; removedAccess: MemberAccess | undefined }
   | { kind: "not-listed"; listedNames: ReadonlyArray<string> }
   | { kind: "invalid"; message: string }
@@ -324,10 +326,11 @@ const describeListedName = (entry: MemberSecret, index: number): string => {
  * The .env text with every entry under `memberName` removed from MEMBER_SECRETS
  * and MEMBER_ACCESS, or why not: no entry has the name, an entry of
  * MEMBER_SECRETS has no colon, or what is left would still be refused by the
- * server. The current values are only split, not judged, so this can delete the
- * bad entry that keeps a hand-edited server down. A name also
- * matches as toShownMemberName prints it, the only form a user can type for a
- * name holding an invisible character.
+ * server.
+ * - The current values are only split, not judged, so this can delete the bad
+ *   entry that keeps a hand-edited server down.
+ * - A name also matches as toShownMemberName prints it, the only form a user can
+ *   type for a name holding an invisible character.
  */
 export const removeMemberFromEnv = (params: {
   envContent: string
@@ -380,6 +383,8 @@ export const removeMemberFromEnv = (params: {
     kind: "ok",
     envContent: applyEnvValues(envContent, {
       [MEMBER_SECRETS_SETTING]: newSetting,
+      // Only when an entry was removed, because applyEnvValues would add an
+      // empty MEMBER_ACCESS line to a .env without one.
       ...(hasAccessEntry ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
     }),
     removedAccess: removedAccessEntries.find(({ access }) => access)?.access,

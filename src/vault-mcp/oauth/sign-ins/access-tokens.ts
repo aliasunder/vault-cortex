@@ -156,8 +156,8 @@ export const createAccessTokens = ({
     }
 
     // The row is gone after the database was deleted or an older backup was
-    // restored. The server could no longer tell which member approved the
-    // sign-in, so a member that MEMBER_ACCESS limits would have full access.
+    // restored. getApprovedBy then finds no name, which means full access, so a
+    // member that MEMBER_ACCESS limits would lose the limit.
     if (!signIns.isStored(signInId)) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "sign_in_not_stored",

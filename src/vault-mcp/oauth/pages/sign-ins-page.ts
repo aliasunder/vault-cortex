@@ -461,8 +461,9 @@ const memberAccessToSentence = (access: MemberAccess | undefined): string => {
   }
 }
 
-/** What removing a person adds when MEMBER_ACCESS limits them: a step of its own, and
- *  what to do when they are added again, as they are for a new secret. */
+/** What removing a person adds when MEMBER_ACCESS limits them:
+ *  - a step that follows the MEMBER_SECRETS one, whose place "there" means;
+ *  - what to do when they are added again, as they are for a new secret. */
 const renderLimitRemoval = ({
   memberName,
   access,
@@ -472,7 +473,7 @@ const renderLimitRemoval = ({
 }): { stepHtml: string; addAgainHtml: string } => {
   const entryHtml = `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
   return {
-    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
+    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too, and keep any other entries. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
     addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get full access.</p>`,
   }
 }
@@ -753,7 +754,7 @@ export const renderNewSecretPage = ({
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
-    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place.</p>
+    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep the entries already there, because anyone left out gets full access.</p>
   </li>
   <li>${applyHtml}</li>
   <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.

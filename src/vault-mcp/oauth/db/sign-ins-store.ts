@@ -261,13 +261,14 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
     },
 
-    /** Whether the row a token names is there. A row without a member counts,
-     *  because MCP_AUTH_TOKEN approved it. */
+    /** Whether the row a token names is there. A row without a member counts:
+     *  - MCP_AUTH_TOKEN approved it; or
+     *  - the sign-in has ended, and the cutoff refuses its tokens. */
     isStored: (ownerId) => Boolean(selectRowStmt.get(ownerId)),
 
     /** The name of the member who approved the sign-in, or undefined when
-     *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips
-     *  approved_key because createOAuthProvider, before it returns, clears every
+     *  MCP_AUTH_TOKEN approved it, the sign-in has ended, or no such sign-in is
+     *  stored. It skips approved_key because createOAuthProvider, before it returns, clears every
      *  row whose member secret MEMBER_SECRETS no longer lists. */
     getApprovedBy: (ownerId) => selectApprovedByStmt.get(ownerId)?.approved_by ?? undefined,
 

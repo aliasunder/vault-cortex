@@ -326,8 +326,8 @@ jobs:
           VAULT_NAME: ${{ secrets.VAULT_NAME }}
           VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
           MEMBER_SECRETS: ${{ secrets.MEMBER_SECRETS }}
-          # A secret, because a Variable's value shows in this public repo's logs, and
-          # the entries hold people's names.
+          # MEMBER_ACCESS is a secret, because a Variable's value shows in this public
+          # repo's logs, and the entries hold people's names.
           MEMBER_ACCESS: ${{ secrets.MEMBER_ACCESS }}
           GHCR_USER: ${{ vars.GHCR_USER }}
           EMBEDDING_ENABLED: ${{ vars.EMBEDDING_ENABLED }}

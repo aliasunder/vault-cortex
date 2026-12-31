@@ -52,6 +52,8 @@ type McpServerFactoryOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
+  /** One store for every member. A link keeps the `overwrite` it was made with,
+   *  so a create-only member's link never replaces a file. */
   uploadLinks: UploadLinks
   config: VaultConfig
   memberAccessByName: MemberAccessByName
@@ -62,12 +64,13 @@ export type CreateMcpServer = (params: {
   logger: Logger
   /** The member name the server's tools act under, or undefined when
    *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. The
-   *  name also decides the member's access. */
+   *  name also chooses the config that the tools, prompts and instructions
+   *  are built from. */
   approvedBy: string | undefined
 }) => McpServer
 
-/** A limited member's config. It only ever turns a mode on, so a member can
- *  never do more than the server's own modes allow. */
+/** A limited member's config. Each mode only takes tools and inputs away, so
+ *  turning one on never lets a member do more than the server's own modes allow. */
 const limitConfig = (config: VaultConfig, access: MemberAccess): VaultConfig => {
   switch (access) {
     case "read-only":

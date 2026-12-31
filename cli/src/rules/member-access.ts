@@ -12,7 +12,8 @@
 /** What a limited member's apps can do. */
 export type MemberAccess = "read-only" | "create-only"
 
-/** One entry, split and not judged. */
+/** One entry as it was split. describeMemberAccessProblem says whether the
+ *  server accepts it. */
 export type MemberAccessEntry = Readonly<{
   /** Counted from 1, as the server's refusals count. */
   position: number

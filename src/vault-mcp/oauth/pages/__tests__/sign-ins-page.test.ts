@@ -978,7 +978,7 @@ describe("the parts of the list page that depend on the install", () => {
       const html = renderLimited({ installMethod: "compose" })
 
       expect(readFoldWords(html, "How to remove sam")).toBe(
-        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
+        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too, and keep any other entries. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
       )
     })
 
@@ -1387,7 +1387,7 @@ describe("the page with a new secret", () => {
   const LOST_SECRETS_HINT =
     "If you no longer have someone's secret, leave them out and make them a new one afterwards."
   const LIMIT_HINT =
-    "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place."
+    "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep the entries already there, because anyone left out gets full access."
 
   it.each<{
     label: string

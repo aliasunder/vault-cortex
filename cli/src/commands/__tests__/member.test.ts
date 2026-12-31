@@ -1969,7 +1969,7 @@ describe("runMemberRemove", () => {
       )
       expect(removed.calls).toEqual(RESTARTED)
       expect(removed.scripted.logs).toEqual([
-        "Also removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
         ...OUTCOME_LOGS,
       ])
     })

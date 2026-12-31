@@ -197,7 +197,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
-The chain runs once for the server and once for each member that `MEMBER_ACCESS` limits ([Member secrets](#auth-oauth-21--defense-in-depth)).
+For a member that `MEMBER_ACCESS` limits, the chain runs on a config with read-only or create-only mode turned on ([Member secrets](#auth-oauth-21--defense-in-depth)).
 
 Two more rules hold around the predicate chain:
 
