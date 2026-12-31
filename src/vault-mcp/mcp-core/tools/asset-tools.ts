@@ -161,7 +161,7 @@ const describeFileDeletion = ({
 }) => {
   const removedForGoodText = canRestoreTextFiles ? "" : " for good"
   const restoreDeletedFileSentence = canRestoreTextFiles
-    ? ` vault_restore_version can put a text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
+    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
     : ""
 
   if (config.obsidianSyncEnabled) {
@@ -221,7 +221,7 @@ export const registerAssetTools = ({
   const canRestoreTextFiles =
     isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
   const replacedFileSentence = canRestoreTextFiles
-    ? `A replaced text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
+    ? `A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
     : "An overwrite keeps no copy of the replaced file."
 
   // Each remedy in this module names its tool only while that tool is served,
