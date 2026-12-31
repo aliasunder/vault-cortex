@@ -266,8 +266,9 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  A module with only one operation still exports a namespace. Stateful modules
-  use a **factory-closure** returning that object (`createSearchIndex`,
+  A module with only one operation still exports a namespace, except the
+  `search/` query modules: `createSearchIndex` returns their functions. Stateful
+  modules use a **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
@@ -377,7 +378,8 @@ search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on
 
 **info vs debug boundary:** one summary line per tool call or lifecycle event
 (startup, shutdown, an indexing pass) is `info`. One line per file, from the
-file watcher or while a start indexes the vault, is `debug`.
+file watcher or while a start indexes the vault, is `debug`; a failure is
+`warn` or `error`.
 
 **Log content and security:**
 
@@ -1012,6 +1014,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   `src/__tests__/runs-as-root.ts`. In a root shell, such as a cloud session,
   run these tests with `npm run test:as-nobody`, which takes the same
   arguments as `vitest run`.
+- `npm test -- <file> --silent=false` shows a passing test's output.
 - Tests read as a behavioral spec: one focused `it()` per behavior, named
   so a failure identifies the regressed behavior without reading the
   body, and matching what is asserted. For every guard or invariant,
@@ -1537,8 +1540,7 @@ Rules for these files:
   the source changes, run the script named in the file's CONTRIBUTING.md entry.
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
-  says so in its description. No test checks the live template, and only the
-  maintainer can re-publish it.
+  says so in its description, so that the maintainer re-publishes the template.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
