@@ -209,7 +209,7 @@ describe("opening the sign-ins page", () => {
       '<p class="muted">Can only read and search while the server is read-only. Their own limit is <code>create-only</code>.</p>',
     )
     expect(await secretPage.text()).toContain(
-      "maya then has the same access as your MCP token, which can only read and search while the server is read-only.",
+      "maya then has the same access as your MCP token. While the server is read-only, that is only reading and searching.",
     )
   })
 
@@ -506,7 +506,7 @@ describe("making a secret on the page", () => {
     })
 
     expect(await response.text()).toContain(
-      "Keep the entries already there (<code>alex:read-only</code> and any you haven't applied yet), because anyone left out gets full access.",
+      "Keep the entries already there (<code>alex:read-only</code> and any you haven't applied yet), because anyone left out gets the same access as your MCP token.",
     )
   })
 

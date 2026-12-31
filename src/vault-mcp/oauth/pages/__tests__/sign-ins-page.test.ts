@@ -1002,7 +1002,7 @@ describe("the parts of the list page that depend on the install", () => {
       const html = renderLimited({ installMethod: "compose" })
 
       expect(readFoldWords(html, "How to remove sam")).toBe(
-        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too. If it is the only entry, delete the whole setting. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
+        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too. If it is the only entry, delete the whole setting. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get the same access as your MCP token.`,
       )
     })
 
@@ -1028,7 +1028,7 @@ describe("the parts of the list page that depend on the install", () => {
       const html = renderLimited({ installMethod: "cli" })
 
       expect(readFoldWords(html, "How to remove sam")).toBe(
-        `${REMOVE_INTRO} ${COMMAND_PLACE}: npx vault-cortex@latest member remove sam Copy It deletes the entry and their limit in MEMBER_ACCESS, restarts the server and signs out their apps. ${DIR_NOTE} If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
+        `${REMOVE_INTRO} ${COMMAND_PLACE}: npx vault-cortex@latest member remove sam Copy It deletes the entry and their limit in MEMBER_ACCESS, restarts the server and signs out their apps. ${DIR_NOTE} If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get the same access as your MCP token.`,
       )
     })
 
@@ -1438,7 +1438,7 @@ describe("the page with a new secret", () => {
   const LOST_SECRETS_HINT =
     "If you no longer have someone's secret, leave them out, with their <code>MEMBER_ACCESS</code> entry if they have one, and make them a new secret afterwards."
   const LIMIT_HINT =
-    "maya then has the same access as your MCP token. To allow less, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep any entries already there, because anyone left out gets full access."
+    "maya then has the same access as your MCP token. To limit them, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep any entries already there, because anyone left out gets the same access as your MCP token."
 
   it.each<{
     label: string
@@ -1544,7 +1544,7 @@ describe("the page with a new secret", () => {
     })
 
     expect(html).toContain(
-      "Keep the entries already there (<code>sam:read-only</code>, <code>importer:create-only</code>, and any you haven't applied yet), because anyone left out gets full access.",
+      "Keep the entries already there (<code>sam:read-only</code>, <code>importer:create-only</code>, and any you haven't applied yet), because anyone left out gets the same access as your MCP token.",
     )
   })
 
@@ -1552,7 +1552,7 @@ describe("the page with a new secret", () => {
     const html = renderFor({ serverIsReadOnly: true })
 
     expect(html).toContain(
-      '<p class="hint">maya then has the same access as your MCP token, which can only read and search while the server is read-only.</p>',
+      '<p class="hint">maya then has the same access as your MCP token. While the server is read-only, that is only reading and searching.</p>',
     )
     expect(html).not.toContain("maya:create-only")
   })

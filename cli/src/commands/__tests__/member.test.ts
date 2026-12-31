@@ -1986,7 +1986,7 @@ describe("runMemberRemove", () => {
       )
       expect(removed.calls).toEqual(RESTARTED)
       expect(removed.scripted.logs).toEqual([
-        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get the same access as your MCP token.",
         ...OUTCOME_LOGS,
       ])
     })
@@ -2001,7 +2001,7 @@ describe("runMemberRemove", () => {
       expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
       expect(removed.calls).toEqual(RESTARTED)
       expect(removed.scripted.logs).toEqual([
-        "Removed sam:read-only from MEMBER_ACCESS. If you add sam again, put sam:read-only back there too. Without it, they get full access.",
+        "Removed sam:read-only from MEMBER_ACCESS. If you add sam again, put sam:read-only back there too. Without it, they get the same access as your MCP token.",
         ...OUTCOME_LOGS,
       ])
     })
@@ -2024,7 +2024,7 @@ describe("runMemberRemove", () => {
         localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=alex:read-only`),
       )
       expect(removed.scripted.logs).toEqual([
-        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get the same access as your MCP token.",
         ...OUTCOME_LOGS,
       ])
     })

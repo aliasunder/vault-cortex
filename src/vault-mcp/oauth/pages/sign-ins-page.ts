@@ -502,7 +502,7 @@ const renderLimitRemoval = ({
       : "If it is the only entry, delete the whole setting."
   return {
     stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. ${otherEntriesNote} The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
-    addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get full access.</p>`,
+    addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get the same access as your MCP token.</p>`,
   }
 }
 
@@ -779,8 +779,8 @@ export const renderNewSecretPage = ({
       ? `Keep the entries already there (${formatList([...limitEntriesHtml, "any you haven't applied yet"])})`
       : "Keep any entries already there"
   const accessNote = serverIsReadOnly
-    ? `${safeName} then has the same access as your MCP token, which can only read and search while the server is read-only.`
-    : `${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets full access.`
+    ? `${safeName} then has the same access as your MCP token. While the server is read-only, that is only reading and searching.`
+    : `${safeName} then has the same access as your MCP token. To limit them, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets the same access as your MCP token.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`

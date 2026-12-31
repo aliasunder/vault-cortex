@@ -526,7 +526,7 @@ export const describeRemovedLimit = (params: {
   access: MemberAccess
 }): string => {
   const entry = `${params.shownName}:${params.access}`
-  return `Removed ${entry} from MEMBER_ACCESS. If you add ${params.shownName} again, put ${entry} back there too. Without it, they get full access.`
+  return `Removed ${entry} from MEMBER_ACCESS. If you add ${params.shownName} again, put ${entry} back there too. Without it, they get the same access as your MCP token.`
 }
 
 /**
