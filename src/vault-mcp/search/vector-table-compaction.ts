@@ -1,7 +1,9 @@
-// Keeps the sqlite-vec tables from filling up with the slots of deleted vectors, which every vector
-// scan reads as well. sqlite-vec stores vectors in blocks. It puts a new vector into the newest
-// block only, and it frees a block only once the block's last vector is deleted, so a table whose
-// rows come and go would otherwise grow without end.
+// Keeps the sqlite-vec tables small, because every vector scan reads all of a table's slots, the
+// empty ones too.
+// - sqlite-vec stores vectors in blocks of slots. A new vector goes into the newest block only, so a
+//   slot that a deletion empties in an older block is never filled again.
+// - sqlite-vec frees a block only once the block's last vector is deleted, so a table whose rows come
+//   and go would otherwise grow without end.
 
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type Database from "better-sqlite3"
@@ -73,9 +75,11 @@ const prepareVectorTable = (
   }
 
   /** Moves a block's vectors into the newest block, which makes sqlite-vec free the emptied one, and
-   *  returns how many it moved. Each vector keeps its key, so the row it belongs to still finds it.
-   *  Immediate because it reads before its first write; see the busy_timeout comment in
-   *  search-index.ts. */
+   *  returns how many it moved.
+   *  - Each vector keeps its key, so the row it belongs to still finds it.
+   *  - The transaction is immediate, because it reads before its first write. A deferred transaction
+   *    would fail at once if another connection wrote in between, and the busy timeout does not
+   *    cover that. */
   const emptyBlock = db.transaction((blockId: number): number => {
     // vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL
     const vectorKeys = selectVectorKeysInBlockStmt.all(blockId).map((key) => BigInt(key))
@@ -101,7 +105,8 @@ const prepareVectorTable = (
 
 type VectorTable = ReturnType<typeof prepareVectorTable>
 
-/** Returns the operation that keeps the vector tables small. Create it once the tables exist. */
+/** Returns the operation that keeps the vector tables small. Call this after the tables are created,
+ *  because it looks for them once and a table created later would never be compacted. */
 export const createVectorTableCompaction = (params: {
   db: Database.Database
   /** Runs one job in its turn among the embedding jobs, which write the same tables. */
@@ -127,7 +132,8 @@ export const createVectorTableCompaction = (params: {
     let vectorsMoved = 0
 
     // Emptiest first, so each freed block costs the fewest moves. Other writes can run between two
-    // steps, and a listed block that a deletion emptied meanwhile has nothing left to move.
+    // steps. A listed block that a deletion emptied meanwhile has nothing left to move, and a listed
+    // block that became the newest gets its own vectors back.
     for (const blockId of vectorTable.selectOlderBlockIds()) {
       vectorsMoved += await runEmbeddingJob(async () => {
         await waitForForegroundWork()
@@ -135,7 +141,8 @@ export const createVectorTableCompaction = (params: {
       })
 
       if (!vectorTable.isOverBlockLimit()) break
-      // Without this, steps with no tool call to wait for would never let one start
+      // While no other job is queued and no tool call runs, the awaits above never let the event
+      // loop turn, so a request that arrives would wait until the whole table is compacted
       await setImmediateAsync()
     }
 
@@ -152,21 +159,29 @@ export const createVectorTableCompaction = (params: {
   let isCompacting = false
 
   /** Brings each table back under its block limit, in the background. Safe to call after any write:
-   *  - It counts two small tables per vector table and returns when none is over the limit.
+   *  - It first counts each table's blocks and vectors, which reads no vector, and returns when no
+   *    table is over the limit.
    *  - A call while a compaction runs does nothing.
    *  - It moves one block at a time, so a tool call waits for one block at most, and a restart keeps
    *    what is done.
-   *  - A failure is logged and ends the compaction until the next call. The vectors of the block it
-   *    was moving stay where they were. */
+   *  - A failure is logged and ends that table's compaction until the next call. The vectors of the
+   *    block it was moving stay where they were. */
   const compactVectorTables = async (logger: Logger): Promise<void> => {
     if (isCompacting) return
 
     isCompacting = true
 
     try {
-      for (const vectorTable of vectorTables) await compactTable(vectorTable, logger)
-    } catch (error) {
-      logger.warn("failed to compact a vector table", { error: describeError(error) })
+      for (const vectorTable of vectorTables) {
+        try {
+          await compactTable(vectorTable, logger)
+        } catch (error) {
+          logger.warn("failed to compact a vector table", {
+            table: vectorTable.tableName,
+            error: describeError(error),
+          })
+        }
+      }
     } finally {
       isCompacting = false
     }

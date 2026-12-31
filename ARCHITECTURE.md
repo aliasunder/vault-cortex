@@ -787,10 +787,10 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector table size:** a vector scan reads every slot of its table, the slots of deleted vectors included. sqlite-vec stores 1,024 vectors to a block, puts new ones into the newest block only and [frees a block once all of its vectors are deleted](https://github.com/asg017/sqlite-vec/releases/tag/v0.1.7), so without upkeep a vault that is edited often would make every search slower.
 
-- A changed chunk overwrites its vector in place, so an edit takes no new slot.
-- Deleted notes, files and memory entries still leave empty slots. After embedding work, a table with more than 1.5 times the blocks its vectors need, plus one, is compacted (`vector-table-compaction.ts`): the vectors of its emptiest blocks move to the newest one until the table is back at that limit.
+- A changed chunk of a note or file overwrites its vector in place, so the edit takes no new slot.
+- Deleted notes and files, deleted or edited memory entries, and notes and files that got shorter still leave empty slots. After the server embeds a note or file, and after the re-read pass, it compacts each table with more than about 1.5 times the blocks its vectors need (`vector-table-compaction.ts`): the vectors of its emptiest blocks move to the newest one until the table is back at that limit.
 - Each block moves in its own transaction, after the same wait for tool calls as a model call, so a restart keeps the blocks already moved. The first compaction of an index that has grown for months can take minutes, and longer on a slow disk.
-- The database file keeps its size, because SQLite reuses the freed pages for later writes.
+- Compaction does not shrink the database file, because SQLite keeps the freed pages for later writes, but a scan no longer reads them.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
@@ -807,7 +807,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `file_content` + `file_content_fts`: each indexed file's search row (its first 100 KiB of text) and its FTS5 index, name-only rows included
 - `file_content_deep_fts`: each file's text from 100 KiB to 4 MiB, in parts
 - `note_chunks`: chunk text, position index and content hash per note
-- `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
+- `note_vectors` (vec0, sqlite-vec's table type): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
 - `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, with its Float32 embedding in an ordinary column, and its FTS5 index

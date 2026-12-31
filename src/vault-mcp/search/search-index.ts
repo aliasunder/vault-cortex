@@ -472,7 +472,10 @@ type StoredVectorLookup = {
  *  its vector without a model call.
  *  - The rows are read at the first lookup. The caller skips a chunk whose text
  *    is unchanged at its own position without looking it up, so a job with no
- *    moved chunks reads no rows.
+ *    changed chunks reads no rows.
+ *  - All rows are read at once, and the caller looks a chunk up before it writes
+ *    any vector. A write overwrites a stored vector in place, so a later read
+ *    could miss the vector of a chunk that moved.
  *  - Vectors the model returns during the job are added, so repeated new text
  *    reaches the model once. */
 const createStoredVectorLookup = (
@@ -499,9 +502,7 @@ const createStoredVectorLookup = (
 /** Stores the vector of a chunk whose row was just written, inside that write's transaction.
  *  - A chunk that had a vector gets the new one in its place. Deleting and inserting would move the
  *    vector to the newest block and leave its slot in an older block empty, and every search reads
- *    the empty slots too (vector-table-compaction.ts).
- *  - vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL, so the key is a
- *    BigInt. */
+ *    the empty slots too (vector-table-compaction.ts). */
 const storeVector = (params: {
   updateVectorStmt: Database.Statement<[Buffer, bigint]>
   insertVectorStmt: Database.Statement<[bigint, Buffer]>
@@ -2646,8 +2647,9 @@ export const createSearchIndex = (
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
 
-    // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
-    // embeds a path's next write only once this call returns
+    // Not awaited: embedding every task and tag after an upgrade, or compacting a table that has
+    // grown for months, takes minutes, and the file watcher embeds a path's next write only once
+    // embedNote returns
     void taskTagTexts.embedMissingTexts(logger)
     void compactVectorTables(logger)
   }
@@ -2785,15 +2787,17 @@ export const createSearchIndex = (
 
   /** The watcher's entry point for embedding a file. It drops
    *  embedAndStoreFileChunks' chunk count, so file-watcher's pendingEmbeds map
-   *  holds one promise type for notes and files. Safe to call for any
-   *  file: it does nothing when embedding or file tools are off, for a kind
-   *  search does not embed, or for a file not in the index. */
+   *  holds one promise type for notes and files. It then starts the compaction
+   *  of a vector table that holds too many deleted vectors. Safe to call for
+   *  any file: it embeds nothing when embedding or file tools are off, for a
+   *  kind search does not embed, or for a file not in the index. */
   const embedFileContent = async (
     params: { filePath: string; sourceVersion: symbol },
     logger: Logger,
   ): Promise<void> => {
     await embedAndStoreFileChunks(params, logger)
-    void compactVectorTables(logger)
+    // With embeddings off, no search reads the vector tables an earlier start left
+    if (embedder) void compactVectorTables(logger)
   }
 
   /** Removes a note's chunks and their vectors, and does nothing when notes are not embedded.
@@ -3783,9 +3787,10 @@ export const createSearchIndex = (
       runBodyTagPass({ notes: reread.notes, bodyTagParser }, logger),
       embedRereadFiles(),
     ])
-    // Also after a failed pass: the other one can have stored new tags
+    // Also after a failed pass: the other pass can have stored new tags or deleted vectors
     void taskTagTexts.embedMissingTexts(logger)
-    void compactVectorTables(logger)
+    // With embeddings off, no search reads the vector tables an earlier start left
+    if (embedder) void compactVectorTables(logger)
     const failure = passOutcomes.find((outcome) => outcome.status === "rejected")
 
     if (failure) throw failure.reason

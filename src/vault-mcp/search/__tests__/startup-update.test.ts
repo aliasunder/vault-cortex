@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
 import * as fc from "fast-check"
 import * as sqliteVec from "sqlite-vec"
@@ -1052,7 +1053,9 @@ describe("the re-read pass", () => {
     expect(embeddedTexts).toEqual([])
   })
 
-  it("compacts a vector table that deleted vectors fill, with no note edited", async () => {
+  /** A vault of four notes after its first start, with each note's vector in a block of its own that
+   *  is empty otherwise. */
+  const createVaultWithSparseVectors = async () => {
     const vault = await createVault({
       "one.md": "firstamber",
       "two.md": "secondjade",
@@ -1061,36 +1064,37 @@ describe("the re-read pass", () => {
     })
     await startAndFinish(vault)
     const database = openDatabase(vault.dbPath)
-    const storedVectors = (): unknown[] => {
-      return database
-        .prepare("SELECT chunk_id, embedding FROM note_vectors ORDER BY chunk_id")
-        .all()
-    }
-    const countBlocks = (): unknown => {
-      return database.prepare("SELECT COUNT(*) FROM note_vectors_chunks").pluck().get()
-    }
-    const vectorsBefore = storedVectors()
-    // Puts each note's vector into a block of its own, among 1,023 vectors that belong to no chunk,
-    // which the next start deletes
+    const storedVectors = database.prepare<[], { chunk_id: number; embedding: Buffer }>(
+      "SELECT chunk_id, embedding FROM note_vectors ORDER BY chunk_id",
+    )
     const insertVector = database.prepare(
       "INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)",
     )
-    const unusedVector = Buffer.from(new Float32Array(DIMENSIONS).buffer)
+    const deleteVector = database.prepare("DELETE FROM note_vectors WHERE chunk_id = ?")
+    const firstOtherKey = 1_000_000
     database.transaction(() => {
-      const chunkIds = database.prepare("SELECT id FROM note_chunks ORDER BY id").pluck().all()
-      for (const [blockIndex, chunkId] of chunkIds.entries()) {
-        const vector = database
-          .prepare("SELECT embedding FROM note_vectors WHERE chunk_id = ?")
-          .pluck()
-          .get(BigInt(Number(chunkId)))
-        database.prepare("DELETE FROM note_vectors WHERE chunk_id = ?").run(BigInt(Number(chunkId)))
+      for (const [blockIndex, { chunk_id, embedding }] of storedVectors.all().entries()) {
+        deleteVector.run(BigInt(chunk_id))
+        insertVector.run(BigInt(chunk_id), embedding)
         for (let slot = 1; slot < 1_024; slot++) {
-          insertVector.run(BigInt(1_000_000 + blockIndex * 1_024 + slot), unusedVector)
+          insertVector.run(BigInt(firstOtherKey + blockIndex * 1_024 + slot), embedding)
         }
-        insertVector.run(BigInt(Number(chunkId)), vector)
       }
+      database.prepare("DELETE FROM note_vectors WHERE chunk_id >= ?").run(BigInt(firstOtherKey))
     })()
-    expect(countBlocks()).toBeGreaterThanOrEqual(4)
+    return {
+      vault,
+      readStoredVectors: () => storedVectors.all(),
+      countBlocks: (): unknown => {
+        return database.prepare("SELECT COUNT(*) FROM note_vectors_chunks").pluck().get()
+      },
+    }
+  }
+
+  it("compacts a vector table that deletions left almost empty, with no note edited", async () => {
+    const { vault, readStoredVectors, countBlocks } = await createVaultWithSparseVectors()
+    const vectorsBefore = readStoredVectors()
+    expect(countBlocks()).toBe(4)
 
     await startAndFinish(vault)
 
@@ -1098,7 +1102,22 @@ describe("the re-read pass", () => {
     await vi.waitFor(() => {
       expect(countBlocks()).toBe(2)
     })
-    expect(storedVectors()).toEqual(vectorsBefore)
+    expect(readStoredVectors()).toEqual(vectorsBefore)
+  })
+
+  it("leaves the vector tables as they are with embeddings off", async () => {
+    const { vault, countBlocks } = await createVaultWithSparseVectors()
+
+    const { index } = await startAndFinish(vault, { embedder: "off" })
+    const sourceVersion = index.upsertFileContent(
+      { filePath: "new.txt", rawContent: "newtext", fileStat: { mtimeMs: 1_000, size: 7 } },
+      logger,
+    )
+    await index.embedFileContent({ filePath: "new.txt", sourceVersion }, logger)
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
   })
 
   it("embeds every kept note after a commit is added to the model's name", async () => {

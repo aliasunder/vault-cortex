@@ -176,10 +176,46 @@ describe("compactVectorTables", () => {
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("failed to compact a vector table", {
+      table: "note_vectors",
       error: "[SqliteError]: Internal sqlite-vec error: Could not insert a new vector chunk",
     })
     expect(table.layout()).toEqual(layoutBefore)
     expect(table.storedVectors()).toEqual(vectorsBefore)
+  })
+
+  it("a table that fails does not keep the next table from being compacted", async () => {
+    const table = createVectorTable({ blocks: 6 })
+    table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
+    table.db.exec(
+      "CREATE VIRTUAL TABLE file_content_vectors USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[3])",
+    )
+    const insertFileVector = table.db.prepare(
+      "INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)",
+    )
+    table.db.transaction(() => {
+      for (let key = 1; key <= 6 * VECTORS_PER_BLOCK; key++) {
+        insertFileVector.run(BigInt(key), vectorForKey(key))
+      }
+      table.db.exec("DELETE FROM file_content_vectors WHERE chunk_id % 32 <> 0")
+    })()
+    const warnSpy = vi.spyOn(logger, "warn")
+    // The first wait is before the first move, which is in note_vectors
+    const waitForForegroundWork = vi
+      .fn(async () => {})
+      .mockRejectedValueOnce(new Error("controlled failure"))
+
+    await createCompaction(table.db, waitForForegroundWork).compactVectorTables(logger)
+
+    expect(warnSpy.mock.calls).toEqual([
+      [
+        "failed to compact a vector table",
+        { table: "note_vectors", error: "[Error]: controlled failure" },
+      ],
+    ])
+    expect(table.countBlocks()).toBe(6)
+    expect(table.db.prepare("SELECT COUNT(*) FROM file_content_vectors_chunks").pluck().get()).toBe(
+      2,
+    )
   })
 
   it("the next call goes on after a failure", async () => {
