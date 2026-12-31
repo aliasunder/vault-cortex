@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
@@ -139,6 +139,22 @@ describe("history file", () => {
 
     expect(readFileSync(join(vaultPath, "Plan.md"), "utf8")).toBe("three")
     expect(readEarlierTexts("Plan.md")).toEqual(["two"])
+  })
+
+  it("opens the file again after a damaged one could not be set aside", async () => {
+    const dbPath = await createDbPath()
+    const copyPath = dbPath.replace(".db", ".damaged.db")
+    const historyFile = openHistoryFile(dbPath, logger)
+    damageFile(dbPath)
+    // The copy cannot be made while a folder has its name
+    await mkdir(copyPath)
+    expect(() => countOperations(historyFile)).toThrow(/^Path is a directory/)
+    await rm(copyPath, { recursive: true })
+
+    addOperation(historyFile, "after the obstacle")
+
+    expect(countOperations(historyFile)).toBe(1)
+    expect(existsSync(copyPath)).toBe(true)
   })
 
   it("throws an error that is no damage, and keeps the file", async () => {

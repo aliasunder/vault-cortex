@@ -22,6 +22,7 @@ import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../change-recorder.js"
 import { contentFingerprint, MAX_KEPT_FILE_BYTES } from "../file-state.js"
+import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
 import { createHistoryRecorder } from "../history-recorder.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -222,6 +223,36 @@ describe("history recorder", () => {
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("first")
   })
 
+  it("makes a change whose text is kept when older versions cannot be removed", async () => {
+    const { dbPath, history, readEarlierTexts, save, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Old.md", "old")
+    await save("Old.md", "new")
+    await writeOutside("Plan.md", "first")
+    const historyFile = openHistoryFile(dbPath, logger)
+    const removeOperation = vi.fn(() => {
+      throw new Database.SqliteError("database or disk is full", "SQLITE_FULL")
+    })
+    const recorder = createHistoryRecorder({
+      vaultRoot: vaultPath,
+      historyFile: {
+        ...historyFile,
+        run: (work, workLogger) => {
+          return historyFile.run((store) => work({ ...store, removeOperation }), workLogger)
+        },
+      },
+      maxBytes: 1,
+      source: { tool: "vault_write_note", member: undefined, app: undefined },
+    })
+
+    await save("Plan.md", "second", recorder)
+
+    expect(removeOperation).toHaveBeenCalledTimes(1)
+    expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("second")
+    expect(readEarlierTexts("Plan.md")).toEqual(["first"])
+    expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
+  })
+
   it.skipIf(runsAsRoot)(
     "deletes a file it may not read without its text, and refuses such a note",
     async () => {
@@ -289,6 +320,25 @@ describe("history recorder", () => {
 
       await expect(failedSave).rejects.toBe(failure)
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
+    })
+
+    it("keeps the text again when the same call tries the change once more", async () => {
+      const { readEarlierTexts, save, startCall, vaultPath, writeOutside } =
+        await createTestHistory()
+      await writeOutside("Plan.md", "first")
+      const recorder = startCall()
+      const failedSave = recorder.recordChange(
+        {
+          change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "second" },
+          applyChange: () => Promise.reject(failure),
+        },
+        logger,
+      )
+      await expect(failedSave).rejects.toBe(failure)
+
+      await save("Plan.md", "second", recorder)
+
+      expect(readEarlierTexts("Plan.md")).toEqual(["first"])
     })
 
     it("keeps the record when the file was changed all the same", async () => {

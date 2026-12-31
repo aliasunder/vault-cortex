@@ -41,7 +41,7 @@ const removeFiles = (paths: readonly string[]): void => {
 /** True for a file SQLite cannot read as a database, and for one with a layout
  *  another version of the server wrote. A full disk or a missing permission is
  *  neither. */
-const isDamagedFileError = (error: unknown): boolean => {
+export const isDamagedFileError = (error: unknown): boolean => {
   if (error instanceof UnknownHistoryLayoutError) return true
   if (!isErrnoException(error)) return false
   return error.code === "SQLITE_NOTADB" || error.code.startsWith("SQLITE_CORRUPT")
@@ -78,16 +78,19 @@ export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => 
     }
   }
 
-  // Replaced when the file is set aside while the server runs
-  let store = openStore()
+  // Replaced when the file is set aside while the server runs. Null when that
+  // failed, such as on a full disk, so the next call opens the file again.
+  let store: VersionsStore | null = openStore()
 
   return {
     run: (work, workLogger) => {
+      store ??= openStore()
       try {
         return work(store)
       } catch (error) {
         if (!isDamagedFileError(error)) throw error
         store.close()
+        store = null
         setAsideDamagedFile({ dbPath, error }, workLogger)
         store = createVersionsStore(dbPath)
         return work(store)
@@ -100,7 +103,7 @@ export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => 
       if (copyStats && copyStats.mtimeMs < writtenBefore) removeFiles(databaseFiles(copyPath))
     },
     remove: () => {
-      store.close()
+      store?.close()
       removeFiles([...databaseFiles(dbPath), ...databaseFiles(damagedCopyPath(dbPath))])
     },
   }
