@@ -4709,7 +4709,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image or a PDF.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
     )
     expect(deleteFileErrors({})).toBe(
       [
@@ -4726,7 +4726,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("names the two-week attachment history, not the note history, under OBSIDIAN_SYNC=true", () => {
     expect(deleteFileOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a non-markdown file. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+      "Delete a non-markdown file. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
     )
     expect(deleteFileErrors({ OBSIDIAN_SYNC: "true" })).toBe(
       [
@@ -4762,6 +4762,7 @@ describe("version history settings", () => {
   it.each([
     { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
     { label: "the restore tool is disabled", env: { DISABLED_TOOLS: "vault_restore_version" } },
+    { label: "no tool can find a version", env: { DISABLED_TOOLS: "vault_list_versions" } },
   ])("calls a delete and an overwrite final while $label", ({ env }) => {
     const findLine = (toolName: string, linePrefix: string): string | undefined => {
       return findDescriptionLine({ registeredCalls: registerWithConfig(env), toolName, linePrefix })
@@ -4780,7 +4781,7 @@ describe("version history settings", () => {
       '  - "Permanently delete" removes the file for good.',
     )
     expect(findLine("vault_write_file", "Behavior:")).toBe(
-      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. An overwrite keeps no copy of the replaced file.",
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. No tool puts a replaced file back.",
     )
   })
 
@@ -4832,13 +4833,13 @@ describe("version history settings", () => {
   )
 
   it.each([
-    { label: "says a version", env: {}, version: "a version" },
+    { label: "while vault_write_file is served", env: {}, version: "a version" },
     {
-      label: "says a note's version while vault_write_file is disabled",
+      label: "while vault_write_file is disabled",
       env: { DISABLED_TOOLS: "vault_write_file" },
       version: "a note's version",
     },
-  ])("naming what a restore puts back, the list and the read $label", ({ env, version }) => {
+  ])("the list and the read say a restore puts $version back $label", ({ env, version }) => {
     const registeredCalls = registerWithConfig(env)
     const findWhenToUse = (toolName: string): string | undefined => {
       return findDescriptionLine({ registeredCalls, toolName, linePrefix: "When to use:" })
@@ -4889,7 +4890,7 @@ describe("version history settings", () => {
       "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days.",
     )
     expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 7 days, but not an image or a PDF.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 7 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
     )
     expect(findLine("vault_write_file", "Behavior:")).toBe(
       "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 7 days; a replaced image or PDF cannot.",

@@ -155,7 +155,7 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
  *  - Under Obsidian Sync a delete never reads the "Deleted files" setting or
  *    touches .trash/, so the text about that setting, the trash outcomes, and
  *    the errors they produce is left out.
- *  - "for good" is left out while the restore tool can put the text back.
+ *  - "for good" is left out while the version tools can find and put back the text.
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
@@ -1283,7 +1283,9 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
 
   const noteDeletionText = describeNoteDeletion({
     config,
-    canRestoreVersions: isToolEnabled("vault_restore_version"),
+    canRestoreVersions: (["vault_list_versions", "vault_restore_version"] as const).every(
+      isToolEnabled,
+    ),
   })
 
   // A memory entry has a tool of its own; a daily note has none, so its remedy
@@ -1596,7 +1598,7 @@ Example: vault_rename_tag({ from: "todo", to: "task", merge: true }) — joins t
 When to use: Changing a tag in every note that has it, or giving its spellings one letter case (from: "Project", to: "project").${renameTagRoutingLine}
 
 Parameters:
-- merge: a merge cannot be undone. A change of letter case alone does not need it.
+- merge: no other rename can take merged tags apart. A change of letter case alone does not need merge: true.
 
 Behavior:
 - Notes in every folder change, protected folders included.

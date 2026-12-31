@@ -118,7 +118,7 @@ export const registerVersionTools = ({
   // which a server's owner can disable, it puts back notes only.
   const restoresNotesOnly = !isToolEnabled("vault_write_file")
   const restoredFilesWording = restoresNotesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
-  const restorableVersion = restoresNotesOnly ? "a note's version" : "a version"
+  const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
@@ -151,7 +151,7 @@ Example: vault_list_versions({ path: "Projects/plan.md" })
 Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — the files one tag rename changed
 Example: vault_list_versions({ limit: 5 }) — the newest operations in the vault
 
-When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", ` Put ${restorableVersion} back with vault_restore_version.`)}
+When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", ` Put ${restorableVersionText} back with vault_restore_version.`)}
 
 Parameters:
 - path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.
@@ -247,7 +247,7 @@ Returns: JSON, always with total (the full count before limit).
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d", start_line: 1, limit: 50 }) — its first 50 lines
 
-When to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text.${whenToolEnabledText("vault_list_versions", " Find operation_id with vault_list_versions.")}${whenToolEnabledText("vault_restore_version", ` To put ${restorableVersion} back whole, use vault_restore_version, which needs no read first.`)}
+When to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text.${whenToolEnabledText("vault_list_versions", " Find operation_id with vault_list_versions.")}${whenToolEnabledText("vault_restore_version", ` To put ${restorableVersionText} back whole, use vault_restore_version, which needs no read first.`)}
 
 Errors:
 ${versionErrorEntries}

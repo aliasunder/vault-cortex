@@ -161,7 +161,7 @@ const describeFileDeletion = ({
 }) => {
   const removedForGoodText = canRestoreTextFiles ? "" : " for good"
   const restoreDeletedFileSentence = canRestoreTextFiles
-    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
+    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
     : ""
 
   if (config.obsidianSyncEnabled) {
@@ -215,14 +215,15 @@ export const registerAssetTools = ({
     : " This is the discovery surface for every file that is not a markdown note."
 
   // The texts call an overwrite or a delete final where vault_restore_version
-  // cannot put the file back: for an image or a PDF, and for every file while that
-  // tool is not served, or puts back notes only because vault_write_file is not
-  // served (version-tools.ts).
-  const canRestoreTextFiles =
-    isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
+  // cannot put the file back: for an image or a PDF, and for every file while one of
+  // three tools is not served. vault_list_versions finds the version, and without
+  // vault_write_file a restore puts back notes only (version-tools.ts).
+  const canRestoreTextFiles = (
+    ["vault_list_versions", "vault_restore_version", "vault_write_file"] as const
+  ).every(isToolEnabled)
   const replacedFileSentence = canRestoreTextFiles
     ? `A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
-    : "An overwrite keeps no copy of the replaced file."
+    : "No tool puts a replaced file back."
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.

@@ -368,7 +368,7 @@ const buildAbortError = (params: {
   const { failures, tagsUsingNewName, newName } = params
   const inUseWarning =
     tagsUsingNewName.length > 0
-      ? `. New tag name "${newName}" is also in use, and a merge cannot be undone. Tags in use: ${formatTags(tagsUsingNewName)}`
+      ? `. New tag name "${newName}" is also in use, and no other rename can take merged tags apart. Tags in use: ${formatTags(tagsUsingNewName)}`
       : ""
   return new Error(
     `tag rename aborted, nothing was written. Notes that could not be handled: ${formatNoteFailures(failures)}${inUseWarning}`,
@@ -582,7 +582,7 @@ const renameTag = async (
 
   if (tagsUsingNewName.length > 0 && !dryRun) {
     throw new Error(
-      `new tag name "${to}" is already in use, and a merge cannot be undone; nothing was written. Tags in use: ${formatTags(tagsUsingNewName)}`,
+      `new tag name "${to}" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: ${formatTags(tagsUsingNewName)}`,
     )
   }
 

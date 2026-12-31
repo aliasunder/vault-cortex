@@ -3120,7 +3120,7 @@ describe("vault_rename_tag refusals", () => {
 
     expect(refused).toEqual(
       toolErrorResult(
-        '[Error]: new tag name "renameused" is already in use, and a merge cannot be undone; nothing was written. Tags in use: #renameused/x',
+        '[Error]: new tag name "renameused" is already in use, and no other rename can take merged tags apart; nothing was written. Tags in use: #renameused/x',
       ),
     )
     expect(textAfterRefusal).toBe("#renameold #renameused/x\n")
