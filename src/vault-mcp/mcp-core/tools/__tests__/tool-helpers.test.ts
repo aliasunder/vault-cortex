@@ -278,7 +278,8 @@ describe("safeHandler", () => {
     expect(result).toEqual({ content: [{ type: "text", text }], isError: true })
   })
 
-  // A read can fail on a note the limit keeps from being repaired
+  // A read can fail on invalid YAML in a note the limit keeps from being
+  // repaired. Both kinds share one text.
   it.each([{ kind: "invalid-yaml" as const }, { kind: "not-key-value" as const }])(
     "says with a write limit where a note with a $kind block has to be fixed",
     async ({ kind }) => {

@@ -2558,6 +2558,45 @@ describe("WRITABLE_FOLDERS", () => {
     ])
   })
 
+  it.each([
+    {
+      label: "adds where a note outside the list has to be fixed to",
+      env: { WRITABLE_FOLDERS: "Inbox" },
+      lastSentence:
+        "without the --- lines. A note outside the folders that can be written has to be fixed in Obsidian.",
+    },
+    {
+      label: "leaves the write limit out of",
+      env: {},
+      lastSentence: "without the --- lines.",
+    },
+  ])("$label the repair steps of an unreadable note", async ({ env, lastSentence }) => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "tool-definitions-write-limit-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+    await writeFile(join(vaultPath, "broken.md"), "---\ntitle: [unclosed\n---\nBody\n", "utf8")
+    const readNoteCall = registerWithConfig(env, { vaultPath }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE,
+    )
+
+    if (!readNoteCall) throw new Error("vault_read_note is not registered")
+    const result = toToolResult(
+      await readNoteCall[2](
+        { path: "broken.md", properties_only: true },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]. To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, ${lastSentence}`,
+        },
+      ],
+      isError: true,
+    })
+  })
+
   it("names no hidden tool in any served text", () => {
     const registeredCalls = registerWithConfig({ WRITABLE_FOLDERS: "Inbox" })
     const servedNames = new Set(registeredCalls.map(([toolName]) => toolName))

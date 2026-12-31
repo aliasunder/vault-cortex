@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   hasHiddenPathSegment,
   isHiddenName,
+  isInsideFolderNames,
   normalizePathSetting,
   toCanonicalVaultPath,
   toForwardSlashes,
@@ -89,6 +90,47 @@ describe("hasHiddenPathSegment", () => {
     const relativePath = `notes/${String.fromCodePoint(0xfeff)}.probe/new.md`
 
     expect(hasHiddenPathSegment(relativePath)).toBe(true)
+  })
+})
+
+describe("isInsideFolderNames", () => {
+  it.each([
+    {
+      label: "a path in the folder",
+      path: "Area/Journal/x.md",
+      folder: "Area/Journal",
+      expected: true,
+    },
+    { label: "a path deeper in the folder", path: "Area/a/b/x.md", folder: "Area", expected: true },
+    { label: "the folder itself", path: "Area/Journal", folder: "Area/Journal", expected: false },
+    { label: "a folder above it", path: "Area", folder: "Area/Journal", expected: false },
+    {
+      label: "a path that shares only the first name",
+      path: "Area/Log/x.md",
+      folder: "Area/Journal",
+      expected: false,
+    },
+    {
+      label: "the folder's names below another folder",
+      path: "Old/Area/x.md",
+      folder: "Area",
+      expected: false,
+    },
+    {
+      label: "a name that only starts with the folder's",
+      path: "Area2/x.md",
+      folder: "Area",
+      expected: false,
+    },
+    { label: "another letter case", path: "area/x.md", folder: "Area", expected: false },
+  ])("returns $expected for $label", ({ path, folder, expected }) => {
+    expect(
+      isInsideFolderNames({ pathNames: path.split("/"), folderNames: folder.split("/") }),
+    ).toBe(expected)
+  })
+
+  it("holds nothing in a folder with no names", () => {
+    expect(isInsideFolderNames({ pathNames: ["x.md"], folderNames: [] })).toBe(false)
   })
 })
 

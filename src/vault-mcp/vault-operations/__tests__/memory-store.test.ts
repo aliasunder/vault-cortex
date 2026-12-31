@@ -448,20 +448,6 @@ describe("getMemory", () => {
     )
   })
 
-  it("writes in a hidden memory folder while no write limit is set", async () => {
-    const hiddenStore = createMemoryStore({ memoryDir: ".memory", writableFolders: null })
-    await mkdir(join(vault, ".memory"))
-
-    await hiddenStore.updateMemory(
-      { vaultPath: vault, file: "Facts", section: "Home (newest first)", entry: "text" },
-      logger,
-    )
-
-    await expect(
-      hiddenStore.getMemory({ vaultPath: vault, file: "Facts", section: "Home" }, logger),
-    ).resolves.toMatch(/^- \*\*\d{4}-\d{2}-\d{2}\*\*: text$/)
-  })
-
   // A dot-prefixed name would create a file hidden from Obsidian, listings,
   // and the index — memory paths bypass resolveSafePath's hidden-path guard,
   // so the name gate is the only defense.
@@ -490,6 +476,26 @@ describe("getMemory", () => {
 })
 
 describe("updateMemory", () => {
+  it("writes in a hidden memory folder while no write limit is set", async () => {
+    const hiddenStore = createMemoryStore({ memoryDir: ".memory", writableFolders: null })
+    await mkdir(join(vault, ".memory"))
+
+    await hiddenStore.updateMemory(
+      {
+        vaultPath: vault,
+        file: "Facts",
+        section: "Home (newest first)",
+        entry: "text",
+        date: "2026-05-08",
+      },
+      logger,
+    )
+
+    await expect(
+      hiddenStore.getMemory({ vaultPath: vault, file: "Facts", section: "Home" }, logger),
+    ).resolves.toBe("- **2026-05-08**: text")
+  })
+
   // Guards the dot-prefix rejection through the WRITE surface — a refactor of
   // updateMemory's file access that bypassed memoryFilePath would silently
   // start creating hidden files while the getMemory test stayed green.

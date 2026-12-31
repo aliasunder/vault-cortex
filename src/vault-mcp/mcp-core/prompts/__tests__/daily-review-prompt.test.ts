@@ -1311,10 +1311,29 @@ describe("daily-review with DISABLED_TOOLS", () => {
     const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewLeadLine(text)).toBe("No daily note found at `Daily Notes/2020-01-01.md`.")
-    // Nothing can be added to a note that no tool can create
+  })
+
+  it("lists follow-ups in conversation for a missing daily note that no tool can create", async () => {
+    const { calls } = await setupVault({
+      config: loadConfig({ DISABLED_TOOLS: "vault_write_note" }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([STEP.reconcile, STEP.followUpsInConversation, STEP.memoryWithTool]),
     )
+  })
+
+  it("still appends follow-ups to an existing daily note when vault_write_note is disabled", async () => {
+    const { calls } = await setupDailyReviewVault({
+      date: "2026-06-16",
+      config: loadConfig({ DISABLED_TOOLS: "vault_write_note" }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
+
+    expect(reviewSection(text, "How to review")).toBe(expectedSteps(STEPS_FOR_NOTE_WITHOUT_TASKS))
   })
 })
 
@@ -1388,16 +1407,16 @@ describe("daily-review with WRITABLE_FOLDERS", () => {
   it("judges the folder a write would reach when the format holds a doubled slash", async () => {
     const { calls } = await setupVault({
       config: loadConfig({
-        WRITABLE_FOLDERS: "Daily Notes/2020",
+        WRITABLE_FOLDERS: "Daily Notes/2020/01",
         DAILY_NOTES_FOLDER: "Daily Notes",
-        DAILY_NOTES_FORMAT: "YYYY//YYYY-MM-DD",
+        DAILY_NOTES_FORMAT: "YYYY//MM/YYYY-MM-DD",
       }),
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
     const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewLeadLine(text)).toBe(
-      "No daily note found at `Daily Notes/2020//2020-01-01.md`. If you'd like one, create it at that path with vault_write_note.",
+      "No daily note found at `Daily Notes/2020//01/2020-01-01.md`. If you'd like one, create it at that path with vault_write_note.",
     )
   })
 

@@ -342,6 +342,12 @@ describe("isFolderWritable", () => {
       writableFolders: null,
       writable: true,
     },
+    {
+      label: "a hidden folder with no limit",
+      folder: ".memory",
+      writableFolders: null,
+      writable: true,
+    },
     { label: "a listed folder", folder: "About Me", writableFolders: ["About Me"], writable: true },
     {
       label: "a folder inside a listed one",
