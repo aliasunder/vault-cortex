@@ -897,7 +897,7 @@ vault until you limit them, and an agent can be one of them. There are two limit
 To limit an agent, for example `review-bot`:
 
 1. Make a secret for the agent, as you do for a person.
-2. Add its name to `MEMBER_ACCESS` in your `.env`, for example
+2. Add its name to `MEMBER_ACCESS` in your `.env`, as
    `MEMBER_ACCESS=review-bot:read-only`. Put a comma between entries.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
    also holds for apps that were approved with that secret before.
@@ -920,7 +920,7 @@ older than this setting ([Updating](#updating)), or `.env` never reached it (see
 - **Apps that share one sign-in,** as Claude's web, desktop and mobile connectors on
   one account do. A limited secret on one limits them all.
 - **A `create-only` agent's new notes:** they can hold instructions that an agent
-  with full access follows later.
+  with full access follows.
 - **Your files:** an agent that runs on this computer may change them directly, or
   read `MCP_AUTH_TOKEN` in your `.env`.
 
