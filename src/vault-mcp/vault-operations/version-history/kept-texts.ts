@@ -1,0 +1,84 @@
+/** Stores and reads the earlier texts. A text is stored whole, or as its
+ *  difference to a whole text of the same path, which takes far less room for a
+ *  large note that changes often. */
+
+import { Duration } from "luxon"
+import { describeError } from "../../../utils/describe-error.js"
+import type { Logger } from "../../../logger.js"
+import type { VersionsStore } from "./db/versions-store.js"
+import {
+  compressDifference,
+  compressWhole,
+  decompressDifference,
+  decompressWhole,
+} from "./utils/text-compression.js"
+
+/** How long a whole text serves as the base of later ones. A base outlives its
+ *  own operation while a difference needs it, so this is also how much longer
+ *  than the retention time a text can stay. */
+const BASE_TEXT_LIFETIME_MS = Duration.fromObject({ hours: 24 }).toMillis()
+
+/** A difference larger than this part of the text is stored whole instead. A
+ *  whole text compresses to about a third, and as the new base it makes the
+ *  differences after it small again. */
+const MAX_DIFFERENCE_SHARE = 0.1
+
+type TextToKeep = Readonly<{
+  store: VersionsStore
+  /** The path the text was at. */
+  path: string
+  bytes: Uint8Array
+  /** Epoch milliseconds. */
+  now: number
+}>
+
+/** Returns null when the text has to be stored whole: no whole text of the path
+ *  is recent enough, the two have little in common, or the whole one cannot be
+ *  read. */
+const buildDifferenceOrNull = (
+  { store, path, bytes, now }: TextToKeep,
+  logger: Logger,
+): { baseId: number; data: Buffer } | null => {
+  const base = store.findNewestWholeText({ path, keptSince: now - BASE_TEXT_LIFETIME_MS })
+
+  if (!base) return null
+  try {
+    const baseText = decompressWhole(base.data)
+    const data = compressDifference({ text: bytes, baseText })
+    return data.length <= bytes.length * MAX_DIFFERENCE_SHARE ? { baseId: base.textId, data } : null
+  } catch (error) {
+    logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
+      path,
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
+/** Returns the stored text's ID. */
+const keepText = (textToKeep: TextToKeep, logger: Logger): number => {
+  const { store, bytes, now } = textToKeep
+  const difference = buildDifferenceOrNull(textToKeep, logger)
+  return store.addText({
+    baseId: difference?.baseId ?? null,
+    keptAt: now,
+    byteLength: bytes.length,
+    data: difference?.data ?? compressWhole(bytes),
+  })
+}
+
+const readText = (store: VersionsStore, textId: number): Buffer => {
+  const storedText = store.readText(textId)
+
+  if (!storedText) throw new Error("the earlier text is no longer kept")
+  if (storedText.baseId === null) return decompressWhole(storedText.data)
+  if (!storedText.baseData) {
+    throw new Error("the earlier text cannot be read, because the text it differs from is missing")
+  }
+  return decompressDifference({
+    difference: storedText.data,
+    baseText: decompressWhole(storedText.baseData),
+  })
+}
+
+export const keptTexts = { keepText, readText }

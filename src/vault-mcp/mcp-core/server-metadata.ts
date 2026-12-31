@@ -57,6 +57,16 @@ export const buildServerMetadata = (
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
   }
 
+  const versionToolsServed = (["vault_list_versions", "vault_restore_version"] as const).every(
+    isToolEnabled,
+  )
+
+  if (versionToolsServed) {
+    sentences.push(
+      "To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
+    )
+  }
+
   const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""
   const instructions = `${accessDescription} an Obsidian vault.${instructionBody}
 

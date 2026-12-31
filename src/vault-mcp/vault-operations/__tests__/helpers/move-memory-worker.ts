@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parentPort, workerData } from "node:worker_threads"
 import { mover } from "../../mover.js"
+import { unrecordedChanges } from "../../version-history/change-recorder.js"
 import { logger } from "../../../../logger.js"
 
 const FILE_LENGTH = 10_000_000
@@ -70,6 +71,7 @@ port.on("message", async () => {
       pruneEmptyFolders: false,
       windowsBindMount: false,
       syncClient: { kind: "unknown" },
+      changeRecorder: unrecordedChanges,
     },
     logger,
   )

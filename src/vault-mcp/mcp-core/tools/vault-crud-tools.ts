@@ -150,6 +150,49 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   return `\n- When this session's sign-in was approved with a member secret, a new note's ${quotedProperty} property is set to that member's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
+/** The parts of vault_delete_note's description that say what becomes of the
+ *  note.
+ *  - Under Obsidian Sync a delete never reads the "Deleted files" setting or
+ *    touches .trash/, so the text about that setting, the trash outcomes, and
+ *    the errors they produce is left out.
+ *  - "for good" is left out while the restore tool can put the text back.
+ *  - Each entry text starts with a line break because it joins a list mid-way,
+ *    and is "" when left out.
+ *  - vault_delete_file states the same outcomes for a file. */
+const describeNoteDeletion = ({
+  config,
+  canRestoreVersions,
+}: {
+  config: VaultConfig
+  canRestoreVersions: boolean
+}) => {
+  const removedForGoodText = canRestoreVersions ? "" : " for good"
+  const restoreDeletedNoteSentence = canRestoreVersions
+    ? ` vault_restore_version can put its text back for up to ${config.versionHistoryRetentionDays} days.`
+    : ""
+  return config.obsidianSyncEnabled
+    ? {
+        opener: `Delete a markdown note${removedForGoodText}.${restoreDeletedNoteSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
+        trashOutcomeEntries: "",
+        trashMoveErrorEntries: "",
+        trashConfigErrorEntry: "",
+        returns: `Confirmation message — "Deleted <path>".`,
+      }
+    : {
+        opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedNoteSentence}`,
+        trashOutcomeEntries: `
+- The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
+  - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
+  - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
+  - "Permanently delete" removes the note${removedForGoodText}.`,
+        trashMoveErrorEntries: `
+${TRASH_COLLISION_ERROR_ENTRY}
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
+        returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
+      }
+}
+
 export const registerVaultCrudTools = ({
   registerTool,
   isToolEnabled,
@@ -610,7 +653,7 @@ Returns: "Wrote <path>".`,
           ),
       },
     },
-    async ({ path, body, properties, overwrite, template }, reqLogger) => {
+    async ({ path, body, properties, overwrite, template }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", {
         path,
         hasProperties: Boolean(properties),
@@ -627,6 +670,7 @@ Returns: "Wrote <path>".`,
             properties,
             newNoteProperties,
             windowsBindMount: config.windowsBindMount,
+            changeRecorder,
           }
 
           // overwrite is ignored on purpose: a template only starts a new note, so
@@ -761,7 +805,11 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           ),
       },
     },
-    async ({ path, operation, content, heading, heading_level, include_children }, reqLogger) => {
+    async (
+      { path, operation, content, heading, heading_level, include_children },
+      reqLogger,
+      changeRecorder,
+    ) => {
       reqLogger.info("tool_call", {
         path,
         operation,
@@ -781,6 +829,7 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
               heading,
               headingLevel: heading_level,
               includeChildren: include_children,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -876,7 +925,7 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
           .describe("Replace all occurrences (default: false — replaces first occurrence only)"),
       },
     },
-    async ({ path, old_text, new_text, replace_all_occurrences }, reqLogger) => {
+    async ({ path, old_text, new_text, replace_all_occurrences }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", {
         path,
         isDeletion: new_text.length === 0,
@@ -892,6 +941,7 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
               oldText: old_text,
               newText: new_text,
               replaceAllOccurrences: replace_all_occurrences,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -998,7 +1048,7 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, first_match }, reqLogger) => {
+    async ({ path, start_anchor, end_anchor, first_match }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", {
         path,
         hasEndAnchor: Boolean(end_anchor),
@@ -1014,6 +1064,7 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
               startAnchor: start_anchor,
               endAnchor: end_anchor,
               firstMatch: first_match,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -1102,7 +1153,7 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, content, first_match }, reqLogger) => {
+    async ({ path, start_anchor, end_anchor, content, first_match }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", {
         path,
         hasEndAnchor: Boolean(end_anchor),
@@ -1119,6 +1170,7 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
               endAnchor: end_anchor,
               content,
               firstMatch: first_match,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -1197,7 +1249,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
           ),
       },
     },
-    async ({ path, anchor, position, content, first_match }, reqLogger) => {
+    async ({ path, anchor, position, content, first_match }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", {
         path,
         position,
@@ -1214,6 +1266,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
               position,
               content,
               firstMatch: first_match,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -1226,32 +1279,10 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     },
   )
 
-  // Under Obsidian Sync a delete never reads the "Deleted files" setting or
-  // touches .trash/, so the text about that setting, the trash outcomes, and
-  // the errors they produce is left out. Each entry text starts with a line
-  // break because it joins a list mid-way, and is "" when left out.
-  // vault_delete_file states the same outcomes for a file.
-  const deleteNoteText = config.obsidianSyncEnabled
-    ? {
-        opener: `Delete a markdown note for good. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
-        trashOutcomeEntries: "",
-        trashMoveErrorEntries: "",
-        trashConfigErrorEntry: "",
-        returns: `Confirmation message — "Deleted <path>".`,
-      }
-    : {
-        opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian "Deleted files" setting directs.`,
-        trashOutcomeEntries: `
-- The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
-  - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
-  - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
-  - "Permanently delete" removes the note for good.`,
-        trashMoveErrorEntries: `
-${TRASH_COLLISION_ERROR_ENTRY}
-- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-        returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
-      }
+  const noteDeletionText = describeNoteDeletion({
+    config,
+    canRestoreVersions: isToolEnabled("vault_restore_version"),
+  })
 
   // A memory entry has a tool of its own; a daily note has none, so its remedy
   // is always Obsidian.
@@ -1263,14 +1294,14 @@ ${TRASH_COLLISION_ERROR_ENTRY}
     TOOL_NAMES.VAULT_DELETE_NOTE,
     {
       title: "Delete Note",
-      description: `${deleteNoteText.opener}
+      description: `${noteDeletionText.opener}
 
 Example: vault_delete_note({ path: "Scratch/temp.md" })
 Example: vault_delete_note({ path: "Archive/2024/old.md", prune_empty_folders: true }) — also remove "Archive/2024" (and "Archive") if deleting the note empties them.
 
 When to use: Removing a note you no longer need.${whenToolEnabledText("vault_delete_memory", `\nPrefer vault_delete_memory for removing individual dated entries from ${config.memoryDir}/ memory files.`)}${whenToolEnabledText("vault_move_note", "\nTo relocate a note, use vault_move_note instead.")}${whenToolEnabledText("vault_write_note", "\nTo replace a note's content, use vault_write_note with overwrite: true instead.")}${whenToolEnabledText("vault_delete_file", "\nFor a non-markdown file (a canvas, an image, a PDF), use vault_delete_file.")}
 
-Behavior:${deleteNoteText.trashOutcomeEntries}
+Behavior:${noteDeletionText.trashOutcomeEntries}
 - Links to the note from other notes become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -1281,11 +1312,11 @@ Errors:
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-${noteNotFoundErrorEntry}${deleteNoteText.trashMoveErrorEntries}
+${noteNotFoundErrorEntry}${noteDeletionText.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the note stays put${deleteNoteText.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
+${FILESYSTEM_ERROR_ENTRY}; the note stays put${noteDeletionText.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
 
-Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${noteDeletionText.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()
@@ -1302,7 +1333,7 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           ),
       },
     },
-    async ({ path, prune_empty_folders: pruneEmptyFolders }, reqLogger) => {
+    async ({ path, prune_empty_folders: pruneEmptyFolders }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { path, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
@@ -1310,7 +1341,7 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           const deleteOptions = await resolveDeleteOptions({ config, vaultPath, search }, reqLogger)
 
           return vaultFs.deleteNote(
-            { vaultPath, path, pruneEmptyFolders, ...deleteOptions },
+            { vaultPath, path, pruneEmptyFolders, ...deleteOptions, changeRecorder },
             reqLogger,
           )
         },
@@ -1411,6 +1442,7 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
     async (
       { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
       reqLogger,
+      changeRecorder,
     ) => {
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
       return safeHandler(
@@ -1440,7 +1472,10 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
               },
               reqLogger,
             )
-            return mover.moveNote({ ...paths, ...moveInputs, pruneEmptyFolders }, reqLogger)
+            return mover.moveNote(
+              { ...paths, ...moveInputs, pruneEmptyFolders, changeRecorder },
+              reqLogger,
+            )
           })
         },
         (result) => {
@@ -1513,14 +1548,14 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
           .describe("Replace instead of merging (default: false)."),
       },
     },
-    async ({ path, properties, replace }, reqLogger) => {
+    async ({ path, properties, replace }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { path, replace })
       const propertiesWrite = replace
         ? { write: vaultFs.replaceProperties, outcome: "properties_replaced", verb: "Replaced" }
         : { write: vaultFs.updateProperties, outcome: "properties_updated", verb: "Updated" }
       return safeHandler(
         reqLogger,
-        () => propertiesWrite.write({ vaultPath, path, properties }, reqLogger),
+        () => propertiesWrite.write({ vaultPath, path, properties, changeRecorder }, reqLogger),
         () => {
           reqLogger.info("tool_result", { outcome: propertiesWrite.outcome })
           return `${propertiesWrite.verb} properties on ${path}`
@@ -1601,13 +1636,13 @@ Returns: JSON with notes_changed, occurrences (tags changed in all notes), renam
           .describe("Return the result without changing a note. Default false."),
       },
     },
-    async ({ from, to, merge, dry_run: dryRun }, reqLogger) => {
+    async ({ from, to, merge, dry_run: dryRun }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { from, to, merge, dryRun })
       return safeHandler(
         reqLogger,
         () => {
           return tagRenamer.renameTag(
-            { vaultPath, from, to, merge, dryRun, bodyTagParser },
+            { vaultPath, from, to, merge, dryRun, bodyTagParser, changeRecorder },
             reqLogger,
           )
         },

@@ -19,6 +19,8 @@ import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/des
 import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
+import type { ChangeRecorder } from "../../vault-operations/version-history/change-recorder.js"
+import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
 import { UnusableTemplateError } from "../../vault-operations/note-templates.js"
 import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
@@ -34,12 +36,17 @@ import {
  *  making an inline block a compile error. Throws on a name missing from the
  *  registry (a typo'd registration would otherwise be invisible forever).
  *  Each call hands the handler a logger that carries the request's ID and the
- *  tool's name. inputSchema is required because the SDK validates nothing
+ *  tool's name, and the recorder that keeps the earlier text of each file the
+ *  call changes. inputSchema is required because the SDK validates nothing
  *  without one. */
 export type RegisterGatedTool = <InputShape extends z.ZodRawShape>(
   name: ToolName,
   config: { title: string; description: string; inputSchema: InputShape },
-  handler: (args: z.output<z.ZodObject<InputShape>>, reqLogger: Logger) => Promise<CallToolResult>,
+  handler: (
+    args: z.output<z.ZodObject<InputShape>>,
+    reqLogger: Logger,
+    changeRecorder: ChangeRecorder,
+  ) => Promise<CallToolResult>,
 ) => void
 
 /** An input object that rejects keys its shape lacks, naming the accepted
@@ -73,10 +80,13 @@ export type ToolRegistrationContext = ToolAvailability &
     pdfExtractor: PdfExtractor
     bodyTagParser: Pick<BodyTagParser, "parse">
     uploadLinks: UploadLinks
+    versionHistory: VersionHistory
     config: VaultConfig
     /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
     approvedBy: string | undefined
+    /** What the client calls itself. Nothing checks it. */
+    clientName: string | undefined
   }
 
 /** Reads the vault-wide inputs both move tools hand the mover, once per call. */

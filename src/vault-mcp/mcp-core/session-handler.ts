@@ -265,7 +265,7 @@ export const createSessionHandler = ({
       // Undefined for MCP_AUTH_TOKEN, and a log line drops an undefined field.
       approvedBy,
     })
-    const server = createMcpServer({ logger: sessionLogger, approvedBy })
+    const server = createMcpServer({ logger: sessionLogger, approvedBy, clientName })
 
     await server.connect(transport)
     await transport.handleRequest(req, res, req.body)

@@ -12,6 +12,7 @@ import {
   vaultFs,
 } from "./vault-filesystem.js"
 import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import type { StoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
@@ -585,15 +586,20 @@ const saveNewFile = async (
     path: string
     content: string | Uint8Array
     hardLinksSupported: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
+  const { fullPath, content, hardLinksSupported, changeRecorder } = params
   try {
-    await atomicWriteFileExclusive(
+    await changeRecorder.recordChange(
       {
-        filePath: params.fullPath,
-        content: params.content,
-        hardLinksSupported: params.hardLinksSupported,
+        change: { kind: "saved", fullPath, content },
+        applyChange: () => {
+          return atomicWriteFileExclusive(
+            { filePath: fullPath, content, hardLinksSupported },
+            logger,
+          )
+        },
       },
       logger,
     )
@@ -679,10 +685,10 @@ const saveAsset = async (
     prepared: PreparedWrite
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
-  const { path, fullPath, prepared, overwrite } = params
+  const { path, fullPath, prepared, overwrite, changeRecorder } = params
   const content = prepared.kind === "text" ? prepared.content : prepared.bytes
 
   return withExclusiveFileLock(fullPath, async () => {
@@ -714,13 +720,19 @@ const saveAsset = async (
         kindPaths: [fullPath, storedPath.names.join("/")],
         path,
       })
-      await atomicWriteFile({ filePath: fullPath, content }, logger)
+      await atomicWriteFile({ filePath: fullPath, content, changeRecorder }, logger)
     } else {
       // The path was missing at the stat, so the save is exclusive even with
       // overwrite. A file that appears after the stat was never checked, and
       // the exclusive save refuses to replace it.
       await saveNewFile(
-        { fullPath, path, content, hardLinksSupported: !params.windowsBindMount },
+        {
+          fullPath,
+          path,
+          content,
+          hardLinksSupported: !params.windowsBindMount,
+          changeRecorder,
+        },
         logger,
       )
     }
@@ -754,14 +766,17 @@ const writeAssetContent = async (
     content: string
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
-  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const { vaultPath, path, overwrite, windowsBindMount, changeRecorder } = params
   const fullPath = resolveWritableFilePath({ vaultPath, path })
   const prepared = prepareWrite({ path, kindPath: fullPath, content: params.content })
 
-  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
+  return saveAsset(
+    { vaultPath, path, fullPath, prepared, overwrite, windowsBindMount, changeRecorder },
+    logger,
+  )
 }
 
 /** Creates or replaces a non-markdown file from an upload's raw bytes, with
@@ -776,14 +791,17 @@ const writeAssetBytes = async (
     bytes: Uint8Array
     overwrite: boolean
     windowsBindMount: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<AssetWriteResult> => {
-  const { vaultPath, path, overwrite, windowsBindMount } = params
+  const { vaultPath, path, overwrite, windowsBindMount, changeRecorder } = params
   const fullPath = resolveWritableFilePath({ vaultPath, path })
   const prepared = prepareBytesWrite({ path, kindPath: fullPath, bytes: params.bytes })
 
-  return saveAsset({ vaultPath, path, fullPath, prepared, overwrite, windowsBindMount }, logger)
+  return saveAsset(
+    { vaultPath, path, fullPath, prepared, overwrite, windowsBindMount, changeRecorder },
+    logger,
+  )
 }
 
 // ── Browsing ────────────────────────────────────────────────────

@@ -5,6 +5,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import { unrecordedChanges } from "../version-history/change-recorder.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
 /** A vault that holds the given files, keyed by vault-relative path. */
@@ -31,7 +33,13 @@ const createNote = (
   params: Pick<CreateNoteParams, "vaultPath" | "path" | "templatePath"> & Partial<CreateNoteParams>,
 ): ReturnType<typeof noteTemplates.createNote> => {
   return noteTemplates.createNote(
-    { body: "", dailyNotesFolder: undefined, windowsBindMount: false, ...params },
+    {
+      body: "",
+      dailyNotesFolder: undefined,
+      windowsBindMount: false,
+      changeRecorder: unrecordedChanges,
+      ...params,
+    },
     logger,
   )
 }
@@ -544,5 +552,26 @@ describe("noteTemplates.createNote", () => {
         new Error(`path must end in ".md" (received "${received}")`),
       )
     })
+  })
+})
+
+describe("version history", () => {
+  it("records the note a template starts, and nothing for the template", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Templates/Meeting.md", "# {{title}}\n")
+
+    await createNote({
+      vaultPath,
+      path: "Kickoff.md",
+      templatePath: "Templates/Meeting.md",
+      changeRecorder: startCall("vault_write_note"),
+    })
+
+    expect(describeHistory("Kickoff.md")).toEqual([
+      { change: "created", path: "Kickoff.md", tool: "vault_write_note", earlierText: null },
+    ])
+    expect(await isAsLastRecorded("Kickoff.md")).toBe(true)
+    expect(describeHistory("Templates/Meeting.md")).toEqual([])
   })
 })

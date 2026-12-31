@@ -409,7 +409,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .describe("Optional date and position overrides"),
       },
     },
-    async ({ file, section, entry, options }, reqLogger) => {
+    async ({ file, section, entry, options }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { file, section })
       return safeHandler(
         reqLogger,
@@ -422,6 +422,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
               entry,
               date: options?.date,
               position: options?.position,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -515,12 +516,15 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
           .describe('Exact entry text, without the "- **YYYY-MM-DD**: " prefix or bullet.'),
       },
     },
-    async ({ file, section, date, entry }, reqLogger) => {
+    async ({ file, section, date, entry }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { file, section, date })
       return safeHandler(
         reqLogger,
         () => {
-          return memoryStore.deleteMemory({ vaultPath, file, section, date, entry }, reqLogger)
+          return memoryStore.deleteMemory(
+            { vaultPath, file, section, date, entry, changeRecorder },
+            reqLogger,
+          )
         },
         () => {
           reqLogger.info("tool_result", { outcome: "entry_deleted" })

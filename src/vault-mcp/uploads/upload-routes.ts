@@ -16,6 +16,8 @@ import { assetOperations } from "../vault-operations/asset-operations.js"
 import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
 import { formatAssetWriteResult } from "../mcp-core/utils/write-result-text.js"
+import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
+import { TOOL_NAMES } from "../mcp-core/tool-registry.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 
 export const UPLOAD_ROUTE_PATH = "/upload"
@@ -115,12 +117,14 @@ export const createUploadRoutes = ({
   vaultPath,
   windowsBindMount,
   uploadLinks,
+  versionHistory,
   resolveClientIp,
   logger,
 }: {
   vaultPath: string
   windowsBindMount: boolean
   uploadLinks: UploadLinks
+  versionHistory: Pick<VersionHistory, "startRecorder">
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
@@ -142,6 +146,12 @@ export const createUploadRoutes = ({
       bytes,
       overwrite: upload.overwrite,
       windowsBindMount,
+      // The tool that made the link is the one a reader of the history knows
+      changeRecorder: versionHistory.startRecorder({
+        tool: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+        member: upload.approvedBy,
+        app: upload.clientName,
+      }),
     }
 
     try {

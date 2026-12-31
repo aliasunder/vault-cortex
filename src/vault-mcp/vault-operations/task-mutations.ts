@@ -11,6 +11,7 @@ import {
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
@@ -77,7 +78,7 @@ type CreateTaskParams = {
   dependsOn?: string[] | undefined
   subtasks?: string[] | undefined
   format?: "emoji" | "dataview" | undefined
-}
+} & ChangeRecording
 
 /** Where a checklist item written by this call landed — the handle for a
  *  follow-up update, since checklist items carry no block id. */
@@ -132,7 +133,7 @@ type UpdateTaskParams = {
    *  already holds. */
   nextBlockId?: string | undefined
   format?: "emoji" | "dataview" | undefined
-}
+} & ChangeRecording
 
 /** The spawned next occurrence of a completed recurring task. It carries a
  *  block id only when the update named one with nextBlockId; otherwise `line`
@@ -1767,15 +1768,15 @@ const assertReportedTasksOutsideCode = ({
 
 /** Writes the edited body back under the note's original properties block, atomically. */
 const writeEditedTaskNote = async (
-  params: { note: TaskNote; editedBodyLines: readonly string[] },
+  params: { note: TaskNote; editedBodyLines: readonly string[] } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
-  const { note, editedBodyLines } = params
+  const { note, editedBodyLines, changeRecorder } = params
   const serialized = joinNoteKeepingBlock({
     textBeforeBody: note.textBeforeBody,
     body: editedBodyLines.join("\n"),
   })
-  await atomicWriteFile({ filePath: note.fullPath, content: serialized }, logger)
+  await atomicWriteFile({ filePath: note.fullPath, content: serialized, changeRecorder }, logger)
 }
 
 // ── createTask ──────────────────────────────────────────────────
@@ -1887,6 +1888,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
     dependsOn,
     subtasks,
     format,
+    changeRecorder,
   } = params
 
   assertCreateTaskParams(params)
@@ -2030,7 +2032,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       editedBodyLines: resultLines,
       taskLineNumber: finalLine,
     })
-    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines, changeRecorder }, logger)
 
     logger.info("task created", {
       path,
@@ -2486,6 +2488,7 @@ const deleteTaskOnCompletion = async (
     lineChanges,
     mutatedLine,
     priorBlockId,
+    changeRecorder,
   }: {
     note: TaskNote
     /** The body with the edited task line and any spawn in place. */
@@ -2499,7 +2502,7 @@ const deleteTaskOnCompletion = async (
     lineChanges: readonly string[]
     mutatedLine: string
     priorBlockId: string | null | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<UpdateTaskResult> => {
   const taskBlockEnd = findTaskBlockEnd(lines, taskLineIndex)
@@ -2533,7 +2536,7 @@ const deleteTaskOnCompletion = async (
 
   const resultLines = lines.toSpliced(taskLineIndex, deleteCount)
 
-  await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
+  await writeEditedTaskNote({ note, editedBodyLines: resultLines, changeRecorder }, logger)
 
   const headingBefore = headings.findLast((heading) => heading.startLine < taskLineIndex)
 
@@ -2656,6 +2659,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
     addSubtasks,
     assignBlockId: newBlockId,
     nextBlockId,
+    changeRecorder,
   } = params
 
   assertUpdateTaskParams(params)
@@ -2862,6 +2866,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
           lineChanges,
           mutatedLine,
           priorBlockId: taskBefore.blockId,
+          changeRecorder,
         },
         logger,
       )
@@ -2992,7 +2997,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       subtasks: subtaskPositions,
       nextOccurrence,
     })
-    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines, changeRecorder }, logger)
 
     const finalBlockId = trailingBlockIdOf(finalTaskLine)
     const finalHeading = parseHeadings(resultLines).findLast(

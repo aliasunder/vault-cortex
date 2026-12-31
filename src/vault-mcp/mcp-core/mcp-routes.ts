@@ -6,6 +6,7 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
+import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import {
   classifyInboundRequest,
@@ -30,6 +31,7 @@ type McpRoutesOptions = {
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
+  versionHistory: VersionHistory
   tokenVerifier: OAuthTokenVerifier
   /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
    *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
@@ -62,6 +64,7 @@ export const createMcpRoutes = ({
   pdfExtractor,
   bodyTagParser,
   uploadLinks,
+  versionHistory,
   tokenVerifier,
   resolveApprovedBy,
   config,
@@ -76,6 +79,7 @@ export const createMcpRoutes = ({
     pdfExtractor,
     bodyTagParser,
     uploadLinks,
+    versionHistory,
     config,
   })
 

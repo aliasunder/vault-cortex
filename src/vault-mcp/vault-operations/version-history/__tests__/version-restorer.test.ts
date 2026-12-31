@@ -1,0 +1,376 @@
+import { describe, expect, it, vi } from "vitest"
+import { chmod, mkdir, readFile, readdir, rename, rm, stat, symlink } from "node:fs/promises"
+import { dirname, join } from "node:path"
+
+// Pass-through spies, so a test can stand in for a disk that opens one entry
+// under two spellings (stub-entry-identity.ts)
+vi.mock("node:fs/promises", { spy: true })
+import { logger } from "../../../../logger.js"
+import { colonNameMessage } from "../../../../__tests__/helpers/new-name-messages.js"
+import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
+import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
+import type { RestoreResult } from "../version-restorer.js"
+import { versionRestorer } from "../version-restorer.js"
+import { createTestHistory } from "./helpers/create-test-history.js"
+import type { TestHistory } from "./helpers/create-test-history.js"
+
+const CHANGED_SINCE_MESSAGE =
+  'changed since the last recorded change: "Plan.md" is not as this server left it, so somebody changed it in Obsidian or another program'
+
+type RestoreCall = {
+  path: string
+  /** Counted from the newest entry of the path's history, which is 0. */
+  versionIndex?: number
+  operationId?: string
+  overwrite?: boolean
+  notesOnly?: boolean
+}
+
+/** A test history with a restore over it, and the bytes and mode of a file. */
+const createRestorableVault = async () => {
+  const testHistory = await createTestHistory()
+  const { history, startCall, vaultPath } = testHistory
+  const restore = ({
+    path,
+    versionIndex = 0,
+    operationId = history.listVersions(path, logger)[versionIndex]?.operation.operationId ??
+      "no version",
+    overwrite = false,
+    notesOnly = false,
+  }: RestoreCall): Promise<RestoreResult> => {
+    return versionRestorer.restoreVersion(
+      {
+        versionHistory: history,
+        vaultPath,
+        notesOnly,
+        path,
+        operationId,
+        overwrite,
+        windowsBindMount: false,
+        changeRecorder: startCall("vault_restore_version"),
+      },
+      logger,
+    )
+  }
+  const readText = (path: string): Promise<string> => readFile(join(vaultPath, path), "utf8")
+  return { ...testHistory, restore, readText }
+}
+
+/** Moves a file as the mover does: a record, then the new file, then the old one
+ *  taken away. */
+const moveFile = async (
+  { startCall, vaultPath }: Pick<TestHistory, "startCall" | "vaultPath">,
+  { oldPath, newPath }: { oldPath: string; newPath: string },
+): Promise<void> => {
+  const fullPath = join(vaultPath, oldPath)
+  const newFullPath = join(vaultPath, newPath)
+  await mkdir(dirname(newFullPath), { recursive: true })
+  await startCall("vault_move_note").recordChange(
+    {
+      change: { kind: "moved", fullPath, newFullPath },
+      applyChange: () => rename(fullPath, newFullPath),
+    },
+    logger,
+  )
+}
+
+describe("restoreVersion", () => {
+  it("puts back the text from before an edit, and keeps the text it replaces", async () => {
+    const { describeHistory, readText, restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second")
+
+    const result = await restore({ path: "Plan.md" })
+
+    expect(result).toEqual({ path: "Plan.md", outcome: "restored", bytes: 5, advisories: [] })
+    expect(await readText("Plan.md")).toBe("first")
+    expect(describeHistory("Plan.md")).toEqual([
+      { change: "edited", path: "Plan.md", tool: "vault_restore_version", earlierText: "second" },
+      { change: "edited", path: "Plan.md", tool: "vault_write_note", earlierText: "first" },
+    ])
+  })
+
+  it("takes a restore back like any other change", async () => {
+    const { readText, restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second")
+    await restore({ path: "Plan.md" })
+
+    await restore({ path: "Plan.md" })
+
+    expect(await readText("Plan.md")).toBe("second")
+  })
+
+  it("restores bytes that are not UTF-8, a byte-order mark and CRLF as they were", async () => {
+    const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+    const bytes = Buffer.from([0xef, 0xbb, 0xbf, 0x61, 0x0d, 0x0a, 0xff, 0xfe, 0x0d, 0x0a])
+    await writeOutside("Plan.md", bytes)
+    await save("Plan.md", "second")
+
+    await restore({ path: "Plan.md" })
+
+    expect(await readFile(join(vaultPath, "Plan.md"))).toEqual(bytes)
+  })
+
+  it("changes nothing, and records nothing, when the file has the text already", async () => {
+    const { describeHistory, restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second")
+    await writeOutside("Plan.md", "first")
+
+    const result = await restore({ path: "Plan.md" })
+
+    expect(result).toEqual({ path: "Plan.md", outcome: "unchanged", bytes: 5, advisories: [] })
+    expect(describeHistory("Plan.md")).toEqual([
+      { change: "edited", path: "Plan.md", tool: "vault_write_note", earlierText: "first" },
+    ])
+  })
+
+  it("creates a deleted note again, in its folder and with its permission bits", async () => {
+    const { deleteFile, describeHistory, readText, restore, vaultPath, writeOutside } =
+      await createRestorableVault()
+    await writeOutside("Work/Plan.md", "first")
+    await chmod(join(vaultPath, "Work/Plan.md"), 0o600)
+    await deleteFile("Work/Plan.md")
+    await rm(join(vaultPath, "Work"), { recursive: true })
+
+    const result = await restore({ path: "Work/Plan.md" })
+
+    expect(result).toEqual({ path: "Work/Plan.md", outcome: "restored", bytes: 5, advisories: [] })
+    expect(await readText("Work/Plan.md")).toBe("first")
+    expect((await stat(join(vaultPath, "Work/Plan.md"))).mode & 0o777).toBe(0o600)
+    expect(describeHistory("Work/Plan.md")[0]).toEqual({
+      change: "created",
+      path: "Work/Plan.md",
+      tool: "vault_restore_version",
+      earlierText: null,
+    })
+  })
+
+  it("creates a note again that was deleted outside the server after its last change", async () => {
+    const { readText, restore, save, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second")
+    await rm(join(vaultPath, "Plan.md"))
+
+    await restore({ path: "Plan.md" })
+
+    expect(await readText("Plan.md")).toBe("first")
+  })
+
+  it("restores a text file that is no note", async () => {
+    const { readText, restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Map.canvas", '{"nodes":[]}')
+    await save("Map.canvas", "{}")
+
+    await restore({ path: "Map.canvas" })
+
+    expect(await readText("Map.canvas")).toBe('{"nodes":[]}')
+  })
+
+  it("restores a text from before a move at the new path, and names the old one", async () => {
+    const vault = await createRestorableVault()
+    await vault.writeOutside("Plan.md", "first")
+    await vault.save("Plan.md", "second")
+    await moveFile(vault, { oldPath: "Plan.md", newPath: "Work/Plan.md" })
+
+    const result = await vault.restore({ path: "Work/Plan.md", versionIndex: 1 })
+
+    expect(result).toEqual({
+      path: "Work/Plan.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [
+        'The text is from when the file was at "Plan.md", so a relative link in it can lead elsewhere now.',
+      ],
+    })
+    expect(await vault.readText("Work/Plan.md")).toBe("first")
+  })
+
+  it("makes a copy at the old path of a moved note, and leaves the moved note", async () => {
+    const vault = await createRestorableVault()
+    await vault.writeOutside("Plan.md", "first")
+    await moveFile(vault, { oldPath: "Plan.md", newPath: "Roadmap.md" })
+
+    await vault.restore({ path: "Plan.md" })
+
+    expect(await vault.readText("Plan.md")).toBe("first")
+    expect(await vault.readText("Roadmap.md")).toBe("first")
+  })
+
+  describe("a file that is not as the server left it", () => {
+    it("is replaced only with overwrite, which keeps the outside text", async () => {
+      const { readEarlierTexts, readText, restore, save, writeOutside } =
+        await createRestorableVault()
+      await writeOutside("Plan.md", "first")
+      await save("Plan.md", "second")
+      await writeOutside("Plan.md", "from Obsidian")
+
+      await expect(restore({ path: "Plan.md" })).rejects.toThrow(new Error(CHANGED_SINCE_MESSAGE))
+      expect(await readText("Plan.md")).toBe("from Obsidian")
+
+      await restore({ path: "Plan.md", overwrite: true })
+
+      expect(await readText("Plan.md")).toBe("first")
+      expect(readEarlierTexts("Plan.md")).toEqual(["from Obsidian", "first"])
+    })
+
+    it("counts as unchanged when a recorded change was never made", async () => {
+      const { history, readText, restore, save, startCall, vaultPath, writeOutside } =
+        await createRestorableVault()
+      await writeOutside("Plan.md", "first")
+      await save("Plan.md", "second")
+      const operationId = history.listVersions("Plan.md", logger)[0]?.operation.operationId ?? ""
+      // The server stops between the record and the rename, so the change below
+      // neither happens nor fails
+      const fullPath = join(vaultPath, "Plan.md")
+      void startCall().recordChange(
+        {
+          change: { kind: "saved", fullPath, content: "third" },
+          applyChange: () => new Promise(() => {}),
+        },
+        logger,
+      )
+      await vi.waitFor(() => expect(history.listVersions("Plan.md", logger)).toHaveLength(2))
+
+      await restore({ path: "Plan.md", operationId })
+
+      expect(await readText("Plan.md")).toBe("first")
+    })
+
+    it("is never replaced when its own text could not be kept", async () => {
+      const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+      await writeOutside("data.csv", "a,b")
+      await save("data.csv", "c,d")
+      const binaryBytes = Buffer.from([0x00, 0x01, 0x02])
+      await writeOutside("data.csv", binaryBytes)
+
+      await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
+        new Error(
+          'cannot restore "data.csv": its current content is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+        ),
+      )
+      expect(await readFile(join(vaultPath, "data.csv"))).toEqual(binaryBytes)
+    })
+  })
+
+  it.each([
+    {
+      label: "an operation of another file",
+      path: "Other.md",
+      message: (operationId: string) => {
+        return `no such version: operation "${operationId}" is not in the history of "Other.md"`
+      },
+    },
+    {
+      label: "the operation that created the file",
+      path: "New.md",
+      message: (operationId: string) => {
+        return `no earlier text: operation "${operationId}" created "New.md"`
+      },
+    },
+  ])("refuses $label", async ({ path, message }) => {
+    const { history, restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Other.md", "other")
+    await save("New.md", "new")
+    const operationId = history.listVersions("New.md", logger)[0]?.operation.operationId ?? ""
+
+    await expect(restore({ path, operationId })).rejects.toThrow(new Error(message(operationId)))
+  })
+
+  it("refuses a file whose versions are not kept", async () => {
+    const { restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("photo.png", Buffer.from([0x89, 0x50, 0x00]))
+    await save("photo.png", Buffer.from([0x89, 0x51, 0x00]))
+
+    await expect(restore({ path: "photo.png" })).rejects.toThrow(
+      new Error(
+        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept',
+      ),
+    )
+  })
+
+  it("refuses a path that is a folder or a link that leads nowhere now", async () => {
+    const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Folder.md", "first")
+    await writeOutside("Link.md", "first")
+    await deleteFile("Folder.md")
+    await deleteFile("Link.md")
+    await mkdir(join(vaultPath, "Folder.md"))
+    await symlink(join(vaultPath, "missing"), join(vaultPath, "Link.md"))
+
+    await expect(restore({ path: "Folder.md" })).rejects.toThrow(
+      new Error('not a file: "Folder.md" is a folder'),
+    )
+    await expect(restore({ path: "Link.md" })).rejects.toThrow(
+      new Error('not a file: "Link.md" is a link that leads nowhere'),
+    )
+  })
+
+  it("refuses a file that is no note while only notes are served", async () => {
+    const { restore, save, writeOutside } = await createRestorableVault()
+    await writeOutside("Map.canvas", "{}")
+    await save("Map.canvas", "[]")
+
+    await expect(restore({ path: "Map.canvas", notesOnly: true })).rejects.toThrow(
+      new Error('path must end in ".md" (received "Map.canvas")'),
+    )
+  })
+
+  it("refuses while another write to the file runs", async () => {
+    const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await save("Plan.md", "second")
+    const otherWrite = Promise.withResolvers<undefined>()
+    const lockedWrite = withExclusiveFileLock(join(vaultPath, "Plan.md"), () => otherWrite.promise)
+
+    await expect(restore({ path: "Plan.md" })).rejects.toThrow(
+      new Error("concurrent write in progress"),
+    )
+    otherWrite.resolve(undefined)
+    await lockedWrite
+  })
+
+  describe("path guards", () => {
+    it("refuses an alias of a hidden folder before it reads", async () => {
+      const { restore, vaultPath, writeOutside } = await createRestorableVault()
+      await writeOutside(".trash/secret.md", "secret")
+      stubLstatAliases(new Map([[join(vaultPath, "alias-of-trash"), join(vaultPath, ".trash")]]))
+
+      await expect(restore({ path: "alias-of-trash/secret.md" })).rejects.toThrow(
+        new Error(
+          'hidden path blocked: "alias-of-trash/secret.md" targets a hidden file or folder',
+        ),
+      )
+    })
+
+    it.skipIf(tempDiskIgnoresLetterCase)(
+      "refuses to create a deleted note beside another spelling of its name",
+      async () => {
+        const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
+        await writeOutside("Plan.md", "first")
+        await deleteFile("Plan.md")
+        await writeOutside("PLAN.md", "another note")
+
+        await expect(restore({ path: "Plan.md" })).rejects.toThrow(
+          new Error(
+            `EEXIST: a device that ignores letter case can't keep "Plan.md" apart from the existing "PLAN.md"; use that spelling, or a name that differs in more than letter case`,
+          ),
+        )
+        expect(await readdir(vaultPath)).toEqual(["PLAN.md"])
+      },
+    )
+
+    it("refuses to create a deleted note whose name holds a colon", async () => {
+      const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
+      await writeOutside("Plan: draft.md", "first")
+      await deleteFile("Plan: draft.md")
+
+      await expect(restore({ path: "Plan: draft.md" })).rejects.toThrow(
+        new Error(colonNameMessage("Plan: draft.md")),
+      )
+      expect(await readdir(vaultPath)).toEqual([])
+    })
+  })
+})

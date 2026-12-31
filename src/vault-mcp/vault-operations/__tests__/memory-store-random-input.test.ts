@@ -15,7 +15,7 @@ import {
 } from "../../obsidian-markdown/__tests__/helpers/random-markdown.js"
 import { findLineKinds, splitIntoLines } from "../../obsidian-markdown/lines.js"
 import type { MemoryEntry } from "../../obsidian-markdown/memory-entries.js"
-import { createMemoryStore } from "../memory-store.js"
+import { createMemoryStore } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 

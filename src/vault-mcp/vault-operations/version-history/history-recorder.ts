@@ -1,0 +1,227 @@
+/** Builds the recorder a tool call gets. It keeps a file's text just before the
+ *  call changes the file, and refuses the change when the text cannot be kept. */
+
+import { randomUUID } from "node:crypto"
+import { relative } from "node:path"
+import { DateTime } from "luxon"
+import { describeError } from "../../../utils/describe-error.js"
+import { isErrnoException } from "../../../utils/is-errno-exception.js"
+import { truncateToCodePointLimit } from "../../../utils/truncate-to-code-point-limit.js"
+import type { Logger } from "../../../logger.js"
+import { readStoredPath } from "../stored-path.js"
+import { EarlierTextNotKeptError } from "./change-recorder.js"
+import type { ChangeRecorder, VaultChange } from "./change-recorder.js"
+import type { Operation } from "./db/versions-store.js"
+import { contentFingerprint, matchesFingerprint, readFileState } from "./file-state.js"
+import type { FileState } from "./file-state.js"
+import { removeOldestOverLimit } from "./history-expiry.js"
+import type { HistoryFile } from "./history-file.js"
+import { keptTexts } from "./kept-texts.js"
+
+/** An app chooses its own name, so its length is cut. */
+const MAX_APP_NAME_CODE_POINTS = 100
+
+/** Who makes the changes a recorder keeps. */
+export type OperationSource = Readonly<{
+  tool: string
+  /** The member who approved the app's sign-in; undefined for MCP_AUTH_TOKEN. */
+  member: string | undefined
+  /** What the app calls itself. */
+  app: string | undefined
+}>
+
+/** A change with what was at its path before it and what it leaves. */
+type PlannedChange = Readonly<{
+  change: VaultChange
+  stateBefore: FileState
+  /** The vault-relative path the change starts at. */
+  path: string
+  pathBefore: string | null
+  pathAfter: string | null
+  resultFingerprint: string | null
+}>
+
+const createOperation = ({ tool, member, app }: OperationSource): Operation => {
+  return {
+    operationId: randomUUID(),
+    startedAt: DateTime.now().toMillis(),
+    tool,
+    member: member ?? null,
+    app: app ? truncateToCodePointLimit(app, MAX_APP_NAME_CODE_POINTS) : null,
+  }
+}
+
+const fingerprintOf = (state: FileState): string | null => {
+  return state.kind === "absent" ? null : state.fingerprint
+}
+
+/** Works out the two paths of a change and the fingerprint of what it leaves.
+ *  - `path` is the one the vault stores, so a second spelling of it on a disk
+ *    that ignores letter case lands in the same history.
+ *  - A move's new path is taken as asked. On such a disk a new spelling still
+ *    opens the old entry, so looking it up would return the old name. */
+const planChange = async (params: {
+  vaultRoot: string
+  change: VaultChange
+}): Promise<PlannedChange> => {
+  const { vaultRoot, change } = params
+  const [stateBefore, storedPath] = await Promise.all([
+    readFileState(change.fullPath),
+    readStoredPath({ rootPath: vaultRoot, fullPath: change.fullPath }),
+  ])
+  const path = storedPath.names.join("/")
+  const planned = { change, stateBefore, path }
+
+  switch (change.kind) {
+    case "saved":
+      return {
+        ...planned,
+        pathBefore: stateBefore.kind === "absent" ? null : path,
+        pathAfter: path,
+        resultFingerprint: contentFingerprint(change.content),
+      }
+    case "moved":
+      return {
+        ...planned,
+        pathBefore: path,
+        pathAfter: relative(vaultRoot, change.newFullPath),
+        resultFingerprint: change.newContent
+          ? contentFingerprint(change.newContent)
+          : fingerprintOf(stateBefore),
+      }
+    case "deleted":
+      return { ...planned, pathBefore: path, pathAfter: null, resultFingerprint: null }
+  }
+}
+
+/** Whether a change that threw was made all the same. A network disk can report a
+ *  failure for a rename it carried out, and the record then holds the only copy
+ *  of the earlier text. */
+const wasMadeAnyway = async ({
+  change,
+  stateBefore,
+  resultFingerprint,
+}: PlannedChange): Promise<boolean> => {
+  const resultIsThere = await matchesFingerprint({
+    fullPath: change.kind === "moved" ? change.newFullPath : change.fullPath,
+    fingerprint: resultFingerprint,
+  })
+
+  if (resultIsThere) return true
+  // No text can be lost where no file was
+  if (stateBefore.kind === "absent") return false
+  const fileIsAsBefore = await matchesFingerprint({
+    fullPath: change.fullPath,
+    fingerprint: stateBefore.fingerprint,
+  })
+  return !fileIsAsBefore
+}
+
+export const createHistoryRecorder = (params: {
+  vaultRoot: string
+  historyFile: HistoryFile
+  maxBytes: number
+  source: OperationSource
+}): ChangeRecorder => {
+  const { vaultRoot, historyFile, maxBytes, source } = params
+  const callOperation = createOperation(source)
+  // Each path this call has recorded, with the state its record holds
+  const recordedFingerprints = new Map<string, string | null>()
+
+  /** Writes the change's row and the file's text, and returns the row's ID. When
+   *  that fails, only a file with a text to lose stops the change. For any other
+   *  file, such as a new one, null is returned and the change has no record. */
+  const keepChange = (
+    operation: Operation,
+    { stateBefore, path, pathBefore, pathAfter, resultFingerprint }: PlannedChange,
+    logger: Logger,
+  ): number | null => {
+    const { operationId } = operation
+    try {
+      return historyFile.run((store) => {
+        const changeId = store.inTransaction(() => {
+          const now = DateTime.now().toMillis()
+          const textId =
+            stateBefore.kind === "text"
+              ? keptTexts.keepText({ store, path, bytes: stateBefore.bytes, now }, logger)
+              : null
+          const modeBefore = stateBefore.kind === "absent" ? null : stateBefore.mode
+          store.addOperation(operation)
+          return store.addChange({
+            operationId,
+            pathBefore,
+            pathAfter,
+            textId,
+            modeBefore,
+            resultFingerprint,
+          })
+        })
+        removeOldestOverLimit({ store, maxBytes, exceptOperationId: operationId })
+        return changeId
+      }, logger)
+    } catch (error) {
+      const losesText = stateBefore.kind === "text"
+      logger.error("version history could not record a change", {
+        path,
+        changeRefused: losesText,
+        error: describeError(error),
+      })
+
+      if (!losesText) return null
+      const isDiskFull = isErrnoException(error, "SQLITE_FULL")
+      throw new EarlierTextNotKeptError({ path, isDiskFull, cause: error })
+    }
+  }
+
+  /** Takes back the record of a change that threw, unless it was made anyway. The
+   *  caller gets the change's own error, so a failure here is only logged. */
+  const dropRecordIfNotMade = async (
+    params: { changeId: number; operationId: string; plannedChange: PlannedChange },
+    logger: Logger,
+  ): Promise<void> => {
+    const { changeId, operationId, plannedChange } = params
+    try {
+      if (await wasMadeAnyway(plannedChange)) return
+      historyFile.run((store) => store.removeChange({ changeId, operationId }), logger)
+    } catch (error) {
+      logger.warn("the record of a change that failed could not be removed", {
+        path: plannedChange.path,
+        error: describeError(error),
+      })
+    }
+  }
+
+  return {
+    recordChange: async ({ change, applyChange }, logger) => {
+      const plannedChange = await planChange({ vaultRoot, change })
+      const { path, stateBefore, resultFingerprint } = plannedChange
+      const fingerprintBefore = fingerprintOf(stateBefore)
+      const leavesFileAsItIs = change.kind === "saved" && resultFingerprint === fingerprintBefore
+
+      if (leavesFileAsItIs) return applyChange()
+
+      // A move deletes the old file as its last step, and the move's own record
+      // holds that text already.
+      const isRecorded = recordedFingerprints.has(path)
+      const textIsRecorded = isRecorded && recordedFingerprints.get(path) === fingerprintBefore
+
+      if (textIsRecorded) return applyChange()
+
+      // Somebody saved another text at the old path while the move ran. An
+      // operation names one text per path, so this one gets its own operation.
+      const operation = isRecorded ? createOperation(source) : callOperation
+      const changeId = keepChange(operation, plannedChange, logger)
+      recordedFingerprints.set(path, fingerprintBefore)
+      try {
+        return await applyChange()
+      } catch (error) {
+        const { operationId } = operation
+
+        if (changeId !== null) {
+          await dropRecordIfNotMade({ changeId, operationId, plannedChange }, logger)
+        }
+        throw error
+      }
+    },
+  }
+}

@@ -18,7 +18,9 @@ import {
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { parseNote, UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
-import { createMemoryStore } from "../memory-store.js"
+import { createMemoryStore as createRecordedMemoryStore } from "../memory-store.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import { createMemoryStore } from "./helpers/writes-with-test-defaults.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
@@ -5113,6 +5115,7 @@ describe("updateMemory with a long new section name", () => {
           section: 'a' + ' '.repeat(${LONG_RUN_LENGTH}) + 'b',
           entry: "long section probe",
           date: "2026-05-08",
+          changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
         },
         silentLogger,
       );
@@ -5158,6 +5161,7 @@ describe("updateMemory with a long new section name", () => {
           section: 'a'.repeat(${LONG_RUN_LENGTH - 3}) + 'bcd',
           entry: "near-miss probe",
           date: "2026-05-08",
+          changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
         },
         silentLogger,
       );
@@ -5274,5 +5278,93 @@ describe("memory names judged by the file they open", () => {
       error:
         '[Error]: ENOENT: "alias-of-elsewhere.md" matches no name its folder lists; use the spelling a listing returns',
     })
+  })
+})
+
+describe("version history", () => {
+  const PRINCIPLES = "# Principles\n\n## Style (newest first)\n\n- **2026-05-01**: Be plain\n"
+  const memoryStore = createRecordedMemoryStore({ memoryDir: "About Me" })
+
+  it.each([
+    { label: "an entry is added", section: "Style" },
+    { label: "a section is added", section: "Tools" },
+  ])("keeps a memory file's earlier text when $label", async ({ section }) => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("About Me/Principles.md", PRINCIPLES)
+
+    await memoryStore.updateMemory(
+      {
+        vaultPath,
+        file: "Principles",
+        section,
+        entry: "Say it once",
+        changeRecorder: startCall("vault_update_memory"),
+      },
+      logger,
+    )
+
+    expect(describeHistory("About Me/Principles.md")).toEqual([
+      {
+        change: "edited",
+        path: "About Me/Principles.md",
+        tool: "vault_update_memory",
+        earlierText: PRINCIPLES,
+      },
+    ])
+    expect(await isAsLastRecorded("About Me/Principles.md")).toBe(true)
+  })
+
+  it("records a memory file that an entry starts", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath } = await createTestHistory()
+
+    await memoryStore.updateMemory(
+      {
+        vaultPath,
+        file: "Opinions",
+        section: "Tools",
+        entry: "Say it once",
+        changeRecorder: startCall("vault_update_memory"),
+      },
+      logger,
+    )
+
+    expect(describeHistory("About Me/Opinions.md")).toEqual([
+      {
+        change: "created",
+        path: "About Me/Opinions.md",
+        tool: "vault_update_memory",
+        earlierText: null,
+      },
+    ])
+    expect(await isAsLastRecorded("About Me/Opinions.md")).toBe(true)
+  })
+
+  it("keeps a memory file's earlier text when an entry is deleted", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("About Me/Principles.md", PRINCIPLES)
+
+    await memoryStore.deleteMemory(
+      {
+        vaultPath,
+        file: "Principles",
+        section: "Style",
+        date: "2026-05-01",
+        entry: "Be plain",
+        changeRecorder: startCall("vault_delete_memory"),
+      },
+      logger,
+    )
+
+    expect(describeHistory("About Me/Principles.md")).toEqual([
+      {
+        change: "edited",
+        path: "About Me/Principles.md",
+        tool: "vault_delete_memory",
+        earlierText: PRINCIPLES,
+      },
+    ])
+    expect(await isAsLastRecorded("About Me/Principles.md")).toBe(true)
   })
 })

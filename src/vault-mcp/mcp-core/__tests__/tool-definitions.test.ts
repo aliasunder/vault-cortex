@@ -2,6 +2,9 @@ import {
   createTestPdfExtractor,
   unusedPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
+import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
+import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
+import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
 import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
@@ -119,10 +122,16 @@ const toToolResult = (handlerResult: unknown): ToolResult => {
 
 /** Registers every tool on a real SDK server and returns the registerTool
  *  calls it received, so a test reads each tool's config and handler. A test
- *  that names no upload link store gets a fresh one. */
+ *  that names no upload link store gets a fresh one, and a test that names no
+ *  version history gets one that records nothing. */
 const registerToolsCaptured = (
-  params: Omit<Parameters<typeof registerTools>[0], "server" | "uploadLinks"> & {
+  params: Omit<
+    Parameters<typeof registerTools>[0],
+    "server" | "uploadLinks" | "versionHistory" | "clientName"
+  > & {
     uploadLinks?: UploadLinks
+    versionHistory?: VersionHistory
+    clientName?: string
   },
 ): RegisterToolCall[] => {
   const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
@@ -136,7 +145,13 @@ const registerToolsCaptured = (
       proxyMaxBodyBytes: params.config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
-  registerTools({ ...params, uploadLinks, server })
+  registerTools({
+    ...params,
+    uploadLinks,
+    versionHistory: params.versionHistory ?? unusedVersionHistory,
+    clientName: params.clientName,
+    server,
+  })
 
   return registerToolSpy.mock.calls.map((call) => {
     if (!isRegistrationCall(call)) {
@@ -1917,7 +1932,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes when the server does not sync", () => {
     expect(deleteNoteOpener({})).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 30 days.",
     )
     expect(deleteNoteBehavior({})).toBe(
       [
@@ -1925,7 +1940,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
         '- The "Deleted files" setting decides the outcome, which the caller can\'t choose or see in advance:',
         '  - "Move to system trash" moves the note to `.trash/`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).',
         '  - "Move to Obsidian trash" moves the note to `.trash/` and keeps it forever.',
-        '  - "Permanently delete" removes the note for good.',
+        '  - "Permanently delete" removes the note.',
         LINKS_AND_PROTECTED_PATHS_ENTRY,
       ].join("\n"),
     )
@@ -1933,7 +1948,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes permanent deletion and Sync recovery under OBSIDIAN_SYNC=true", () => {
     expect(deleteNoteOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a markdown note for good. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+      "Delete a markdown note. vault_restore_version can put its text back for up to 30 days. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
     )
     expect(deleteNoteBehavior({ OBSIDIAN_SYNC: "true" })).toBe(
       `Behavior:\n${LINKS_AND_PROTECTED_PATHS_ENTRY}`,
@@ -2156,7 +2171,8 @@ describe("UPLOAD_LINKS_ENABLED", () => {
     }
     const sharedStart =
       "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first."
-    const sharedEnd = " An overwrite keeps no copy of the replaced file."
+    const sharedEnd =
+      " A replaced text file can be put back with vault_restore_version for up to 30 days; a replaced image or PDF cannot."
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
     expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
@@ -3969,6 +3985,7 @@ describe("file tool handlers", () => {
           content: "{}",
           overwrite: true,
           windowsBindMount,
+          changeRecorder: unrecordedChanges,
         },
         // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
@@ -4051,6 +4068,7 @@ describe("file tool handlers", () => {
           properties: undefined,
           overwrite: undefined,
           windowsBindMount,
+          changeRecorder: unrecordedChanges,
         },
         // The handler builds its request logger inside the call, so the test
         // cannot hold that object to compare
@@ -4102,6 +4120,7 @@ describe("file tool handlers", () => {
         properties: { status: "new" },
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
         templatePath: "Templates/Meeting.md",
         dailyNotesFolder: "Journal",
       },
@@ -4161,6 +4180,7 @@ describe("file tool handlers", () => {
           pruneEmptyFolders: true,
           protectedPaths: ["About Me", "Daily Notes"],
           trashOption,
+          changeRecorder: unrecordedChanges,
           recordTrashEntry: recordsTrashEntry ? recordTrashEntry : undefined,
           clearStaleTrashEntry: deleteTrashEntry,
         },
@@ -4233,6 +4253,7 @@ describe("vault_move_note handler", () => {
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
@@ -4272,6 +4293,7 @@ describe("vault_rename_tag handler", () => {
         merge: true,
         dryRun: true,
         bodyTagParser: inProcessBodyTagParser,
+        changeRecorder: unrecordedChanges,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
@@ -4405,6 +4427,7 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
         // registerWithConfig serves upload links, so the move gets the text-write
         // limit: min(MAX_FILE_BYTES, the 5 MiB JSON body limit) with the defaults
@@ -4458,6 +4481,7 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["scan.pdf"],
         pruneEmptyFolders: false,
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
@@ -4682,7 +4706,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a text file back for up to 30 days, but not an image or a PDF.",
     )
     expect(deleteFileErrors({})).toBe(
       [
@@ -4699,7 +4723,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("names the two-week attachment history, not the note history, under OBSIDIAN_SYNC=true", () => {
     expect(deleteFileOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a non-markdown file for good. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+      "Delete a non-markdown file. vault_restore_version can put a text file back for up to 30 days, but not an image or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
     )
     expect(deleteFileErrors({ OBSIDIAN_SYNC: "true" })).toBe(
       [
@@ -4709,6 +4733,62 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
         DAILY_NOTES_CONFIG_ERROR_ENTRY,
       ].join("\n"),
     )
+  })
+})
+
+describe("version history settings", () => {
+  const describeTool = (env: Record<string, string>, toolName: string): string => {
+    const toolCall = registerWithConfig(env).find(([registeredName]) => registeredName === toolName)
+
+    if (!toolCall) throw new Error(`tool not registered: ${toolName}`)
+    return requireDescription(toolCall[1], toolName)
+  }
+
+  it("VERSION_HISTORY_ENABLED=false hides exactly the version tools", () => {
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_ENABLED: "false" })
+    const registeredNames = registeredCalls.map(([toolName]) => toolName)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
+      return !["vault_list_versions", "vault_read_version", "vault_restore_version"].includes(
+        toolName,
+      )
+    })
+
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
+  })
+
+  it.each([
+    { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
+    { label: "the restore tool is disabled", env: { DISABLED_TOOLS: "vault_restore_version" } },
+  ])("calls a delete and an overwrite final while $label", ({ env }) => {
+    const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
+    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+
+    expect(deleteNoteOpener).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(deleteFileOpener).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(describeTool(env, "vault_delete_note")).toContain(
+      '\n  - "Permanently delete" removes the note for good.\n',
+    )
+    expect(describeTool(env, "vault_delete_file")).toContain(
+      '\n  - "Permanently delete" removes the file for good.\n',
+    )
+    expect(describeTool(env, "vault_write_file")).toContain(
+      " An overwrite keeps no copy of the replaced file.\n",
+    )
+  })
+
+  it("names the days of VERSION_HISTORY_RETENTION_DAYS wherever a text says how long a version is kept", () => {
+    const env = { VERSION_HISTORY_RETENTION_DAYS: "7" }
+
+    expect(describeTool(env, "vault_delete_note")).toContain("put its text back for up to 7 days.")
+    expect(describeTool(env, "vault_delete_file")).toContain("a text file back for up to 7 days,")
+    expect(describeTool(env, "vault_write_file")).toContain(
+      "vault_restore_version for up to 7 days;",
+    )
+    expect(describeTool(env, "vault_list_versions")).toContain("Versions are kept for 7 days,")
   })
 })
 
@@ -6223,6 +6303,7 @@ describe("vault_write_note author property", () => {
         newNoteProperties,
         overwrite: false,
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),

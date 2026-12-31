@@ -97,7 +97,7 @@ export const createSessionlessHandler = ({
     // One handler per request, because its error callback does not say which
     // request failed.
     const mcpHandler = createMcpHandler(
-      () => createMcpServer({ logger: requestLogger, approvedBy }),
+      () => createMcpServer({ logger: requestLogger, approvedBy, clientName }),
       {
         // A 2025 request belongs to the session handler. By default the SDK
         // would answer one here, without a session.

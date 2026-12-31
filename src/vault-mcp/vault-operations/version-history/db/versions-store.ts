@@ -1,0 +1,430 @@
+/** The tables of history.db and every statement that reads or writes them.
+ *  - `operations` holds one row per tool call that changed the vault.
+ *  - `changes` holds one row per file such a call changed, in the order the
+ *    changes were made.
+ *  - `texts` holds the earlier texts, each compressed whole or as its difference
+ *    to a whole one. */
+
+import Database from "better-sqlite3"
+
+/** Counts the layouts of history.db. A change to a table or a stored form raises
+ *  it, and a file with another number is then set aside (history-file.ts). */
+const LAYOUT_VERSION = 1
+
+/** Thrown for a file that is a database with a layout this version cannot
+ *  read. */
+export class UnknownHistoryLayoutError extends Error {}
+
+/** Who and what changed the vault. */
+export type Operation = Readonly<{
+  operationId: string
+  /** Epoch milliseconds. */
+  startedAt: number
+  tool: string
+  /** The member who approved the app's sign-in; null for MCP_AUTH_TOKEN. */
+  member: string | null
+  /** What the app calls itself. Nothing checks it. */
+  app: string | null
+}>
+
+/** One file that an operation changed. */
+type Change = Readonly<{
+  operationId: string
+  /** Null when the operation created the file. */
+  pathBefore: string | null
+  /** Null when the operation deleted the file. */
+  pathAfter: string | null
+  /** The text the file had before; null when none is kept. */
+  textId: number | null
+  /** The file's permission bits before the change; null when it did not exist. */
+  modeBefore: number | null
+  /** What the change left, in fingerprint form (file-state.ts); null when the
+   *  file was deleted. */
+  resultFingerprint: string | null
+}>
+
+/** A change with its operation, and the size of its earlier text. */
+export type RecordedChange = Change &
+  Operation &
+  Readonly<{ changeId: number; earlierBytes: number | null }>
+
+/** An operation with the number of files it changed. A file that it changed twice
+ *  counts once. */
+export type RecordedOperation = Operation & Readonly<{ fileCount: number }>
+
+/** A kept text as it is stored: whole, or with the whole text it differs
+ *  from. */
+type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buffer | null }>
+
+export type VersionsStore = {
+  /** Runs `work` in one transaction, so that all its writes are kept or none. */
+  inTransaction: <T>(work: () => T) => T
+  /** Does nothing when the operation has a row. */
+  addOperation: (operation: Operation) => void
+  /** Returns the change's ID, which rises with each change. */
+  addChange: (change: Change) => number
+  /** Removes a change of an operation, with its text and the operation when
+   *  nothing else needs them. */
+  removeChange: (params: { changeId: number; operationId: string }) => void
+  addText: (text: {
+    baseId: number | null
+    keptAt: number
+    byteLength: number
+    data: Uint8Array
+  }) => number
+  readText: (textId: number) => StoredText | undefined
+  /** The newest whole text kept for a path, unless it is older than `keptSince`. */
+  findNewestWholeText: (params: {
+    path: string
+    keptSince: number
+  }) => Readonly<{ textId: number; data: Buffer }> | undefined
+  /** The newest change recorded at the path itself. */
+  findNewestChangeAt: (path: string) => RecordedChange | undefined
+  /** Every change at a path, newest first, and for each file that was moved
+   *  there, its changes from before the move. */
+  listChangesOfPath: (path: string) => RecordedChange[]
+  /** An operation's changes in the order they were made. */
+  listChangesOfOperation: (operationId: string) => RecordedChange[]
+  /** The newest operations first. With `notesOnly`, only those that changed a
+   *  note, and only their notes are counted. */
+  listOperations: (params: { limit: number; notesOnly: boolean }) => RecordedOperation[]
+  /** The first files an operation changed, each by the path it left the file at,
+   *  or by the path of a file it deleted. */
+  listPathsOfOperation: (params: {
+    operationId: string
+    limit: number
+    notesOnly: boolean
+  }) => string[]
+  countOperations: (params: { notesOnly: boolean }) => number
+  findOldestOperation: () => Operation | undefined
+  /** Removes an operation with its changes, and each text that no other text
+   *  or change needs any more. */
+  removeOperation: (operationId: string) => void
+  /** The bytes the database uses, without the pages it has freed. */
+  getUsedBytes: () => number
+  /** Gives freed pages back to the disk, and empties the write-ahead log, where
+   *  a removed text would otherwise stay readable. */
+  releaseFreedSpace: () => void
+  close: () => void
+}
+
+/** Creates the tables in an empty file. Throws for a file with another layout. */
+const prepareTables = (db: Database.Database): void => {
+  const layoutVersion = db.pragma("user_version", { simple: true })
+
+  if (layoutVersion === LAYOUT_VERSION) return
+
+  const tableCount = db.prepare("SELECT COUNT(*) FROM sqlite_schema").pluck().get()
+  const isEmptyFile = layoutVersion === 0 && tableCount === 0
+
+  if (!isEmptyFile) {
+    throw new UnknownHistoryLayoutError(
+      `the version history has layout ${String(layoutVersion)}, and this version reads layout ${LAYOUT_VERSION}`,
+    )
+  }
+
+  // One transaction, so a stop halfway leaves an empty file and not a part of
+  // the tables. The blob is the last column of `texts`, so a query that needs
+  // only the other columns does not read through it.
+  const createTables = db.transaction((): void => {
+    db.exec(`
+      CREATE TABLE operations (
+        operation_id TEXT PRIMARY KEY,
+        started_at INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        member TEXT,
+        app TEXT
+      );
+      CREATE INDEX operations_by_start ON operations (started_at);
+
+      CREATE TABLE texts (
+        text_id INTEGER PRIMARY KEY,
+        base_id INTEGER,
+        kept_at INTEGER NOT NULL,
+        byte_length INTEGER NOT NULL,
+        data BLOB NOT NULL
+      );
+      CREATE INDEX texts_by_base ON texts (base_id) WHERE base_id IS NOT NULL;
+
+      CREATE TABLE changes (
+        change_id INTEGER PRIMARY KEY,
+        operation_id TEXT NOT NULL,
+        path_before TEXT,
+        path_after TEXT,
+        text_id INTEGER,
+        mode_before INTEGER,
+        result_fingerprint TEXT
+      );
+      CREATE INDEX changes_by_operation ON changes (operation_id);
+      CREATE INDEX changes_by_path_before ON changes (path_before) WHERE path_before IS NOT NULL;
+      CREATE INDEX changes_by_path_after ON changes (path_after) WHERE path_after IS NOT NULL;
+      CREATE INDEX changes_by_text ON changes (text_id) WHERE text_id IS NOT NULL;
+    `)
+    db.pragma(`user_version = ${LAYOUT_VERSION}`)
+  })
+  createTables()
+}
+
+/** Opens the file with its settings and tables. A file that cannot be used is
+ *  closed again before the error leaves. */
+const openDatabase = (dbPath: string): Database.Database => {
+  const db = new Database(dbPath)
+  try {
+    // auto_vacuum has to come first: SQLite ignores it once the file has a page,
+    // and switching to write-ahead logging writes one.
+    db.pragma("auto_vacuum = INCREMENTAL")
+    db.pragma("journal_mode = WAL")
+    // Overwrites removed rows with zeros, because they can hold text that
+    // somebody removed from a note on purpose.
+    db.pragma("secure_delete = ON")
+    prepareTables(db)
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+const RECORDED_CHANGE_COLUMNS_SQL = `
+  changes.change_id AS changeId,
+  changes.path_before AS pathBefore,
+  changes.path_after AS pathAfter,
+  changes.text_id AS textId,
+  changes.mode_before AS modeBefore,
+  changes.result_fingerprint AS resultFingerprint,
+  texts.byte_length AS earlierBytes,
+  operations.operation_id AS operationId,
+  operations.started_at AS startedAt,
+  operations.tool AS tool,
+  operations.member AS member,
+  operations.app AS app`
+
+const RECORDED_CHANGE_JOINS_SQL = `
+  JOIN operations ON operations.operation_id = changes.operation_id
+  LEFT JOIN texts ON texts.text_id = changes.text_id`
+
+/** True for a change to a note, by the path the change starts from. A move never
+ *  turns a note into another kind of file. */
+const IS_NOTE_CHANGE_SQL = `substr(COALESCE(changes.path_before, changes.path_after), -3) = '.md'`
+
+/** The path a change left the file at, or the path of a deleted file. */
+const LATEST_PATH_SQL = "COALESCE(changes.path_after, changes.path_before)"
+
+export const createVersionsStore = (dbPath: string): VersionsStore => {
+  const db = openDatabase(dbPath)
+
+  const insertOperationStmt = db.prepare<[Operation]>(`
+    INSERT OR IGNORE INTO operations (operation_id, started_at, tool, member, app)
+    VALUES (@operationId, @startedAt, @tool, @member, @app)
+  `)
+  const insertChangeStmt = db.prepare<[Change]>(`
+    INSERT INTO changes
+      (operation_id, path_before, path_after, text_id, mode_before, result_fingerprint)
+    VALUES
+      (@operationId, @pathBefore, @pathAfter, @textId, @modeBefore, @resultFingerprint)
+  `)
+  const insertTextStmt = db.prepare<
+    [{ baseId: number | null; keptAt: number; byteLength: number; data: Uint8Array }]
+  >(`
+    INSERT INTO texts (base_id, kept_at, byte_length, data)
+    VALUES (@baseId, @keptAt, @byteLength, @data)
+  `)
+  const selectTextStmt = db.prepare<[number], StoredText>(`
+    SELECT texts.data AS data, texts.base_id AS baseId, base_texts.data AS baseData
+    FROM texts
+    LEFT JOIN texts AS base_texts ON base_texts.text_id = texts.base_id
+    WHERE texts.text_id = ?
+  `)
+  const selectNewestWholeTextStmt = db.prepare<
+    [{ path: string; keptSince: number }],
+    { textId: number; data: Buffer }
+  >(`
+    SELECT texts.text_id AS textId, texts.data AS data
+    FROM changes
+    JOIN texts ON texts.text_id = changes.text_id
+    WHERE changes.path_before = @path AND texts.base_id IS NULL AND texts.kept_at > @keptSince
+    ORDER BY changes.change_id DESC
+    LIMIT 1
+  `)
+  const selectNewestChangeAtStmt = db.prepare<[{ path: string }], RecordedChange>(`
+    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
+    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
+    WHERE changes.path_before = @path OR changes.path_after = @path
+    ORDER BY changes.change_id DESC
+    LIMIT 1
+  `)
+  // `spans` collects the stretches of history that belong to the path. The first
+  // is the path itself, up to now. Each move into a span's path adds another: the
+  // path the file came from, up to the move. Change IDs only fall along the way,
+  // and UNION drops repeats, so files moved in a circle end the search too.
+  const selectChangesOfPathStmt = db.prepare<[{ path: string }], RecordedChange>(`
+    WITH RECURSIVE spans (path, before_change_id) AS (
+      SELECT @path, ${Number.MAX_SAFE_INTEGER}
+      UNION
+      SELECT moves.path_before, moves.change_id
+      FROM spans
+      JOIN changes AS moves ON moves.path_after = spans.path
+      WHERE moves.change_id < spans.before_change_id AND moves.path_before <> moves.path_after
+    )
+    SELECT DISTINCT ${RECORDED_CHANGE_COLUMNS_SQL}
+    FROM spans
+    JOIN changes ON (changes.path_before = spans.path OR changes.path_after = spans.path)
+      AND changes.change_id < spans.before_change_id
+    ${RECORDED_CHANGE_JOINS_SQL}
+    ORDER BY changes.change_id DESC
+  `)
+  const selectChangesOfOperationStmt = db.prepare<[string], RecordedChange>(`
+    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
+    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
+    WHERE changes.operation_id = ?
+    ORDER BY changes.change_id
+  `)
+  const selectOperationsStmt = db.prepare<
+    [{ limit: number; notesOnly: number }],
+    RecordedOperation
+  >(`
+    SELECT
+      operations.operation_id AS operationId,
+      operations.started_at AS startedAt,
+      operations.tool AS tool,
+      operations.member AS member,
+      operations.app AS app,
+      COUNT(DISTINCT ${LATEST_PATH_SQL}) AS fileCount
+    FROM operations
+    JOIN changes ON changes.operation_id = operations.operation_id
+    WHERE @notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL}
+    GROUP BY operations.operation_id
+    ORDER BY operations.started_at DESC, operations.rowid DESC
+    LIMIT @limit
+  `)
+  const selectPathsOfOperationStmt = db
+    .prepare<[{ operationId: string; limit: number; notesOnly: number }], string>(
+      `
+    SELECT ${LATEST_PATH_SQL} AS latestPath
+    FROM changes
+    WHERE changes.operation_id = @operationId
+      AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
+    GROUP BY latestPath
+    ORDER BY MIN(changes.change_id)
+    LIMIT @limit
+  `,
+    )
+    .pluck()
+  const countOperationsStmt = db
+    .prepare<[{ notesOnly: number }], number>(
+      `
+    SELECT COUNT(DISTINCT changes.operation_id)
+    FROM changes
+    WHERE @notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL}
+  `,
+    )
+    .pluck()
+  const selectOldestOperationStmt = db.prepare<[], Operation>(`
+    SELECT operation_id AS operationId, started_at AS startedAt, tool, member, app
+    FROM operations
+    ORDER BY started_at, rowid
+    LIMIT 1
+  `)
+  const selectChangeTextIdStmt = db.prepare<
+    [{ changeId: number; operationId: string }],
+    { textId: number | null }
+  >(`
+    SELECT text_id AS textId FROM changes
+    WHERE change_id = @changeId AND operation_id = @operationId
+  `)
+  const selectTextIdsOfOperationStmt = db
+    .prepare<[string], number>(
+      "SELECT text_id FROM changes WHERE operation_id = ? AND text_id IS NOT NULL",
+    )
+    .pluck()
+  const selectBaseIdStmt = db
+    .prepare<[number], number | null>("SELECT base_id FROM texts WHERE text_id = ?")
+    .pluck()
+  const deleteChangeStmt = db.prepare<[number]>("DELETE FROM changes WHERE change_id = ?")
+  const deleteChangesOfOperationStmt = db.prepare<[string]>(
+    "DELETE FROM changes WHERE operation_id = ?",
+  )
+  const deleteOperationStmt = db.prepare<[string]>("DELETE FROM operations WHERE operation_id = ?")
+  const deleteOperationWithoutChangesStmt = db.prepare<[{ operationId: string }]>(`
+    DELETE FROM operations
+    WHERE operation_id = @operationId
+      AND NOT EXISTS (SELECT 1 FROM changes WHERE changes.operation_id = @operationId)
+  `)
+  const deleteTextIfUnusedStmt = db.prepare<[{ textId: number }]>(`
+    DELETE FROM texts
+    WHERE text_id = @textId
+      AND NOT EXISTS (SELECT 1 FROM changes WHERE changes.text_id = @textId)
+      AND NOT EXISTS (SELECT 1 FROM texts AS differences WHERE differences.base_id = @textId)
+  `)
+
+  const readPageCount = (pragma: "page_count" | "freelist_count" | "page_size"): number => {
+    return Number(db.pragma(pragma, { simple: true }))
+  }
+
+  /** Deletes a text whose change is gone. Its whole text goes with it when this
+   *  was the last difference that needed it, because that text's own change can
+   *  have left earlier. */
+  const deleteTextIfUnused = (textId: number): void => {
+    const baseId = selectBaseIdStmt.get(textId)
+    deleteTextIfUnusedStmt.run({ textId })
+
+    if (baseId) deleteTextIfUnusedStmt.run({ textId: baseId })
+  }
+
+  const inTransaction: VersionsStore["inTransaction"] = (work) => db.transaction(work)()
+
+  return {
+    inTransaction,
+    addOperation: (operation) => {
+      insertOperationStmt.run(operation)
+    },
+    addChange: (change) => Number(insertChangeStmt.run(change).lastInsertRowid),
+    removeChange: ({ changeId, operationId }) => {
+      inTransaction(() => {
+        const change = selectChangeTextIdStmt.get({ changeId, operationId })
+
+        if (!change) return
+        deleteChangeStmt.run(changeId)
+        deleteOperationWithoutChangesStmt.run({ operationId })
+
+        if (change.textId !== null) deleteTextIfUnused(change.textId)
+      })
+    },
+    addText: (text) => Number(insertTextStmt.run(text).lastInsertRowid),
+    readText: (textId) => selectTextStmt.get(textId),
+    findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
+    findNewestChangeAt: (path) => selectNewestChangeAtStmt.get({ path }),
+    listChangesOfPath: (path) => selectChangesOfPathStmt.all({ path }),
+    listChangesOfOperation: (operationId) => selectChangesOfOperationStmt.all(operationId),
+    listOperations: ({ limit, notesOnly }) => {
+      return selectOperationsStmt.all({ limit, notesOnly: Number(notesOnly) })
+    },
+    listPathsOfOperation: ({ operationId, limit, notesOnly }) => {
+      return selectPathsOfOperationStmt.all({ operationId, limit, notesOnly: Number(notesOnly) })
+    },
+    countOperations: ({ notesOnly }) => {
+      return countOperationsStmt.get({ notesOnly: Number(notesOnly) }) ?? 0
+    },
+    findOldestOperation: () => selectOldestOperationStmt.get(),
+    removeOperation: (operationId) => {
+      inTransaction(() => {
+        const textIds = selectTextIdsOfOperationStmt.all(operationId)
+        deleteChangesOfOperationStmt.run(operationId)
+        deleteOperationStmt.run(operationId)
+
+        for (const textId of textIds) deleteTextIfUnused(textId)
+      })
+    },
+    getUsedBytes: () => {
+      const usedPages = readPageCount("page_count") - readPageCount("freelist_count")
+      return usedPages * readPageCount("page_size")
+    },
+    releaseFreedSpace: () => {
+      db.pragma("incremental_vacuum")
+      db.pragma("wal_checkpoint(TRUNCATE)")
+    },
+    close: () => {
+      db.close()
+    },
+  }
+}

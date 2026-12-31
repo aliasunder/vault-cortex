@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
-import { taskMutations } from "../task-mutations.js"
+import { taskMutations } from "./helpers/writes-with-test-defaults.js"
 import { logger } from "../../../logger.js"
 import { DEFAULT_STATUS_REGISTRY } from "../../obsidian-markdown/tasks.js"
 

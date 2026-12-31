@@ -1,0 +1,107 @@
+/** Holds history.db open, and starts a new one when it can no longer be read.
+ *  Without the second part, one damaged file would refuse every write to the
+ *  vault until somebody with access to the disk removed it. */
+
+import { existsSync, renameSync, rmSync, statSync } from "node:fs"
+import { join, parse } from "node:path"
+import { describeError } from "../../../utils/describe-error.js"
+import { isErrnoException } from "../../../utils/is-errno-exception.js"
+import type { Logger } from "../../../logger.js"
+import { createVersionsStore, UnknownHistoryLayoutError } from "./db/versions-store.js"
+import type { VersionsStore } from "./db/versions-store.js"
+
+/** SQLite keeps recent writes in two files beside the database. */
+const DATABASE_FILE_SUFFIXES = ["", "-wal", "-shm"] as const
+
+export type HistoryFile = {
+  /** Runs `work` on the open database. When the file turns out to be damaged,
+   *  `work` runs a second time, on a new one. */
+  run: <T>(work: (store: VersionsStore) => T, logger: Logger) => T
+  /** Removes the copy of a damaged file that was last written before a time in
+   *  epoch milliseconds. */
+  removeDamagedCopyBefore: (writtenBefore: number) => void
+  /** Closes the file and removes it, with a damaged copy if there is one. */
+  remove: () => void
+}
+
+const databaseFiles = (dbPath: string): string[] => {
+  return DATABASE_FILE_SUFFIXES.map((suffix) => `${dbPath}${suffix}`)
+}
+
+/** `/data/history.db` → `/data/history.damaged.db` */
+const damagedCopyPath = (dbPath: string): string => {
+  const { dir, name, ext } = parse(dbPath)
+  return join(dir, `${name}.damaged${ext}`)
+}
+
+const removeFiles = (paths: readonly string[]): void => {
+  for (const path of paths) rmSync(path, { force: true })
+}
+
+/** True for a file SQLite cannot read as a database, and for one with a layout
+ *  another version of the server wrote. A full disk or a missing permission is
+ *  neither. */
+const isDamagedFileError = (error: unknown): boolean => {
+  if (error instanceof UnknownHistoryLayoutError) return true
+  if (!isErrnoException(error)) return false
+  return error.code === "SQLITE_NOTADB" || error.code.startsWith("SQLITE_CORRUPT")
+}
+
+/** Moves a damaged file and its two companions out of the way, in place of an
+ *  earlier damaged copy, so at most one is ever kept. */
+const setAsideDamagedFile = (params: { dbPath: string; error: unknown }, logger: Logger): void => {
+  const { dbPath, error } = params
+  const copyPath = damagedCopyPath(dbPath)
+  removeFiles(databaseFiles(copyPath))
+
+  for (const suffix of DATABASE_FILE_SUFFIXES) {
+    const filePath = `${dbPath}${suffix}`
+
+    if (existsSync(filePath)) renameSync(filePath, `${copyPath}${suffix}`)
+  }
+  logger.error("version history could not be read, so it was set aside and a new one started", {
+    copyPath,
+    error: describeError(error),
+  })
+}
+
+/** Opens history.db, creating it when it is missing. An error other than damage,
+ *  such as a missing permission, is thrown. */
+export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => {
+  const openStore = (): VersionsStore => {
+    try {
+      return createVersionsStore(dbPath)
+    } catch (error) {
+      if (!isDamagedFileError(error)) throw error
+      setAsideDamagedFile({ dbPath, error }, logger)
+      return createVersionsStore(dbPath)
+    }
+  }
+
+  // Replaced when the file is set aside while the server runs
+  let store = openStore()
+
+  return {
+    run: (work, workLogger) => {
+      try {
+        return work(store)
+      } catch (error) {
+        if (!isDamagedFileError(error)) throw error
+        store.close()
+        setAsideDamagedFile({ dbPath, error }, workLogger)
+        store = createVersionsStore(dbPath)
+        return work(store)
+      }
+    },
+    removeDamagedCopyBefore: (writtenBefore) => {
+      const copyPath = damagedCopyPath(dbPath)
+      const copyStats = statSync(copyPath, { throwIfNoEntry: false })
+
+      if (copyStats && copyStats.mtimeMs < writtenBefore) removeFiles(databaseFiles(copyPath))
+    },
+    remove: () => {
+      store.close()
+      removeFiles([...databaseFiles(dbPath), ...databaseFiles(damagedCopyPath(dbPath))])
+    },
+  }
+}

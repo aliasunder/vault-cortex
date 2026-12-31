@@ -3,6 +3,8 @@
 
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { ChangeRecorder } from "../vault-operations/version-history/change-recorder.js"
+import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
@@ -19,6 +21,7 @@ import { registerMemoryTools } from "./tools/memory-tools.js"
 import { registerDailyNoteTools } from "./tools/daily-note-tools.js"
 import { registerTaskTools } from "./tools/task-tools.js"
 import { registerAssetTools } from "./tools/asset-tools.js"
+import { registerVersionTools } from "./tools/version-tools.js"
 
 /** Upload links write through vault_write_file's checks, so the link tool is
  *  served only with UPLOAD_LINKS_ENABLED and while vault_write_file is not
@@ -29,13 +32,14 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
 
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
- *  per-tool list. Subtractive only: no predicate can re-enable a tool
+ *  (memory, asset, version history), the upload-link setting, read-only mode — which keeps
+ *  exactly the tools whose own `readOnlyHint` annotation says they don't write — and the
+ *  DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable a tool
  *  another predicate removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
+  if (entry.group === "version-history" && !config.versionHistoryEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
@@ -55,9 +59,10 @@ const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
+  startRecorder: (tool: ToolName) => ChangeRecorder
   parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, parentLogger } = params
+  const { server, enabledToolNames, search, startRecorder, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -74,7 +79,7 @@ const createGatedRegisterTool = (params: {
       // The index counts the call as in flight and returns the handler's own result. Background
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
       // seconds at most, until no call is in flight.
-      return search.trackForegroundWork(() => handler(args, reqLogger))
+      return search.trackForegroundWork(() => handler(args, reqLogger, startRecorder(name)))
     }
 
     server.registerTool(
@@ -100,6 +105,7 @@ const GROUP_REGISTRARS: readonly (readonly [
   ["daily-note", registerDailyNoteTools],
   ["task", registerTaskTools],
   ["asset", registerAssetTools],
+  ["version-history", registerVersionTools],
 ]
 
 export const registerTools = (params: {
@@ -109,10 +115,13 @@ export const registerTools = (params: {
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
+  versionHistory: VersionHistory
   logger: Logger
   config: VaultConfig
   approvedBy: string | undefined
+  clientName: string | undefined
 }): void => {
+  const { versionHistory, approvedBy, clientName } = params
   const enabledToolNames = computeEnabledToolNames(params.config)
   const availability = createToolAvailability(enabledToolNames)
   const context: ToolRegistrationContext = {
@@ -125,6 +134,9 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
+      startRecorder: (tool) => {
+        return versionHistory.startRecorder({ tool, member: approvedBy, app: clientName })
+      },
       parentLogger: params.logger,
     }),
     vaultPath: params.vaultPath,
@@ -132,8 +144,10 @@ export const registerTools = (params: {
     pdfExtractor: params.pdfExtractor,
     bodyTagParser: params.bodyTagParser,
     uploadLinks: params.uploadLinks,
+    versionHistory,
     config: params.config,
-    approvedBy: params.approvedBy,
+    approvedBy,
+    clientName,
   }
 
   const groupHasEnabledTools = (group: ToolGroup): boolean => {

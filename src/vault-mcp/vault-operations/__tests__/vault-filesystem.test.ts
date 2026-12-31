@@ -33,8 +33,8 @@ vi.mock("node:fs/promises", { spy: true })
 // and assert the exact path
 vi.mock("node:crypto", { spy: true })
 import {
-  vaultFs,
-  atomicWriteFile,
+  atomicWriteFile as recordedAtomicWriteFile,
+  vaultFs as recordedVaultFs,
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
@@ -48,6 +48,12 @@ import {
   tempSavePath,
   trashDomainLockKey,
 } from "../vault-filesystem.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import {
+  createRefusingRecorder,
+  textNotKeptMessage,
+} from "../version-history/__tests__/helpers/create-refusing-recorder.js"
+import { atomicWriteFile, vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
@@ -6346,5 +6352,176 @@ describe("guards on the entry a path opens", () => {
       new Error('not a file: "Open/alias-of-note" is a markdown note'),
     )
     expect(await readFile(join(vault, "Open", "note.md"), "utf8")).toBe("note")
+  })
+})
+
+describe("version history", () => {
+  const NOTE = "---\nstatus: draft\n---\nBody.\n"
+
+  /** What every write to a note takes besides its own parameters. */
+  type NoteWrite = Pick<
+    Parameters<typeof recordedVaultFs.updateProperties>[0],
+    "vaultPath" | "path" | "changeRecorder"
+  >
+
+  it.each([
+    {
+      label: "writeNote with overwrite",
+      write: (params: NoteWrite) => {
+        return recordedVaultFs.writeNote(
+          { ...params, body: "New.\n", overwrite: true, windowsBindMount: false },
+          logger,
+        )
+      },
+    },
+    {
+      label: "updateProperties",
+      write: (params: NoteWrite) => {
+        return recordedVaultFs.updateProperties(
+          { ...params, properties: { status: "done" } },
+          logger,
+        )
+      },
+    },
+    {
+      label: "replaceProperties",
+      write: (params: NoteWrite) => {
+        return recordedVaultFs.replaceProperties(
+          { ...params, properties: { status: "done" } },
+          logger,
+        )
+      },
+    },
+  ])("$label keeps the note's earlier text", async ({ write }) => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Plan.md", NOTE)
+
+    await write({ vaultPath, path: "Plan.md", changeRecorder: startCall("the_write_tool") })
+
+    expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).not.toBe(NOTE)
+    expect(describeHistory("Plan.md")).toEqual([
+      { change: "edited", path: "Plan.md", tool: "the_write_tool", earlierText: NOTE },
+    ])
+    expect(await isAsLastRecorded("Plan.md")).toBe(true)
+  })
+
+  it("writeNote records a note it creates", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath } = await createTestHistory()
+
+    await recordedVaultFs.writeNote(
+      {
+        vaultPath,
+        path: "Plan.md",
+        body: NOTE,
+        windowsBindMount: false,
+        changeRecorder: startCall(),
+      },
+      logger,
+    )
+
+    expect(describeHistory("Plan.md")).toEqual([
+      { change: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
+    ])
+    expect(await isAsLastRecorded("Plan.md")).toBe(true)
+  })
+
+  it.each([
+    { label: "deleteNote", path: "Plan.md", text: NOTE, trashOption: "none" as const },
+    {
+      label: "deleteNote to the trash",
+      path: "Plan.md",
+      text: NOTE,
+      trashOption: "local" as const,
+    },
+    { label: "deleteAsset", path: "Map.canvas", text: "{}", trashOption: "none" as const },
+  ])("$label keeps the text it deletes", async ({ path, text, trashOption }) => {
+    const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside(path, text)
+    const deleteFile = path.endsWith(".md")
+      ? recordedVaultFs.deleteNote
+      : recordedVaultFs.deleteAsset
+
+    await deleteFile(
+      {
+        vaultPath,
+        path,
+        protectedPaths: [],
+        pruneEmptyFolders: false,
+        trashOption,
+        changeRecorder: startCall("the_delete_tool"),
+      },
+      logger,
+    )
+
+    expect(await entryExists(join(vaultPath, path))).toBe(false)
+    expect(describeHistory(path)).toEqual([
+      { change: "deleted", path, tool: "the_delete_tool", earlierText: text },
+    ])
+  })
+
+  it("keeps the text another program saved while the new one was being written", async () => {
+    const { startCall, readEarlierTexts, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", "first")
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      await actualFs.writeFile(join(vaultPath, "Plan.md"), "saved in Obsidian")
+      return actualFs.writeFile(...args)
+    })
+
+    await recordedAtomicWriteFile(
+      { filePath: join(vaultPath, "Plan.md"), content: "second", changeRecorder: startCall() },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("second")
+    expect(readEarlierTexts("Plan.md")).toEqual(["saved in Obsidian"])
+  })
+
+  it("leaves no record of a save that failed", async () => {
+    const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", "first")
+    vi.mocked(rename).mockRejectedValueOnce(new Error("EIO: the rename failed"))
+
+    await expect(
+      recordedAtomicWriteFile(
+        { filePath: join(vaultPath, "Plan.md"), content: "second", changeRecorder: startCall() },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("EIO: the rename failed"))
+
+    expect(describeHistory("Plan.md")).toEqual([])
+    expect(await readdir(vaultPath)).toEqual(["Plan.md"])
+  })
+
+  it("saves nothing when the earlier text cannot be kept", async () => {
+    const { vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", NOTE)
+    const changeRecorder = createRefusingRecorder()
+    const refusal = Object.assign(new Error(textNotKeptMessage("Plan.md")), { code: "ENOSPC" })
+
+    await expect(
+      recordedAtomicWriteFile(
+        { filePath: join(vaultPath, "Plan.md"), content: "second", changeRecorder },
+        logger,
+      ),
+    ).rejects.toThrow(refusal)
+    // The reason reaches the caller, not the delete's own "cannot delete" error
+    await expect(
+      recordedVaultFs.deleteNote(
+        {
+          vaultPath,
+          path: "Plan.md",
+          protectedPaths: [],
+          pruneEmptyFolders: false,
+          trashOption: "none",
+          changeRecorder,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(refusal)
+
+    expect(await readdir(vaultPath)).toEqual(["Plan.md"])
+    expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe(NOTE)
   })
 })
