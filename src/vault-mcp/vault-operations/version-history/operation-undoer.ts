@@ -5,6 +5,7 @@
  *  - A moved file goes back with every link to it (move-undoer.ts). */
 
 import type { Logger } from "../../../logger.js"
+import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import { describeError } from "../../../utils/describe-error.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
@@ -133,7 +134,9 @@ const describeFailure = (error: unknown): string => {
   return error instanceof Error ? error.message : "it could not be changed"
 }
 
-/** Handles each file, a few at a time, and goes on after one that fails. */
+/** Handles each file, a few at a time, and goes on after one that fails. Two files
+ *  that share a write lock go one after the other, because the second would fail
+ *  while the first holds it: `Spec.md` and `spec.md`, or `Sınır.md` and `Sinir.md`. */
 const handleEachFile = async (
   params: {
     files: readonly UnmovedFile[]
@@ -141,19 +144,25 @@ const handleEachFile = async (
   },
   logger: Logger,
 ): Promise<FileOutcome[]> => {
-  return mapWithConcurrency({
-    items: params.files,
+  const handleOrExplain = async (file: UnmovedFile): Promise<FileOutcome> => {
+    try {
+      return await params.handleFile(file)
+    } catch (error) {
+      const { path } = file
+      logger.warn("undo left a file alone", { path, error: describeError(error) })
+      return { kind: "not undone", file: { path, reason: describeFailure(error) } }
+    }
+  }
+  // The locks fold their paths in the same way (file-write-lock.ts)
+  const filesByLock = Map.groupBy(params.files, ({ path }) => caseFoldPath(path))
+  const outcomesByLock = await mapWithConcurrency({
+    items: [...filesByLock.values()],
     concurrency: FILE_CONCURRENCY,
-    mapper: async (file) => {
-      try {
-        return await params.handleFile(file)
-      } catch (error) {
-        const { path } = file
-        logger.warn("undo left a file alone", { path, error: describeError(error) })
-        return { kind: "not undone", file: { path, reason: describeFailure(error) } }
-      }
+    mapper: (files) => {
+      return mapWithConcurrency({ items: files, concurrency: 1, mapper: handleOrExplain })
     },
   })
+  return outcomesByLock.flat()
 }
 
 // ── The operation ──────────────────────────────────────────────

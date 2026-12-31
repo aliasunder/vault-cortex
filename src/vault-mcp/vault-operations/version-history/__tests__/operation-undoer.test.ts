@@ -159,6 +159,23 @@ describe("undoing a tag merge", () => {
     expect(await vault.readVault()).toEqual({ "A.md": "#review", "B.md": "#draft" })
   })
 
+  it("puts both notes back whose names share one write lock", async () => {
+    // The lock folds "ı" to "i", as it folds letter case
+    const vault = await createUndoVault({ "Sinir.md": "#draft one", "Sınır.md": "#draft two" })
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+
+    const result = await vault.undo(mergeId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Sinir.md", action: "text_restored" },
+        { path: "Sınır.md", action: "text_restored" },
+      ],
+    })
+    expect(await vault.readVault()).toEqual({ "Sinir.md": "#draft one", "Sınır.md": "#draft two" })
+  })
+
   it("finishes with the same call after some notes could not be written", async () => {
     const vault = await createUndoVault({ "A.md": "#draft", "B.md": "#draft" })
     const mergeId = await vault.renameTag({ from: "draft", to: "review" })
