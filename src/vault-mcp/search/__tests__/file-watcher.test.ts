@@ -13,7 +13,8 @@ import {
   readdir,
 } from "node:fs/promises"
 import { once } from "node:events"
-import { join, resolve } from "node:path"
+import { realpathSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
 import { tmpdir } from "node:os"
 import { watch, FSWatcher } from "chokidar"
 import Database from "better-sqlite3"
@@ -32,6 +33,7 @@ import {
   createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { atomicWriteFile } from "../../vault-operations/__tests__/helpers/writes-with-test-defaults.js"
+import { leadsToServerFolder } from "../../vault-operations/server-folders.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
@@ -43,6 +45,7 @@ import type { BodyTagParser } from "../body-tag-parser.js"
 // overrides watch() per-test to inspect the options object passed to chokidar —
 // without starting a real watcher — then restores the real one.
 vi.mock("chokidar", { spy: true })
+vi.mock("node:fs", { spy: true })
 // Auto-spy the fs utils (real implementation kept): readDescendantEntriesOrNull is the
 // rescan's synchronous first call, so the delay-default test can observe the
 // timer firing without waiting on real filesystem I/O.
@@ -52,8 +55,8 @@ vi.mock("../../obsidian-markdown/pdf.js", { spy: true })
 
 type WatcherParams = Parameters<typeof startVaultWatcher>[0]
 const watchVaultAndUpdateIndex = (
-  params: Omit<WatcherParams, "pdfExtractor" | "maxFileBytes"> &
-    Partial<Pick<WatcherParams, "pdfExtractor" | "maxFileBytes">>,
+  params: Omit<WatcherParams, "pdfExtractor" | "maxFileBytes" | "leadsToServerFolder"> &
+    Partial<Pick<WatcherParams, "pdfExtractor" | "maxFileBytes" | "leadsToServerFolder">>,
   watcherLogger: Parameters<typeof startVaultWatcher>[1],
 ) =>
   startVaultWatcher(
@@ -61,6 +64,7 @@ const watchVaultAndUpdateIndex = (
       ...params,
       pdfExtractor: params.pdfExtractor ?? createInProcessPdfExtractor(params.vaultPath),
       maxFileBytes: params.maxFileBytes ?? 10_485_760,
+      leadsToServerFolder: params.leadsToServerFolder ?? (() => false),
     },
     watcherLogger,
   )
@@ -334,7 +338,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "ephemeral" }, logger).length === 0)
 
     const results = index.fullTextSearch({ query: "ephemeral" }, logger)
-    expect(results).toHaveLength(0)
+    expect(results).toEqual([])
   })
 
   it("ignores non-.md files", { timeout: 15000 }, async () => {
@@ -346,7 +350,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "check" }, logger).length > 0)
 
     const jsonResults = index.fullTextSearch({ query: "value" }, logger)
-    expect(jsonResults).toHaveLength(0)
+    expect(jsonResults).toEqual([])
   })
 
   it("skips a non-md file that vanishes before its stat", { timeout: 15000 }, async () => {
@@ -395,7 +399,7 @@ describe("file-watcher", () => {
     await waitFor(() => index.fullTextSearch({ query: "visible" }, logger).length > 0)
 
     const hiddenResults = index.fullTextSearch({ query: "hidden" }, logger)
-    expect(hiddenResults).toHaveLength(0)
+    expect(hiddenResults).toEqual([])
   })
 
   it("indexes a symlinked .md file", { timeout: 15000 }, async () => {
@@ -494,8 +498,512 @@ describe("file-watcher", () => {
   })
 })
 
+describe("watching links to server folders", () => {
+  const createGuardedVault = async () => {
+    const root = await mkdtemp(join(tmpdir(), "watch-server-folders-"))
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    const outside = join(root, "outside")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await mkdir(outside)
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const search = createSearchIndex(":memory:")
+    const update = vi.spyOn(search, "updateFromVault").mockResolvedValue({
+      count: 0,
+      embedding: Promise.resolve(NOTHING_EMBEDDED),
+      bodyTags: Promise.resolve(),
+      pdfPass: Promise.resolve(),
+      rereadStoredFiles: () => Promise.resolve(),
+    })
+    onTestFinished(() => update.mockRestore())
+    onTestFinished(async () => {
+      const watchers = vi
+        .mocked(watch)
+        .mock.results.map((result) => result.value)
+        .filter((value) => value instanceof FSWatcher)
+      await Promise.all(watchers.map((watcher) => watcher.close()))
+      await rm(root, { recursive: true, force: true })
+    })
+    return { vaultPath, data, outside, search }
+  }
+
+  const watcherModes = [
+    { label: "native events", usePolling: false },
+    { label: "polling", usePolling: true },
+  ].filter(({ usePolling }) => usePolling || !REAL_WATCHERS_USE_POLLING)
+
+  it.each(watcherModes)(
+    "refuses folder links before walking them and watches ordinary folders with $label",
+    { timeout: 20000 },
+    async ({ usePolling }) => {
+      const { vaultPath, data, outside, search } = await createGuardedVault()
+      await writeFile(join(data, "state.md"), "serverquartz")
+      await symlink(data, join(vaultPath, "blocked"))
+      await symlink(join(vaultPath, ".."), join(vaultPath, "blocked-parent"))
+      await symlink(outside, join(vaultPath, "allowed"))
+      const update = await watchVaultAndUpdateIndex(
+        {
+          vaultPath,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          leadsToServerFolder,
+          watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
+        },
+        logger,
+      )
+      await update.bodyTags
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+
+      await writeFile(join(outside, "ordinary.md"), "ordinaryopal")
+      await writeFile(join(vaultPath, "local.md"), "localamber")
+      await waitFor(
+        () => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0,
+        15000,
+      )
+      await waitFor(() => search.fullTextSearch({ query: "localamber" }, logger).length > 0, 15000)
+      expect(
+        search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+      ).toEqual(["allowed/ordinary.md"])
+      expect(
+        search.fullTextSearch({ query: "localamber" }, logger).map((entry) => entry.path),
+      ).toEqual(["local.md"])
+      expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+      const watchedFolders = watcher.getWatched()
+
+      expect(watchedFolders[vaultPath]?.toSorted()).toEqual(["allowed", "local.md"])
+      expect(watchedFolders[join(vaultPath, "blocked")]).toBeUndefined()
+      expect(watchedFolders[join(vaultPath, "blocked-parent")]).toBeUndefined()
+    },
+  )
+
+  it.each(watcherModes)(
+    "refuses a queued change after a followed link leads to the data folder with $label",
+    { timeout: 20000 },
+    async ({ usePolling }) => {
+      const { vaultPath, data, outside, search } = await createGuardedVault()
+      await writeFile(join(outside, "note.md"), "ordinaryopal")
+      await writeFile(join(data, "note.md"), "serverquartz")
+      const linkPath = join(vaultPath, "linked")
+      await symlink(outside, linkPath)
+      await watchVaultAndUpdateIndex(
+        {
+          vaultPath,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          leadsToServerFolder,
+          watcherOptions: { stabilityThreshold: 50, pollInterval: 10, usePolling },
+        },
+        logger,
+      )
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+
+      await unlink(linkPath)
+      await symlink(data, linkPath)
+      const warn = vi.spyOn(logger, "warn")
+      onTestFinished(() => warn.mockRestore())
+      // A queued event keeps its logical path after the link changes.
+      watcher.emit("change", join(linkPath, "note.md"))
+      await vi.waitFor(() => {
+        return expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
+          path: "linked/note.md",
+        })
+      })
+      expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    },
+  )
+
+  it("skips a refused link during a new folder's rescan", async () => {
+    const { vaultPath, data, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const newFolder = join(vaultPath, "new")
+    await mkdir(newFolder)
+    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
+    await writeFile(join(data, "state.md"), "serverquartz")
+    await symlink(data, join(newFolder, "blocked"))
+    await symlink(join(vaultPath, ".."), join(newFolder, "blocked-parent"))
+    watcher.emit("addDir", newFolder)
+    await waitFor(() => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0)
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(join(newFolder, "blocked"))
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(join(newFolder, "blocked-parent"))
+    expect(search.fullTextSearch({ query: "serverquartz" }, logger)).toEqual([])
+    expect(
+      search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+    ).toEqual(["new/ordinary.md"])
+  })
+
+  it("refuses a queued folder rescan after its link leads to the data folder", async () => {
+    const { vaultPath, data, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    const newFolder = join(vaultPath, "new")
+    await symlink(outside, linkPath)
+    await mkdir(newFolder)
+    await writeFile(join(newFolder, "ordinary.md"), "ordinaryopal")
+    const debug = vi.spyOn(logger, "debug")
+    onTestFinished(() => debug.mockRestore())
+    // Keep the queued rescan pending until the link has changed its target.
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    watcher.emit("addDir", linkPath)
+    await unlink(linkPath)
+    await symlink(data, linkPath)
+    watcher.emit("addDir", newFolder)
+    await vi.advanceTimersByTimeAsync(10)
+    vi.useRealTimers()
+
+    await waitFor(() => search.fullTextSearch({ query: "ordinaryopal" }, logger).length > 0)
+    expect(debug).toHaveBeenCalledWith("rescan skipped, link to a server folder", {
+      path: "linked",
+    })
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
+    expect(
+      search.fullTextSearch({ query: "ordinaryopal" }, logger).map((entry) => entry.path),
+    ).toEqual(["new/ordinary.md"])
+  })
+
+  it("refuses a queued change below a link to a containing folder", async () => {
+    const { vaultPath, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      { vaultPath, search, bodyTagParser: inProcessBodyTagParser, leadsToServerFolder },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    await symlink(outside, linkPath)
+    await unlink(linkPath)
+    await symlink(join(vaultPath, ".."), linkPath)
+    await writeFile(join(vaultPath, "../note.md"), "containingquartz")
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    watcher.emit("change", join(linkPath, "note.md"))
+    await vi.waitFor(() => {
+      return expect(warn).toHaveBeenCalledWith("file in server folder, skipping", {
+        path: "linked/note.md",
+      })
+    })
+    expect(search.fullTextSearch({ query: "containingquartz" }, logger)).toEqual([])
+  })
+
+  it("refuses a queued rescan of a link to a containing folder", async () => {
+    const { vaultPath, outside, search } = await createGuardedVault()
+    const watcher = installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder,
+        watcherOptions: { stabilityThreshold: 1, newDirectoryRescanDelay: 10 },
+      },
+      logger,
+    )
+    const linkPath = join(vaultPath, "linked")
+    await symlink(outside, linkPath)
+    const safe = join(vaultPath, "safe")
+    await mkdir(safe)
+    await writeFile(join(safe, "note.md"), "safesignal")
+    const debug = vi.spyOn(logger, "debug")
+    onTestFinished(() => debug.mockRestore())
+    // Keep the queued rescan pending until the link has changed its target.
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    watcher.emit("addDir", linkPath)
+    await unlink(linkPath)
+    await symlink(join(vaultPath, ".."), linkPath)
+    watcher.emit("addDir", safe)
+    await vi.advanceTimersByTimeAsync(10)
+    vi.useRealTimers()
+
+    await waitFor(() => search.fullTextSearch({ query: "safesignal" }, logger).length > 0)
+    expect(debug).toHaveBeenCalledWith("rescan skipped, link to a server folder", {
+      path: "linked",
+    })
+    expect(readDescendantEntriesOrNull).not.toHaveBeenCalledWith(linkPath)
+    expect(
+      search.fullTextSearch({ query: "safesignal" }, logger).map((entry) => entry.path),
+    ).toEqual(["safe/note.md"])
+  })
+
+  it("refuses a containing link reported as a directory", async () => {
+    const { vaultPath, search } = await createGuardedVault()
+    installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      { vaultPath, search, bodyTagParser: inProcessBodyTagParser, leadsToServerFolder },
+      logger,
+    )
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    const path = join(vaultPath, "linked")
+    await symlink("/", path)
+    const directoryStats = await stat(vaultPath)
+    expect(ignored(path, directoryStats)).toBe(true)
+    expect(ignored(vaultPath, directoryStats)).toBe(false)
+    expect(ignored(path)).toBe(false)
+  })
+
+  it("refuses a directory when its server folder check throws", async () => {
+    const { vaultPath, search } = await createGuardedVault()
+    installIdleChokidar()
+    const throwingCheck = (): boolean => {
+      throw new Error("cannot check folder")
+    }
+    await watchVaultAndUpdateIndex(
+      {
+        vaultPath,
+        search,
+        bodyTagParser: inProcessBodyTagParser,
+        leadsToServerFolder: throwingCheck,
+      },
+      logger,
+    )
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    expect(ignored(join(vaultPath, "folder"), await stat(vaultPath))).toBe(true)
+  })
+})
+
 describe("file-watcher — file content indexing", () => {
   registerSharedVaultHooks()
+
+  it("skips a failed database lookup at startup and recovers on the next start", async () => {
+    await mkdir(join(vault, "data"))
+    const badFolder = join(vault, "uncheckable")
+    await mkdir(badFolder)
+    await writeFile(join(badFolder, "index.db"), "ordinary decoy")
+    await writeFile(join(vault, "control.md"), "healthyquartz")
+    const databasePath = join(vault, "data", "index.db")
+    const search = createSearchIndex(databasePath, undefined, undefined, { fileToolsEnabled: true })
+    const inspect = new Database(databasePath, { readonly: true })
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs")
+    vi.mocked(realpathSync).mockImplementation((path, options) => {
+      if (String(path) === badFolder) {
+        throw Object.assign(new Error("injected database lookup failure"), { code: "EIO" })
+      }
+      return actualFs.realpathSync(path, options)
+    })
+    const warning = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      vi.mocked(realpathSync).mockRestore()
+      warning.mockRestore()
+    })
+    installIdleChokidar()
+    await watchVaultAndUpdateIndex(
+      { vaultPath: vault, search, bodyTagParser: inProcessBodyTagParser },
+      logger,
+    )
+
+    expect(
+      search.fullTextSearch({ query: "healthyquartz" }, logger).map((entry) => entry.path),
+    ).toEqual(["control.md"])
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([])
+    expect(warning).toHaveBeenCalledExactlyOnceWith("cannot check index database file, skipping", {
+      path: "uncheckable/index.db",
+      error: "[Error]: injected database lookup failure",
+    })
+    vi.mocked(realpathSync).mockRestore()
+    await search.updateFromVault(
+      {
+        vaultPath: vault,
+        leadsToServerFolder: () => false,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_485_760,
+      },
+      logger,
+    )
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
+      { path: "uncheckable/index.db" },
+    ])
+  })
+
+  it("excludes the configured database link and SQLite's target-named journals", async () => {
+    await mkdir(join(vault, "configured"))
+    await mkdir(join(vault, "actual"))
+    const actualPath = join(vault, "actual", "state.db")
+    const initialDatabase = new Database(actualPath)
+    initialDatabase.close()
+    const configuredPath = join(vault, "configured", "index.db")
+    await symlink(actualPath, configuredPath)
+    await writeFile(join(vault, "configured", "state.db"), "ordinary decoy")
+    await writeFile(join(vault, "actual", "index.db"), "ordinary decoy")
+    const search = createSearchIndex(configuredPath, undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const inspect = new Database(actualPath, { readonly: true })
+    onTestFinished(() => {
+      inspect.close()
+    })
+
+    expect((await readdir(join(vault, "actual"))).toSorted()).toEqual([
+      "index.db",
+      "state.db",
+      "state.db-shm",
+      "state.db-wal",
+    ])
+    const databasePaths = [
+      configuredPath,
+      actualPath,
+      `${actualPath}-wal`,
+      `${actualPath}-shm`,
+      `${actualPath}-journal`,
+    ]
+    expect(databasePaths.map((path) => search.isDatabaseFile(path))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ])
+    await search.updateFromVault(
+      {
+        vaultPath: vault,
+        leadsToServerFolder: () => false,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: unusedPdfExtractor,
+        maxFileBytes: 10_485_760,
+      },
+      logger,
+    )
+    expect(inspect.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
+      { path: "actual/index.db" },
+      { path: "configured/state.db" },
+    ])
+  })
+
+  it("logs database-check errors and keeps the live listener from rejecting", async () => {
+    await mkdir(join(vault, "data"))
+    const search = createSearchIndex(join(vault, "data", "index.db"))
+    const watcher = installIdleChokidar()
+    await startWatcherWithStubbedUpdate({ vaultPath: vault, search })
+    const badPath = join(vault, "index.db")
+    const matcher = vi.spyOn(search, "isDatabaseFile").mockImplementation(() => {
+      throw new Error("injected database lookup failure")
+    })
+    const warning = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      matcher.mockRestore()
+      warning.mockRestore()
+    })
+    const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+    if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+    expect(ignored(badPath)).toBe(true)
+    const changeHandler = watcher.listeners("change")[0]
+
+    if (!changeHandler) throw new Error("expected a change handler")
+    await changeHandler(badPath)
+    expect(warning).toHaveBeenCalledTimes(2)
+    expect(warning).toHaveBeenCalledWith("cannot check index database file, skipping", {
+      path: "index.db",
+      error: "[Error]: injected database lookup failure",
+    })
+  })
+
+  it(
+    "skips its database and journals while indexing and watching files beside them",
+    { timeout: 15000 },
+    async () => {
+      await mkdir(join(vault, "data"))
+      await mkdir(join(vault, "other"))
+      await writeFile(join(vault, "data", "owner.txt"), "ordinary owner text")
+      const databasePath = join(vault, "data", "index.db")
+      const search = createSearchIndex(databasePath, undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      const database = new Database(databasePath, { readonly: true })
+      onTestFinished(() => {
+        database.close()
+      })
+      const indexedPaths = (): unknown[] => {
+        return database.prepare("SELECT path FROM non_md_files ORDER BY path").all()
+      }
+      const upsert = vi.spyOn(search, "upsertNonMdFile")
+      onTestFinished(() => upsert.mockRestore())
+      await watchVaultAndUpdateIndex(
+        {
+          vaultPath: vault,
+          search,
+          bodyTagParser: inProcessBodyTagParser,
+          watcherOptions: REAL_WATCHER_OPTIONS,
+        },
+        logger,
+      )
+
+      expect(indexedPaths()).toEqual([{ path: "data/owner.txt" }])
+      const watcher = vi.mocked(watch).mock.results.at(-1)?.value
+
+      if (!(watcher instanceof FSWatcher)) throw new Error("expected a real watcher")
+      const ignored = vi.mocked(watch).mock.calls.at(-1)?.[1]?.ignored
+
+      if (typeof ignored !== "function") throw new Error("expected an ignore predicate")
+      const databaseNames = ["index.db", "index.db-wal", "index.db-shm", "index.db-journal"]
+
+      expect(databaseNames.map((name) => ignored(join(vault, "data", name)))).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ])
+      await symlink(join(vault, "data"), join(vault, "alias"))
+      expect(
+        databaseNames.map((name) => search.isDatabaseFile(join(vault, "alias", name))),
+      ).toEqual([true, true, true, true])
+      expect(search.isDatabaseFile(join(vault, "missing", "index.db"))).toBe(false)
+      const changeHandler = watcher.listeners("change")[0]
+
+      if (!changeHandler) throw new Error("expected a change handler")
+      for (const name of databaseNames) await changeHandler(join(vault, "data", name))
+      await writeFile(join(vault, "other", "index.db-wal"), "ordinary decoy")
+      await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(2), {
+        timeout: 10000,
+      })
+      expect(upsert).toHaveBeenCalledWith("other/index.db-wal", 14)
+      expect(upsert).toHaveBeenCalledWith("alias/owner.txt", 19)
+      expect(indexedPaths()).toEqual([
+        { path: "alias/owner.txt" },
+        { path: "data/owner.txt" },
+        { path: "other/index.db-wal" },
+      ])
+    },
+  )
 
   it("indexes a text file into file content FTS", { timeout: 15000 }, async () => {
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
@@ -537,7 +1045,7 @@ describe("file-watcher — file content indexing", () => {
     await waitFor(() => removeSpy.mock.calls.length > 0)
 
     const { results } = await fileIndex.hybridSearch({ query: "ephemeral-data-row" }, logger)
-    expect(results).toHaveLength(0)
+    expect(results).toEqual([])
   })
 
   it(
@@ -2960,6 +3468,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
     /** "held" gives the in-process extractor the real one's hold, so index requests wait
      *  for `pdfExtractor.startIndexing()`; by default they are served at once. */
     pdfExtractor?: "held"
+    leadsToServerFolder?: (path: string) => boolean
   }) => {
     const testVault = await mkdtemp(join(tmpdir(), "watcher-startup-vault-"))
     const dataDirectory = await mkdtemp(join(tmpdir(), "watcher-startup-data-"))
@@ -3019,6 +3528,7 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
         watcherOptions,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor,
+        leadsToServerFolder: setup?.leadsToServerFolder ?? (() => false),
       },
       logger,
     )
@@ -3142,6 +3652,33 @@ describe("watchVaultAndUpdateIndex — changes during startup", HELD_BATCH_TIMEO
       ["back.md"],
     )
     expect(search.fullTextSearch({ query: "oldtext" }, logger)).toEqual([])
+  })
+
+  it("neither lists nor stats a held path whose folder became a link to a server folder", async () => {
+    const { testVault, notePaths, fire, startup, finishUpdate } = await createControlledStartup({
+      leadsToServerFolder: (path) => basename(dirname(path)) === "replaced",
+    })
+    const warnSpy = spyOnLogger("warn")
+    for (const folder of ["replaced", "ordinary"]) {
+      await mkdir(join(testVault, folder))
+      await writeFile(join(testVault, folder, "note.md"), "heldamber\n")
+      await fire("add", `${folder}/note.md`)
+    }
+    vi.mocked(readdir).mockClear()
+    vi.mocked(stat).mockClear()
+
+    finishUpdate()
+    await startup
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file in server folder, skipping", {
+      path: "replaced/note.md",
+    })
+    // The ordinary folder shows that both calls go through the spies
+    expect(readdir).toHaveBeenCalledWith(join(testVault, "ordinary"))
+    expect(stat).toHaveBeenCalledWith(join(testVault, "ordinary", "note.md"))
+    expect(readdir).not.toHaveBeenCalledWith(join(testVault, "replaced"))
+    expect(stat).not.toHaveBeenCalledWith(join(testVault, "replaced", "note.md"))
+    expect(notePaths()).toEqual([{ path: "ordinary/note.md" }])
   })
 
   // chokidar sends an unlink for every file it tracks, so the batch leaves a
@@ -4468,6 +5005,27 @@ describe("watchVaultAndUpdateIndex — startup through real chokidar", () => {
 describe("file watcher — chokidar watch options", () => {
   registerSharedVaultHooks()
 
+  it("rejects a missing server folder policy before creating a watcher", async () => {
+    installIdleChokidar()
+    vi.mocked(watch).mockClear()
+    const update = vi.spyOn(index, "updateFromVault")
+    onTestFinished(() => update.mockRestore())
+    const paramsWithoutPolicy = {
+      vaultPath: vault,
+      search: index,
+      bodyTagParser: inProcessBodyTagParser,
+      pdfExtractor: unusedPdfExtractor,
+      maxFileBytes: 10_485_760,
+    }
+
+    const startup = Reflect.apply(startVaultWatcher, undefined, [paramsWithoutPolicy, logger])
+
+    await expect(startup).rejects.toThrow(TypeError)
+    await expect(startup).rejects.toThrow(new TypeError("leadsToServerFolder must be a function"))
+    expect(watch).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
   /** Starts the watcher with the given FileWatcherOptions, with chokidar.watch
    *  stubbed for this one test (see installIdleChokidar). */
   const startWatcherWithStubbedChokidar = async (
@@ -4758,7 +5316,7 @@ describe("file watcher — new-directory rescan", () => {
       // at rescan time (its 60s retry timer never fires within this test).
       await waitFor(() => index.fullTextSearch({ query: "settled" }, logger).length > 0)
       const freshResults = index.fullTextSearch({ query: "fresh" }, logger)
-      expect(freshResults).toHaveLength(0)
+      expect(freshResults).toEqual([])
       // Skipping must not register the fresh file yet — only the settled file
       // is handed to watcher.add() during the rescan pass.
       expect(addedPaths).toEqual([settledPath])
@@ -4800,7 +5358,7 @@ describe("file watcher — new-directory rescan", () => {
 
     await waitFor(() => index.fullTextSearch({ query: "visible" }, logger).length > 0)
     const hiddenResults = index.fullTextSearch({ query: "hidden" }, logger)
-    expect(hiddenResults).toHaveLength(0)
+    expect(hiddenResults).toEqual([])
     // The dot-directory must not be registered with chokidar — only the
     // visible missed file is.
     expect(addedPaths).toEqual([visiblePath])

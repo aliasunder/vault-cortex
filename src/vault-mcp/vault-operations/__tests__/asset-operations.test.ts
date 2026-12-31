@@ -72,6 +72,33 @@ const defaultParams = {
 }
 
 describe("readAssetContent — isolated PDF text", () => {
+  it("refuses a PDF that links to the data folder before extraction", async () => {
+    const root = await createTempVault("linked-pdf-")
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await writeFile(join(data, "state.pdf"), "server state")
+    await symlink(join(data, "state.pdf"), join(vaultPath, "linked.pdf"))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await expect(
+      assetOperations.readAssetContent(
+        {
+          ...defaultParams,
+          vaultPath,
+          path: "linked.pdf",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('path traversal blocked: "linked.pdf" follows a link to the server\'s own files'),
+    )
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+
   it.each([
     { label: "default text", options: {} },
     { label: "explicit text", options: { raw: false } },
@@ -1423,6 +1450,37 @@ describe("writeAssetContent — creating", () => {
 })
 
 describe("writeAssetContent — refusals before any file is written", () => {
+  it("refuses a file write through a link to the data folder", async () => {
+    const root = await createTempVault("linked-file-write-")
+    const vaultPath = join(root, "vault")
+    const data = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(data)
+    await writeFile(join(data, "state.txt"), "server state")
+    await symlink(data, join(vaultPath, "linked"))
+    vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          vaultPath,
+          path: "linked/state.txt",
+          content: "replacement",
+          overwrite: true,
+          windowsBindMount: false,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'path traversal blocked: "linked/state.txt" follows a link to the server\'s own files',
+      ),
+    )
+    expect(await readFile(join(data, "state.txt"), "utf8")).toBe("server state")
+  })
+
   it.each([
     {
       label: "a markdown note",

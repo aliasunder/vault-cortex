@@ -10,6 +10,7 @@ import {
   MAX_INDEX_RESULT_BYTES,
   toPdfData,
 } from "../obsidian-markdown/pdf.js"
+import { leadsToServerFolder } from "./server-folders.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import { assertNotMarkdownNote, resolveStoredPath, vaultFs } from "./vault-filesystem.js"
 import { buildPdfTextResult, describePdfOpenFailure } from "./asset-text.js"
@@ -62,15 +63,17 @@ const extractTextOrDescribeOpenFailure = async <Extracted>(params: {
 /** Reads the file a request names. A tool read first repeats readAssetContent's check of the names
  *  the file is stored under, refusing a hidden entry or a note: the file can change during the
  *  minute the request may wait in the queue, and a mount can open a hidden entry or a note under
- *  another spelling. An index read skips the check, because its path comes from the vault's own
- *  listing. */
+ *  another spelling. An index read skips the names, because its path comes from the vault's own
+ *  listing, but the file can still become a link to the server's own files while the request waits. */
 const readRequestedFile = async (request: PdfRequest) => {
   const { vaultPath, path } = request
+  const fullPath = resolveStoredPath(vaultPath, path)
 
   if (isToolRead(request)) {
-    const fullPath = resolveStoredPath(vaultPath, path)
     const storedPath = await readVisibleStoredPath({ vaultPath, fullPath })
     assertNotMarkdownNote({ resolvedPath: storedPath.names.join("/"), path })
+  } else if (leadsToServerFolder(fullPath)) {
+    throw new Error(`path traversal blocked: "${path}" follows a link to the server's own files`)
   }
 
   // readAsset requires a logger. In the child it writes nowhere, because the parent starts the

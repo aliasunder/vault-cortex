@@ -203,6 +203,46 @@ const setupVault = () => {
   }
 }
 
+it("refuses a move through a link to the data folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "linked-move-"))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const vaultPath = join(root, "vault")
+  const data = join(root, "data")
+  await mkdir(vaultPath)
+  await mkdir(data)
+  await writeFile(join(data, "state.md"), "server state")
+  await symlink(data, join(vaultPath, "linked"))
+  vi.stubEnv("INDEX_DB_PATH", join(data, "index.db"))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  const moveLogger = createLoggerMock()
+  await expect(
+    mover.moveNote(
+      {
+        vaultPath,
+        oldPath: "linked/state.md",
+        newPath: "moved.md",
+        protectedPaths: [],
+        backlinkSources: [],
+        linksNamingDestination: [],
+        allNotePaths: ["linked/state.md"],
+        allAssetPaths: [],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        ...LOCAL_IMAGE_INPUTS,
+      },
+      moveLogger,
+    ),
+  ).rejects.toThrow(
+    new Error(
+      'path traversal blocked: "linked/state.md" follows a link to the server\'s own files',
+    ),
+  )
+  expect(await readFile(join(data, "state.md"), "utf8")).toBe("server state")
+  expect(await entryExists(join(vaultPath, "moved.md"))).toBe(false)
+})
+
 describe("moveNote — file relocation", () => {
   it("writes the note at the new path and removes the old one", async () => {
     const { writeFixture, moveNote, noteExists, readNote } = setupVault()

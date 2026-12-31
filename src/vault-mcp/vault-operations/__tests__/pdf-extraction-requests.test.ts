@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -140,6 +140,49 @@ describe("tool reads re-check the entry a path opens", () => {
       { vaultPath, path: HIDDEN_ALIAS_PATH, maxBytes: 1_000_000 },
       expect.anything(),
     )
+  })
+})
+
+describe("a PDF that became a link while its index read waited", () => {
+  const serveIndexRead = async (linkTarget: "data" | "outside") => {
+    const root = await mkdtemp(join(tmpdir(), "probe-pdf-child-link-"))
+    const vaultPath = join(root, "vault")
+    onTestFinished(async () => {
+      vi.unstubAllEnvs()
+      vi.mocked(vaultFs.readAsset).mockClear()
+      await rm(root, { recursive: true, force: true })
+    })
+    for (const folder of ["vault", "data", "outside"]) await mkdir(join(root, folder))
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(root, "data", "index.db"))
+    await writeFile(join(root, linkTarget, "paper.pdf"), buildMinimalPdf())
+    await symlink(join(root, linkTarget, "paper.pdf"), join(vaultPath, "paper.pdf"))
+    return pdfExtractionRequests.serveRequest({
+      kind: "index",
+      requestId: 4,
+      vaultPath,
+      path: "paper.pdf",
+      maxFileBytes: 1_000_000,
+      deadlineAt: Date.now() + DISTANT_DEADLINE_MS,
+      firstPage: 1,
+    })
+  }
+
+  it("is refused before it is read when the link leads to the server's data folder", async () => {
+    expect(await serveIndexRead("data")).toEqual({
+      kind: "failure",
+      requestId: 4,
+      name: "Error",
+      message: 'path traversal blocked: "paper.pdf" follows a link to the server\'s own files',
+    })
+    expect(vaultFs.readAsset).not.toHaveBeenCalled()
+  })
+
+  it("is read when the link leads anywhere else", async () => {
+    const reply = await serveIndexRead("outside")
+
+    expect(reply.kind).toBe("index-result")
+    expect(vaultFs.readAsset).toHaveBeenCalledTimes(1)
   })
 })
 
