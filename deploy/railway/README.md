@@ -385,7 +385,7 @@ sealed a variable, enter its whole list again without them. Signing their apps
 out isn't enough, because their secret still works.
 
 If the server doesn't start after such a change, open the deployment's logs and
-find `failed to start server`. That line says what to correct.
+find `failed to start`. That line says what to correct.
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what

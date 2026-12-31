@@ -50,6 +50,15 @@ export const assertSingleLineEnvValues = (
   }
 }
 
+/** Splits a setting at commas as the server's splitCommaSeparatedValues does,
+ *  trimming each entry and dropping blank ones. */
+export const splitCommaSeparatedValues = (setting: string): string[] => {
+  return setting
+    .split(",")
+    .map((entryText) => entryText.trim())
+    .filter((entryText) => entryText.length > 0)
+}
+
 /** Matches a value wrapped in one pair of matching quotes, capturing the inside. */
 const SURROUNDING_QUOTES = /^(["'])(.*)\1$/
 

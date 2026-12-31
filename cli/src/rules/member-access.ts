@@ -9,6 +9,8 @@
  *   writes `env-var: "MEMBER_ACCESS"`.
  */
 
+import { splitCommaSeparatedValues } from "./env-values.js"
+
 /** What a limited member's apps can do. */
 export type MemberAccess = "read-only" | "create-only"
 
@@ -31,12 +33,7 @@ const isMemberAccess = (text: string | undefined): text is MemberAccess => {
 
 /** Splits MEMBER_ACCESS at commas as the server does, dropping blank entries. */
 export const splitMemberAccessEntries = (setting: string | undefined): MemberAccessEntry[] => {
-  const entryTexts = (setting ?? "")
-    .split(",")
-    .map((entryText) => entryText.trim())
-    .filter(Boolean)
-
-  return entryTexts.map((text, index) => {
+  return splitCommaSeparatedValues(setting ?? "").map((text, index) => {
     const [name = "", access, ...extraParts] = text.split(":").map((part) => part.trim())
     const isWellFormed = Boolean(name) && extraParts.length === 0 && isMemberAccess(access)
     return { position: index + 1, text, name, access: isWellFormed ? access : undefined }

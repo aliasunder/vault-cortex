@@ -10,7 +10,13 @@
  */
 
 import { applyEnvValues } from "./env-edits.js"
-import { parseEnvValues, readEnvAuthToken, readEnvValue, type EnvValues } from "./env-values.js"
+import {
+  parseEnvValues,
+  readEnvAuthToken,
+  readEnvValue,
+  splitCommaSeparatedValues,
+  type EnvValues,
+} from "./env-values.js"
 import {
   describeMemberAccessProblem,
   formatMemberAccess,
@@ -43,14 +49,6 @@ const INVISIBLE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
 
 /** Matches whitespace, which the consent page removes from a typed token. */
 const WHITESPACE = /\s/
-
-/** Splits at commas as the server's splitCommaSeparatedValues does, trimming each entry and dropping blank ones. */
-const splitEntryTexts = (setting: string): string[] => {
-  return setting
-    .split(",")
-    .map((entryText) => entryText.trim())
-    .filter((entryText) => entryText.length > 0)
-}
 
 type EntrySplit = { kind: "ok"; entry: MemberSecret } | { kind: "invalid"; message: string }
 
@@ -135,7 +133,7 @@ export const splitMemberSecretEntries = (setting: string | undefined): MemberSec
   const memberSecrets: MemberSecret[] = []
 
   // The first entry with no colon ends the split, so this is a plain loop.
-  for (const [index, entryText] of splitEntryTexts(setting).entries()) {
+  for (const [index, entryText] of splitCommaSeparatedValues(setting).entries()) {
     const entrySplit = splitEntryAtColon(entryText, index + 1)
 
     if (entrySplit.kind === "invalid") return entrySplit
@@ -175,7 +173,7 @@ export const parseMemberSecrets = (params: {
   const memberSecrets: MemberSecret[] = []
 
   // The server checks each entry in full before the next one, so this is a plain loop.
-  for (const [index, entryText] of splitEntryTexts(memberSecretsSetting).entries()) {
+  for (const [index, entryText] of splitCommaSeparatedValues(memberSecretsSetting).entries()) {
     const entrySplit = splitEntryAtColon(entryText, index + 1)
 
     if (entrySplit.kind === "invalid") return entrySplit
