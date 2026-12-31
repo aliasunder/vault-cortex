@@ -1,5 +1,5 @@
-/** Writes the server's instructions and description from the config, the
- *  enabled tool set and whether the tools that create may overwrite. */
+/** Writes the server's instructions and description from the config and the
+ *  enabled tool set. */
 
 import type { VaultConfig } from "../config.js"
 import { TOOL_REGISTRY } from "./tool-registry.js"
@@ -17,12 +17,10 @@ const describeAccess = (params: {
 }
 
 /** Metadata names only served tools; memory and search framing follow config. */
-export const buildServerMetadata = (params: {
-  config: VaultConfig
-  enabledToolNames: ReadonlySet<ToolName>
-  overwriteAllowed: boolean
-}): { instructions: string; description: string } => {
-  const { config, enabledToolNames, overwriteAllowed } = params
+export const buildServerMetadata = (
+  config: VaultConfig,
+  enabledToolNames: ReadonlySet<ToolName>,
+): { instructions: string; description: string } => {
   const { isToolEnabled, whenToolEnabledText } = createToolAvailability(enabledToolNames)
 
   const searchDescription = config.embeddingEnabled ? "hybrid search" : "full-text search"
@@ -31,7 +29,9 @@ export const buildServerMetadata = (params: {
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )
-  const writesOnlyCreate = servesWriteTools && !overwriteAllowed
+  // The enabled set cannot tell this, because DISABLED_TOOLS can leave
+  // vault_write_note as the only write tool, with `overwrite` still working.
+  const writesOnlyCreate = servesWriteTools && config.createOnlyMode
   const accessDescription = describeAccess({ servesWriteTools, writesOnlyCreate })
   const markdownClause = servesWriteTools
     ? "Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs."

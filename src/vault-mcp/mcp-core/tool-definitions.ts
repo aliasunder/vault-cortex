@@ -44,12 +44,6 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   return true
 }
 
-/** Whether the tools that create may also replace an existing note or file. In
- *  create-only mode they are served without their `overwrite` input. The set of
- *  served tools cannot answer this, because DISABLED_TOOLS can leave
- *  vault_write_note as the only write tool, with `overwrite` still working. */
-export const isOverwriteAllowed = (config: VaultConfig): boolean => !config.createOnlyMode
-
 /** The set of tool names this config serves — shared by registration, the
  *  server's metadata, and prompt gating so they cannot disagree. */
 export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolName> => {
@@ -57,30 +51,16 @@ export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolNa
   return new Set(enabledEntries.map((entry) => entry.name))
 }
 
-/** The annotations a client gets. A tool that changes what exists only through
- *  `overwrite` destroys nothing once it is served without that input. */
-const buildServedAnnotations = (params: {
-  entry: RegistryEntry
-  overwriteAllowed: boolean
-}): RegistryEntry["annotations"] => {
-  const { entry, overwriteAllowed } = params
-  const servedWithoutOverwrite =
-    !overwriteAllowed && entry.changesExisting === "only-with-overwrite"
-
-  if (servedWithoutOverwrite) return { ...entry.annotations, destructiveHint: false }
-  return entry.annotations
-}
-
 /** Binds the SDK server and the enabled set into the gate every group module
  *  registers through. See RegisterGatedTool for the contract. */
 const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
-  overwriteAllowed: boolean
+  config: VaultConfig
   search: Pick<SearchIndex, "trackForegroundWork">
   parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, overwriteAllowed, search, parentLogger } = params
+  const { server, enabledToolNames, config, search, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -105,7 +85,11 @@ const createGatedRegisterTool = (params: {
       {
         ...toolConfig,
         inputSchema,
-        annotations: buildServedAnnotations({ entry, overwriteAllowed }),
+        annotations: {
+          ...entry.annotations,
+          // No tool served in create-only mode can change what exists
+          destructiveHint: entry.annotations.destructiveHint && !config.createOnlyMode,
+        },
       },
       trackedHandler,
     )
@@ -137,7 +121,6 @@ export const registerTools = (params: {
   approvedBy: string | undefined
 }): void => {
   const enabledToolNames = computeEnabledToolNames(params.config)
-  const overwriteAllowed = isOverwriteAllowed(params.config)
   const availability = createToolAvailability(enabledToolNames)
   const context: ToolRegistrationContext = {
     ...availability,
@@ -148,7 +131,7 @@ export const registerTools = (params: {
     registerTool: createGatedRegisterTool({
       server: params.server,
       enabledToolNames,
-      overwriteAllowed,
+      config: params.config,
       search: params.search,
       parentLogger: params.logger,
     }),
@@ -158,7 +141,6 @@ export const registerTools = (params: {
     bodyTagParser: params.bodyTagParser,
     uploadLinks: params.uploadLinks,
     config: params.config,
-    overwriteAllowed,
     approvedBy: params.approvedBy,
   }
 

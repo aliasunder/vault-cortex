@@ -151,11 +151,10 @@ A module's folder is decided by **what it depends on**, not just its topic:
     registry through one AND-chain of predicates: group flags
     (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
     mode via each tool's own `readOnlyHint`, create-only mode via each write
-    tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. It also
-    decides `overwriteAllowed`, which the tools that create read from the
-    registration context. Each group registers through its gated
-    `registerTool`, which skips disabled names and injects the annotations. A
-    new gating axis is one new predicate, never new branching in group modules.
+    tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. Each
+    group registers through its gated `registerTool`, which skips disabled
+    names and injects the annotations. A new gating axis is one new predicate,
+    never new branching in group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
@@ -222,8 +221,7 @@ and tests exempt.
 **Tool-surface rules are lint-enforced too,** and each error names the fix.
 In `mcp-core/`, lint bans:
 
-- `config.readOnlyMode` and `config.createOnlyMode` outside
-  `tool-definitions.ts`.
+- `config.readOnlyMode` outside `tool-definitions.ts`.
 - A local `TOOL_NAMES` in `tools/` or `prompts/`.
 - Runtime imports between `tools/` and `prompts/`.
 
@@ -488,8 +486,8 @@ satisfy it.
   destructured `import { env } from "node:process"`, which `logger.ts` uses
   and `pdf-extractor.ts` uses for the environment allowlist handed to the
   PDF child.
-- The Module layering bans (layer imports, `config.readOnlyMode` and
-  `config.createOnlyMode`, a local `TOOL_NAMES`).
+- The Module layering bans (layer imports, `config.readOnlyMode`, a local
+  `TOOL_NAMES`).
 
 The rest are the author's responsibility at write time.
 
@@ -879,8 +877,7 @@ the description and each parameter's Zod `.describe()` text.
    write tool, `changesExisting`. Declare `"only-with-overwrite"` only when a
    call without `overwrite: true` changes nothing that exists, because
    `CREATE_ONLY_MODE` keeps serving that tool. It then takes the input from
-   `buildOverwriteInput` and leaves out all text about replacing when
-   `overwriteAllowed` is false.
+   `buildOverwriteInput` and leaves out all text about replacing in that mode.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool

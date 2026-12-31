@@ -4,7 +4,7 @@
  *  restate them:
  *  - the enabled set, by filtering the registry through the config predicates
  *    (`isEntryEnabled`);
- *  - the annotations each client gets (`buildServedAnnotations`).
+ *  - the annotations each client gets (`createGatedRegisterTool`).
  *
  *  A pure leaf module with zero imports, so config validation and tests can
  *  consume it without loading the tool or vault-operations layers. */

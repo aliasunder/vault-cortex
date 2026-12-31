@@ -29,13 +29,13 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 
 /** Registers one tool through the enabled-set gate: skips silently when the
- *  config disables the tool, and injects the tool's annotations
- *  (`buildServedAnnotations`) so group modules never restate them — the config
- *  type carries no annotations key, making an inline block a compile error.
- *  Throws on a name missing from the registry (a typo'd registration would
- *  otherwise be invisible forever). Each call hands the handler a logger that
- *  carries the request's ID and the tool's name. inputSchema is required
- *  because the SDK validates nothing without one. */
+ *  config disables the tool, and injects the tool's annotations so group
+ *  modules never restate them — the config type carries no annotations key,
+ *  making an inline block a compile error. Throws on a name missing from the
+ *  registry (a typo'd registration would otherwise be invisible forever).
+ *  Each call hands the handler a logger that carries the request's ID and the
+ *  tool's name. inputSchema is required because the SDK validates nothing
+ *  without one. */
 export type RegisterGatedTool = <InputShape extends z.ZodRawShape>(
   name: ToolName,
   config: { title: string; description: string; inputSchema: InputShape },
@@ -68,14 +68,14 @@ export const createStrictInputObject = <Shape extends z.ZodRawShape>(
 }
 
 /** The `overwrite` input of a tool that creates, to spread into its input shape;
- *  nothing when the server never replaces what exists. Because the shape may
- *  lack the key, TypeScript types the handler's `overwrite` as unknown, so each
- *  handler passes on `overwrite === true`, which is false for a missing one. */
+ *  nothing in create-only mode. Because the shape may lack the key, TypeScript
+ *  types the handler's `overwrite` as unknown, so each handler passes on
+ *  `overwrite === true`, which is false for a missing one. */
 export const buildOverwriteInput = (params: {
-  overwriteAllowed: boolean
+  createOnlyMode: boolean
   description: string
 }): { overwrite?: z.ZodDefault<z.ZodBoolean> } => {
-  if (!params.overwriteAllowed) return {}
+  if (params.createOnlyMode) return {}
   return { overwrite: z.boolean().default(false).describe(params.description) }
 }
 
@@ -88,10 +88,6 @@ export type ToolRegistrationContext = ToolAvailability &
     bodyTagParser: Pick<BodyTagParser, "parse">
     uploadLinks: UploadLinks
     config: VaultConfig
-    /** False in create-only mode. A tool that creates then leaves out its
-     *  `overwrite` input and all text about replacing what exists. No other
-     *  write tool is served then, so their text needs no such check. */
-    overwriteAllowed: boolean
     /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
     approvedBy: string | undefined

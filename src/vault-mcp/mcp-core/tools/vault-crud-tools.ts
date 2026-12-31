@@ -155,8 +155,8 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
  *  existing note. The example, the Behavior entry and the Errors entry start
  *  with a line break, because they join a list mid-way, and are "" when left
  *  out. */
-const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
-  if (!overwriteAllowed) {
+const describeExistingNoteHandling = (createOnlyMode: boolean) => {
+  if (createOnlyMode) {
     return {
       opener: "Create a markdown note.",
       overwriteExample: "",
@@ -190,7 +190,6 @@ export const registerVaultCrudTools = ({
   search,
   bodyTagParser,
   config,
-  overwriteAllowed,
   approvedBy,
 }: ToolRegistrationContext): void => {
   // The not-found remedies name vault_list_notes or vault_read_note only while
@@ -576,7 +575,7 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     authorProperty: config.authorProperty,
     approvedBy,
   })
-  const existingNoteText = describeExistingNoteHandling(overwriteAllowed)
+  const existingNoteText = describeExistingNoteHandling(config.createOnlyMode)
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
@@ -625,7 +624,7 @@ Returns: "Wrote <path>".`,
           .optional()
           .describe("The note's properties."),
         ...buildOverwriteInput({
-          overwriteAllowed,
+          createOnlyMode: config.createOnlyMode,
           description: "Allow overwriting an existing note (default: false).",
         }),
         template: z

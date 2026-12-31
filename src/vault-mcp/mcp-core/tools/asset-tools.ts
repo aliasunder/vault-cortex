@@ -149,8 +149,8 @@ const formatUploadLink = (link: UploadLink): string => {
 /** The parts of vault_write_file's description that say what happens to an
  *  existing file. A part that joins a sentence or a list mid-way starts with its
  *  own space or line break, and is "" when left out. */
-const describeExistingFileHandling = (overwriteAllowed: boolean) => {
-  if (!overwriteAllowed) {
+const describeExistingFileHandling = (createOnlyMode: boolean) => {
+  if (createOnlyMode) {
     return {
       opener: "Create a non-markdown file.",
       overwriteArgument: "",
@@ -178,8 +178,8 @@ const describeExistingFileHandling = (overwriteAllowed: boolean) => {
 
 /** The parts of vault_get_upload_link's description that say what happens to an
  *  existing file. The example starts with a line break and is "" when left out. */
-const describeUploadOverExistingFile = (overwriteAllowed: boolean) => {
-  if (!overwriteAllowed) {
+const describeUploadOverExistingFile = (createOnlyMode: boolean) => {
+  if (createOnlyMode) {
     return { overwriteExample: "", fileExistsRemedy: "ask for a link to another path" }
   }
   return {
@@ -199,7 +199,6 @@ export const registerAssetTools = ({
   config,
   pdfExtractor,
   uploadLinks,
-  overwriteAllowed,
   approvedBy,
 }: ToolRegistrationContext): void => {
   // The contrast with the note tools names three of them, so it is kept only
@@ -354,7 +353,7 @@ Returns: by file type:
   const writeMarkdownNoteRemedy = isToolEnabled("vault_write_note")
     ? "write notes with vault_write_note"
     : "ask the vault's owner to write it in Obsidian"
-  const existingFileText = describeExistingFileHandling(overwriteAllowed)
+  const existingFileText = describeExistingFileHandling(config.createOnlyMode)
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
@@ -397,7 +396,7 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
           .string()
           .describe("The file's complete text; for an image or a PDF, its bytes in base64."),
         ...buildOverwriteInput({
-          overwriteAllowed,
+          createOnlyMode: config.createOnlyMode,
           description: "Allow replacing an existing file (default: false).",
         }),
       },
@@ -426,7 +425,7 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
     },
   )
 
-  const uploadOverExistingFileText = describeUploadOverExistingFile(overwriteAllowed)
+  const uploadOverExistingFileText = describeUploadOverExistingFile(config.createOnlyMode)
 
   registerTool(
     TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
@@ -455,7 +454,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
             'Vault-relative path the upload writes, including the extension (e.g. "attachments/scan.pdf"). Must NOT end in ".md". Parent folders are created as needed. Use the exact letter case.',
           ),
         ...buildOverwriteInput({
-          overwriteAllowed,
+          createOnlyMode: config.createOnlyMode,
           description: "Allow the upload to replace an existing file (default: false).",
         }),
       },

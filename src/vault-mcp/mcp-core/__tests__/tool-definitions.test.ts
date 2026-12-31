@@ -5192,7 +5192,10 @@ describe("DISABLED_TOOLS", () => {
     expect(describeTool(disabledTool)).not.toContain(disabledTool)
   })
 
-  it("no served tool's text names a tool DISABLED_TOOLS turned off", () => {
+  it.each([
+    { label: "by default", env: {} },
+    { label: "in create-only mode", env: { CREATE_ONLY_MODE: "true" } },
+  ])("no served tool's text names a tool that is not served, $label", ({ env }) => {
     // The input schema as JSON Schema carries every .describe() text, nested
     // objects included, the way a client receives it.
     const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
@@ -5200,17 +5203,21 @@ describe("DISABLED_TOOLS", () => {
       return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
     }
 
-    // Each entry reads "naming tool -> disabled tool"; \b keeps vault_search
-    // from matching inside vault_search_by_tag.
-    const findToolsNaming = (disabledTool: string): string[] => {
-      const disabledToolPattern = new RegExp(`\\b${disabledTool}\\b`)
-      const namingCalls = registerWithConfig({ DISABLED_TOOLS: disabledTool }).filter(
-        (registeredCall) => disabledToolPattern.test(collectServedText(registeredCall)),
-      )
-      return namingCalls.map(([namingTool]) => `${namingTool} -> ${disabledTool}`)
+    // Each entry reads "naming tool -> tool that is not served"; \b keeps
+    // vault_search from matching inside vault_search_by_tag.
+    const findToolsNamingHiddenOnes = (disabledTool: string): string[] => {
+      const registeredCalls = registerWithConfig({ ...env, DISABLED_TOOLS: disabledTool })
+      const servedNames = new Set(registeredCalls.map(([toolName]) => toolName))
+      const hiddenNames = ALL_TOOL_NAMES.filter((toolName) => !servedNames.has(toolName))
+      const hiddenNamesPattern = new RegExp(`\\b(?:${hiddenNames.join("|")})\\b`, "g")
+
+      return registeredCalls.flatMap((registeredCall) => {
+        const namedHiddenTools = collectServedText(registeredCall).match(hiddenNamesPattern) ?? []
+        return namedHiddenTools.map((hiddenTool) => `${registeredCall[0]} -> ${hiddenTool}`)
+      })
     }
 
-    expect(ALL_TOOL_NAMES.flatMap(findToolsNaming)).toEqual([])
+    expect(ALL_TOOL_NAMES.flatMap(findToolsNamingHiddenOnes)).toEqual([])
   })
 
   const listFilesWhenToUse = (disabledTools: string): string | undefined => {

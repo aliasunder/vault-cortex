@@ -13,7 +13,7 @@ import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
-import { computeEnabledToolNames, isOverwriteAllowed, registerTools } from "./tool-definitions.js"
+import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
 import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 
@@ -72,11 +72,7 @@ export const createMcpServerFactory = ({
   uploadLinks,
   config,
 }: McpServerFactoryOptions): CreateMcpServer => {
-  const { instructions, description } = buildServerMetadata({
-    config,
-    enabledToolNames: computeEnabledToolNames(config),
-    overwriteAllowed: isOverwriteAllowed(config),
-  })
+  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
 
   return ({ logger, approvedBy }) => {
     const server = new McpServer(
