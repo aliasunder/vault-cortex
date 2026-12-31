@@ -169,22 +169,28 @@ export const createActiveSignIns = ({
   )
 
   /** Stores the sign-in a redeemed code completes, with its first refresh token,
-   *  and returns its ID. One transaction, so a sign-in is never left without a
-   *  token, or a token without the sign-in that names its approver.
-   *  better-sqlite3 runs a transaction called inside another as a savepoint. */
+   *  and returns its ID and first access token.
+   *  - One transaction, so a sign-in is never left without a token, or a token
+   *    without the sign-in that names its approver. better-sqlite3 runs a
+   *    transaction called inside another as a savepoint.
+   *  - The access token is made before saveRefreshToken stamps the sign-in, so the
+   *    stamp is never earlier than the token (see revokeAccessTokensOfSignIn). */
   const saveSignIn = db.transaction(
-    ({ appId, appName, scopes, approval }: ApprovedSignIn, refreshToken: string): string => {
+    (
+      { appId, appName, scopes, approval }: ApprovedSignIn,
+      refreshToken: string,
+    ): { signInId: string; accessToken: string } => {
       const signInId = signIns.addSignIn({ appId, appName, approval })
+      const accessToken = accessTokens.issueAccessToken(signInId, scopes)
       saveRefreshToken({ token: refreshToken, signInId, scopes })
-      return signInId
+      return { signInId, accessToken }
     },
   )
 
   const startSignIn: ActiveSignIns["startSignIn"] = (approvedSignIn) => {
     const { appId, appName, scopes } = approvedSignIn
     const refreshToken = randomBytes(32).toString("hex")
-    const signInId = saveSignIn(approvedSignIn, refreshToken)
-    const accessToken = accessTokens.issueAccessToken(signInId, scopes)
+    const { signInId, accessToken } = saveSignIn(approvedSignIn, refreshToken)
 
     oauthLogger.info("oauth_code_exchanged", {
       clientId: appId,
@@ -387,6 +393,9 @@ export const createActiveSignIns = ({
     }
     const newRefreshToken = randomBytes(32).toString("hex")
 
+    // Made before the save stamps the sign-in, so the stamp is never earlier than it.
+    const accessToken = accessTokens.issueAccessToken(consumed.signInId, grantedScopes)
+
     // The old token was consumed in a transaction of its own. After a crash
     // between the two, a retry counts as reuse and the person signs in again.
     saveRefreshToken({
@@ -394,7 +403,6 @@ export const createActiveSignIns = ({
       signInId: consumed.signInId,
       scopes: grantedScopes,
     })
-    const accessToken = accessTokens.issueAccessToken(consumed.signInId, grantedScopes)
 
     oauthLogger.info("oauth_token_refreshed", {
       clientId: appId,

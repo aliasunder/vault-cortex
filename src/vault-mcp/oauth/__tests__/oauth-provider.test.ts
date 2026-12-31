@@ -4060,6 +4060,21 @@ describe("OAuth sign-ins", () => {
       })
     })
 
+    // An app that signed in on a version without signed_in_at has no stamp until it
+    // renews.
+    it("ends the access token of a sign-in without a stamp", async () => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const { app, signInId, accessToken, refreshToken } = signIn(oauth, createApp(oauth))
+      openDb(dbPath)
+        .prepare("UPDATE clients SET signed_in_at = NULL WHERE client_id = ?")
+        .run(signInId)
+
+      oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+      await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+    })
+
     // An ended sign-in loses its member's name, and a token without a name has full
     // access, so a member that MEMBER_ACCESS limits would lose the limit.
     describe("a token minted before the server's clock was set back", () => {
@@ -4075,6 +4090,49 @@ describe("OAuth sign-ins", () => {
         oauth.revokeToken({ appId: app.id, token: refreshToken })
 
         await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+      })
+
+      // Every read of the clock is a second later than the one before, so the token and
+      // the stamp never share one.
+      it.each([
+        { label: "a sign-in", renews: false },
+        { label: "a renewal", renews: true },
+      ])("is refused when a second passed during $label", async ({ renews }) => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const code = approveSignIn(oauth, DOCUMENT_APP, ALICE.secret)
+        const readsOfTheClock = { count: 0 }
+        const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+          readsOfTheClock.count += 1
+          return signedInAt + readsOfTheClock.count * 1000
+        })
+        const firstTokens = redeem(oauth, DOCUMENT_APP, code)
+        const tokens = renews ? refreshSignIn(oauth, firstTokens) : firstTokens
+        clock.mockRestore()
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
+        oauth.revokeToken({ appId: tokens.app.id, token: tokens.refreshToken })
+
+        await expect(oauth.verifyAccessToken(tokens.accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+
+      it("stays refused after it was revoked by itself, until it expires", async () => {
+        const HOUR_MS = 60 * 60 * 1000
+        const signedInAt = freezeClock()
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const { app, accessToken } = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - HOUR_MS)
+        oauth.revokeToken({ appId: app.id, token: accessToken })
+        // Six hours after the revocation, and an hour before the token expires. A start
+        // purges the old records.
+        vi.setSystemTime(signedInAt + 5 * HOUR_MS + FIVE_MINUTES_MS)
+        const laterBoot = bootProvider(dbPath)
+
+        await expect(laterBoot.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
       })
 
       it("is refused after a sign-out that follows a renewal at the earlier time", async () => {

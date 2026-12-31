@@ -203,9 +203,13 @@ export const createAccessTokens = ({
     }
   }
 
+  /** Revokes one token. After the server's clock was set back, the token can carry a
+   *  later time than now. Its record then takes that time, or it would be purged
+   *  before the token expires. */
   const revokeAccessToken = (token: string): void => {
     purgeExpiredRevocations()
-    revocations.addRevokedToken(token, DateTime.now().toUnixInteger())
+    const mintedAt = verifyAccessJwt(token)?.iat ?? 0
+    revocations.addRevokedToken(token, Math.max(DateTime.now().toUnixInteger(), mintedAt))
   }
 
   /** Sets a cutoff that refuses every access token issued for a sign-in that is
@@ -215,7 +219,7 @@ export const createAccessTokens = ({
    *    later token meets it: an ended sign-in gets no more, and signing in again
    *    makes a new one.
    *  - After the server's clock was set back, a token can carry a later time than
-   *    now, so the cutoff also lies past the last renewal, which minted the newest.
+   *    now, so the cutoff also lies past the newest time stamped for the sign-in.
    *  - It does not purge expired revocations as revokeAccessToken does, because one
    *    request can end several sign-ins. The boot cleanup (oauth-provider.ts) and
    *    active-sign-ins.ts both purge once before they end any. */

@@ -210,7 +210,7 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       const signedInAt = DateTime.now().toUnixInteger()
       insertSignInStmt.run({
         signInId,
-        // started_at stays, while each renewal overwrites the signed_in_at column.
+        // started_at stays, while each renewal moves the signed_in_at column forward.
         data: JSON.stringify({ app_id: appId, app_name: appName, started_at: signedInAt }),
         signedInAt,
         ...approvalToColumns(approval),
@@ -267,8 +267,8 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
     },
 
-    /** When the app last signed in or renewed, in Unix seconds, or undefined when
-     *  the row is gone or has no stamp. */
+    /** The newest time the app signed in or renewed at, in Unix seconds, or undefined
+     *  when the row is gone or has no stamp. */
     getLastSignedInAt: (ownerId) => selectSignedInAtStmt.get(ownerId)?.signed_in_at ?? undefined,
 
     /** Whether the row a token names is there. A row without a member counts:
