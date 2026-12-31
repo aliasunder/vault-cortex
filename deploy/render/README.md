@@ -369,7 +369,7 @@ To remove a person, delete their entry from `MEMBER_SECRETS` under
 deploy. Signing their apps out isn't enough, because their secret still works.
 
 If the server doesn't start after such a change, open **Logs** and find
-`failed to start server`. That line names the setting to correct.
+`failed to start server`. That line says what to correct.
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what

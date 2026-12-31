@@ -1094,8 +1094,8 @@ token and every refresh carry the same authority as the static token.
   keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
   could present. Each works once, and only for the client that made its
   sign-in. A refresh may narrow the scope but never widen it.
-- **Access tokens** — JWTs, checked against the revoked tokens and the ended
-  sign-ins.
+- **Access tokens** — JWTs, checked against the revoked tokens, the ended
+  sign-ins and the stored ones.
 - **Auth codes** — held in memory for 10 minutes and redeemable only by the
   client they were issued to. Only an approved consent creates one, so they
   cannot pile up from unauthenticated requests, and no sweep runs.

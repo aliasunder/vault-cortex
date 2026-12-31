@@ -898,8 +898,9 @@ To limit an agent, for example `review-bot`:
 
 1. Make a secret for it, as you do for a person, so that `MEMBER_SECRETS` lists
    its name.
-2. Add the name to `MEMBER_ACCESS` in your `.env`, with a comma between entries:
-   `MEMBER_ACCESS=review-bot:read-only,importer:create-only`.
+2. Add the name to `MEMBER_ACCESS` in your `.env`:
+   `MEMBER_ACCESS=review-bot:read-only`. To limit others too, put a comma between
+   entries: `review-bot:read-only,importer:create-only`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
    also holds for apps that were approved with that secret before.
 4. Connect the agent, and paste its own secret on the consent page, not
@@ -920,7 +921,8 @@ is listed under **Approved by review-bot**, and the line above it names the limi
 **What a limit does not cover:**
 
 - **A client that sends `MCP_AUTH_TOKEN` as a bearer token** has full access. Give
-  it a second install, as [Read-only mode](#read-only-mode) describes.
+  it a second install, as [Read-only mode](#read-only-mode) describes. For
+  `create-only`, set `CREATE_ONLY_MODE=true` there in place of `READONLY_MODE=true`.
 - **Apps on one AI account** can share one sign-in, as the connectors in claude.ai,
   Claude Desktop and Claude Mobile do. Approving one of them with a limited secret
   limits them all, your own included. Limit an agent that has an app or an account
@@ -940,7 +942,7 @@ with a setting it can't use, such as a `MEMBER_ACCESS` entry for someone you
 removed from `MEMBER_SECRETS`:
 
 1. Find `failed to start server` near the end of the [server logs](#verify). That
-   line names the setting and says what is wrong with it.
+   line says what is wrong, and usually names the setting.
 2. Correct the setting in your `.env`. For someone you removed, delete their entry
    in `MEMBER_ACCESS` too.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
