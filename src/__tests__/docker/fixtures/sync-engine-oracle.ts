@@ -22,8 +22,9 @@
  *   last synced from (`synchash`), each null when absent.
  *
  * With the path of the image's mover.js as a second argument, it instead runs
- * the server's letter-case rename of a synced note while the engine watches the
- * vault, and prints the order in which the engine pushes the rename.
+ * the server's renames of a synced note while the engine watches the vault, and
+ * prints the order in which the engine pushes each one. One rename changes only
+ * letter case, and one turns a no-break space into a plain one.
  *
  * The two remote-image-boot.test.ts blocks named "the image's Sync engine, …"
  * check every line exactly.
@@ -587,7 +588,7 @@ const describeOutcome = async (run: () => Promise<unknown>): Promise<string> => 
   }
 }
 
-/** The server module the letter-case scenario loads from the image. */
+/** The server module the rename scenarios load from the image. */
 type MoverModule = typeof import("../../../vault-mcp/vault-operations/mover.js")
 
 const silentLogger: Logger = {
@@ -613,15 +614,25 @@ const waitUntil = async (params: {
   }
 }
 
+/** A synced vault and the rename to make in it. Both paths are vault-relative. */
+type NoteRename = { vaultPath: string; stateDbPath: string; oldPath: string; newPath: string }
+
+/** The path the engine pushes a file under, which has plain spaces only. */
+const toPushedPath = (path: string): string => path.replaceAll("\u00A0", " ")
+
 /** Runs the engine as `sync --continuous` does, watching a vault that holds the
- *  synced note Notes/Spec.md. Once the note is uploaded, `renameNote` renames it
- *  to Notes/spec.md, and the result lists what the engine then pushed, in
+ *  synced note Notes/<oldName>. Once the note is uploaded, `renameNote` renames
+ *  it to Notes/<newName>, and the result lists what the engine then pushed, in
  *  order, and the vault's files. */
 const runRenameScenario = async (params: {
   cliPath: string
   label: string
-  renameNote: (vault: { vaultPath: string; stateDbPath: string }) => Promise<void>
+  oldName: string
+  newName: string
+  renameNote: (rename: NoteRename) => Promise<void>
 }): Promise<{ label: string; pushes: string[]; files: Record<string, string> }> => {
+  const oldPath = `Notes/${params.oldName}`
+  const newPath = `Notes/${params.newName}`
   const scenarioRoot = mkdtempSync(join(tmpdir(), "sync-engine-oracle-"))
   process.env.HOME = scenarioRoot
   process.env.XDG_CONFIG_HOME = join(scenarioRoot, "config")
@@ -629,7 +640,7 @@ const runRenameScenario = async (params: {
   const vaultPath = join(scenarioRoot, "vault")
   const notesFolder = join(vaultPath, "Notes")
   mkdirSync(notesFolder, { recursive: true })
-  writeFileSync(join(notesFolder, "Spec.md"), RENAMED_NOTE_TEXT)
+  writeFileSync(join(vaultPath, oldPath), RENAMED_NOTE_TEXT)
 
   const engine = new SyncEngine({
     config: { vaultId: "oracle-vault", vaultPath, host: "sync.invalid" },
@@ -664,17 +675,17 @@ const runRenameScenario = async (params: {
   void engine.sync()
 
   await waitUntil({
-    condition: () => pushes.includes("upload Notes/Spec.md") && !engine.syncing,
-    description: "the first upload of Notes/Spec.md",
+    condition: () => pushes.includes(`upload ${toPushedPath(oldPath)}`) && !engine.syncing,
+    description: `the first upload of ${oldPath}`,
   })
   const pushesBeforeRename = pushes.length
-  await params.renameNote({ vaultPath, stateDbPath: engine.stateStore.db.name })
+  await params.renameNote({ vaultPath, stateDbPath: engine.stateStore.db.name, oldPath, newPath })
   await waitUntil({
     condition: () => {
       const renamePushes = pushes.slice(pushesBeforeRename)
       return (
-        renamePushes.includes("delete Notes/Spec.md") &&
-        renamePushes.includes("upload Notes/spec.md")
+        renamePushes.includes(`delete ${toPushedPath(oldPath)}`) &&
+        renamePushes.includes(`upload ${toPushedPath(newPath)}`)
       )
     },
     description: "the rename's deletion and upload",
@@ -688,56 +699,65 @@ const runRenameScenario = async (params: {
   return { label: params.label, pushes: pushes.slice(pushesBeforeRename), files }
 }
 
-/** Runs the letter-case scenario twice and prints one JSON line per run: first
- *  with the server's own rename, loaded from the image's built mover at
- *  `moverPath`, then with the control that creates the new name first. */
+/** Runs the rename scenarios and prints one JSON line per run: first the server's
+ *  own renames, loaded from the image's built mover at `moverPath`, then the
+ *  control that creates the new name first. */
 const runRenameScenarios = async (params: {
   cliPath: string
   moverPath: string
 }): Promise<void> => {
   const { mover }: MoverModule = await import(params.moverPath)
-  /** The server's letter-case rename, as `vault_move_note` calls it on the
-   *  `:remote` image. */
-  const renameWithMover = async (vault: {
-    vaultPath: string
-    stateDbPath: string
-  }): Promise<void> => {
+  /** The server's rename, as `vault_move_note` calls it on the `:remote`
+   *  image. */
+  const renameWithMover = async (rename: NoteRename): Promise<void> => {
     await mover.moveNote(
       {
-        vaultPath: vault.vaultPath,
-        oldPath: "Notes/Spec.md",
-        newPath: "Notes/spec.md",
+        vaultPath: rename.vaultPath,
+        oldPath: rename.oldPath,
+        newPath: rename.newPath,
         protectedPaths: [],
         backlinkSources: [],
         linksNamingDestination: [],
-        allNotePaths: ["Notes/Spec.md"],
+        allNotePaths: [rename.oldPath],
         allAssetPaths: [],
         pruneEmptyFolders: false,
         windowsBindMount: false,
-        syncClient: { kind: "in-container", stateDbPath: vault.stateDbPath },
+        syncClient: { kind: "in-container", stateDbPath: rename.stateDbPath },
       },
       silentLogger,
     )
   }
   /** The order that makes a synced device lose the note. It runs as a control,
    *  so the test fails if the scenario cannot tell the two orders apart. */
-  const createNewNameFirst = async ({ vaultPath }: { vaultPath: string }): Promise<void> => {
-    linkSync(join(vaultPath, "Notes/Spec.md"), join(vaultPath, "Notes/spec.md"))
-    unlinkSync(join(vaultPath, "Notes/Spec.md"))
+  const createNewNameFirst = async (rename: NoteRename): Promise<void> => {
+    linkSync(join(rename.vaultPath, rename.oldPath), join(rename.vaultPath, rename.newPath))
+    unlinkSync(join(rename.vaultPath, rename.oldPath))
   }
+  const letterCaseNames = { oldName: "Spec.md", newName: "spec.md" }
 
-  const results = [
-    await runRenameScenario({
+  // The runs overlap, because each one takes about 10 seconds. A run reads its
+  // folders from the environment before its first await, so they don't mix.
+  const results = await Promise.all([
+    runRenameScenario({
       cliPath: params.cliPath,
       label: "the server's letter-case rename",
+      ...letterCaseNames,
       renameNote: renameWithMover,
     }),
-    await runRenameScenario({
+    runRenameScenario({
+      cliPath: params.cliPath,
+      label: "the server's rename to a plain space",
+      oldName: "Team\u00A0plan.md",
+      newName: "Team plan.md",
+      renameNote: renameWithMover,
+    }),
+    runRenameScenario({
       cliPath: params.cliPath,
       label: "new name first",
+      ...letterCaseNames,
       renameNote: createNewNameFirst,
     }),
-  ]
+  ])
 
   for (const result of results) process.stdout.write(`${JSON.stringify(result)}\n`)
 }
