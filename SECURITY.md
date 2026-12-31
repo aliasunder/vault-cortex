@@ -248,11 +248,11 @@ note or file that exists, whichever token or member secret it signed in with:
 These are by design:
 
 - Reads and search cover the whole vault.
-- A client can create any visible note or file, a memory file that later sessions
-  read included.
-- A new note can hold code that a plugin runs in Obsidian, outside the server's
-  control, such as a `dataviewjs` block or
-  [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands.
+- A client can create any visible note or file, including a memory file that later
+  sessions read.
+- A new note or file can hold code that a plugin runs in Obsidian, outside the
+  server's control, such as a `dataviewjs` block or a
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
 - Under Obsidian Sync the server knows only the files that have reached it. A
   client can create a file at the path of one that has not, and Sync can then
   keep the client's in its place.

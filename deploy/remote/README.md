@@ -847,8 +847,9 @@ move or delete one that exists, not even one it has just created, so you correct
 or delete those in Obsidian. The mode holds for every client you connect.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
-because each changes an existing note, and so is the `memory-review` prompt. The
-agent can still read both, and create a new note with tasks or a new memory file.
+because each changes an existing note, and so is `memory-review`, the prompt that
+proposes memory entries. The agent can still read your tasks and memory, and
+create a new note with tasks or a new memory file.
 
 **Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
 and then to replace its text. The note appears, and its text stays the same.
@@ -862,6 +863,7 @@ and then to replace its text. The note appears, and its text stays the same.
 
 - The server doesn't know a note from your phone that hasn't synced yet. If the
   agent creates one at the same path, Obsidian Sync can keep only the agent's.
+  Look for yours under **Open version history** in the note's menu in Obsidian.
   With [`CONFLICT_STRATEGY=conflict`](#configuration), the server keeps both.
 - A new note can hold a script, and a script in Obsidian can change any note. If
   you use Dataview, keep its **Enable JavaScript queries** off. If you use

@@ -566,10 +566,11 @@ move or delete one that exists, not even one it has just created, so you correct
 or delete those in Obsidian. The mode holds for every client you connect.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
-because each changes an existing note, and so is the `memory-review` prompt. The
-agent can still read both, and create a new note with tasks or a new memory file.
+because each changes an existing note, and so is `memory-review`, the prompt that
+proposes memory entries. The agent can still read your tasks and memory, and
+create a new note with tasks or a new memory file.
 
-**Trash:** the server stops removing the files it moved to
+**Trash:** the server stops removing the notes and files it moved to
 [`.trash`](#deleting-notes-and-files). When you turn the mode off, it removes at
 once every one that has been there longer than `TRASH_RETENTION_DAYS`. To keep
 them, set that to `none` first.

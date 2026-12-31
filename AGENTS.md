@@ -55,7 +55,7 @@ assets/ # Not shipped in Docker
 scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
-  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
+  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES or SURFACE_COMBOS (see "Integration tests — when to add")
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
@@ -876,12 +876,13 @@ the description and each parameter's Zod `.describe()` text.
    `TOOL_REGISTRY` in `tool-registry.ts`: name, group, annotations and, for a
    write tool, `changesExisting`. Declare `"only-with-overwrite"` only when a
    call without `overwrite: true` changes nothing that exists, because
-   `CREATE_ONLY_MODE` keeps serving that tool. It then takes the input from
-   `buildOverwriteInput` and leaves out all text about replacing in that mode.
+   `CREATE_ONLY_MODE` keeps serving that tool.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool
-   definitions" above.
+   definitions" above. An `"only-with-overwrite"` tool takes its `overwrite`
+   input from `buildOverwriteInput` and leaves out all text about replacing in
+   create-only mode.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
    several spellings, so before the first read or write, inside the write
