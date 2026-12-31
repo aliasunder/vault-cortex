@@ -3,6 +3,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
+import { createVersionsStore } from "../db/versions-store.js"
 import { contentFingerprint } from "../file-state.js"
 import { createVersionHistory } from "../version-history.js"
 import { createDataFolders } from "./helpers/create-data-folders.js"
@@ -245,6 +246,35 @@ describe("version history", () => {
       await moveFile({ oldPath: "B.md", newPath: "A.md" })
 
       expect(history.findPathNow({ path: "A.md", afterChangeId: 1 }, logger)).toBe("A.md")
+    })
+
+    it("follows a file through 20,000 moves", async () => {
+      const { vaultPath, dbPath } = await createDataFolders()
+      const store = createVersionsStore(dbPath)
+      const operation = { operationId: "moves", startedAt: 0, tool: "t", member: null, app: null }
+      store.inTransaction(() => {
+        store.addOperation(operation)
+
+        for (const index of Array.from({ length: 20_000 }).keys()) {
+          store.addChange({
+            operationId: "moves",
+            pathBefore: `Note ${index}.md`,
+            pathAfter: `Note ${index + 1}.md`,
+            textId: null,
+            modeBefore: 0o644,
+            resultFingerprint: "sha256:00",
+          })
+        }
+      })
+      store.close()
+      const history = createVersionHistory(
+        { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000 },
+        logger,
+      )
+
+      const pathNow = history.findPathNow({ path: "Note 0.md", afterChangeId: 0 }, logger)
+
+      expect(pathNow).toBe("Note 20000.md")
     })
 
     it("returns null for a file that was deleted after a move", async () => {

@@ -199,16 +199,21 @@ export const createVersionHistory = (
    *  deleted. Each step looks only at later changes, so a file that was moved in a
    *  circle ends too. */
   const findPathNow: VersionHistory["findPathNow"] = ({ path, afterChangeId }, readLogger) => {
-    const departure = readHistory(
-      (store) => store.findNextDeparture({ path, afterChangeId }),
-      readLogger,
-    )
+    return readHistory((store) => {
+      // A loop holds where the file is, because one call per move would overflow the
+      // stack for a note that was moved some thousand times.
+      let pathNow = path
+      let departure = store.findNextDeparture({ path, afterChangeId })
 
-    if (!departure) return path
-    const { pathAfter, changeId } = departure
+      while (departure) {
+        const { pathAfter, changeId } = departure
 
-    if (pathAfter === null) return null
-    return findPathNow({ path: pathAfter, afterChangeId: changeId }, readLogger)
+        if (pathAfter === null) return null
+        pathNow = pathAfter
+        departure = store.findNextDeparture({ path: pathNow, afterChangeId: changeId })
+      }
+      return pathNow
+    }, readLogger)
   }
 
   return {
