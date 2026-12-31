@@ -297,21 +297,25 @@ jobs:
           # end of a Secret lose nothing, so they pass. compgen -e lists the exported
           # variables, and so every setting above.
           # Compose also reads a quote at the start of a value and a # after a space in its
-          # own way: an open quote takes in the settings after it, and a # cuts the rest off.
+          # own way: an open quote takes in the settings after it, and a # cuts the rest off,
+          # also after a closing quote.
           for setting in $(compgen -e); do
             value="${!setting}"
-            quote="${value:0:1}"
             if [[ "$value" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
               echo "::error::$setting must be one line"
               exit 1
             fi
-            if [[ "$quote" == [\"\'] ]]; then
-              if [[ "${value:1}" != *"$quote"* ]]; then
-                echo "::error::$setting starts with a quote that nothing closes"
+            # Compose skips the spaces before a value.
+            value="${value#"${value%%[![:space:]]*}"}"
+            first_character="${value:0:1}"
+            if [[ "$first_character" == [\"\'] ]]; then
+              one_quoted_value="^$first_character([^$first_character\\\\]|\\\\.)*$first_character[[:space:]]*\$"
+              if [[ ! "$value" =~ $one_quoted_value ]]; then
+                echo "::error::$setting starts with a quote that does not close at the end of the value. Put the whole value in one pair of quotes, of the kind it does not contain"
                 exit 1
               fi
             elif [[ "$value" == *" #"* ]]; then
-              echo "::error::$setting holds a # after a space, so put its whole value in quotes"
+              echo "::error::$setting holds a # after a space, which Compose reads as a comment. Delete it and the text after it, or put the whole value in quotes"
               exit 1
             fi
           done

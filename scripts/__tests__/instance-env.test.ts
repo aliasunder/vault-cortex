@@ -517,14 +517,21 @@ describe("deploy workflows", () => {
     })
   })
 
-  // Compose reads on past the setting's line until it finds the closing quote.
+  // Compose reads on past the setting's line until it finds the closing quote, drops
+  // a comment after it, and prints any other text after it in the public log.
   it.each([
-    { label: "a single quote", value: "'my laptop" },
-    { label: "a double quote", value: '"my laptop' },
-  ])("refuse a value that opens with $label and never closes it", ({ value }) => {
+    { label: "a single quote that never closes", value: "'my laptop" },
+    { label: "a double quote that never closes", value: '"my laptop' },
+    { label: "a space and a quote that never closes", value: ' "my laptop' },
+    { label: "a quote alone", value: '"' },
+    { label: "a quoted part and a comment", value: '"Journal" #1,Archive' },
+    { label: "a quoted part, a comment and a last quote", value: '"Journal" #1,"Archive"' },
+    { label: "two quoted parts", value: '"Journal","Archive"' },
+  ])("refuse a value that starts with $label", ({ value }) => {
     expect(runWriteStep({ setting: "DEVICE_NAME", value })).toEqual({
       status: 1,
-      stdout: "::error::DEVICE_NAME starts with a quote that nothing closes\n",
+      stdout:
+        "::error::DEVICE_NAME starts with a quote that does not close at the end of the value. Put the whole value in one pair of quotes, of the kind it does not contain\n",
       stderr: "",
       settingLines: [],
     })
@@ -536,7 +543,8 @@ describe("deploy workflows", () => {
 
     expect(runWriteStep({ setting: "MEMBER_ACCESS", value })).toEqual({
       status: 1,
-      stdout: "::error::MEMBER_ACCESS holds a # after a space, so put its whole value in quotes\n",
+      stdout:
+        "::error::MEMBER_ACCESS holds a # after a space, which Compose reads as a comment. Delete it and the text after it, or put the whole value in quotes\n",
       stderr: "",
       settingLines: [],
     })
@@ -544,6 +552,8 @@ describe("deploy workflows", () => {
 
   it.each([
     { label: "a # after a space inside quotes", value: "'Work #1,Archive'" },
+    { label: "an escaped quote inside quotes", value: '"Sam\\"s notes"' },
+    { label: "spaces after the closing quote", value: "'Journal'  " },
     { label: "a # with no space before it", value: "Work#1,Archive" },
     { label: "a quote inside the value", value: "Sam's notes" },
   ])("write a value with $label as it is", ({ value }) => {
