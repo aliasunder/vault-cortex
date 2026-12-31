@@ -12506,28 +12506,39 @@ describe("vectors reused by chunk text", () => {
   )
 
   it.each(sourceKinds)(
-    "$label: edits overwrite a piece's vector in place, so they take no room in the vector table",
+    "$label: an edit overwrites a chunk's vector where it is, in an older block too",
     async ({ sourceKind }) => {
       const embedder = createTextVectorEmbedder()
       const fixture = await createEmbeddingRaceIndex(sourceKind, embedder)
-      await saveAndEmbed(fixture, "draft zero")
-      const [firstRow] = readStoredChunks(fixture, sourceKind)
-
-      // sqlite-vec stores vectors in blocks of 1,024 and reuses no slot of a deleted one, so
-      // a new slot for each edit would fill the first block and open a second
-      for (let edit = 1; edit <= 1_100; edit++) {
-        await saveAndEmbed(fixture, `draft ${String(edit)}`)
+      const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
+      // Vectors of no chunk that fill the first block, whose first slot the source's vector has,
+      // and open a second one
+      const insertVector = fixture.inspect.prepare(
+        `INSERT INTO ${vectorTable} (chunk_id, embedding) VALUES (?, ?)`,
+      )
+      const insertOtherVectors = fixture.inspect.transaction(() => {
+        const otherVector = Buffer.from(vectorForText("another text").buffer)
+        for (let key = 1; key <= 1_024; key++)
+          insertVector.run(BigInt(1_000_000 + key), otherVector)
+      })
+      const findVectorSlot = (chunkId: number | undefined): unknown => {
+        return fixture.inspect
+          .prepare(
+            `SELECT chunk_id AS block, chunk_offset AS slot FROM ${vectorTable}_rowids WHERE rowid = ?`,
+          )
+          .get(chunkId)
       }
+      await saveAndEmbed(fixture, "the first draft")
+      const [rowBefore] = readStoredChunks(fixture, sourceKind)
+      insertOtherVectors()
+
+      await saveAndEmbed(fixture, "the second draft")
 
       const rowsAfter = readStoredChunks(fixture, sourceKind)
-      const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
-      const vectorSlots = fixture.inspect
-        .prepare(`SELECT chunk_id AS block, chunk_offset AS slot FROM ${vectorTable}_rowids`)
-        .all()
       expect(rowsAfter.map(({ id, chunk_text }) => ({ id, chunk_text }))).toEqual([
-        { id: firstRow?.id, chunk_text: expect.stringContaining("draft 1100") },
+        { id: rowBefore?.id, chunk_text: "reuse\n\nthe second draft" },
       ])
-      expect(vectorSlots).toEqual([{ block: 1, slot: 0 }])
+      expect(findVectorSlot(rowBefore?.id)).toEqual({ block: 1, slot: 0 })
       const { stored, expected } = vectorsAgainstText(rowsAfter)
       expect(stored).toEqual(expected)
     },

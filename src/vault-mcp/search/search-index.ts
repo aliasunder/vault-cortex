@@ -497,9 +497,9 @@ const createStoredVectorLookup = (
 }
 
 /** Stores the vector of a chunk whose row was just written, inside that write's transaction.
- *  - A chunk that had a vector gets the new one in its place. Deleting and inserting would use up a
- *    slot of the vector table with each edit, and every search reads the used-up slots too
- *    (vector-table-compaction.ts).
+ *  - A chunk that had a vector gets the new one in its place. Deleting and inserting would move the
+ *    vector to the newest block and leave its slot in an older block empty, and every search reads
+ *    the empty slots too (vector-table-compaction.ts).
  *  - vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL, so the key is a
  *    BigInt. */
 const storeVector = (params: {
@@ -2367,8 +2367,9 @@ export const createSearchIndex = (
   // so `let`.
   let lastEmbeddingJob: Promise<unknown> = Promise.resolve()
 
-  /** Runs a note, file, task or tag embedding job after the previous one settles, whatever
-   *  its outcome, and returns the job's own result or rejection.
+  /** Runs a note, file, task or tag embedding job, or one step of the vector table compaction,
+   *  after the previous one settles, whatever its outcome, and returns the job's own result or
+   *  rejection.
    *  - Jobs for different paths take turns, so the server holds one note's or
    *    file's chunks at a time.
    *  - Only the running job waits on a tool call, so when the foreground wait
