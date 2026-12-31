@@ -203,6 +203,8 @@ These effects are by design:
   file had before a tool changed or deleted it. So a secret removed from a note
   stays readable that long, and in `history.db` up to two days longer, unless the
   owner [deletes the versions](./deploy/remote/README.md#version-history).
+- Any signed-in client can take back what another client changed, one file at a
+  time or everything one call changed.
 - A client that makes enough changes can push older versions out early.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
@@ -226,8 +228,10 @@ These effects are by design:
   index, OAuth database, the expiry of old versions) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- Disabling `vault_write_note` hides `vault_restore_version` too, and disabling
-  `vault_write_file` limits it to notes. Disabling `vault_read_note` or
+- Disabling `vault_write_note` hides `vault_restore_version` and
+  `vault_undo_operation` too, and disabling `vault_write_file` limits the texts
+  they put back to notes. An undo deletes or moves a file only while the tool that
+  does the same is on. Disabling `vault_read_note` or
   `vault_read_file` leaves `vault_list_versions` and `vault_read_version` on, so
   `DISABLED_TOOLS` has to name them too.
 - The file tools that write, delete or move refuse a markdown note in any

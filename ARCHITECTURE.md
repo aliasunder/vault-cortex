@@ -196,7 +196,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
-5. **Restoring versions** — `vault_restore_version` is served only while `vault_write_note` is served, since a restore writes a whole note as that tool does. It restores other files only while `vault_write_file` is served.
+5. **Restoring versions** — `vault_restore_version` and `vault_undo_operation` are served only while `vault_write_note` is served, since both write whole notes as that tool does. They restore other files only while `vault_write_file` is served, and an undo deletes or moves a file only while the delete or move tool for it is served.
 
 Two more rules hold around the predicate chain:
 
@@ -613,11 +613,12 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 ### Version history
 
-| Tool                    | Input                                     | Annotation      |
-| ----------------------- | ----------------------------------------- | --------------- |
-| `vault_list_versions`   | `path?, operation_id?, limit?`            | readOnlyHint    |
-| `vault_read_version`    | `path, operation_id, start_line?, limit?` | readOnlyHint    |
-| `vault_restore_version` | `path, operation_id, overwrite?`          | destructiveHint |
+| Tool                    | Input                                          | Annotation      |
+| ----------------------- | ---------------------------------------------- | --------------- |
+| `vault_list_versions`   | `path?, operation_id?, limit?`                 | readOnlyHint    |
+| `vault_read_version`    | `path, operation_id, start_line?, limit?`      | readOnlyHint    |
+| `vault_restore_version` | `path, operation_id, overwrite?`               | destructiveHint |
+| `vault_undo_operation`  | `operation_id, dry_run?, prune_empty_folders?` | destructiveHint |
 
 The server keeps the text a file had before each change a tool makes to it (`vault-operations/version-history/`). One tool call is one **operation**, with an ID, the time, the tool, the member who approved the sign-in and the client's own name. A version is named by a path and an operation: it is the text of that path just before that operation. So the ID that names one note's version also names everything a tag rename or a move did.
 
@@ -636,12 +637,22 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 - **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
 - **By the space the versions take** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
 
+Both limits pass over a call that is still running and an operation that is being undone, so neither loses a part.
+
 **When something fails.**
 
 - **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
-- **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit. The copy is deleted once the retention time has passed since its last write.
+- **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit. A call that runs at that moment has only its later changes in the new file, so an undo of it takes back only those. The copy is deleted once the retention time has passed since its last write.
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file that somebody changed outside the server, in Obsidian for example, since its last recorded change is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
+
+**Undoing.** `vault_undo_operation` puts back everything one operation changed. The undo is an operation too, so it can be undone.
+
+- **Each file is compared with what the operation left there,** by its content, inside the file's write lock. A file that still has that content gets its exact earlier bytes back, or is deleted when the operation created it. A deleted file is created again while nothing is at its path. Any other file is left alone and named in the answer with the reason.
+- **A moved file goes back through the mover,** which works from the text every note has now. So a note edited since keeps its edits, and its links work. Then every file that nobody has changed since gets its exact earlier bytes, because a link can keep a longer spelling after a move back.
+- **A move that stopped halfway leaves two files.** The undo refuses, and names the new one as the file to delete first: a link that was not updated yet still leads to the old one.
+- **An image or a PDF that the operation added stays,** because no version of it is kept, so the undo could not be undone.
+- **The ID** is in the answer of a tag rename and of both moves, and in the error of any call that failed after it had changed files. `vault_list_versions` finds it for every other call.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
 
@@ -1669,7 +1680,9 @@ Docker hardening, and durability seatbelts above.
   - **Each note is read again just before it is saved,** so an edit saved since
     the plan is kept and gets the rename too.
   - **A failed write leaves the tag renamed in the other notes.** The error
-    names the notes that still have the old tag and says how to finish.
+    names the notes that still have the old tag, says how to finish, and
+    carries the operation's ID, which takes the rename back
+    ([Version history](#version-history)).
 - **Names that differ only in letter case** (`vault-filesystem.ts`,
   `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
   as one file. When a synced vault has both, even for an instant, Obsidian Sync
