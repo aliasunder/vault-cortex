@@ -1113,6 +1113,22 @@ describe("runMemberAdd refusals", () => {
     expect(refused.envUnchanged).toBe(true)
   })
 
+  it("refuses when MEMBER_ACCESS is one the server would refuse beside the new list", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const refused = await runRefusedAdd({
+      envContent: localEnv(`MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=sma:read-only`),
+      docker,
+      calls,
+    })
+
+    expect(refused.exitCode).toBe(1)
+    expect(refused.errors).toEqual([
+      `MEMBER_ACCESS entry 1 has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too. Fix it in ${refused.targetDir}/.env.`,
+    ])
+    expect(refused.envUnchanged).toBe(true)
+  })
+
   it("refuses while MCP_AUTH_TOKEN is too short for any member", async () => {
     const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
 
@@ -1923,6 +1939,76 @@ describe("runMemberRemove", () => {
     ])
   })
 
+  describe("of a member that MEMBER_ACCESS limits", () => {
+    const runRemoveSam = async (memberLines: string) => {
+      const envContent = localEnv(memberLines)
+      const { targetDir, envFilePath } = makeInstall(envContent)
+      const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+      const scripted = createScriptedPrompts()
+      const exitCode = await runMemberRemove(
+        "sam",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+      )
+      return { exitCode, calls, scripted, targetDir, savedEnv: readFileSync(envFilePath, "utf8") }
+    }
+    const RESTARTED = ["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"]
+    const OUTCOME_LOGS = [
+      "Starting container...",
+      "Removed sam from .env, and the server restarted from it: the sign-ins approved with sam's secret ended at that start.",
+    ]
+
+    it("deletes both entries, and says how to limit them again", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS= alex : read-only,sam:create-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(
+        localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=alex : read-only`),
+      )
+      expect(removed.calls).toEqual(RESTARTED)
+      expect(removed.scripted.logs).toEqual([
+        "Also removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    // The owner deleted the secret by hand, and the server no longer starts.
+    it("deletes an entry that only MEMBER_ACCESS still has", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=sam:read-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
+      expect(removed.calls).toEqual(RESTARTED)
+    })
+
+    it("deletes a bad entry of theirs, which set no limit to mention", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:readonly`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
+      expect(removed.scripted.logs).toEqual(OUTCOME_LOGS)
+    })
+
+    it("writes nothing when the server would refuse another entry, named by its place in .env", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only,alex:readonly`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 2 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+  })
+
   it("deletes a bad hand-typed entry the server refuses, and every entry with the name", async () => {
     const { targetDir, envFilePath } = makeInstall(
       localEnv(`MEMBER_SECRETS=alex:short,sam:${SECRET_B},alex:${SECRET_A}`),
@@ -2255,7 +2341,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.envUnchanged).toBe(true)
     expect(calls).toEqual(["lookup:vault-cortex"])
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
   })
@@ -2268,7 +2354,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.exitCode).toBe(1)
     expect(removed.envUnchanged).toBe(true)
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
         "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
         `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,
@@ -2283,7 +2369,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.exitCode).toBe(1)
     expect(removed.envUnchanged).toBe(true)
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
   })
@@ -2310,7 +2396,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.envUnchanged).toBe(true)
     expect(calls).toEqual([])
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
         "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
         `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,

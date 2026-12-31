@@ -43,6 +43,7 @@ import {
   describeMemberSecretCopied,
   describeNoSuchMember,
   describeRemovalOutcome,
+  describeRemovedLimit,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
   type ComposeEvidence,
@@ -481,8 +482,8 @@ export const runMemberAdd = async (
 }
 
 /**
- * `member remove` on a CLI install: deletes every MEMBER_SECRETS entry under
- * the name and re-creates a running container, whose server then ends the
+ * `member remove` on a CLI install: deletes every MEMBER_SECRETS and
+ * MEMBER_ACCESS entry under the name and re-creates a running container, whose server then ends the
  * sign-ins approved with that secret before it accepts any request. A stopped
  * container is removed before the write instead of started.
  */
@@ -549,6 +550,9 @@ const removeMemberFromCliInstall = async (
   )
 
   if (!changeWritten) return 1
+  const { removedAccess } = removal
+
+  if (removedAccess) prompts.log(describeRemovedLimit({ shownName, access: removedAccess }))
   const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({
     outcome,

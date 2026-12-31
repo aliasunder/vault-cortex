@@ -79,7 +79,7 @@ describe("describeComposeMemberRemoval", () => {
         mode: "remote",
       }),
     ).toBe(
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#restart",
     )
   })
@@ -92,7 +92,7 @@ describe("describeComposeMemberRemoval", () => {
         mode: "local",
       }),
     ).toBe(
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
         "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault-cortex'",

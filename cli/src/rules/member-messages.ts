@@ -4,6 +4,7 @@
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
 import type { ComposeFormProblem } from "./compose-env-form.js"
+import type { MemberAccess } from "./member-access.js"
 import {
   SETUP_GUIDE_URLS,
   buildContainerRemovalFailedMessage,
@@ -218,7 +219,7 @@ export const describeComposeMemberRemoval = (params: {
 }): string => {
   const { evidence, targetDir, mode } = params
   return (
-    "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+    "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
     `  ${SETUP_GUIDE_URLS[mode]}${RESTART_SECTION}` +
     describeCliStartIfOnlyComposeFile({ evidence, targetDir })
   )
@@ -514,6 +515,18 @@ export const describeAdditionNotReady = (params: {
   const { reason, fix, fixCommand } = chooseNotReadyText(cause, targetDir)
   const fixLines = fixCommand ? `${fix}:\n  ${fixCommand}` : `${fix}.`
   return `${shownName} is saved, but ${reason}.\n${fixLines}\n${shownName}'s secret works after that.`
+}
+
+/**
+ * What `member remove` says about a limit it deleted from MEMBER_ACCESS. A
+ * member who is added again, for example for a new secret, has no limit.
+ */
+export const describeRemovedLimit = (params: {
+  shownName: string
+  access: MemberAccess
+}): string => {
+  const entry = `${params.shownName}:${params.access}`
+  return `Also removed ${entry} from MEMBER_ACCESS. If you add ${params.shownName} again, put ${entry} back there too. Without it, they get full access.`
 }
 
 /**
