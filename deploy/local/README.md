@@ -569,9 +569,9 @@ folders and the ones below them. The limit holds for every client you connect.
   with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
   no warning, and writes to the folder you meant are refused.
 - **`#` or `$` in a name:** with Compose, put the value in single quotes
-  (`WRITABLE_FOLDERS='Work/$Clients,Drafts'`). Unquoted, the name is cut there, which
-  can open a wider folder to writes. A comma always splits a name, so list the
-  folder above it.
+  (`WRITABLE_FOLDERS='Work/$Clients,Drafts'`). Unquoted, the name is cut there,
+  which can open a wider folder to writes. A comma always splits a name, so list
+  the folder above it.
 - **Moves and tag renames:** the agent can't move or rename a note or file, or
   rename a tag, even inside a listed folder, because that also changes notes in
   other folders.
