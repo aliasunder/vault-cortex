@@ -557,8 +557,8 @@ docker restart vault-cortex
 >   (`docker rm -f vault-cortex`) and re-run the command from [Setup](#setup).
 >
 > An app keeps the list of tools it read when it connected. After a change that
-> shows or hides tools, start a new session in each app. If the list is still the
-> old one, reconnect the app.
+> shows or hides tools, start a new chat or coding session in each app. If the
+> list is still the old one, reconnect the app.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot.
@@ -822,9 +822,8 @@ limit ([5 MB on Standard, 200 MB on Plus](https://obsidian.md/sync)).
 
 Set `READONLY_MODE=true` in your `.env` to hide every tool that edits, creates,
 moves, or deletes notes or files, then re-create the container as
-**Changed `.env`?** under [Restart](#restart) says. The memory folder is not
-auto-created.
-Connected clients can read and search but never edit.
+**Changed `.env`?** under [Restart](#restart) says. Connected clients can read
+and search but never edit. The memory folder is not auto-created.
 
 The server is also read-only in the one-way sync modes, `SYNC_MODE=pull-only`
 and `mirror-remote` (see [Configuration](#configuration)), even with

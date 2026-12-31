@@ -353,8 +353,8 @@ docker restart vault-cortex
 >   re-run the command from [Setup](#setup).
 >
 > An app keeps the list of tools it read when it connected. After a change that
-> shows or hides tools, start a new session in each app. If the list is still the
-> old one, reconnect the app.
+> shows or hides tools, start a new chat or coding session in each app. If the
+> list is still the old one, reconnect the app.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot. If the vault folder is
@@ -547,9 +547,8 @@ up to that size, and the agent is told that size before it sends.
 
 Set `READONLY_MODE=true` in your `.env` to hide every tool that edits, creates,
 moves, or deletes notes or files, then re-create the container as
-**Changed `.env`?** under [Restart](#restart) says. The memory folder is not
-auto-created.
-Connected clients can read and search but never edit. The server also stops
+**Changed `.env`?** under [Restart](#restart) says. Connected clients can read
+and search but never edit. The memory folder is not auto-created. The server also stops
 removing the notes and files it moved to `.trash`. When you turn the mode off,
 it removes the old ones at once (see **Trash** under
 [Create-only mode](#create-only-mode)).
