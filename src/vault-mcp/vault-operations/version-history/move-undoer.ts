@@ -254,34 +254,6 @@ const listFilesUntouchedSince = async (
   return new Set(untouchedPaths.filter((path) => path !== null))
 }
 
-/** Writes a file's text from before over what the move back left. Returns whether
- *  the file has that text now; false, with nothing written, when somebody else has
- *  changed it meanwhile. */
-const writeOverMoveBack = async (
-  params: {
-    path: string
-    text: Buffer
-    /** What the file holds while nobody has changed it. */
-    expectedFingerprint: string | null
-    context: MoveUndoContext
-  },
-  logger: Logger,
-): Promise<boolean> => {
-  const { path, text, expectedFingerprint, context } = params
-  const { vaultPath, changeRecorder } = context
-  const fullPath = resolveStoredPath(vaultPath, path)
-
-  return withFileLock(fullPath, async () => {
-    const state = await readFileAt({ vaultPath, path })
-
-    if (state.kind !== "text" || state.fingerprint !== expectedFingerprint) return false
-    if (!state.bytes.equals(text)) {
-      await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
-    }
-    return true
-  })
-}
-
 /** What the move back did to each file, by the path the file has after it. The undo
  *  still runs, but each change is on record before it is made. */
 const readMoveBackChanges = (
@@ -294,8 +266,12 @@ const readMoveBackChanges = (
   return new Map(files.map((file) => [file.change === "moved" ? file.newPath : file.path, file]))
 }
 
-/** Puts the exact earlier text back into a file of the undone operation. Returns
- *  whether the file has it now.
+/** What a link in an earlier text is checked against: the moved file's path and the
+ *  vault's files, both after the move back. */
+type LinkCheck = Readonly<{ movedFilePath: string; vaultPaths: VaultPaths }>
+
+/** Puts a file's exact earlier text back after the move back. Returns whether the
+ *  file has it now.
  *  - Where the move back changed the file, that change has to start from what the
  *    undone operation left, or from the earlier text. It does not when somebody
  *    saved the file in between.
@@ -306,17 +282,18 @@ const putExactTextBack = async (
   params: {
     /** The path the file has after the move back. */
     path: string
+    /** What the undone operation did to the file. For a note it never touched, this is
+     *  what the move back did. */
     file: NetChange
     moveBackChange: NetChange | undefined
-    movedFilePath: string
-    /** The vault's files after the move back. */
-    vaultPaths: VaultPaths
+    /** Left out for a note that was right as it stood, wherever its links lead. */
+    linkCheck?: LinkCheck
     context: MoveUndoContext
   },
   logger: Logger,
 ): Promise<boolean> => {
-  const { path, file, moveBackChange, movedFilePath, vaultPaths, context } = params
-  const { versionHistory, vaultPath } = context
+  const { path, file, moveBackChange, linkCheck, context } = params
+  const { versionHistory, vaultPath, changeRecorder } = context
   const text = readEarlierTextOrNull({ versionHistory, file }, logger)
 
   // Only the moved file can have no kept text here, and a move leaves its content as
@@ -330,33 +307,22 @@ const putExactTextBack = async (
     !expectedFingerprintsBeforeMoveBack.includes(contentFingerprint(textBeforeMoveBack))
 
   if (wasSavedInBetween) return false
-  const stateNow = await readFileAt({ vaultPath, path })
-  const linksToCheck = { path, earlierText: text, movedFilePath, vaultPaths }
-  const canTakeEarlierText =
-    stateNow.kind === "text" && !wouldLinkElsewhere({ ...linksToCheck, textNow: stateNow.bytes })
-
-  if (!canTakeEarlierText) return false
   const expectedFingerprint = (moveBackChange ?? file).resultFingerprint
-  return writeOverMoveBack({ path, text, expectedFingerprint, context }, logger)
-}
+  const fullPath = resolveStoredPath(vaultPath, path)
 
-/** Takes back what the move back did to a note that the undone operation left as it
- *  was and that nobody has written since. Such a note was right as it stood. An
- *  example is a link `[[Plan]]` from when no note had that name: after the undone
- *  move of `Draft.md` to `Plan.md`, the move back turns it into `[[Draft]]`. Returns
- *  whether the note has its text now. */
-const restoreTextBeforeMoveBack = async (
-  params: { path: string; moveBackChange: NetChange | undefined; context: MoveUndoContext },
-  logger: Logger,
-): Promise<boolean> => {
-  const { path, moveBackChange, context } = params
-  const text =
-    moveBackChange &&
-    readEarlierTextOrNull({ versionHistory: context.versionHistory, file: moveBackChange }, logger)
+  return withFileLock(fullPath, async () => {
+    const state = await readFileAt({ vaultPath, path })
 
-  if (!text) return false
-  const expectedFingerprint = moveBackChange.resultFingerprint
-  return writeOverMoveBack({ path, text, expectedFingerprint, context }, logger)
+    if (state.kind !== "text" || state.fingerprint !== expectedFingerprint) return false
+    if (state.bytes.equals(text)) return true
+    const leadsElsewhere =
+      linkCheck &&
+      wouldLinkElsewhere({ ...linkCheck, path, earlierText: text, textNow: state.bytes })
+
+    if (leadsElsewhere) return false
+    await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
+    return true
+  })
 }
 
 /** Moves the file back, then puts the exact earlier texts back. */
@@ -380,15 +346,21 @@ export const undoMove = async (
 
   const moveResult = await context.moveFile({ fromPath: newPath, toPath: oldPath }, logger)
   const moveBackChanges = readMoveBackChanges(context, logger)
-  const vaultPaths = await listVaultPaths(context.vaultPath, logger)
+  const linkCheck = {
+    movedFilePath: oldPath,
+    vaultPaths: await listVaultPaths(context.vaultPath, logger),
+  }
 
   /** The links work by now, so a text that cannot be written fails nothing. */
-  const tryToWriteText = async (
-    path: string,
-    writeText: () => Promise<boolean>,
-  ): Promise<boolean> => {
+  const tryToPutExactTextBack = async (params: {
+    path: string
+    file: NetChange
+    linkCheck?: LinkCheck
+  }): Promise<boolean> => {
+    const { path } = params
+    const moveBackChange = moveBackChanges.get(path)
     try {
-      return await writeText()
+      return await putExactTextBack({ ...params, moveBackChange, context }, logger)
     } catch (error) {
       logger.warn("undo could not put a file's exact text back", {
         path,
@@ -398,17 +370,8 @@ export const undoMove = async (
     }
   }
 
-  const tryToPutExactTextBack = (path: string, file: NetChange): Promise<boolean> => {
-    const moveBackChange = moveBackChanges.get(path)
-    return tryToWriteText(path, () => {
-      return putExactTextBack(
-        { path, file, moveBackChange, movedFilePath: oldPath, vaultPaths, context },
-        logger,
-      )
-    })
-  }
-
-  const isAsBefore = isAsLeft && (await tryToPutExactTextBack(oldPath, movedFile))
+  const isAsBefore =
+    isAsLeft && (await tryToPutExactTextBack({ path: oldPath, file: movedFile, linkCheck }))
 
   const linkingOutcomes = await mapWithConcurrency({
     items: linkingFiles,
@@ -422,7 +385,8 @@ export const undoMove = async (
       const isChangedByMoveBack = outcome.kind === "unchanged" && moveBackChanges.has(path)
       const needsExactText = isTextRestored || isChangedByMoveBack
 
-      if (!needsExactText || (await tryToPutExactTextBack(path, file))) return outcome
+      if (!needsExactText || (await tryToPutExactTextBack({ path, file, linkCheck })))
+        return outcome
       return describeUpdatedLinks(path)
     },
   })
@@ -432,13 +396,18 @@ export const undoMove = async (
     items: moveResult.updated_notes.filter((path) => !operationPaths.has(path)),
     concurrency: FILE_CONCURRENCY,
     mapper: async (path): Promise<FileOutcome[]> => {
+      // A note the undone operation left as it was, and nobody has written since, was
+      // right as it stood, so what the move back did to it is taken back. An example is
+      // a link `[[Plan]]` from when no note had that name: after the undone move of
+      // `Draft.md` to `Plan.md`, the move back turns it into `[[Draft]]`.
       const moveBackChange = moveBackChanges.get(path)
-      const hasTextBeforeMoveBack =
-        untouchedPaths.has(path) &&
-        (await tryToWriteText(path, () => {
-          return restoreTextBeforeMoveBack({ path, moveBackChange, context }, logger)
-        }))
-      return hasTextBeforeMoveBack ? [] : [describeUpdatedLinks(path)]
+
+      // No text is kept of a Canvas over 5 MiB, so its links stay updated
+      if (!untouchedPaths.has(path) || !moveBackChange?.earlierText) {
+        return [describeUpdatedLinks(path)]
+      }
+      const isAsItStood = await tryToPutExactTextBack({ path, file: moveBackChange })
+      return isAsItStood ? [] : [describeUpdatedLinks(path)]
     },
   })
 
