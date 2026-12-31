@@ -95,7 +95,7 @@ const readBothPaths = async (params: {
 
 /** Finds the moved file. Throws, with nothing changed, when it cannot be moved
  *  back. */
-export const locateMovedFile = async (
+const locateMovedFile = async (
   { movedFile, context }: { movedFile: MovedFile; context: DecisionContext },
   logger: Logger,
 ): Promise<MovedFilePlace> => {
@@ -207,7 +207,7 @@ type MoveToUndo = Readonly<{
 
 /** What undoMove would do. It does not look for notes that link to the moved file
  *  and are not part of the operation. */
-export const previewMoveUndo = async (
+const previewMoveUndo = async (
   params: MoveToUndo & { context: DecisionContext },
   logger: Logger,
 ): Promise<FileOutcome[]> => {
@@ -326,7 +326,7 @@ const putExactTextBack = async (
 }
 
 /** Moves the file back, then puts the exact earlier texts back. */
-export const undoMove = async (
+const undoMove = async (
   params: MoveToUndo & {
     /** Epoch milliseconds. */
     operationStartedAt: number
@@ -418,3 +418,5 @@ export const undoMove = async (
   }
   return [movedOutcome, ...linkingOutcomes, ...noteOutcomes.flat()]
 }
+
+export const moveUndoer = { locateMovedFile, previewMoveUndo, undoMove }

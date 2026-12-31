@@ -41,6 +41,7 @@ import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-c
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { jsonParseFailureMessage } from "../helpers/json-parse-failure-message.js"
 import { colonNameMessage, controlCharacterNameMessage } from "../helpers/new-name-messages.js"
+import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 import { runsAsRoot } from "../runs-as-root.js"
 import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
@@ -6288,7 +6289,17 @@ describe("cannot read daily notes config", () => {
       args: { operation_id: moveId },
     })
 
-    expect(JSON.parse(textContent(undoMoveAfterRepair))).toMatchObject({
+    expect(JSON.parse(textContent(undoMoveAfterRepair))).toEqual({
+      operation_id: expect.stringMatching(UUID_PATTERN),
+      undone_operation: {
+        operation_id: moveId,
+        changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+        tool: "vault_move_note",
+        app: "integration-test",
+      },
+      files_undone: 1,
+      files_not_undone: 0,
+      files_unchanged: 0,
       not_undone: [],
       undone: [{ path: "Scratch/after.md", action: "moved_back", new_path: "Scratch/before.md" }],
     })

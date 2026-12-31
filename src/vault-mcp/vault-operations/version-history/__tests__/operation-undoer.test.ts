@@ -1477,7 +1477,9 @@ describe("undoing a move while another call moves the file", () => {
     runningMove.resolve("moved")
     await otherCall
     await expect(vault.preview(moveId)).rejects.toThrow(
-      /^cannot undo the move, nothing was changed/,
+      new Error(
+        'cannot undo the move, nothing was changed: "Old.md" and "New.md" both exist; "Old.md" has the content from before the move, and "New.md" is as the move left it; delete "New.md", then undo the operation again',
+      ),
     )
   })
 })

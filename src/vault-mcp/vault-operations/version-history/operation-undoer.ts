@@ -13,7 +13,7 @@ import { atomicWriteFile, resolveStoredPath } from "../vault-filesystem.js"
 import { EarlierTextNotKeptError } from "./change-recorder.js"
 import { createFileAgain } from "./create-file-again.js"
 import type { Operation } from "./db/versions-store.js"
-import { locateMovedFile, previewMoveUndo, undoMove } from "./move-undoer.js"
+import { moveUndoer } from "./move-undoer.js"
 import type { MoveUndoContext } from "./move-undoer.js"
 import { isMovedFile } from "./net-changes.js"
 import type { MovedFile, NetChange, UnmovedFile } from "./net-changes.js"
@@ -203,7 +203,7 @@ const undoFiles = async (
 
   if (!movedFile) return handleEachFile({ files: otherFiles, handleFile }, logger)
 
-  const place = await locateMovedFile({ movedFile, context }, logger)
+  const place = await moveUndoer.locateMovedFile({ movedFile, context }, logger)
 
   // An earlier undo put the file back but left others out, or somebody moved it back
   if (place.kind === "at the old path") {
@@ -217,8 +217,8 @@ const undoFiles = async (
   const { isAsLeft } = place
   const moveToUndo = { movedFile, isAsLeft, otherFiles, context }
   return dryRun
-    ? previewMoveUndo(moveToUndo, logger)
-    : undoMove({ ...moveToUndo, operationStartedAt: operation.startedAt }, logger)
+    ? moveUndoer.previewMoveUndo(moveToUndo, logger)
+    : moveUndoer.undoMove({ ...moveToUndo, operationStartedAt: operation.startedAt }, logger)
 }
 
 const sumUpOutcomes = (operation: Operation, outcomes: readonly FileOutcome[]): UndoResult => {

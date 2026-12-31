@@ -5320,7 +5320,16 @@ describe("version tool handlers", () => {
         operation_id: recorder.getOperationId(),
       })
 
-      expect(JSON.parse(text)).toMatchObject({
+      expect(JSON.parse(text)).toEqual({
+        operation_id: expect.stringMatching(UUID_PATTERN),
+        undone_operation: {
+          operation_id: recorder.getOperationId(),
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool: "vault_write_file",
+        },
+        files_undone: 1,
+        files_not_undone: 0,
+        files_unchanged: 0,
         not_undone: [],
         undone: [{ path: "Data.csv", action: "deleted" }],
       })
