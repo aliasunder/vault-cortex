@@ -894,6 +894,8 @@ vault until you limit them, and an agent can be one of them. There are two limit
 | `read-only`   | Read and search                          | Create, change, move or delete anything                                                     |
 | `create-only` | Read, search, and create notes and files | Change, replace, move or delete what exists, which includes adding a task or a memory entry |
 
+To limit an agent, for example `review-bot`:
+
 1. Make a secret for the agent, as you do for a person.
 2. Add its name to `MEMBER_ACCESS` in your `.env`, for example
    `MEMBER_ACCESS=review-bot:read-only`. Put a comma between entries.
@@ -904,21 +906,23 @@ vault until you limit them, and an agent can be one of them. There are two limit
    [Signed-in apps](#signed-in-apps) page first.
 
 **Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
-app under **Approved by review-bot**, below a line that names the limit. If no
-limit is named, the server is older than this setting ([Updating](#updating)), or
-`.env` never reached it (see **Changed `.env`?** under [Restart](#restart)).
+app under **Approved by review-bot**, below a line that names the limit. An app under
+**Approved with your MCP token** has full access. If no limit is named, the server is
+older than this setting ([Updating](#updating)), or `.env` never reached it (see
+**Changed `.env`?** under [Restart](#restart)). With the page off, look for
+`memberAccess` in the [server logs](#verify).
 
 **What a limit does not cover:**
 
-- **A client that sends `MCP_AUTH_TOKEN` as a bearer token.** Give it a second
-  install, as [Read-only mode](#read-only-mode) describes, with `READONLY_MODE` or
+- **A client that sends `MCP_AUTH_TOKEN` as a bearer token:** it needs a second
+  install ([Read-only mode](#read-only-mode)), with `READONLY_MODE` or
   `CREATE_ONLY_MODE` on.
-- **Apps that share one sign-in,** as the claude.ai, Claude Desktop and Claude
-  Mobile connectors of one account do. A limited secret on one limits them all.
+- **Apps that share one sign-in,** as Claude's web, desktop and mobile connectors on
+  one account do. A limited secret on one limits them all.
 - **A `create-only` agent's new notes:** they can hold instructions that an agent
   with full access follows later.
-- **Your files:** an agent on this computer, such as Claude Code, may be able to
-  change them directly, or to read `MCP_AUTH_TOKEN` in your `.env`.
+- **Your files:** an agent that runs on this computer may change them directly, or
+  read `MCP_AUTH_TOKEN` in your `.env`.
 
 [Create-only mode](#create-only-mode) says what else can still change a note.
 
