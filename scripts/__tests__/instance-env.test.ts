@@ -517,6 +517,44 @@ describe("deploy workflows", () => {
     })
   })
 
+  // Compose reads on past the setting's line until it finds the closing quote.
+  it.each([
+    { label: "a single quote", value: "'my laptop" },
+    { label: "a double quote", value: '"my laptop' },
+  ])("refuse a value that opens with $label and never closes it", ({ value }) => {
+    expect(runWriteStep({ setting: "DEVICE_NAME", value })).toEqual({
+      status: 1,
+      stdout: "::error::DEVICE_NAME starts with a quote that nothing closes\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  // Compose reads the rest as a comment, so the second limit would be lost.
+  it("refuse a # after a space outside quotes", () => {
+    const value = "kid:read-only #tablet,importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value })).toEqual({
+      status: 1,
+      stdout: "::error::MEMBER_ACCESS holds a # after a space, so put its whole value in quotes\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  it.each([
+    { label: "a # after a space inside quotes", value: "'Work #1,Archive'" },
+    { label: "a # with no space before it", value: "Work#1,Archive" },
+    { label: "a quote inside the value", value: "Sam's notes" },
+  ])("write a value with $label as it is", ({ value }) => {
+    expect(runWriteStep({ setting: "PROTECTED_PATHS", value })).toEqual({
+      status: 0,
+      stdout: "",
+      stderr: "",
+      settingLines: [`PROTECTED_PATHS=${value}`],
+    })
+  })
+
   it("write a setting whose Secret ends in lines without text", () => {
     const oneLine = "kid:read-only,importer:create-only"
 

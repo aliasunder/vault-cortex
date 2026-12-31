@@ -296,9 +296,22 @@ jobs:
           # tool stays on, a folder unprotected or a member unlimited. Empty lines at the
           # end of a Secret lose nothing, so they pass. compgen -e lists the exported
           # variables, and so every setting above.
+          # Compose also reads a quote at the start of a value and a # after a space in its
+          # own way: an open quote takes in the settings after it, and a # cuts the rest off.
           for setting in $(compgen -e); do
-            if [[ "${!setting}" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
+            value="${!setting}"
+            quote="${value:0:1}"
+            if [[ "$value" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
               echo "::error::$setting must be one line"
+              exit 1
+            fi
+            if [[ "$quote" == [\"\'] ]]; then
+              if [[ "${value:1}" != *"$quote"* ]]; then
+                echo "::error::$setting starts with a quote that nothing closes"
+                exit 1
+              fi
+            elif [[ "$value" == *" #"* ]]; then
+              echo "::error::$setting holds a # after a space, so put its whole value in quotes"
               exit 1
             fi
           done
