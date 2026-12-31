@@ -506,6 +506,17 @@ describe("deploy workflows", () => {
     })
   })
 
+  it("refuse a later entry that is indented below an empty line", () => {
+    const value = "kid:read-only,\n\n  importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value })).toEqual({
+      status: 1,
+      stdout: "::error::MEMBER_ACCESS must be one line\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
   it("write a setting whose Secret ends in lines without text", () => {
     const oneLine = "kid:read-only,importer:create-only"
 

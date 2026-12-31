@@ -293,8 +293,9 @@ jobs:
         run: |
           # Compose reads the second line of a value as another variable. A setting over
           # several lines would lose all but its first one, and nothing would say so: a
-          # tool stays on, a folder unprotected or a member unlimited. compgen -e lists
-          # the exported variables, and so every setting above.
+          # tool stays on, a folder unprotected or a member unlimited. Empty lines at the
+          # end of a Secret lose nothing, so they pass. compgen -e lists the exported
+          # variables, and so every setting above.
           for setting in $(compgen -e); do
             if [[ "${!setting}" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
               echo "::error::$setting must be one line"

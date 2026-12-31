@@ -470,7 +470,8 @@ const renderLimitEntry = ([memberName, access]: readonly [string, MemberAccess])
  *  it does not:
  *  - a step that follows the MEMBER_SECRETS one, whose place "there" means. It
  *    names the other entries, because some installs hide a saved setting;
- *  - what to do when they are added again, as they are for a new secret. */
+ *  - what to do when they are added again, which is how a person gets a new
+ *    secret. */
 const renderLimitRemoval = ({
   memberName,
   memberAccessByName,
