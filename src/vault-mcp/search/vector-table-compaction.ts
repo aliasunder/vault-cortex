@@ -30,62 +30,71 @@ const prepareVectorTable = (
   db: Database.Database,
   { tableName, keyColumn }: (typeof VECTOR_TABLES)[number],
 ) => {
-  const countBlocksStmt = db.prepare<[], number>(`SELECT COUNT(*) FROM ${tableName}_chunks`).pluck()
-  const countVectorsStmt = db
-    .prepare<[], number>(`SELECT COUNT(*) FROM ${tableName}_rowids`)
-    .pluck()
+  const countBlocksAndVectorsStmt = db.prepare<[], { blocks: number; vectors: number }>(
+    `SELECT (SELECT COUNT(*) FROM ${tableName}_chunks) AS blocks,
+            (SELECT COUNT(*) FROM ${tableName}_rowids) AS vectors`,
+  )
   // The newest block is left out, because the moved vectors go into it
-  const selectOlderBlocksStmt = db
+  const selectOlderBlockIdsStmt = db
     .prepare<[], number>(
-      `SELECT chunk_id FROM ${tableName}_rowids
+      `SELECT chunk_id AS block_id FROM ${tableName}_rowids
        WHERE chunk_id < (SELECT MAX(chunk_id) FROM ${tableName}_chunks)
-       GROUP BY chunk_id
-       ORDER BY COUNT(*), chunk_id`,
+       GROUP BY block_id
+       ORDER BY COUNT(*), block_id`,
     )
     .pluck()
-  const selectBlockKeysStmt = db
-    .prepare<[number], number>(`SELECT rowid FROM ${tableName}_rowids WHERE chunk_id = ?`)
+  const selectVectorKeysInBlockStmt = db
+    .prepare<[number], number>(
+      `SELECT rowid AS vector_key FROM ${tableName}_rowids WHERE chunk_id = ?`,
+    )
     .pluck()
   const selectVectorStmt = db
     .prepare<[bigint], Buffer>(`SELECT embedding FROM ${tableName} WHERE ${keyColumn} = ?`)
     .pluck()
   const deleteVectorStmt = db.prepare<[bigint]>(`DELETE FROM ${tableName} WHERE ${keyColumn} = ?`)
-  const insertVectorStmt = db.prepare<[bigint, Buffer]>(
+  const insertIntoNewestBlockStmt = db.prepare<[bigint, Buffer]>(
     `INSERT INTO ${tableName} (${keyColumn}, embedding) VALUES (?, ?)`,
   )
 
-  const countBlocks = (): number => countBlocksStmt.get() ?? 0
+  const countBlocksAndVectors = (): { blocks: number; vectors: number } => {
+    const counts = countBlocksAndVectorsStmt.get()
+
+    if (!counts) throw new Error(`${tableName} count query returned no row`)
+    return counts
+  }
 
   const isOverBlockLimit = (): boolean => {
-    const neededBlocks = Math.ceil((countVectorsStmt.get() ?? 0) / VECTORS_PER_BLOCK)
+    const { blocks, vectors } = countBlocksAndVectors()
+    const neededBlocks = Math.ceil(vectors / VECTORS_PER_BLOCK)
     // One more, because the newest block of a well-filled table can be almost empty
-    return countBlocks() > neededBlocks * MAX_BLOCKS_PER_NEEDED_BLOCK + 1
+    const maxBlocks = neededBlocks * MAX_BLOCKS_PER_NEEDED_BLOCK + 1
+
+    return blocks > maxBlocks
   }
 
   /** Moves a block's vectors into the newest block, which makes sqlite-vec free the emptied one, and
    *  returns how many it moved. Each vector keeps its key, so the row it belongs to still finds it.
    *  Immediate because it reads before its first write; see the busy_timeout comment in
    *  search-index.ts. */
-  const emptyBlock = db.transaction((block: number): number => {
-    const vectorKeys = selectBlockKeysStmt.all(block)
+  const emptyBlock = db.transaction((blockId: number): number => {
+    // vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL
+    const vectorKeys = selectVectorKeysInBlockStmt.all(blockId).map((key) => BigInt(key))
 
     for (const vectorKey of vectorKeys) {
-      // vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL
-      const key = BigInt(vectorKey)
-      const vector = selectVectorStmt.get(key)
+      const vector = selectVectorStmt.get(vectorKey)
 
       if (!vector) throw new Error(`${tableName} has no vector for key ${String(vectorKey)}`)
-      deleteVectorStmt.run(key)
-      insertVectorStmt.run(key, vector)
+      deleteVectorStmt.run(vectorKey)
+      insertIntoNewestBlockStmt.run(vectorKey, vector)
     }
     return vectorKeys.length
   }).immediate
 
   return {
     tableName,
-    countBlocks,
+    countBlocks: (): number => countBlocksAndVectors().blocks,
     isOverBlockLimit,
-    selectOlderBlocks: (): number[] => selectOlderBlocksStmt.all(),
+    selectOlderBlockIds: (): number[] => selectOlderBlockIdsStmt.all(),
     emptyBlock,
   }
 }
@@ -99,7 +108,7 @@ export const createVectorTableCompaction = (params: {
   runEmbeddingJob: (job: () => Promise<number>) => Promise<number>
   /** Resolves once no tool call or prompt runs, or after a time limit. */
   waitForForegroundWork: () => Promise<void>
-}) => {
+}): { compactVectorTables: (logger: Logger) => Promise<void> } => {
   const { db, runEmbeddingJob, waitForForegroundWork } = params
 
   const existingTableNames = new Set(
@@ -119,10 +128,10 @@ export const createVectorTableCompaction = (params: {
 
     // Emptiest first, so each freed block costs the fewest moves. Other writes can run between two
     // steps, and a listed block that a deletion emptied meanwhile has nothing left to move.
-    for (const block of vectorTable.selectOlderBlocks()) {
+    for (const blockId of vectorTable.selectOlderBlockIds()) {
       vectorsMoved += await runEmbeddingJob(async () => {
         await waitForForegroundWork()
-        return vectorTable.emptyBlock(block)
+        return vectorTable.emptyBlock(blockId)
       })
 
       if (!vectorTable.isOverBlockLimit()) break

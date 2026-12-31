@@ -503,8 +503,8 @@ const createStoredVectorLookup = (
  *  - vec0 takes only INTEGER keys, and better-sqlite3 binds a number as REAL, so the key is a
  *    BigInt. */
 const storeVector = (params: {
-  updateVectorStmt: Database.Statement
-  insertVectorStmt: Database.Statement
+  updateVectorStmt: Database.Statement<[Buffer, bigint]>
+  insertVectorStmt: Database.Statement<[bigint, Buffer]>
   /** Undefined only in its type, because an upsert with RETURNING always gives its row. */
   chunkRow: { id: number } | undefined
   vectorBytes: Buffer
@@ -1400,10 +1400,10 @@ export const createSearchIndex = (
   /** All vec0 primary-key binds use BigInt to retain INTEGER type;
    * better-sqlite3 binds numbers as REAL, which vec0 rejects on insert. */
   const insertVectorStmt = embedder
-    ? db.prepare(`INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)`)
+    ? db.prepare<[bigint, Buffer]>(`INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)`)
     : null
   const updateVectorStmt = embedder
-    ? db.prepare(`UPDATE note_vectors SET embedding = ? WHERE chunk_id = ?`)
+    ? db.prepare<[Buffer, bigint]>(`UPDATE note_vectors SET embedding = ? WHERE chunk_id = ?`)
     : null
   const deleteVectorsForNoteStmt = embedder
     ? db.prepare(
@@ -1447,10 +1447,14 @@ export const createSearchIndex = (
     ? db.prepare(`DELETE FROM file_content_chunks WHERE file_path = ? AND chunk_index >= ?`)
     : null
   const insertFileVectorStmt = fileContentVectorEnabled
-    ? db.prepare(`INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)`)
+    ? db.prepare<[bigint, Buffer]>(
+        `INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)`,
+      )
     : null
   const updateFileVectorStmt = fileContentVectorEnabled
-    ? db.prepare(`UPDATE file_content_vectors SET embedding = ? WHERE chunk_id = ?`)
+    ? db.prepare<[Buffer, bigint]>(
+        `UPDATE file_content_vectors SET embedding = ? WHERE chunk_id = ?`,
+      )
     : null
   const deleteFileVectorsForPathStmt = fileContentVectorEnabled
     ? db.prepare(
@@ -1529,10 +1533,14 @@ export const createSearchIndex = (
       : null
   const insertMemoryVectorStmt =
     memoryDir && embedder
-      ? db.prepare(`INSERT INTO memory_entry_vectors (entry_id, embedding) VALUES (?, ?)`)
+      ? db.prepare<[bigint, Buffer]>(
+          `INSERT INTO memory_entry_vectors (entry_id, embedding) VALUES (?, ?)`,
+        )
       : null
   const deleteMemoryVectorByEntryIdStmt =
-    memoryDir && embedder ? db.prepare(`DELETE FROM memory_entry_vectors WHERE entry_id = ?`) : null
+    memoryDir && embedder
+      ? db.prepare<[bigint]>(`DELETE FROM memory_entry_vectors WHERE entry_id = ?`)
+      : null
   const deleteMemoryVectorsForFileStmt =
     memoryDir && embedder
       ? db.prepare(
