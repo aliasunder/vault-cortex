@@ -11,19 +11,23 @@ export type OperationsInUse = Readonly<{
   /** Holds an operation until `work` ends, also when it fails. Rejects, without
    *  starting `work`, when the operation is held already. */
   holdWhile: <T>(operationId: string, work: () => Promise<T>) => Promise<T>
-  has: (operationId: string) => boolean
+  /** Throws when the operation is held. */
+  assertNotInUse: (operationId: string) => void
   list: () => string[]
 }>
 
 export const createOperationsInUse = (): OperationsInUse => {
   const operationIds = new Set<string>()
 
+  const assertNotInUse: OperationsInUse["assertNotInUse"] = (operationId) => {
+    if (operationIds.has(operationId)) {
+      throw new Error(`operation "${operationId}" is still running or being undone`)
+    }
+  }
+
   return {
     holdWhile: async (operationId, work) => {
-      if (operationIds.has(operationId)) {
-        throw new Error(`operation "${operationId}" is still running or being undone`)
-      }
-
+      assertNotInUse(operationId)
       operationIds.add(operationId)
       try {
         return await work()
@@ -31,7 +35,7 @@ export const createOperationsInUse = (): OperationsInUse => {
         operationIds.delete(operationId)
       }
     },
-    has: (operationId) => operationIds.has(operationId),
+    assertNotInUse,
     list: () => [...operationIds],
   }
 }

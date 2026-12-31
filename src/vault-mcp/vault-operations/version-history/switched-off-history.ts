@@ -40,7 +40,7 @@ export const createSwitchedOffHistory = (
     runOperation: (_source, runCall) => runCall(unrecordedChanges),
     readOperation: failWhileOff,
     holdOperation: failWhileOff,
-    isOperationInUse: failWhileOff,
+    assertOperationNotInUse: failWhileOff,
     findPathNow: failWhileOff,
     listVersions: failWhileOff,
     listOperationFiles: failWhileOff,

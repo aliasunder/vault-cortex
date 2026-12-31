@@ -1,59 +1,83 @@
-/** Sums up what one operation did to each file. An operation can change a file more
- *  than once: a letter-case rename moves the note, then saves its links. */
+/** Says what a recorded change did to a file, and sums up what one operation did
+ *  to each. An operation can change a file more than once: a letter-case rename
+ *  moves the note, then saves its links. */
 
 import type { RecordedChange } from "./db/versions-store.js"
 
-/** One file an operation changed: what it was before the operation, and what the
- *  operation left. Paths are vault-relative. */
-export type NetChange = Readonly<{
-  /** Null when the operation created the file. */
-  pathBefore: string | null
-  /** Null when the operation deleted the file. */
-  pathAfter: string | null
-  /** The text from before the operation; null when none is kept. */
-  earlierTextId: number | null
-  /** The permission bits from before the operation; null for a created file. */
-  modeBefore: number | null
-  /** What the operation left, in fingerprint form (file-state.ts); null for a
-   *  deleted file. */
-  resultFingerprint: string | null
-  /** The operation's last change to the file. Later changes have a higher ID. */
-  lastChangeId: number
-}>
+/** What was done to one file. `path` is the one from before the change, or a
+ *  created file's own path. */
+export type FileChange =
+  | Readonly<{ change: "created" | "edited" | "deleted"; path: string }>
+  | Readonly<{ change: "moved"; path: string; newPath: string }>
 
-const startNetChange = (change: RecordedChange): NetChange => {
-  const { pathBefore, pathAfter, textId, modeBefore, resultFingerprint, changeId } = change
+/** What an operation did to one file in all. */
+export type NetChange = FileChange &
+  Readonly<{
+    /** The text from before the operation; null when none is kept. */
+    earlierTextId: number | null
+    /** The permission bits from before the operation; null for a created file. */
+    modeBefore: number | null
+    /** What the operation left, in fingerprint form (file-state.ts); null for a
+     *  deleted file. */
+    resultFingerprint: string | null
+    /** The operation's last change to the file. Later changes have a higher ID. */
+    lastChangeId: number
+  }>
+
+export type MovedFile = Extract<NetChange, { change: "moved" }>
+export type UnmovedFile = Exclude<NetChange, { change: "moved" }>
+
+export const isMovedFile = (file: NetChange): file is MovedFile => file.change === "moved"
+
+export const describeFileChange = ({
+  pathBefore,
+  pathAfter,
+}: Pick<RecordedChange, "pathBefore" | "pathAfter">): FileChange => {
+  if (pathBefore && pathAfter) {
+    return pathBefore === pathAfter
+      ? { change: "edited", path: pathBefore }
+      : { change: "moved", path: pathBefore, newPath: pathAfter }
+  }
+  if (pathBefore) return { change: "deleted", path: pathBefore }
+  if (pathAfter) return { change: "created", path: pathAfter }
+  throw new Error("version history: a change names no path")
+}
+
+/** The first and the last change an operation made to one file. */
+type FirstAndLastChange = Readonly<{ first: RecordedChange; last: RecordedChange }>
+
+const toNetChange = ({ first, last }: FirstAndLastChange): NetChange => {
   return {
-    pathBefore,
-    pathAfter,
-    earlierTextId: textId,
-    modeBefore,
-    resultFingerprint,
-    lastChangeId: changeId,
+    ...describeFileChange({ pathBefore: first.pathBefore, pathAfter: last.pathAfter }),
+    earlierTextId: first.textId,
+    modeBefore: first.modeBefore,
+    resultFingerprint: last.resultFingerprint,
+    lastChangeId: last.changeId,
   }
 }
 
 /** Takes an operation's changes in the order they were made, and returns one entry
- *  for each file, in the order the files were first changed. A change continues a
- *  file's entry when it starts from the path the entry ends at. A deleted file's
- *  entry ends there, so a file made later at its path has an entry of its own. */
+ *  for each file, in the order the files were first changed.
+ *  - A change belongs to the file that is at its starting path by then. A deleted
+ *    file is at none, so a file made later at its path has an entry of its own.
+ *  - A file that the operation created and deleted again is left out. */
 export const sumUpChanges = (changes: readonly RecordedChange[]): NetChange[] => {
-  // Each file's entry by the ID of its first change, replaced as later ones are read
-  const entries = new Map<number, NetChange>()
-  // The first change of the file that is at a path now
-  const firstChangeIdByPath = new Map<string, number>()
+  // Each file by the ID of its first change
+  const files = new Map<number, FirstAndLastChange>()
+  // The file that is at a path now, by the ID of its first change
+  const fileIdByPath = new Map<string, number>()
 
   for (const change of changes) {
-    const { pathBefore, pathAfter, resultFingerprint, changeId } = change
-    const firstChangeId = pathBefore ? firstChangeIdByPath.get(pathBefore) : undefined
-    const entry = firstChangeId === undefined ? undefined : entries.get(firstChangeId)
-    const updatedEntry = entry
-      ? { ...entry, pathAfter, resultFingerprint, lastChangeId: changeId }
-      : startNetChange(change)
-    entries.set(firstChangeId ?? changeId, updatedEntry)
+    const { pathBefore, pathAfter, changeId } = change
+    const knownFileId = pathBefore ? fileIdByPath.get(pathBefore) : undefined
+    const fileId = knownFileId ?? changeId
+    files.set(fileId, { first: files.get(fileId)?.first ?? change, last: change })
 
-    if (pathBefore) firstChangeIdByPath.delete(pathBefore)
-    if (pathAfter) firstChangeIdByPath.set(pathAfter, firstChangeId ?? changeId)
+    if (pathBefore) fileIdByPath.delete(pathBefore)
+    if (pathAfter) fileIdByPath.set(pathAfter, fileId)
   }
-  return [...entries.values()]
+
+  return [...files.values()]
+    .filter(({ first, last }) => first.pathBefore !== null || last.pathAfter !== null)
+    .map(toNetChange)
 }

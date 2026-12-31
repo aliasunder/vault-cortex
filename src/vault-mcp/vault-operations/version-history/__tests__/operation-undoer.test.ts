@@ -1,0 +1,945 @@
+import { describe, expect, it, vi } from "vitest"
+import { chmod, link, rm, stat, unlink, utimes } from "node:fs/promises"
+import { join } from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
+import { logger } from "../../../../logger.js"
+import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
+import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
+import { stubRenameWait } from "../../__tests__/helpers/stub-rename-wait.js"
+import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { atomicWriteFile } from "../../vault-filesystem.js"
+import { createVersionHistory } from "../version-history.js"
+import { createUndoVault } from "./helpers/create-undo-vault.js"
+import type { UndoVault } from "./helpers/create-undo-vault.js"
+
+// Pass-through spies, so a test can fail one call or stand in for a disk that
+// opens one entry under two spellings
+vi.mock("node:fs/promises", { spy: true })
+vi.mock("../../vault-filesystem.js", { spy: true })
+// helpers/stub-rename-wait.ts stubs the wait of a letter-case rename
+vi.mock("node:timers/promises", { spy: true })
+
+/** Written as a code point so no invisible literal hides in the source. */
+const BOM = String.fromCodePoint(0xfeff)
+
+const NOTHING = {
+  undone: [],
+  notUndone: [],
+  unchangedCount: 0,
+  prunedFolderCount: 0,
+  advisories: [],
+}
+
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
+
+describe("undoing a tag merge", () => {
+  const TAGGED_VAULT = {
+    "Both tags.md": "---\ntags: [draft, review, z]\n---\nText #draft and #review.\n",
+    "Nested.md": "---\ntags:\n  - draft/first # keep\nid: 007\n---\n#draft/second\n",
+    "Windows.md": "---\r\ntags: [Draft]\r\n---\r\nLine #draft\r\nno end",
+    "Marked.md": `${BOM}#draft at the start\n`,
+    "Sub/Review only.md": "---\ntags: [review]\n---\n#review stays\n",
+    "Untagged.md": "No tag here.\n",
+  }
+
+  it("gives every note its exact text back, and touches no other", async () => {
+    const vault = await createUndoVault(TAGGED_VAULT)
+    const vaultBefore = await vault.readVault()
+    const untouchedPath = join(vault.vaultPath, "Sub/Review only.md")
+    await utimes(untouchedPath, 1, 1)
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    const vaultAfterMerge = await vault.readVault()
+
+    const result = await vault.undo(mergeId)
+
+    expect(vaultAfterMerge).not.toEqual(vaultBefore)
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    expect((await stat(untouchedPath)).mtimeMs).toBe(1000)
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Both tags.md", action: "text_restored" },
+        { path: "Marked.md", action: "text_restored" },
+        { path: "Nested.md", action: "text_restored" },
+        { path: "Windows.md", action: "text_restored" },
+      ],
+    })
+  })
+
+  it("previews the same files, and changes nothing", async () => {
+    const vault = await createUndoVault(TAGGED_VAULT)
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    await vault.writeOutside("Nested.md", "#review and later work\n")
+    const vaultAfterMerge = await vault.readVault()
+
+    const preview = await vault.preview(mergeId)
+
+    expect(await vault.readVault()).toEqual(vaultAfterMerge)
+    expect(vault.findNewestOperationId()).toBe(mergeId)
+    expect(await vault.undo(mergeId)).toEqual(preview)
+  })
+
+  it("leaves a note alone that was changed since, also after a preview", async () => {
+    const vault = await createUndoVault(TAGGED_VAULT)
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    await vault.writeOutside("Nested.md", "#review and later work\n")
+    const preview = await vault.preview(mergeId)
+    await vault.writeOutside("Windows.md", "changed after the preview")
+
+    const result = await vault.undo(mergeId)
+
+    expect(preview.notUndone).toEqual([{ path: "Nested.md", reason: "it was changed since" }])
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Both tags.md", action: "text_restored" },
+        { path: "Marked.md", action: "text_restored" },
+      ],
+      notUndone: [
+        { path: "Nested.md", reason: "it was changed since" },
+        { path: "Windows.md", reason: "it was changed since" },
+      ],
+    })
+    const vaultNow = await vault.readVault()
+    expect(vaultNow["Nested.md"]).toBe("#review and later work\n")
+    expect(vaultNow["Windows.md"]).toBe("changed after the preview")
+  })
+
+  it("names where a note went that was moved or deleted since", async () => {
+    const vault = await createUndoVault(TAGGED_VAULT)
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    await vault.move("Nested.md", "Sub/Moved.md")
+    await vault.move("Sub/Moved.md", "Sub/Moved again.md")
+    await vault.deleteNote("Windows.md")
+    await unlink(join(vault.vaultPath, "Marked.md"))
+
+    const { notUndone } = await vault.undo(mergeId)
+
+    expect(notUndone).toEqual([
+      { path: "Marked.md", reason: "it is no longer at this path" },
+      { path: "Nested.md", reason: 'it is at "Sub/Moved again.md" now' },
+      { path: "Windows.md", reason: "it was deleted since" },
+    ])
+    expect(await vault.readVault()).not.toHaveProperty("Windows.md")
+  })
+
+  it("names a note that another call is writing, and puts the others back", async () => {
+    const vault = await createUndoVault({ "A.md": "#draft", "B.md": "#draft" })
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+
+    const result = await withExclusiveFileLock(join(vault.vaultPath, "A.md"), () => {
+      return vault.undo(mergeId)
+    })
+
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [{ path: "B.md", action: "text_restored" }],
+      notUndone: [{ path: "A.md", reason: "concurrent write in progress" }],
+    })
+    expect(await vault.readVault()).toEqual({ "A.md": "#review", "B.md": "#draft" })
+  })
+
+  it("finishes with the same call after some notes could not be written", async () => {
+    const vault = await createUndoVault({ "A.md": "#draft", "B.md": "#draft" })
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    const diskError = Object.assign(new Error(`EIO: i/o error, rename '${vault.vaultPath}'`), {
+      code: "EIO",
+    })
+    vi.mocked(atomicWriteFile).mockRejectedValueOnce(diskError)
+
+    const firstUndo = await vault.undo(mergeId)
+    const secondUndo = await vault.undo(mergeId)
+
+    expect(firstUndo.notUndone).toEqual([{ path: "A.md", reason: "it could not be changed (EIO)" }])
+    expect(secondUndo).toEqual({
+      ...NOTHING,
+      undone: [{ path: "A.md", action: "text_restored" }],
+      unchangedCount: 1,
+    })
+    expect(await vault.readVault()).toEqual({ "A.md": "#draft", "B.md": "#draft" })
+  })
+
+  it("does nothing when it is repeated", async () => {
+    const vault = await createUndoVault({ "A.md": "#draft", "B.md": "#draft" })
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    await vault.undo(mergeId)
+    const undoId = vault.findNewestOperationId()
+    await vault.writeOutside("A.md", "later work")
+
+    const result = await vault.undo(mergeId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      notUndone: [{ path: "A.md", reason: "it was changed since" }],
+      unchangedCount: 1,
+    })
+    expect(vault.findNewestOperationId()).toBe(undoId)
+    expect(await vault.readVault()).toEqual({ "A.md": "later work", "B.md": "#draft" })
+  })
+
+  it("still works after a restart of the server", async () => {
+    const vault = await createUndoVault({ "A.md": "#draft" })
+    const mergeId = await vault.renameTag({ from: "draft", to: "review" })
+    const versionHistory = createVersionHistory(
+      { vaultPath: vault.vaultPath, dbPath: vault.dbPath, retentionDays: 30, maxBytes: 1_000_000 },
+      logger,
+    )
+
+    await vault.undo(mergeId, { versionHistory })
+
+    expect(await vault.readVault()).toEqual({ "A.md": "#draft" })
+  })
+})
+
+describe("undoing one change", () => {
+  it("deletes a note the operation created, unless it was changed since", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+    const otherCreateId = await vault.writeNote("Other.md", "text")
+    await vault.writeOutside("Other.md", "later work")
+
+    const result = await vault.undo(createId)
+    const otherResult = await vault.undo(otherCreateId)
+
+    expect(result).toEqual({ ...NOTHING, undone: [{ path: "New.md", action: "deleted" }] })
+    expect(otherResult).toEqual({
+      ...NOTHING,
+      notUndone: [{ path: "Other.md", reason: "it was changed since" }],
+    })
+    expect(await vault.readVault()).toEqual({ "Other.md": "later work" })
+  })
+
+  it("keeps a created note that changes between the decision and the delete", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+
+    const result = await vault.undo(createId, {
+      deleteFile: async ({ checkBeforeDelete }) => {
+        await vault.writeOutside("New.md", "later work")
+        await checkBeforeDelete()
+        throw new Error("the check let the delete go on")
+      },
+    })
+
+    expect(result.notUndone).toEqual([{ path: "New.md", reason: "it was changed since" }])
+  })
+
+  it("keeps a created note in a protected folder", async () => {
+    const vault = await createUndoVault({ "About Me/Me.md": "me" })
+    const createId = await vault.writeNote("About Me/New.md", "text")
+
+    const { notUndone } = await vault.undo(createId)
+
+    expect(notUndone).toEqual([
+      { path: "About Me/New.md", reason: 'cannot delete protected path "About Me/New.md"' },
+    ])
+    expect(await vault.readVault()).toHaveProperty(["About Me/New.md"])
+  })
+
+  it("names a created note that is at another path now", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+    await vault.move("New.md", "Moved.md")
+
+    const { notUndone } = await vault.undo(createId)
+
+    expect(notUndone).toEqual([{ path: "New.md", reason: 'it is at "Moved.md" now' }])
+  })
+
+  it("creates a deleted note again, byte for byte and with its mode", async () => {
+    const vault = await createUndoVault()
+    const bytes = Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0d, 0x0a])
+    await vault.writeOutside("Deep/Folder/Odd bytes.md", bytes)
+    const fullPath = join(vault.vaultPath, "Deep/Folder/Odd bytes.md")
+    await chmod(fullPath, 0o600)
+    const vaultBefore = await vault.readVault()
+    const deleteId = await vault.deleteNote("Deep/Folder/Odd bytes.md")
+    await rm(join(vault.vaultPath, "Deep"), { recursive: true })
+
+    const result = await vault.undo(deleteId)
+
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [{ path: "Deep/Folder/Odd bytes.md", action: "created_again" }],
+    })
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    expect((await stat(fullPath)).mode & 0o777).toBe(0o600)
+  })
+
+  it("leaves another file alone that is at a deleted note's path now", async () => {
+    const vault = await createUndoVault({ "Plan.md": "old" })
+    const deleteId = await vault.deleteNote("Plan.md")
+    await vault.writeOutside("Plan.md", "a new note")
+
+    const { notUndone } = await vault.undo(deleteId)
+
+    expect(notUndone).toEqual([{ path: "Plan.md", reason: "another file is at this path now" }])
+    expect(await vault.readVault()).toEqual({ "Plan.md": "a new note" })
+  })
+
+  it("leaves images alone whose content no version holds", async () => {
+    const vault = await createUndoVault({ "old.png": PNG_BYTES, "gone.png": PNG_BYTES })
+    const newBytes = Buffer.concat([PNG_BYTES, Buffer.from([0x02])])
+    const operationId = await vault.runCall(async (recorder) => {
+      await vault.save("new.png", newBytes, recorder)
+      await vault.save("old.png", newBytes, recorder)
+      await vault.deleteFile("gone.png", recorder)
+    })
+    const vaultBefore = await vault.readVault()
+
+    const { undone, notUndone } = await vault.undo(operationId)
+
+    expect(undone).toEqual([])
+    expect(notUndone).toEqual([
+      { path: "gone.png", reason: "no earlier version of it is kept" },
+      { path: "new.png", reason: "no version of it would be kept, so it is not deleted" },
+      { path: "old.png", reason: "no earlier version of it is kept" },
+    ])
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
+  it("leaves a folder alone that has an edited file's name now", async () => {
+    const vault = await createUndoVault({ Plan: "no extension" })
+    const editId = await vault.runCall((recorder) => vault.save("Plan", "changed", recorder))
+    await rm(join(vault.vaultPath, "Plan"))
+    await vault.writeOutside("Plan/Inside.md", "inside")
+
+    const { notUndone } = await vault.undo(editId)
+
+    expect(notUndone).toEqual([{ path: "Plan", reason: "it was changed since" }])
+    expect(await vault.readVault()).toEqual({ "Plan/Inside.md": "inside" })
+  })
+
+  it("changes nothing with a step the server's owner switched off", async () => {
+    const vault = await createUndoVault({ "Edited.md": "a", "Deleted.md": "b" })
+    const operationId = await vault.runCall(async (recorder) => {
+      await vault.save("Edited.md", "a2", recorder)
+      await vault.deleteFile("Deleted.md", recorder)
+      await vault.save("Created.md", "c", recorder)
+    })
+    const vaultBefore = await vault.readVault()
+
+    const { undone, notUndone } = await vault.undo(operationId, { isStepAllowed: () => false })
+
+    expect(undone).toEqual([])
+    expect(notUndone).toEqual([
+      { path: "Created.md", reason: "this server does not let a client delete it" },
+      { path: "Deleted.md", reason: "this server does not let a client write it" },
+      { path: "Edited.md", reason: "this server does not let a client write it" },
+    ])
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+})
+
+describe("the order of undos", () => {
+  it("goes back and forth: an undo, its undo, and the undo again", async () => {
+    const vault = await createUndoVault({ "Plan.md": "first" })
+    const editId = await vault.writeNote("Plan.md", "second")
+
+    await vault.undo(editId)
+    const undoId = vault.findNewestOperationId()
+    const afterUndo = await vault.readVault()
+    await vault.undo(undoId)
+    const afterRedo = await vault.readVault()
+    await vault.undo(editId)
+
+    expect(afterUndo).toEqual({ "Plan.md": "first" })
+    expect(afterRedo).toEqual({ "Plan.md": "second\n" })
+    expect(await vault.readVault()).toEqual({ "Plan.md": "first" })
+  })
+
+  it("takes back changes newest first when a text returns to an earlier one", async () => {
+    const vault = await createUndoVault({ "Plan.md": "P\n" })
+    const operationIds = [
+      await vault.writeNote("Plan.md", "S"),
+      await vault.writeNote("Plan.md", "P"),
+      await vault.writeNote("Plan.md", "S"),
+    ]
+    const textsAfterUndo: string[] = []
+
+    for (const operationId of operationIds.toReversed()) {
+      await vault.undo(operationId)
+      textsAfterUndo.push((await vault.readVault())["Plan.md"] ?? "no file")
+    }
+
+    expect(textsAfterUndo).toEqual(["P\n", "S\n", "P\n"])
+  })
+
+  it("takes the same change back that was made again, and names the file", async () => {
+    const vault = await createUndoVault({ "Plan.md": "first" })
+    const editId = await vault.writeNote("Plan.md", "second")
+    await vault.undo(editId)
+    await vault.writeNote("Plan.md", "second")
+
+    const result = await vault.undo(editId)
+
+    expect(result.undone).toEqual([{ path: "Plan.md", action: "text_restored" }])
+    expect(await vault.readVault()).toEqual({ "Plan.md": "first" })
+  })
+})
+
+describe("after a stop of the server between a record and its change", () => {
+  /** Records a save that never happens. */
+  const recordSaveOnly = (
+    vault: UndoVault,
+    params: { path: string; content: string; tool?: string },
+  ): Promise<string> => {
+    const { path, content, tool } = params
+    return vault.runCall((recorder) => {
+      const change = { kind: "saved" as const, fullPath: join(vault.vaultPath, path), content }
+      return recorder.recordChange({ change, applyChange: async () => {} }, logger)
+    }, tool)
+  }
+
+  it("finds nothing to undo for the change that was not made", async () => {
+    const vault = await createUndoVault({ "Plan.md": "first" })
+    const editId = await recordSaveOnly(vault, { path: "Plan.md", content: "second" })
+
+    expect(await vault.undo(editId)).toEqual({ ...NOTHING, unchangedCount: 1 })
+  })
+
+  it("finishes an undo that was stopped there", async () => {
+    const vault = await createUndoVault({ "Plan.md": "first" })
+    const editId = await vault.writeNote("Plan.md", "second")
+    const stoppedUndo = { path: "Plan.md", content: "first", tool: "vault_undo_operation" }
+    await recordSaveOnly(vault, stoppedUndo)
+
+    const { undone } = await vault.undo(editId)
+
+    expect(undone).toEqual([{ path: "Plan.md", action: "text_restored" }])
+    expect(await vault.readVault()).toEqual({ "Plan.md": "first" })
+  })
+})
+
+describe("an operation that cannot be undone now", () => {
+  it("is refused when the history does not hold it", async () => {
+    const vault = await createUndoVault()
+
+    await expect(vault.undo("unknown")).rejects.toThrow(new Error('no such operation: "unknown"'))
+    await expect(vault.preview("unknown")).rejects.toThrow(
+      new Error('no such operation: "unknown"'),
+    )
+  })
+
+  it("is refused while the call that made it runs", async () => {
+    const vault = await createUndoVault({ "Plan.md": "first" })
+    const messages: unknown[] = []
+
+    await vault.runCall(async (recorder) => {
+      await vault.save("Plan.md", "second", recorder)
+      const runningId = recorder.getOperationId() ?? "none"
+      const attempts = await Promise.allSettled([vault.undo(runningId), vault.preview(runningId)])
+      messages.push(...attempts.map((attempt) => "reason" in attempt && attempt.reason.message))
+      messages.push(runningId)
+    })
+
+    const [undoMessage, previewMessage, runningId] = messages
+    expect(undoMessage).toBe(`operation "${runningId}" is still running or being undone`)
+    expect(previewMessage).toBe(undoMessage)
+    expect(await vault.readVault()).toEqual({ "Plan.md": "second" })
+  })
+
+  it("is refused while another undo of it runs, which a preview does not block", async () => {
+    const vault = await createUndoVault()
+    const createId = await vault.writeNote("New.md", "text")
+    const { promise: deleteGoesOn, resolve: letDeleteGoOn } = Promise.withResolvers<undefined>()
+
+    const firstUndo = vault.undo(createId, {
+      deleteFile: async () => {
+        await deleteGoesOn
+        return { prunedFolderCount: 0 }
+      },
+    })
+    await expect(vault.undo(createId)).rejects.toThrow(
+      new Error(`operation "${createId}" is still running or being undone`),
+    )
+    letDeleteGoOn(undefined)
+    await firstUndo
+
+    const preview = vault.preview(createId)
+    await expect(vault.undo(createId)).resolves.toMatchObject({
+      undone: [{ path: "New.md", action: "deleted" }],
+    })
+    await preview
+  })
+})
+
+describe("the size limit during an undo", () => {
+  it("spares the operation that is being undone", async () => {
+    // Each text differs from the others, so each is stored whole
+    const createText = (seed: number): string => {
+      return Array.from({ length: 4_000 }, (_, index) => {
+        return ((index * 7919 + seed * 104_729) % 1_000_003).toString(36)
+      }).join(" ")
+    }
+    const paths = Array.from({ length: 12 }, (_, index) => `Note ${index}.md`)
+    const files = Object.fromEntries(paths.map((path, index) => [path, createText(index)]))
+    const vault = await createUndoVault(files, { maxBytes: 200_000 })
+    const vaultBefore = await vault.readVault()
+    const editId = await vault.runCall(async (recorder) => {
+      for (const [index, path] of paths.entries()) {
+        await vault.save(path, createText(index + 100), recorder)
+      }
+    })
+
+    const { undone, notUndone } = await vault.undo(editId)
+
+    expect(notUndone).toEqual([])
+    expect(undone).toHaveLength(12)
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+})
+
+describe("undoing a move", () => {
+  /** Two notes with one name, so that a bare link needs a longer spelling while
+   *  the moved one is away. */
+  const LINKED_VAULT = {
+    "A/Note.md": "I link to [[A/Note]], [here](../Other.md) and [[Other]].\n",
+    "C/Note.md": "The other note of that name.\n",
+    "Other.md": "Links to [[A/Note|the note]] and ![[A/Note#Part]].\n",
+    "A/Bare.md": "A bare [[Note]] and [text](Note.md).\n",
+    "Board.canvas":
+      '{"nodes":[{"id":"1","type":"file","file":"A/Note.md","x":0,"y":0,"width":1,"height":1},{"id":"2","type":"text","text":"See [[A/Note]]","x":0,"y":0,"width":1,"height":1}],"edges":[]}',
+    "Unlinked.md": "No link.\n",
+  }
+
+  it("gives every file its exact text back in one operation, which can be undone", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+    const vaultAfterMove = await vault.readVault()
+
+    const preview = await vault.preview(moveId)
+    const vaultAfterPreview = await vault.readVault()
+    const result = await vault.undo(moveId)
+
+    expect(vaultAfterPreview).toEqual(vaultAfterMove)
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    expect(result).toEqual(preview)
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [
+        { path: "Z/Renamed.md", action: "moved_back", newPath: "A/Note.md" },
+        { path: "A/Bare.md", action: "text_restored" },
+        { path: "Board.canvas", action: "text_restored" },
+        { path: "Other.md", action: "text_restored" },
+      ],
+    })
+
+    await vault.undo(vault.findNewestOperationId())
+    expect(await vault.readVault()).toEqual(vaultAfterMove)
+    const { total } = vault.history.listOperations({ limit: 1, notesOnly: false }, logger)
+    expect(total).toBe(3)
+  })
+
+  it("keeps later edits, and updates the links in them and in later notes", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+    await vault.writeOutside("Other.md", "Later work, still linking to [[Z/Renamed]].\n")
+    await vault.writeOutside("Written since.md", "A new link to [[Renamed]].\n")
+
+    const result = await vault.undo(moveId)
+
+    const vaultNow = await vault.readVault()
+    expect(vaultNow["Other.md"]).toBe("Later work, still linking to [[A/Note]].\n")
+    expect(vaultNow["Written since.md"]).toBe("A new link to [[Note]].\n")
+    expect(vaultNow["A/Bare.md"]).toBe(LINKED_VAULT["A/Bare.md"])
+    expect(result.notUndone).toEqual([
+      {
+        path: "Other.md",
+        reason:
+          "it was changed since, so it keeps its text; its links to the moved file are updated",
+      },
+    ])
+    expect(result.undone).toContainEqual({ path: "Written since.md", action: "links_updated" })
+  })
+
+  it("moves a note back that was edited since, with its edits", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+    await vault.writeOutside("Z/Renamed.md", "Rewritten since.\n")
+
+    const result = await vault.undo(moveId)
+
+    expect(result.undone.at(0)).toEqual({
+      path: "Z/Renamed.md",
+      action: "moved_back",
+      newPath: "A/Note.md",
+      keepsLaterEdits: true,
+    })
+    expect((await vault.readVault())["A/Note.md"]).toBe("Rewritten since.\n")
+  })
+
+  it("puts a link back that the move changed only to keep it on its file", async () => {
+    // A `real.md` under the linking note's folder takes `[[real]]` from `m/real.md`,
+    // so the move spells that link out
+    const vault = await createUndoVault({
+      "m/real.md": "the target\n",
+      "q/real.md": "moved under p\n",
+      "p/s.md": "[[real]]\n",
+    })
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("q/real.md", "p/x/real.md")
+    const linkAfterMove = (await vault.readVault())["p/s.md"]
+
+    await vault.undo(moveId)
+
+    expect(linkAfterMove).toBe("[[m/real]]\n")
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
+  it("leaves a note as it is whose link reached nothing until the move", async () => {
+    const vault = await createUndoVault({
+      "Draft.md": "to be renamed\n",
+      "Ideas.md": "One day: [[Project X]]\n",
+    })
+    // A note written in the last 20 ms before the move counts as written since
+    await sleep(50)
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("Draft.md", "Project X.md")
+    await vault.writeOutside("Written since.md", "About [[Project X]]\n")
+
+    const { undone } = await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual({
+      ...vaultBefore,
+      "Written since.md": "About [[Draft]]\n",
+    })
+    expect(undone).toEqual([
+      { path: "Project X.md", action: "moved_back", newPath: "Draft.md" },
+      { path: "Written since.md", action: "links_updated" },
+    ])
+  })
+
+  it("moves an image back, also one that was replaced since", async () => {
+    const vault = await createUndoVault({
+      "photo.png": PNG_BYTES,
+      "scan.png": PNG_BYTES,
+      "Plan.md": "![[photo.png]] ![[scan.png]]\n",
+    })
+    const photoMoveId = await vault.move("photo.png", "images/photo of us.png")
+    await vault.undo(photoMoveId)
+    const vaultAfterFirstUndo = await vault.readVault()
+    const scanMoveId = await vault.move("scan.png", "images/page.png")
+    const newBytes = Buffer.concat([PNG_BYTES, Buffer.from([0x07])])
+    await vault.writeOutside("images/page.png", newBytes)
+
+    const { undone } = await vault.undo(scanMoveId)
+
+    expect(vaultAfterFirstUndo).toEqual({
+      "Plan.md": "![[photo.png]] ![[scan.png]]\n",
+      "photo.png": PNG_BYTES.toString("latin1"),
+      "scan.png": PNG_BYTES.toString("latin1"),
+    })
+    expect(undone.at(0)).toEqual({
+      path: "images/page.png",
+      action: "moved_back",
+      newPath: "scan.png",
+      keepsLaterEdits: true,
+    })
+    expect(await vault.readVault()).toEqual({
+      "Plan.md": "![[photo.png]] ![[scan.png]]\n",
+      "photo.png": PNG_BYTES.toString("latin1"),
+      "scan.png": newBytes.toString("latin1"),
+    })
+  })
+
+  it("keeps a save that another program makes between the move back and the exact text", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+
+    const { undone } = await vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        const moveResult = await vault.moveBack(...moveArguments)
+        await vault.writeOutside("A/Bare.md", "saved in Obsidian meanwhile")
+        await vault.writeOutside("A/Note.md", "saved in Obsidian too")
+        return moveResult
+      },
+    })
+
+    const vaultNow = await vault.readVault()
+    expect(vaultNow["A/Bare.md"]).toBe("saved in Obsidian meanwhile")
+    expect(vaultNow["A/Note.md"]).toBe("saved in Obsidian too")
+    expect(undone).toContainEqual({ path: "A/Bare.md", action: "links_updated" })
+  })
+
+  it("keeps a save that another program makes just before the move back", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+
+    const { undone } = await vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        await vault.writeOutside("Other.md", "Saved in Obsidian, with [[Z/Renamed]].\n")
+        await vault.writeOutside("Z/Renamed.md", "Saved in Obsidian too.\n")
+        return vault.moveBack(...moveArguments)
+      },
+    })
+
+    const vaultNow = await vault.readVault()
+    expect(vaultNow["Other.md"]).toBe("Saved in Obsidian, with [[A/Note]].\n")
+    expect(vaultNow["A/Note.md"]).toBe("Saved in Obsidian too.\n")
+    expect(undone).toContainEqual({ path: "Other.md", action: "links_updated" })
+  })
+
+  it("updates the links of a file whose write the server's owner switched off", async () => {
+    const vault = await createUndoVault(LINKED_VAULT)
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+
+    const { undone } = await vault.undo(moveId, {
+      isStepAllowed: ({ step, path }) => step !== "write" || path.endsWith(".md"),
+    })
+
+    expect(undone).toContainEqual({ path: "Board.canvas", action: "links_updated" })
+    expect((await vault.readVault())["Board.canvas"]).toContain('"file":"A/Note.md"')
+  })
+
+  describe("when it is not only the new path that has a file", () => {
+    it("compares the other files when the note is back at its old path already", async () => {
+      const vault = await createUndoVault({
+        "A/Note.md": "note\n",
+        "One.md": "[[A/Note]] one\n",
+        "Two.md": "[[A/Note]] two\n",
+      })
+      const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+      await vault.writeOutside("Two.md", "[[Z/Renamed]] two, edited\n")
+      await vault.writeOutside("A/Note.md", "note\n")
+      await unlink(join(vault.vaultPath, "Z/Renamed.md"))
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [{ path: "One.md", action: "text_restored" }],
+        notUndone: [
+          {
+            path: "Two.md",
+            reason: 'it was changed since; a link in it can still lead to "Z/Renamed.md"',
+          },
+        ],
+        unchangedCount: 1,
+      })
+    })
+
+    it("refuses when another file has the old path, and changes nothing", async () => {
+      const vault = await createUndoVault(LINKED_VAULT)
+      const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+      await vault.writeOutside("A/Note.md", "a new note of that name")
+      const vaultBefore = await vault.readVault()
+      const message =
+        'cannot undo the move, nothing was changed: "A/Note.md" and "Z/Renamed.md" both exist; compare the two, and ask the user which one to keep'
+
+      await expect(vault.undo(moveId)).rejects.toThrow(new Error(message))
+      await expect(vault.preview(moveId)).rejects.toThrow(new Error(message))
+      expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+
+    it("refuses when neither path has a file, and names where it is", async () => {
+      const vault = await createUndoVault({ "A/Note.md": "note\n", "One.md": "[[A/Note]]\n" })
+      const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+      await vault.move("Z/Renamed.md", "Archive/Note.md")
+
+      await expect(vault.undo(moveId)).rejects.toThrow(
+        new Error(
+          'cannot undo the move of "Z/Renamed.md", nothing was changed: it is at "Archive/Note.md" now',
+        ),
+      )
+    })
+
+    it("does not move another note that has the new path now", async () => {
+      const vault = await createUndoVault({ "Inbox/Draft.md": "the moved one\n" })
+      const moveId = await vault.move("Inbox/Draft.md", "Projects/Draft.md")
+      await vault.move("Projects/Draft.md", "Archive/Draft.md")
+      await vault.writeOutside("Projects/Draft.md", "another draft\n")
+      const vaultBefore = await vault.readVault()
+
+      await expect(vault.undo(moveId)).rejects.toThrow(
+        new Error(
+          'cannot undo the move, nothing was changed: another file is at "Projects/Draft.md" now, and of the moved one the history says: it is at "Archive/Draft.md" now',
+        ),
+      )
+      expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+
+    it("moves a note back that went on, came back and was edited", async () => {
+      const vault = await createUndoVault({ "A.md": "note\n" })
+      const moveId = await vault.move("A.md", "B.md")
+      await vault.move("B.md", "C.md")
+      await vault.move("C.md", "B.md")
+      await vault.writeOutside("B.md", "edited\n")
+
+      await vault.undo(moveId)
+
+      expect(await vault.readVault()).toEqual({ "A.md": "edited\n" })
+    })
+
+    it("refuses a move the server's owner switched off", async () => {
+      const vault = await createUndoVault({ "A.md": "note\n", "One.md": "[[A]]\n" })
+      const moveId = await vault.move("A.md", "B.md")
+      const vaultBefore = await vault.readVault()
+
+      await expect(
+        vault.undo(moveId, { isStepAllowed: ({ step }) => step !== "move" }),
+      ).rejects.toThrow(
+        new Error(
+          'cannot undo the move of "B.md", nothing was changed: this server does not let a client move it',
+        ),
+      )
+      expect(await vault.readVault()).toEqual(vaultBefore)
+    })
+  })
+})
+
+describe("undoing a move that stopped halfway", () => {
+  const HALF_MOVED_VAULT = {
+    "A/Note.md": "The note.\n",
+    "C/Note.md": "Another note of that name.\n",
+    "A/First.md": "[[Note]] first\n",
+    "A/Second.md": "[[Note]] second\n",
+  }
+
+  /** Moves `A/Note.md` with a disk that fails the save of the second linking
+   *  note, so that both files are left. */
+  const moveHalfway = async (vault: UndoVault): Promise<string> => {
+    const { atomicWriteFile: writeForReal } = await vi.importActual<
+      typeof import("../../vault-filesystem.js")
+    >("../../vault-filesystem.js")
+    vi.mocked(atomicWriteFile).mockImplementation(async (params, writeLogger) => {
+      if (params.filePath.endsWith("Second.md")) throw new Error("the disk failed")
+      return writeForReal(params, writeLogger)
+    })
+    let moveId = "no operation"
+    await vault.runCall(async (recorder) => {
+      await expect(
+        vault.moveBack({ oldPath: "A/Note.md", newPath: "Z/Renamed.md" }, logger, recorder),
+      ).rejects.toThrow(/^move incomplete/)
+      moveId = recorder.getOperationId() ?? moveId
+    })
+    vi.mocked(atomicWriteFile).mockImplementation(writeForReal)
+    return moveId
+  }
+
+  const HALF_MOVE_MESSAGE =
+    'cannot undo the move, nothing was changed: "A/Note.md" and "Z/Renamed.md" both exist; "A/Note.md" has the content from before the move, and "Z/Renamed.md" is as the move left it; delete "Z/Renamed.md", then undo the operation again'
+
+  it("names the file to delete, and gives the first vault back after that", async () => {
+    const vault = await createUndoVault(HALF_MOVED_VAULT)
+    const vaultBefore = await vault.readVault()
+    const moveId = await moveHalfway(vault)
+    const vaultHalfMoved = await vault.readVault()
+
+    await expect(vault.undo(moveId)).rejects.toThrow(new Error(HALF_MOVE_MESSAGE))
+    const vaultAfterRefusal = await vault.readVault()
+    await vault.deleteNote("Z/Renamed.md")
+    const result = await vault.undo(moveId)
+
+    expect(vaultAfterRefusal).toEqual(vaultHalfMoved)
+    expect(result).toEqual({
+      ...NOTHING,
+      undone: [{ path: "A/First.md", action: "text_restored" }],
+      unchangedCount: 1,
+    })
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
+  it("names the new file, because without the old one a link can reach another note", async () => {
+    const vault = await createUndoVault(HALF_MOVED_VAULT)
+    const moveId = await moveHalfway(vault)
+    // An edit that keeps the link the move had not updated yet
+    await vault.writeOutside("A/Second.md", "[[Note]] second, edited\n")
+
+    await vault.deleteNote("A/Note.md")
+    await vault.undo(moveId)
+
+    expect((await vault.readVault())["A/Second.md"]).toBe("[[C/Note]] second, edited\n")
+  })
+
+  it("covers an undo that stopped before the mover's last delete", async () => {
+    const vault = await createUndoVault(HALF_MOVED_VAULT)
+    const vaultBefore = await vault.readVault()
+    const moveId = await vault.move("A/Note.md", "Z/Renamed.md")
+    const movedText = (await vault.readVault())["Z/Renamed.md"] ?? "no file"
+
+    const stoppedUndo = vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        await vault.moveBack(...moveArguments)
+        await vault.writeOutside("Z/Renamed.md", movedText)
+        throw new Error("the server stopped here")
+      },
+    })
+    await expect(stoppedUndo).rejects.toThrow(new Error("the server stopped here"))
+    await expect(vault.undo(moveId)).rejects.toThrow(new Error(HALF_MOVE_MESSAGE))
+    await vault.deleteNote("Z/Renamed.md")
+    await vault.undo(moveId)
+
+    expect(await vault.readVault()).toEqual(vaultBefore)
+  })
+
+  it("covers an image of which both files are left", async () => {
+    const vault = await createUndoVault({ "photo.png": PNG_BYTES })
+    const moveId = await vault.move("photo.png", "images/photo.png")
+    await link(join(vault.vaultPath, "images/photo.png"), join(vault.vaultPath, "photo.png"))
+
+    await expect(vault.undo(moveId)).rejects.toThrow(
+      /"photo.png" has the content from before the move.* delete "images\/photo.png"/,
+    )
+  })
+})
+
+describe("undoing a letter-case rename", () => {
+  it("gives the old name and the exact links back", async () => {
+    stubRenameWait()
+    const vault = await createUndoVault({
+      "plan.md": "I am [[plan]].\n",
+      "Links.md": "See [[plan]].\n",
+    })
+    const vaultBefore = await vault.readVault()
+    const renameId = await vault.move("plan.md", "Plan.md")
+    const vaultAfterRename = await vault.readVault()
+
+    const { undone } = await vault.undo(renameId)
+
+    expect(vaultAfterRename).toEqual({
+      "Links.md": "See [[Plan]].\n",
+      "Plan.md": "I am [[Plan]].\n",
+    })
+    expect(await vault.readVault()).toEqual(vaultBefore)
+    // The rename is on record as two changes, and the second one is what it left,
+    // so the note does not count as edited since
+    expect(undone).toEqual([
+      { path: "Plan.md", action: "moved_back", newPath: "plan.md" },
+      { path: "Links.md", action: "text_restored" },
+    ])
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "is no half-finished move on a disk where both spellings open the file",
+    async () => {
+      stubRenameWait()
+      const vault = await createUndoVault({ "plan.md": "No link of its own.\n" })
+      const renameId = await vault.move("plan.md", "Plan.md")
+      // Both names open the file, and the folder lists the new one only
+      await link(join(vault.vaultPath, "Plan.md"), join(vault.vaultPath, "plan.md"))
+      stubFolderListing({ folderPath: vault.vaultPath, listedNames: ["Plan.md"] })
+
+      const { undone } = await vault.preview(renameId)
+
+      expect(undone).toEqual([{ path: "Plan.md", action: "moved_back", newPath: "plan.md" }])
+    },
+  )
+})
+
+describe("empty folders", () => {
+  it("counts the folders that a delete and a move back leave empty and remove", async () => {
+    const vault = await createUndoVault({ "A.md": "note\n" })
+    const createId = await vault.writeNote("New/Deep/Note.md", "text")
+    const moveId = await vault.move("A.md", "Moved/A.md")
+    const deleteFile = vi.fn(async () => ({ prunedFolderCount: 2 }))
+    const moveFile = vi.fn(async () => ({ updated_notes: [], pruned_empty_folders: 1 }))
+
+    const createUndo = await vault.undo(createId, { deleteFile })
+    const moveUndo = await vault.undo(moveId, { moveFile })
+
+    expect(createUndo.prunedFolderCount).toBe(2)
+    expect(moveUndo.prunedFolderCount).toBe(1)
+  })
+})

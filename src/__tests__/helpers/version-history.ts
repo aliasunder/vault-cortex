@@ -11,7 +11,7 @@ export const unusedVersionHistory: VersionHistory = {
   runOperation: (_source, runCall) => runCall(unrecordedChanges),
   readOperation: failUnexpectedRead,
   holdOperation: failUnexpectedRead,
-  isOperationInUse: failUnexpectedRead,
+  assertOperationNotInUse: failUnexpectedRead,
   findPathNow: failUnexpectedRead,
   listVersions: failUnexpectedRead,
   listOperationFiles: failUnexpectedRead,

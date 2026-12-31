@@ -190,16 +190,16 @@ describe("version history", () => {
         },
         files: [
           {
-            pathBefore: "A.md",
-            pathAfter: "A.md",
+            change: "edited",
+            path: "A.md",
             earlierTextId: 1,
             modeBefore: 0o640,
             resultFingerprint: contentFingerprint("a2"),
             lastChangeId: 1,
           },
           {
-            pathBefore: null,
-            pathAfter: "B.md",
+            change: "created",
+            path: "B.md",
             earlierTextId: null,
             modeBefore: null,
             resultFingerprint: contentFingerprint("b"),

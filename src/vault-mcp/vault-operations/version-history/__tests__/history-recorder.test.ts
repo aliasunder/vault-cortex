@@ -768,17 +768,15 @@ describe("history recorder", () => {
 
       const operationId = recorder.getOperationId() ?? "none"
       const files = history.readOperation(operationId, logger)?.files
-      expect(
-        files?.map(({ pathBefore, pathAfter, resultFingerprint }) => {
-          return { pathBefore, pathAfter, resultFingerprint }
-        }),
-      ).toEqual([
+      expect(files).toMatchObject([
         {
-          pathBefore: "Draft.md",
-          pathAfter: "Plan.md",
+          change: "moved",
+          path: "Draft.md",
+          newPath: "Plan.md",
           resultFingerprint: contentFingerprint("links to [[Plan]]"),
         },
       ])
+      expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(1)
     })
 
     it("gives a text another program saved after the move an operation of its own", async () => {

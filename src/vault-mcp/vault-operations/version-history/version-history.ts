@@ -18,14 +18,9 @@ import { openHistoryFile } from "./history-file.js"
 import { createHistoryRecorder, createOperation } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
 import { keptTexts } from "./kept-texts.js"
-import { sumUpChanges } from "./net-changes.js"
-import type { NetChange } from "./net-changes.js"
+import { describeFileChange, sumUpChanges } from "./net-changes.js"
+import type { FileChange, NetChange } from "./net-changes.js"
 import { createOperationsInUse } from "./operations-in-use.js"
-
-/** What an operation did to one file. */
-type FileChange =
-  | Readonly<{ change: "created" | "edited" | "deleted"; path: string }>
-  | Readonly<{ change: "moved"; path: string; newPath: string }>
 
 /** One entry of a file's history: the operation, what it did to the file, and
  *  the text the file had before. `path` is the one from before the operation, or
@@ -52,7 +47,7 @@ export type OperationSummary = Operation &
   }>
 
 /** An operation with everything it did to each file. */
-type OperationChanges = Readonly<{ operation: Operation; files: NetChange[] }>
+export type OperationChanges = Readonly<{ operation: Operation; files: NetChange[] }>
 
 export type VersionHistory = {
   /** Runs one tool call with a recorder. The changes it records form one
@@ -71,8 +66,8 @@ export type VersionHistory = {
   /** Keeps an operation from every limit until `work` ends. Rejects when the call
    *  that made it still runs, or another undo holds it. */
   holdOperation: <T>(operationId: string, work: () => Promise<T>) => Promise<T>
-  /** True while the call that made an operation runs, or an undo holds it. */
-  isOperationInUse: (operationId: string) => boolean
+  /** Throws what holdOperation rejects with, for a caller that only looks. */
+  assertOperationNotInUse: (operationId: string) => void
   /** The path at which the recorded changes after a given one leave the file at
    *  `path`; null when they deleted it. A move made outside the server is not on
    *  record. */
@@ -95,17 +90,6 @@ export type VersionHistory = {
   isAsLastRecorded: (params: { path: string; fingerprint: string }, logger: Logger) => boolean
   /** Removes expired operations now and once a day. */
   startExpirySchedule: (logger: Logger) => void
-}
-
-const describeFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): FileChange => {
-  if (pathBefore && pathAfter) {
-    return pathBefore === pathAfter
-      ? { change: "edited", path: pathBefore }
-      : { change: "moved", path: pathBefore, newPath: pathAfter }
-  }
-  if (pathBefore) return { change: "deleted", path: pathBefore }
-  if (pathAfter) return { change: "created", path: pathAfter }
-  throw new Error(`version history: change ${changeId} names no path`)
 }
 
 const pickOperation = (recorded: RecordedChange): Operation => {
@@ -241,7 +225,7 @@ export const createVersionHistory = (
       return { operation: pickOperation(firstChange), files: sumUpChanges(changes) }
     },
     holdOperation: operationsInUse.holdWhile,
-    isOperationInUse: operationsInUse.has,
+    assertOperationNotInUse: operationsInUse.assertNotInUse,
     findPathNow,
     listVersions: (path, readLogger) => {
       const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)

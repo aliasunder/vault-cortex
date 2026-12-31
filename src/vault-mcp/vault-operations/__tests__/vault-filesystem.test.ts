@@ -5851,6 +5851,44 @@ describe("concurrent writes (exclusive lock)", () => {
     expect(parseNote(await readFile(join(vault, "contested.md"), "utf8")).content).toBe("updated\n")
   })
 
+  it("runs a caller's check inside the note's lock, and keeps the note when it throws", async () => {
+    await writeFile(join(vault, "checked.md"), "original\n", "utf8")
+    const writeAttempts: string[] = []
+    const checkBeforeDelete = async (): Promise<void> => {
+      const attempt = await captureRejection(
+        writeNote(
+          {
+            vaultPath: vault,
+            path: "checked.md",
+            body: "updated",
+            overwrite: true,
+            windowsBindMount: false,
+          },
+          logger,
+        ),
+      )
+      writeAttempts.push(attempt instanceof Error ? attempt.message : "written")
+      throw new Error("the note is not the expected one")
+    }
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: "checked.md",
+          protectedPaths: [],
+          pruneEmptyFolders: false,
+          trashOption: "none",
+          checkBeforeDelete,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("the note is not the expected one"))
+
+    expect(writeAttempts).toEqual(["concurrent write in progress"])
+    expect(await readFile(join(vault, "checked.md"), "utf8")).toBe("original\n")
+  })
+
   it("rejects a write while a delete is in flight on the same note", async () => {
     await writeFile(join(vault, "vanishing.md"), "original\n", "utf8")
 

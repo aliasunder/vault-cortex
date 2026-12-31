@@ -36,24 +36,24 @@ describe("sumUpChanges", () => {
 
     expect(sumUpChanges(changes)).toEqual([
       {
-        pathBefore: "B.md",
-        pathAfter: "B.md",
+        change: "edited",
+        path: "B.md",
         earlierTextId: 1,
         modeBefore: 0o600,
         resultFingerprint: "b2",
         lastChangeId: 4,
       },
       {
-        pathBefore: null,
-        pathAfter: "A.md",
+        change: "created",
+        path: "A.md",
         earlierTextId: null,
         modeBefore: null,
         resultFingerprint: "a1",
         lastChangeId: 5,
       },
       {
-        pathBefore: "C.md",
-        pathAfter: null,
+        change: "deleted",
+        path: "C.md",
         earlierTextId: 2,
         modeBefore: null,
         resultFingerprint: null,
@@ -84,8 +84,9 @@ describe("sumUpChanges", () => {
 
     expect(sumUpChanges(changes)).toEqual([
       {
-        pathBefore: "plan.md",
-        pathAfter: "Plan.md",
+        change: "moved",
+        path: "plan.md",
+        newPath: "Plan.md",
         earlierTextId: 7,
         modeBefore: 0o644,
         resultFingerprint: "links saved",
@@ -109,8 +110,8 @@ describe("sumUpChanges", () => {
 
     expect(sumUpChanges(changes)).toEqual([
       {
-        pathBefore: null,
-        pathAfter: "New.md",
+        change: "created",
+        path: "New.md",
         earlierTextId: null,
         modeBefore: null,
         resultFingerprint: "2",
@@ -131,12 +132,19 @@ describe("sumUpChanges", () => {
       }),
     ]
 
-    const paths = sumUpChanges(changes).map(({ pathBefore, pathAfter }) => [pathBefore, pathAfter])
-
-    expect(paths).toEqual([
-      ["Plan.md", null],
-      ["Draft.md", "Plan.md"],
+    expect(sumUpChanges(changes)).toMatchObject([
+      { change: "deleted", path: "Plan.md" },
+      { change: "moved", path: "Draft.md", newPath: "Plan.md" },
     ])
+  })
+
+  it("leaves out a file that the operation created and deleted again", () => {
+    const changes = [
+      recordChange({ changeId: 1, pathBefore: null, pathAfter: "New.md", resultFingerprint: "1" }),
+      recordChange({ changeId: 2, pathBefore: "New.md", pathAfter: null, textId: 1 }),
+    ]
+
+    expect(sumUpChanges(changes)).toEqual([])
   })
 
   it("returns nothing for no changes", () => {

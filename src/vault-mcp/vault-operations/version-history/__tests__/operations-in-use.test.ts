@@ -7,12 +7,11 @@ describe("operations in use", () => {
     const { promise: workEnds, resolve: endWork } = Promise.withResolvers<string>()
 
     const work = operationsInUse.holdWhile("rename", () => workEnds)
-    const whileRunning = { isHeld: operationsInUse.has("rename"), held: operationsInUse.list() }
+    const heldWhileRunning = operationsInUse.list()
     endWork("done")
 
     await expect(work).resolves.toBe("done")
-    expect(whileRunning).toEqual({ isHeld: true, held: ["rename"] })
-    expect(operationsInUse.has("rename")).toBe(false)
+    expect(heldWhileRunning).toEqual(["rename"])
     expect(operationsInUse.list()).toEqual([])
   })
 
@@ -44,5 +43,19 @@ describe("operations in use", () => {
     expect(operationsInUse.list()).toEqual(["rename"])
     endWork(undefined)
     await firstWork
+  })
+
+  it("tells a caller that only looks whether an operation is held", async () => {
+    const operationsInUse = createOperationsInUse()
+    const { promise: workEnds, resolve: endWork } = Promise.withResolvers<undefined>()
+    const work = operationsInUse.holdWhile("rename", () => workEnds)
+
+    expect(() => operationsInUse.assertNotInUse("rename")).toThrow(
+      new Error('operation "rename" is still running or being undone'),
+    )
+    expect(() => operationsInUse.assertNotInUse("another")).not.toThrow()
+    endWork(undefined)
+    await work
+    expect(() => operationsInUse.assertNotInUse("rename")).not.toThrow()
   })
 })
