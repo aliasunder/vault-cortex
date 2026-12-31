@@ -189,6 +189,21 @@ describe("opening the sign-ins page", () => {
     )
   })
 
+  it("says that a create-only person can only read while the whole server is read-only", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "create-only"]]),
+      serverIsReadOnly: true,
+    })
+
+    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+
+    expect(await response.text()).toContain(
+      '<p class="muted">Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>).</p>',
+    )
+  })
+
   it("opens with a token that was copied over two lines", async () => {
     const { post } = await openPage()
 

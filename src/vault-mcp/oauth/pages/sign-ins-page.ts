@@ -355,8 +355,8 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   }
 }
 
-const formatNames = (names: ReadonlyArray<string>): string => {
-  return new Intl.ListFormat("en").format(names)
+const formatList = (items: ReadonlyArray<string>): string => {
+  return new Intl.ListFormat("en").format(items)
 }
 
 /** The line that opens the steps for removing a person. Other text quotes it. */
@@ -451,12 +451,20 @@ ${commandField}
 
 /** What a person's apps can do, for under the person's name. It is also how the owner
  *  sees that MEMBER_ACCESS reached the server. */
-const memberAccessToSentence = (access: MemberAccess | undefined): string => {
+const memberAccessToSentence = ({
+  access,
+  serverIsReadOnly,
+}: {
+  access: MemberAccess | undefined
+  serverIsReadOnly: boolean
+}): string => {
   switch (access) {
     case "read-only":
       return "Can only read and search (<code>read-only</code>)."
     case "create-only":
-      return "Can only read, search and add (<code>create-only</code>)."
+      return serverIsReadOnly
+        ? "Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>)."
+        : "Can only read, search and add (<code>create-only</code>)."
     case undefined:
       return "Same access as your MCP token."
   }
@@ -490,7 +498,7 @@ const renderLimitRemoval = ({
     .map(renderLimitEntry)
   const otherEntriesNote =
     otherEntriesHtml.length > 0
-      ? `Keep the other entries (${formatNames([...otherEntriesHtml, "any you haven't applied yet"])}).`
+      ? `Keep the other entries (${formatList([...otherEntriesHtml, "any you haven't applied yet"])}).`
       : "If it is the only entry, delete the whole setting."
   return {
     stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. ${otherEntriesNote} The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
@@ -591,6 +599,7 @@ const renderSignIns = ({
   pageId,
   memberNames,
   memberAccessByName,
+  serverIsReadOnly,
   installMethod,
   memberNamesWithOpenSteps,
 }: {
@@ -598,6 +607,7 @@ const renderSignIns = ({
   pageId: string
   memberNames: ReadonlyArray<string>
   memberAccessByName: MemberAccessByName
+  serverIsReadOnly: boolean
   installMethod: InstallMethod | undefined
   memberNamesWithOpenSteps: ReadonlyArray<string>
 }): string => {
@@ -619,8 +629,9 @@ const renderSignIns = ({
         ? renderAppRows(memberSignIns)
         : `<p class="muted">No app signed in.</p>`
     const isOpen = memberNamesWithOpenSteps.includes(memberName)
+    const access = memberAccessByName.get(memberName)
     return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
-<p class="muted">${memberAccessToSentence(memberAccessByName.get(memberName))}</p>
+<p class="muted">${memberAccessToSentence({ access, serverIsReadOnly })}</p>
 ${appsHtml}
 ${renderRemoveMember({ memberName, memberNames, memberAccessByName, installMethod, isOpen })}`
   }
@@ -699,10 +710,10 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   })
   const stillApprove =
     approverNames.length > 0
-      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you ${formatNames(removeLinks)}.`
+      ? `${escapeHtml(formatList(approverNames))} can still approve apps, until you ${formatList(removeLinks)}.`
       : ""
   return [
-    `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
+    `Signed out ${escapeHtml(formatList(labelsWithCounts))}.`,
     stillApprove,
     `There is more to do if you <a href="#${LOST_DEVICE_ID}">lost a device</a> or <a href="#${UNKNOWN_APP_ID}">didn't know an app</a>.`,
   ]
@@ -758,12 +769,12 @@ export const renderNewSecretPage = ({
   const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
   const limitEntriesHtml = [...memberAccessByName].map(renderLimitEntry)
   const otherLimits =
     limitEntriesHtml.length > 0
-      ? `Keep the entries already there (${formatNames([...limitEntriesHtml, "any you haven't applied yet"])})`
+      ? `Keep the entries already there (${formatList([...limitEntriesHtml, "any you haven't applied yet"])})`
       : "Keep any entries already there"
 
   // Two entries with one name stop the server from starting.
@@ -911,6 +922,8 @@ type SignInsPageParams = AddMemberParams & {
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   memberAccessByName: MemberAccessByName
+  /** Whether READONLY_MODE is on. No one can add then, whatever MEMBER_ACCESS says. */
+  serverIsReadOnly: boolean
   signIns: ReadonlyArray<ListedSignIn>
   lastAction?: LastAction | undefined
 }
@@ -927,6 +940,7 @@ export const renderSignInsPage = ({
   pageId,
   memberNames,
   memberAccessByName,
+  serverIsReadOnly,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -944,7 +958,7 @@ export const renderSignInsPage = ({
   })
   const lead = [
     "These apps have access to your notes.",
-    hasMembers ? `${formatNames(memberLinks)} can approve apps too.` : "",
+    hasMembers ? `${formatList(memberLinks)} can approve apps too.` : "",
     "If you lost a device, sign out every app that could be on it.",
   ]
     .filter(Boolean)
@@ -961,6 +975,7 @@ export const renderSignInsPage = ({
       pageId,
       memberNames,
       memberAccessByName,
+      serverIsReadOnly,
       installMethod,
       // A person's secret still works after their app is signed out.
       memberNamesWithOpenSteps: listApprovers(signedOut),

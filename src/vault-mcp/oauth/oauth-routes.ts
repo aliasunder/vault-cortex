@@ -33,6 +33,8 @@ type OAuthRoutesOptions = {
   signInsPageEnabled: boolean
   installMethod: InstallMethod | undefined
   memberAccessByName: MemberAccessByName
+  /** Whether READONLY_MODE is on, for what the sign-ins page says a person can do. */
+  serverIsReadOnly: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -72,6 +74,7 @@ export const createOAuthRoutes = ({
   signInsPageEnabled,
   installMethod,
   memberAccessByName,
+  serverIsReadOnly,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -285,6 +288,7 @@ export const createOAuthRoutes = ({
       serverUrl,
       installMethod,
       memberAccessByName,
+      serverIsReadOnly,
       oauthProvider,
       resolveClientIp,
       logger: routeLogger,

@@ -129,6 +129,7 @@ describe("OAuth consent token submission", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -344,6 +345,7 @@ describe("OAuth member secret submission", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -504,6 +506,7 @@ describe("OAuth consent body validation", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -633,6 +636,7 @@ describe("OAuth consent audit logging", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -867,6 +871,7 @@ describe("OAuth endpoint rate limiting", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
       resolveClientIp: createClientIpResolver({
@@ -1213,6 +1218,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1335,6 +1341,7 @@ describe("OAuth registration body cap", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1436,6 +1443,7 @@ describe("OAuth protected resource metadata", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1571,6 +1579,7 @@ describe("OAuth refresh over HTTP", () => {
       signInsPageEnabled: true,
       installMethod: undefined,
       memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp,
       logger,
     })

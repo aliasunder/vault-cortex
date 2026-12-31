@@ -376,6 +376,7 @@ export const startServer = async (): Promise<void> => {
         signInsPageEnabled: config.signInsPageEnabled,
         installMethod: config.installMethod,
         memberAccessByName,
+        serverIsReadOnly: config.readOnlyMode,
         resolveClientIp,
         logger,
       }),

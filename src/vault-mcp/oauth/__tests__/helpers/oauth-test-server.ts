@@ -132,6 +132,7 @@ export const startOAuthServer = async ({
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
   memberAccessByName = new Map(),
+  serverIsReadOnly = false,
   cimdEnabled = true,
   signInsPageEnabled = true,
   installMethod,
@@ -141,6 +142,7 @@ export const startOAuthServer = async ({
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
   memberAccessByName?: MemberAccessByName
+  serverIsReadOnly?: boolean
   cimdEnabled?: boolean
   signInsPageEnabled?: boolean
   installMethod?: InstallMethod | undefined
@@ -173,6 +175,7 @@ export const startOAuthServer = async ({
       signInsPageEnabled,
       installMethod,
       memberAccessByName,
+      serverIsReadOnly,
       resolveClientIp,
       logger,
     }),

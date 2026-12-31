@@ -1557,6 +1557,26 @@ describe("member secrets", () => {
     expect([canWriteAtFirst, canWriteWhenLimited, canWriteAfterwards]).toEqual([true, false, true])
   }, 90_000)
 
+  it("says on the sign-ins page that READONLY_MODE keeps a create-only person from adding", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+      MEMBER_ACCESS: "alice:create-only",
+      READONLY_MODE: "true",
+    })
+    onTestFinished(server.cleanup)
+
+    const openPage = await fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+      method: "POST",
+      body: new URLSearchParams({ token: TOKEN_A }),
+    })
+
+    expect(await openPage.text()).toContain(
+      "Can only read and search, because <code>READONLY_MODE</code> is on (<code>create-only</code>).",
+    )
+  })
+
   it("refuses a listed secret as a bearer token on /mcp", async () => {
     const port = await freePort()
     const server = await startServer(port, {

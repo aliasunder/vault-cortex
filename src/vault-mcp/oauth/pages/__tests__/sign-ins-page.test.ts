@@ -15,6 +15,7 @@ const LIST = {
   pageId: "page-1",
   memberNames: [],
   memberAccessByName: new Map(),
+  serverIsReadOnly: false,
   canAddMembers: true,
   showLocalAddressNote: false,
   installMethod: undefined,
@@ -238,25 +239,44 @@ describe("the list of signed-in apps", () => {
     )
   })
 
-  it("says under each person's name what their apps can do", () => {
-    const html = renderSignInsPage({
-      ...LIST,
-      memberNames: ["sam", "importer", "review-bot"],
-      memberAccessByName: new Map([
-        ["importer", "create-only"],
-        ["review-bot", "read-only"],
-      ]),
-      signIns: [createSignIn({ approvedBy: "review-bot" })],
-    })
+  it.each([
+    {
+      label: "while the server allows every change",
+      serverIsReadOnly: false,
+      importerNote: "Can only read, search and add (create-only).",
+    },
+    {
+      label: "while READONLY_MODE is on",
+      serverIsReadOnly: true,
+      importerNote: "Can only read and search, because READONLY_MODE is on (create-only).",
+    },
+  ])(
+    "says under each person's name what their apps can do $label",
+    ({ serverIsReadOnly, importerNote }) => {
+      const html = renderSignInsPage({
+        ...LIST,
+        memberNames: ["sam", "importer", "review-bot"],
+        memberAccessByName: new Map([
+          ["importer", "create-only"],
+          ["review-bot", "read-only"],
+        ]),
+        serverIsReadOnly,
+        signIns: [createSignIn({ approvedBy: "review-bot" })],
+      })
 
-    // The first note of each group stands under its heading
-    const notesByHeading = html.matchAll(/<h2[^>]*>(Approved by [^<]*)<\/h2>\s*<p[^>]*>(.*?)<\/p>/g)
-    expect([...notesByHeading].map(([, heading, note = ""]) => [heading, toWords(note)])).toEqual([
-      ["Approved by sam", "Same access as your MCP token."],
-      ["Approved by importer", "Can only read, search and add (create-only)."],
-      ["Approved by review-bot", "Can only read and search (read-only)."],
-    ])
-  })
+      // The first note of each group stands under its heading
+      const notesByHeading = html.matchAll(
+        /<h2[^>]*>(Approved by [^<]*)<\/h2>\s*<p[^>]*>(.*?)<\/p>/g,
+      )
+      expect([...notesByHeading].map(([, heading, note = ""]) => [heading, toWords(note)])).toEqual(
+        [
+          ["Approved by sam", "Same access as your MCP token."],
+          ["Approved by importer", importerNote],
+          ["Approved by review-bot", "Can only read and search (read-only)."],
+        ],
+      )
+    },
+  )
 
   it("leaves the token's group out when it approved no app", () => {
     const html = renderSignInsPage({

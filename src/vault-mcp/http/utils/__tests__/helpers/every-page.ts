@@ -51,6 +51,7 @@ const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0
     lastAction: undefined,
     memberNames: [],
     memberAccessByName: new Map([[text, "read-only"]]),
+    serverIsReadOnly: false,
     canAddMembers: true,
     showLocalAddressNote: false,
     installMethod: undefined,

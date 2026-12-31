@@ -41,6 +41,7 @@ export const createSignInsPageHandlers = ({
   serverUrl,
   installMethod,
   memberAccessByName,
+  serverIsReadOnly,
   oauthProvider,
   resolveClientIp,
   logger,
@@ -48,6 +49,7 @@ export const createSignInsPageHandlers = ({
   serverUrl: URL
   installMethod: InstallMethod | undefined
   memberAccessByName: MemberAccessByName
+  serverIsReadOnly: boolean
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
@@ -74,6 +76,7 @@ export const createSignInsPageHandlers = ({
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
       memberAccessByName,
+      serverIsReadOnly,
       // The server refuses to start when MEMBER_SECRETS has entries and
       // MCP_AUTH_TOKEN is short enough to guess (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,
