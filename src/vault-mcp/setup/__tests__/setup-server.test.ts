@@ -689,6 +689,21 @@ describe("setup-server entry point", () => {
     })
   })
 
+  it("starts with a member's limit that the full server accepts", async () => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      // Fake fixtures, long enough to pass the length check for members
+      MCP_AUTH_TOKEN: "owner".repeat(8),
+      MEMBER_SECRETS: `alice:${"alice".repeat(8)}`,
+      MEMBER_ACCESS: "alice:read-only",
+    })
+    await waitForStart(server)
+
+    const health = await fetch(`http://127.0.0.1:${server.port}/healthz`)
+
+    await expect(health.json()).resolves.toEqual({ ok: true, mode: "setup" })
+  })
+
   it("exits 1 on a PUBLIC_URL the full server would refuse after the sign-in", async () => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),

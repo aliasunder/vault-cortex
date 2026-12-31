@@ -72,6 +72,11 @@ describe("the MEMBER_ACCESS rule matches the server's parser", () => {
       isAccepted: false,
     },
     {
+      label: "a name that is not listed after a blank entry",
+      setting: "alex:read-only,,maya:read-only",
+      isAccepted: false,
+    },
+    {
       label: "a name that is not listed before an entry with no colon",
       setting: "maya:read-only,alex",
       isAccepted: false,

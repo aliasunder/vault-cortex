@@ -545,7 +545,7 @@ describe("MEMBER_ACCESS", () => {
     return client
   }
 
-  // The limited members come first, because the others change the same vault
+  // The refusals come first, because the tests after them change the same vault
   it.each([{ protocolVersion: "2025-11-25" }, { protocolVersion: "2026-07-28" }] as const)(
     "leaves the vault as it was, whatever a read-only member calls on protocol $protocolVersion",
     async ({ protocolVersion }) => {
@@ -562,25 +562,31 @@ describe("MEMBER_ACCESS", () => {
     },
   )
 
-  it("lets a create-only member add a note, and refuses every call that changes what exists", async () => {
+  it("refuses every call of a create-only member that changes what exists", async () => {
     const { readTrees, treeBeforeStart } = getServer()
     const { outside: outsideBefore } = await readTrees()
     const adder = await connectWithSecret(ADDER_SECRET)
 
-    const refusals = await callInTurn(adder, CREATE_ONLY_REFUSED_CALLS)
-    const treesAfterRefusals = await readTrees()
-    const creation = await write({
+    const answers = await callInTurn(adder, CREATE_ONLY_REFUSED_CALLS)
+
+    expect(answers).toEqual(CREATE_ONLY_REFUSED_CALLS.map(({ answer }) => answer))
+    expect(await readTrees()).toEqual({ vault: treeBeforeStart, outside: outsideBefore })
+  })
+
+  it("lets a create-only member add a note", async () => {
+    const { readTrees } = getServer()
+    const adder = await connectWithSecret(ADDER_SECRET)
+    const { vault: vaultBefore } = await readTrees()
+
+    const answer = await write({
       client: adder,
       tool: "vault_write_note",
       args: { path: "Inbox/by-adder.md", body: "text" },
     })
 
-    expect(refusals).toEqual(CREATE_ONLY_REFUSED_CALLS.map(({ answer }) => answer))
-    expect(treesAfterRefusals).toEqual({ vault: treeBeforeStart, outside: outsideBefore })
-    expect(creation).toBe("Wrote Inbox/by-adder.md")
-    expect(listChangedPaths(treeBeforeStart, (await readTrees()).vault)).toEqual([
-      "Inbox/by-adder.md",
-    ])
+    const { vault: vaultAfter } = await readTrees()
+    expect(answer).toBe("Wrote Inbox/by-adder.md")
+    expect(listChangedPaths(vaultBefore, vaultAfter)).toEqual(["Inbox/by-adder.md"])
   })
 
   it.each([

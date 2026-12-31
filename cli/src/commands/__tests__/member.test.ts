@@ -534,6 +534,21 @@ describe("runMemberAdd on a running install", () => {
     expect(added.scripted.prints).toEqual([handOff({ name: "María García" })])
   })
 
+  it("keeps a limit that MEMBER_ACCESS already has for the new name", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=alex:read-only`),
+      docker,
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(
+      localEnv(`MEMBER_SECRETS=sam:${SECRET_B},alex:${NEW_SECRET}\nMEMBER_ACCESS=alex:read-only`),
+    )
+  })
+
   it("shows what to send while a remote server waits at its Obsidian Sync sign-in page", async () => {
     const { docker } = createMemberDocker({ lookups: [runningRemote] })
 
@@ -1940,10 +1955,12 @@ describe("runMemberRemove", () => {
   })
 
   describe("of a member that MEMBER_ACCESS limits", () => {
-    const runRemoveSam = async (memberLines: string) => {
+    const runRemoveSam = async (
+      memberLines: string,
+      { docker, calls } = createMemberDocker({ lookups: [runningCli] }),
+    ) => {
       const envContent = localEnv(memberLines)
       const { targetDir, envFilePath } = makeInstall(envContent)
-      const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
       const scripted = createScriptedPrompts()
       const exitCode = await runMemberRemove(
         "sam",
@@ -1983,6 +2000,42 @@ describe("runMemberRemove", () => {
       expect(removed.exitCode).toBe(0)
       expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
       expect(removed.calls).toEqual(RESTARTED)
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam:read-only from MEMBER_ACCESS. If you add sam again, put sam:read-only back there too. Without it, they get full access.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    it("deletes every entry of theirs, and names the limit from the one that is well formed", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:readonly,alex:read-only,sam:create-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(
+        localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=alex:read-only`),
+      )
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get full access.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    it("does not say their limit is gone when nothing was written", async () => {
+      const memberLines = `MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only`
+      const memberDocker = createMemberDocker({
+        lookups: [exitedCli],
+        overrides: { stopAndRemoveContainer: () => false },
+      })
+
+      const refused = await runRemoveSam(memberLines, memberDocker)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.scripted.errors).toEqual([
+        "Could not remove the container — check: docker rm -f vault-cortex\nNothing was written, so the member is still listed.",
+      ])
+      expect(refused.scripted.logs).toEqual([])
     })
 
     it("deletes a bad entry of theirs, which set no limit to mention", async () => {

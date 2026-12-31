@@ -429,4 +429,18 @@ describe("deploy workflows", () => {
     expect(releaseStep.env?.BIND_ADDRESS).toBe("${{ vars.BIND_ADDRESS }}")
     expect(releaseStep.run?.split("\n")).toContain(bindAddressLine)
   })
+
+  // Pinned on its own too: without the line, every limited member has full
+  // access and nothing says so. A Variable would show the names in the logs.
+  it("write MEMBER_ACCESS into the instance .env from its repo Secret", () => {
+    const releaseStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+
+    expect(releaseStep.env?.MEMBER_ACCESS).toBe("${{ secrets.MEMBER_ACCESS }}")
+    expect(releaseStep.run?.split("\n")).toContain(
+      'if [ -n "$MEMBER_ACCESS" ]; then echo "MEMBER_ACCESS=$MEMBER_ACCESS" >> "$RUNNER_TEMP/lightsail.env"; fi',
+    )
+  })
 })

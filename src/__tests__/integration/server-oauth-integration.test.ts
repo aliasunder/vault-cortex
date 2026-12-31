@@ -1424,6 +1424,11 @@ describe("a deleted sign-in database", () => {
 
     expect(statusBefore).toBe(200)
     expect(await mcpStatusWithBearer(rebootedPort, accessToken)).toBe(401)
+    // A token refused for another reason, such as its audience, gets a 401 too
+    await vi.waitFor(() => {
+      const refusals = loggedLines({ stdout: after.stdout(), message: "oauth_token_rejected" })
+      expect(refusals.map(({ reason }) => reason)).toEqual(["sign_in_not_stored"])
+    })
     expect(await mcpStatusWithBearer(rebootedPort, TOKEN_A)).toBe(200)
   }, 60_000)
 })
@@ -1532,6 +1537,7 @@ describe("member secrets", () => {
       bearer: string,
     ): Promise<boolean> => {
       const client = await createTestClient(server.port, { bearer })
+      onTestFinished(() => client.close())
       const names = await toolNames(client)
       await client.close()
       await server.cleanup()
