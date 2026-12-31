@@ -51,6 +51,22 @@ describe("server folders", () => {
     expect(await refusesLinkTo({ vault, target: `${folder}-notes` })).toBe(false)
   })
 
+  // A Mac's disk, and a folder mounted from one, opens a file under any letter case and any Unicode
+  // form of its name, and realpath can keep the spelling it is given.
+  it.each([
+    { label: "letter case", dataFolder: "data", spelling: "DATA" },
+    { label: "Unicode form", dataFolder: "donn\u00e9es", spelling: "donne\u0301es" },
+  ])("refuses a link that spells a server folder in another $label", async (testCase) => {
+    const { root, vault } = await createFolders()
+    const dataPath = join(root, testCase.dataFolder)
+    await mkdir(dataPath, { recursive: true })
+    vi.stubEnv("INDEX_DB_PATH", join(dataPath, "index.db"))
+    const spelledFolder = join(root, testCase.spelling)
+    expect(await refusesLinkTo({ vault, target: spelledFolder })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: join(spelledFolder, "state.md") })).toBe(true)
+    expect(await refusesLinkTo({ vault, target: `${spelledFolder}-notes` })).toBe(false)
+  })
+
   it("refuses a link to a folder that contains a server folder", async () => {
     const { root, vault } = await createFolders()
     expect(await refusesLinkTo({ vault, target: root })).toBe(true)
