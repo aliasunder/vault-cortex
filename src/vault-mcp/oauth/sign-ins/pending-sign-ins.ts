@@ -128,12 +128,12 @@ export const createPendingSignIns = ({
   const pendingRequests = new Map<string, PendingRequest>()
 
   // Iterates oldest first, as pendingRequests does. Only a consent approved
-  // with MCP_AUTH_TOKEN or a member secret adds a code, so it needs no limit on
-  // its size.
+  // with MCP_AUTH_TOKEN or a member secret adds a code, so this Map needs no
+  // limit on its size.
   const authCodes = new Map<string, StoredAuthCode>()
 
-  const isPendingRequestExpired = (pending: PendingRequest): boolean => {
-    return pending.expiresAt < DateTime.now()
+  const isExpired = (held: PendingRequest | StoredAuthCode): boolean => {
+    return held.expiresAt < DateTime.now()
   }
 
   const purgeExpiredPendingRequests = (): void => {
@@ -143,7 +143,7 @@ export const createPendingSignIns = ({
     // the walk stops at the first live one. Without the early stop, each new
     // request would walk the whole Map.
     for (const [requestId, pending] of pendingRequests) {
-      if (!isPendingRequestExpired(pending)) break
+      if (!isExpired(pending)) break
       pendingRequests.delete(requestId)
     }
     const purgedRequestCount = pendingCountBefore - pendingRequests.size
@@ -152,13 +152,14 @@ export const createPendingSignIns = ({
     oauthLogger.info("oauth_pending_requests_purged", { purgedRequestCount })
   }
 
-  /** Drops the codes no app redeemed in time. As in purgeExpiredPendingRequests,
-   *  the expired ones come first. */
+  /** Drops the codes no app redeemed in time. */
   const purgeExpiredAuthCodes = (): void => {
     const codeCountBefore = authCodes.size
 
+    // Every code gets the same TTL, so the expired codes come first and the walk
+    // stops at the first live one.
     for (const [code, stored] of authCodes) {
-      if (stored.expiresAt >= DateTime.now()) break
+      if (!isExpired(stored)) break
       authCodes.delete(code)
     }
     const purgedCodeCount = codeCountBefore - authCodes.size
@@ -234,7 +235,7 @@ export const createPendingSignIns = ({
     const pending = pendingRequests.get(requestId)
 
     if (!pending) return undefined
-    if (isPendingRequestExpired(pending)) {
+    if (isExpired(pending)) {
       pendingRequests.delete(requestId)
       reqLogger.info("oauth_request_expired")
       return undefined
@@ -301,7 +302,7 @@ export const createPendingSignIns = ({
   const redeemCode: PendingSignIns["redeemCode"] = ({ appId, code, codeVerifier, resource }) => {
     const stored = authCodes.get(code)
 
-    if (!stored || stored.expiresAt < DateTime.now()) {
+    if (!stored || isExpired(stored)) {
       oauthLogger.warn("oauth_code_exchange_failed", {
         reason: "expired_or_invalid",
       })

@@ -1261,8 +1261,8 @@ a member secret.
 - **Using the name:** the JWT carries no name. The server looks it up when a
   session starts, or on each request without one, and logs it as `approvedBy`.
   `AUTHOR_PROPERTY` defaults to it on a new note.
-- **A sign-in without a row:** its access token is refused, because no name means
-  no [`MEMBER_ACCESS` limit](#mcp-tools).
+- **A sign-in without a row:** its access token is refused, because the server
+  can't tell whether a [`MEMBER_ACCESS` limit](#mcp-tools) applies to it.
 
 ### Optional hardening + customization
 

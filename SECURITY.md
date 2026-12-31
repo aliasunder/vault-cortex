@@ -270,7 +270,7 @@ can do:
 - An access token is refused when the server no longer has its sign-in, as after
   the OAuth database is deleted, because the member behind it is then unknown.
 - The server refuses to start on an entry it can't apply, such as a name
-  `MEMBER_SECRETS` does not list, so a mistyped entry never leaves a member unlimited.
+  `MEMBER_SECRETS` does not list, instead of leaving that member unlimited.
 
 These are by design:
 

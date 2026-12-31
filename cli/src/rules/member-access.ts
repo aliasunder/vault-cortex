@@ -31,12 +31,16 @@ const isMemberAccess = (text: string | undefined): text is MemberAccess => {
   return text === "read-only" || text === "create-only"
 }
 
+const parseMemberAccessEntry = (text: string, position: number): MemberAccessEntry => {
+  const [name = "", access, ...extraParts] = text.split(":").map((part) => part.trim())
+  const isWellFormed = Boolean(name) && extraParts.length === 0 && isMemberAccess(access)
+  return { position, text, name, access: isWellFormed ? access : undefined }
+}
+
 /** Splits MEMBER_ACCESS at commas as the server does, dropping blank entries. */
 export const splitMemberAccessEntries = (setting: string | undefined): MemberAccessEntry[] => {
   return splitCommaSeparatedValues(setting ?? "").map((text, index) => {
-    const [name = "", access, ...extraParts] = text.split(":").map((part) => part.trim())
-    const isWellFormed = Boolean(name) && extraParts.length === 0 && isMemberAccess(access)
-    return { position: index + 1, text, name, access: isWellFormed ? access : undefined }
+    return parseMemberAccessEntry(text, index + 1)
   })
 }
 

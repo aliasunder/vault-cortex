@@ -1255,7 +1255,8 @@ To limit an agent, for example `review-bot`:
 **Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
 app under **Approved by review-bot**, below a line that names the limit.
 
-- If the app is under **Approved with your MCP token**, it has full access.
+- If the app is under **Approved with your MCP token**, it has full access. Do
+  steps 4 and 5.
 - If no limit is named, the server is older than this setting
   ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
   under [Restart](#restart)).
