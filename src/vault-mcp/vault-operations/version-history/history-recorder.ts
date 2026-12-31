@@ -131,17 +131,14 @@ export const createHistoryRecorder = (params: {
   // Each path this call has changed, with the fingerprint of what was there before
   const fingerprintsBeforeChange = new Map<string, string | null>()
 
-  /** Removes the oldest operations past the size limit, and returns whether an
-   *  expiry has to remove more. The change's own text is kept by then, so a failure
-   *  here never refuses the change, and the next change tries again. Damage is
-   *  thrown on, because HistoryFile.run then starts a new file and writes the
+  /** Removes the oldest operations past the size limit, never the change's own, and
+   *  returns whether an expiry has to remove more. The change's text is kept by
+   *  then, so a failure here never refuses the change, and the next change tries
+   *  again. Damage is thrown on, because HistoryFile.run then starts a new file and writes the
    *  change's record there. */
-  const makeRoom = (
-    { store, exceptOperationId }: { store: VersionsStore; exceptOperationId: string },
-    logger: Logger,
-  ): boolean => {
+  const makeRoom = (store: VersionsStore, logger: Logger): boolean => {
     try {
-      return removeOperationsOverLimit({ store, maxBytes, exceptOperationId })
+      return removeOperationsOverLimit(store, maxBytes)
     } catch (error) {
       if (isDamagedFileError(error)) throw error
       logger.warn(
@@ -194,7 +191,7 @@ export const createHistoryRecorder = (params: {
     try {
       const { changeId, needsExpiry } = historyFile.run((store) => {
         const changeId = writeRecord({ store, operation, plannedChange }, logger)
-        const needsExpiry = makeRoom({ store, exceptOperationId: operation.operationId }, logger)
+        const needsExpiry = makeRoom(store, logger)
         return { changeId, needsExpiry }
       }, logger)
 

@@ -238,13 +238,6 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     ORDER BY changes.change_id DESC
     LIMIT 1
   `)
-  const selectNewestChangeAtStmt = db.prepare<[{ path: string }], RecordedChange>(`
-    SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
-    FROM changes ${RECORDED_CHANGE_JOINS_SQL}
-    WHERE changes.path_before = @path OR changes.path_after = @path
-    ORDER BY changes.change_id DESC
-    LIMIT 1
-  `)
 
   const selectChangesAtStmt = db.prepare<
     [{ path: string; fromChangeId: number; beforeChangeId: number }],
@@ -401,7 +394,13 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     addText: (text) => Number(insertTextStmt.run(text).lastInsertRowid),
     readText: (textId) => selectTextStmt.get(textId),
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
-    findNewestChangeAt: (path) => selectNewestChangeAtStmt.get({ path }),
+    findNewestChangeAt: (path) => {
+      return selectChangesAtStmt.get({
+        path,
+        fromChangeId: 0,
+        beforeChangeId: Number.MAX_SAFE_INTEGER,
+      })
+    },
     listChangesOfPath,
     listFirstChangePerFile: ({ operationId, notesOnly }) => {
       return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })

@@ -4,7 +4,7 @@
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import { unrecordedChanges } from "./change-recorder.js"
-import { removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
+import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
 import { hasHistoryFiles, openHistoryFile } from "./history-file.js"
 import type { HistoryFile } from "./history-file.js"
 import type { VersionHistory } from "./version-history.js"
@@ -45,15 +45,18 @@ export const createSwitchedOffHistory = (
     isAsLastRecorded: failWhileOff,
     startExpirySchedule: (expiryLogger) => {
       if (!historyFile) return
-      startDailyExpiry(async () => {
+      const startExpiry = createExpiryStarter(async () => {
         const { hasOperationsLeft } = await removeExpiredOperations(
           { historyFile, retentionDays, maxBytes },
           expiryLogger,
         )
 
         if (!hasOperationsLeft) historyFile.remove()
-        return { isNeededAgain: hasOperationsLeft }
-      }, expiryLogger)
+      })
+      startDailyExpiry({
+        startExpiry: () => startExpiry(expiryLogger),
+        isNeededAgain: () => hasHistoryFiles(dbPath),
+      })
     },
   }
 }

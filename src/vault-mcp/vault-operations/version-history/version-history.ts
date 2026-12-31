@@ -202,10 +202,7 @@ export const createVersionHistory = (
     readText,
     isAsLastRecorded,
     startExpirySchedule: (expiryLogger) => {
-      startDailyExpiry(async () => {
-        await runExpiry(expiryLogger)
-        return { isNeededAgain: true }
-      }, expiryLogger)
+      startDailyExpiry({ startExpiry: () => startExpiry(expiryLogger), isNeededAgain: () => true })
     },
   }
 }
