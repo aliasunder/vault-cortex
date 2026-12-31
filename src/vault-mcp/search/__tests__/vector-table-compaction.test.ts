@@ -327,6 +327,25 @@ describe("compactVectorTables", () => {
     )
   })
 
+  it("a failure partway keeps the blocks already moved, and the next call moves the rest", async () => {
+    const table = createVectorTable({ blocks: 6 })
+    table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
+    const waitForForegroundWork = vi
+      .fn(async () => {})
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("controlled failure"))
+    const { compactVectorTables } = createCompaction(table.db, waitForForegroundWork)
+
+    await compactVectorTables(logger)
+
+    expect(table.countBlocks()).toBe(4)
+    expect(table.storedVectors()).toEqual(keptVectors({ blocks: 6, keepEvery: 32 }))
+    await compactVectorTables(logger)
+    expect(table.countBlocks()).toBe(2)
+    expect(table.storedVectors()).toEqual(keptVectors({ blocks: 6, keepEvery: 32 }))
+  })
+
   it("the next call goes on after a failure", async () => {
     const table = createVectorTable({ blocks: 6 })
     table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
