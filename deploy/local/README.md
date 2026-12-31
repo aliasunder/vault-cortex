@@ -606,25 +606,22 @@ can also put back a note or text file it deleted, under any of the three setting
 
 ## Version history
 
-Before your agent edits, overwrites, moves or deletes a note, the server keeps
-the text the note had. Ask the agent to list a note's versions, show you one, or
-put one back. It works while Obsidian is closed, and for a deleted note too.
-Putting a version back changes a note's text and never moves the note. The text
-it replaces is kept as well, so you can take that back too.
+Before your agent changes or deletes a note, the server keeps its text for 30
+days. Ask the agent to list a note's versions, show you one, or put one back,
+even with Obsidian closed. The text it replaces is kept too, so you can take that
+back as well.
 
-- **What is kept** — every note, and any other text file up to 5 MiB, such as a
-  canvas or a Base. Images, PDFs and other binary files are not kept, and neither
-  is a change you make in Obsidian: Obsidian's [File recovery](https://obsidian.md/help/plugins/file-recovery) covers those.
-- **How long** — 30 days. Once the versions take 500 MiB, the oldest are deleted
-  sooner. Change either with `VERSION_HISTORY_RETENTION_DAYS` and
-  `VERSION_HISTORY_MAX_BYTES` in `.env`.
-- **Where** — in `history.db` on the server's data volume (`mcp_data`), outside
-  your vault, so Obsidian and search never see it. Deleting that volume
-  deletes the versions with it.
-- **Turning it off** — set `VERSION_HISTORY_ENABLED=false` in `.env`, then apply
-  it as the **Changed `.env`?** note under [Restart](#restart) says. The version
-  tools are hidden and no new versions are kept. The ones already kept are
-  deleted when they expire.
+Canvases, Bases and other text files up to 5 MiB are kept the same way. Images
+and PDFs are not, and neither is a change you make in Obsidian, which its
+[File recovery](https://obsidian.md/help/plugins/file-recovery) covers.
+
+The versions are in `history.db` on the data volume (`mcp_data`), never in your
+vault. Once they take 500 MiB, the oldest are deleted sooner. Change the time or
+the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
+
+**Want it off?** Set `VERSION_HISTORY_ENABLED=false` in `.env` and apply it as
+the **Changed `.env`?** note under [Restart](#restart) says. Versions already
+kept are deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
 they expire. To delete every version now, remove its files and restart the

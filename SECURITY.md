@@ -199,18 +199,14 @@ These effects are by design:
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it reaches every device, and version history,
   the server's and Sync's, is the recovery path.
-- The server keeps the text a note or text file had before a tool changes or
-  deletes it, for 30 days by default, in `history.db` on the data volume. Any
-  signed-in client can read those versions, and restore them unless the server is
-  read-only. A secret removed from a note therefore stays readable until its versions
-  expire, and on the disk up to a day longer. The guides say how to delete them
-  at once ([local](./deploy/local/README.md#version-history),
-  [remote](./deploy/remote/README.md#version-history)).
-  `VERSION_HISTORY_ENABLED=false` keeps no new ones, and the ones already kept
-  still expire on their dates.
-- A client that makes enough changes can fill `VERSION_HISTORY_MAX_BYTES`, which
-  removes the oldest versions of other notes before their time.
-- A version records what the client calls itself. Nothing checks that name.
+- For 30 days by default, the server keeps the text a note or text file had
+  before a tool changed or deleted it. Any signed-in client can read those
+  versions, and restore them unless the server is read-only. So a secret removed
+  from a note stays readable until its versions expire, and in `history.db` up to
+  a day longer, unless the owner
+  [deletes them](./deploy/remote/README.md#version-history).
+- A client that makes enough changes can push older versions out before their
+  time. Nothing checks the client's name that a version records.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.

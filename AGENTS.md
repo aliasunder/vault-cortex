@@ -895,14 +895,11 @@ the description and each parameter's Zod `.describe()` text.
      letter case, or that holds a colon or a control character, and creates
      the parent folders. Add the advisories it returns to the tool's result.
 4. **Version history** — a data-layer function that changes the vault takes
-   `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`),
-   and its handler passes on the `changeRecorder` it gets as its third argument.
-   - `atomicWriteFile` records the save itself.
-   - A create, a move or a delete wraps the one call that changes the vault in
-     `changeRecorder.recordChange`. The compiler does not notice when that is
-     missing, but the tool's case in `WRITE_CASES`
-     (`server-version-history.test.ts`) fails.
-   - An `EarlierTextNotKeptError` has to reach the client with its own message.
+   `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`), and
+   its handler passes on the `changeRecorder` it gets as its third argument.
+   `atomicWriteFile` records a save itself. Wrap a create, a move or a delete in
+   `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
+   (`server-version-history.test.ts`) notices when that is missing.
 5. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
