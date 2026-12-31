@@ -7,13 +7,10 @@ import * as sqliteVec from "sqlite-vec"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
 import { createVectorTableCompaction } from "../vector-table-compaction.js"
+import type { VectorTableName } from "../vector-table-compaction.js"
 
 /** sqlite-vec's default block size. */
 const VECTORS_PER_BLOCK = 1024
-
-const NOTE_TABLE = { tableName: "note_vectors", keyColumn: "chunk_id" }
-
-type VectorTableName = { tableName: string; keyColumn: string }
 
 /** A vector unique to each key, so a key that ends up with another key's vector fails. */
 const vectorForKey = (key: number): Buffer => {
@@ -22,13 +19,13 @@ const vectorForKey = (key: number): Buffer => {
 
 /** One vector table, in memory unless `dbPath` is given, with `blocks` full blocks keyed from 1, and
  *  what its tests read. `onStatement` gets each SQL statement as it starts. */
-const createVectorTable = (
-  params: {
-    blocks: number
-    dbPath?: string
-    onStatement?: (sql: string) => void
-  } & Partial<VectorTableName>,
-): {
+const createVectorTable = (params: {
+  blocks: number
+  dbPath?: string
+  onStatement?: (sql: string) => void
+  tableName?: VectorTableName
+  keyColumn?: string
+}): {
   db: Database.Database
   insert: (key: number) => void
   deleteKeys: (keys: readonly number[]) => void
@@ -41,8 +38,8 @@ const createVectorTable = (
     blocks,
     dbPath = ":memory:",
     onStatement = () => {},
-    tableName = NOTE_TABLE.tableName,
-    keyColumn = NOTE_TABLE.keyColumn,
+    tableName = "note_vectors",
+    keyColumn = "chunk_id",
   } = params
   const db = new Database(dbPath, { verbose: (sql) => onStatement(String(sql)) })
   onTestFinished(() => {
@@ -102,13 +99,13 @@ const keptVectors = (params: { blocks: number; keepEvery: number }) => {
 
 const createCompaction = (
   db: Database.Database,
-  waitForForegroundWork: () => Promise<void> = async () => {},
+  options: {
+    tableNames?: readonly VectorTableName[]
+    waitForForegroundWork?: () => Promise<void>
+  } = {},
 ) => {
-  return createVectorTableCompaction({
-    db,
-    runEmbeddingJob: (job) => job(),
-    waitForForegroundWork,
-  })
+  const { tableNames = ["note_vectors"], waitForForegroundWork = async () => {} } = options
+  return createVectorTableCompaction({ db, tableNames, waitForForegroundWork })
 }
 
 describe("compactVectorTables", () => {
@@ -116,7 +113,7 @@ describe("compactVectorTables", () => {
     { label: "note vectors", tableName: "note_vectors", keyColumn: "chunk_id" },
     { label: "file vectors", tableName: "file_content_vectors", keyColumn: "chunk_id" },
     { label: "memory entry vectors", tableName: "memory_entry_vectors", keyColumn: "entry_id" },
-  ])(
+  ] as const)(
     "$label: a table with mostly deleted vectors shrinks, and every key keeps its vector",
     async ({ tableName, keyColumn }) => {
       const table = createVectorTable({ blocks: 8, tableName, keyColumn })
@@ -124,7 +121,7 @@ describe("compactVectorTables", () => {
       expect(table.countBlocks()).toBe(8)
       const infoSpy = vi.spyOn(logger, "info")
 
-      await createCompaction(table.db).compactVectorTables(logger)
+      await createCompaction(table.db, { tableNames: [tableName] }).compactVectorTables(logger)
 
       // 512 vectors need one block, so at most two may stay (1 × 1.5 + 1, rounded down)
       expect(table.countBlocks()).toBe(2)
@@ -314,7 +311,10 @@ describe("compactVectorTables", () => {
       .fn(async () => {})
       .mockRejectedValueOnce(new Error("controlled failure"))
 
-    await createCompaction(table.db, waitForForegroundWork).compactVectorTables(logger)
+    await createCompaction(table.db, {
+      tableNames: ["note_vectors", "file_content_vectors"],
+      waitForForegroundWork,
+    }).compactVectorTables(logger)
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("failed to compact a vector table", {
@@ -335,7 +335,7 @@ describe("compactVectorTables", () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("controlled failure"))
-    const { compactVectorTables } = createCompaction(table.db, waitForForegroundWork)
+    const { compactVectorTables } = createCompaction(table.db, { waitForForegroundWork })
 
     await compactVectorTables(logger)
 
@@ -353,7 +353,7 @@ describe("compactVectorTables", () => {
       .fn<() => Promise<void>>()
       .mockRejectedValueOnce(new Error("controlled failure"))
       .mockResolvedValue()
-    const { compactVectorTables } = createCompaction(table.db, waitForForegroundWork)
+    const { compactVectorTables } = createCompaction(table.db, { waitForForegroundWork })
     await compactVectorTables(logger)
     expect(table.countBlocks()).toBe(6)
 
@@ -378,8 +378,10 @@ describe("compactVectorTables", () => {
       compactionRuns = false
     })
 
-    await createCompaction(table.db, async () => {
-      blocksAtEachWait.push(table.countBlocks())
+    await createCompaction(table.db, {
+      waitForForegroundWork: async () => {
+        blocksAtEachWait.push(table.countBlocks())
+      },
     }).compactVectorTables(logger)
     compactionRuns = false
 
@@ -394,7 +396,7 @@ describe("compactVectorTables", () => {
     const waitForForegroundWork = vi.fn(async () => {
       await foregroundWork.promise
     })
-    const { compactVectorTables } = createCompaction(table.db, waitForForegroundWork)
+    const { compactVectorTables } = createCompaction(table.db, { waitForForegroundWork })
     const running = compactVectorTables(logger)
 
     await compactVectorTables(logger)
@@ -422,7 +424,7 @@ describe("compactVectorTables", () => {
         table.insert(addedKey)
       })
 
-    await createCompaction(table.db, waitForForegroundWork).compactVectorTables(logger)
+    await createCompaction(table.db, { waitForForegroundWork }).compactVectorTables(logger)
 
     const deletedKeys = new Set(lastBlockListed)
     expect(table.countBlocks()).toBe(2)

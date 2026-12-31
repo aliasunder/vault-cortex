@@ -10,13 +10,14 @@ import type Database from "better-sqlite3"
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 
-/** The sqlite-vec tables the index can hold, each with its key column. A database lacks the tables
- *  of a feature that was never on. */
-const VECTOR_TABLES = [
-  { tableName: "note_vectors", keyColumn: "chunk_id" },
-  { tableName: "file_content_vectors", keyColumn: "chunk_id" },
-  { tableName: "memory_entry_vectors", keyColumn: "entry_id" },
-] as const
+/** The key column of each sqlite-vec table the index can hold. */
+const VECTOR_TABLE_KEY_COLUMNS = {
+  note_vectors: "chunk_id",
+  file_content_vectors: "chunk_id",
+  memory_entry_vectors: "entry_id",
+} as const
+
+export type VectorTableName = keyof typeof VECTOR_TABLE_KEY_COLUMNS
 
 /** How many vectors sqlite-vec puts in a block unless the table sets chunk_size, which none does. */
 const VECTORS_PER_BLOCK = 1024
@@ -28,10 +29,8 @@ const MAX_BLOCKS_PER_NEEDED_BLOCK = 1.5
 /** Prepares the reads and the move of one table. It reads two of the tables in which sqlite-vec
  *  keeps a vector table's data: `<table>_chunks` has a row per block, and `<table>_rowids` a row per
  *  vector, with its block in `chunk_id`. */
-const prepareVectorTable = (
-  db: Database.Database,
-  { tableName, keyColumn }: (typeof VECTOR_TABLES)[number],
-) => {
+const prepareVectorTable = (db: Database.Database, tableName: VectorTableName) => {
+  const keyColumn = VECTOR_TABLE_KEY_COLUMNS[tableName]
   const countBlocksAndVectorsStmt = db.prepare<[], { blocks: number; vectors: number }>(
     `SELECT (SELECT COUNT(*) FROM ${tableName}_chunks) AS blocks,
             (SELECT COUNT(*) FROM ${tableName}_rowids) AS vectors`,
@@ -105,23 +104,17 @@ const prepareVectorTable = (
 
 type VectorTable = ReturnType<typeof prepareVectorTable>
 
-/** Returns the operation that keeps the vector tables small. Call this after the tables are created,
- *  because it looks for them once and a table created later would never be compacted. */
+/** Returns the operation that keeps the vector tables small. */
 export const createVectorTableCompaction = (params: {
   db: Database.Database
-  /** Runs one job in its turn among the embedding jobs, which write the same tables. */
-  runEmbeddingJob: (job: () => Promise<number>) => Promise<number>
+  /** The tables this start's searches read. The table of a feature that is off now can still be in
+   *  the database, and is compacted once the feature is on again. */
+  tableNames: readonly VectorTableName[]
   /** Resolves once no tool call or prompt runs, or after a time limit. */
   waitForForegroundWork: () => Promise<void>
 }): { compactVectorTables: (logger: Logger) => Promise<void> } => {
-  const { db, runEmbeddingJob, waitForForegroundWork } = params
-
-  const existingTableNames = new Set(
-    db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all(),
-  )
-  const vectorTables = VECTOR_TABLES.filter(({ tableName }) =>
-    existingTableNames.has(tableName),
-  ).map((table) => prepareVectorTable(db, table))
+  const { db, tableNames, waitForForegroundWork } = params
+  const vectorTables = tableNames.map((tableName) => prepareVectorTable(db, tableName))
 
   const compactTable = async (vectorTable: VectorTable, logger: Logger): Promise<void> => {
     if (!vectorTable.isOverBlockLimit()) return
@@ -135,14 +128,12 @@ export const createVectorTableCompaction = (params: {
     // steps. A listed block that a deletion emptied meanwhile has nothing left to move, and a listed
     // block that became the newest gets its own vectors back.
     for (const blockId of vectorTable.selectOlderBlockIds()) {
-      vectorsMoved += await runEmbeddingJob(async () => {
-        await waitForForegroundWork()
-        return vectorTable.emptyBlock(blockId)
-      })
+      await waitForForegroundWork()
+      vectorsMoved += vectorTable.emptyBlock(blockId)
 
       if (!vectorTable.isOverBlockLimit()) break
-      // While no other job is queued and no tool call runs, the awaits above never let the event
-      // loop turn, so a request that arrives would wait until the whole table is compacted
+      // While no tool call runs, the wait above never lets the event loop turn, so a request that
+      // arrives would be answered only once the whole table is compacted
       await setImmediateAsync()
     }
 

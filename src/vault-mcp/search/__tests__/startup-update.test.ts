@@ -1105,6 +1105,30 @@ describe("the re-read pass", () => {
     expect(readStoredVectors()).toEqual(vectorsBefore)
   })
 
+  it("leaves the file vectors as they are with file tools off", async () => {
+    const vault = await createVault({ "one.md": "firstamber" })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    const countBlocks = (): unknown => {
+      return database.prepare("SELECT COUNT(*) FROM file_content_vectors_chunks").pluck().get()
+    }
+    const insertVector = database.prepare(
+      "INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)",
+    )
+    const vector = Buffer.from(new Float32Array(DIMENSIONS).buffer)
+    database.transaction(() => {
+      for (let key = 1; key <= 4 * 1_024; key++) insertVector.run(BigInt(key), vector)
+      // Leaves one vector in each block
+      database.exec("DELETE FROM file_content_vectors WHERE chunk_id % 1024 <> 0")
+    })()
+
+    await startAndFinish(vault, { features: { ...ALL_FEATURES, fileToolsEnabled: false } })
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
+  })
+
   it("leaves the vector tables as they are with embeddings off", async () => {
     const { vault, countBlocks } = await createVaultWithSparseVectors()
 

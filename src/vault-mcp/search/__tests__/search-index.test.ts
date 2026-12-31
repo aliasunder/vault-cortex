@@ -12637,36 +12637,42 @@ describe("vectors reused by chunk text", () => {
     })
   })
 
-  it("a compaction moves its next block only after an embedding job that was queued before it", async () => {
+  it("an edit that waits for the model during a compaction keeps every vector with its own text", async () => {
     const embedder = createTextVectorEmbedder()
     const fixture = await createIndexWithSparseVectors("note", embedder)
     const call = Promise.withResolvers<undefined>()
     const modelCall = Promise.withResolvers<Float32Array>()
+    const editedText = "short two\n\nthe edited text"
     onTestFinished(() => {
       call.resolve(undefined)
-      modelCall.resolve(vectorForText("late\n\nthe late text"))
+      modelCall.resolve(vectorForText(editedText))
     })
     embedder.embedPassage.mockClear()
     embedder.embedPassage.mockReturnValueOnce(modelCall.promise)
-    // The tool call holds the first block's move, so the note's job is queued before the second's
+    // The tool call holds the compaction until the edit waits too, because an edit that came first
+    // would keep any other save from starting one
     const trackedCall = fixture.searchIndex.trackForegroundWork(() => call.promise)
     await fixture.embedSource("short one", "the one short text")
-    const lateEmbedding = fixture.embedSource("late", "the late text")
+    const edit = fixture.embedSource("short two", "the edited text")
     call.resolve(undefined)
     await trackedCall
     await vi.waitFor(() => {
       expect(embedder.embedPassage).toHaveBeenCalledTimes(1)
-    })
-    await letQueuedWorkRun()
-
-    expect(fixture.countBlocks()).toBe(3)
-
-    modelCall.resolve(vectorForText("late\n\nthe late text"))
-    await lateEmbedding
-
-    await vi.waitFor(() => {
       expect(fixture.countBlocks()).toBe(2)
     })
+
+    modelCall.resolve(vectorForText(editedText))
+    await edit
+
+    const rowsAfter = readStoredChunks(fixture, "note")
+    expect(rowsAfter.map((row) => row.chunk_text).toSorted()).toEqual([
+      "short four\n\nthe four short text",
+      "short one\n\nthe one short text",
+      "short three\n\nthe three short text",
+      editedText,
+    ])
+    const { stored, expected } = vectorsAgainstText(rowsAfter)
+    expect(stored).toEqual(expected)
   })
 
   // Shortening worked before reuse too, so this guards that reuse never keeps the old tail

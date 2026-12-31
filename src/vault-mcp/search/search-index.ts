@@ -60,6 +60,7 @@ import { searchTags } from "./tag-queries.js"
 import { listTasks, searchTasks } from "./task-queries.js"
 import { createTaskTagTexts, createTaskTagTextTables } from "./task-tag-texts.js"
 import { createVectorTableCompaction } from "./vector-table-compaction.js"
+import type { VectorTableName } from "./vector-table-compaction.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -643,7 +644,7 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
 }
 
 /** Creates the tables that hold embedded text and its vectors, for notes always and for memory
- *  entries and files while their feature is on.
+ *  entries and files while their feature is on, and returns the names of the vector tables.
  *  - When the stored vectors were made with other settings, it drops the tables first, and the
  *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
  *    vector column's width is fixed when its table is created.
@@ -652,7 +653,7 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
 const createVectorTables = (
   db: Database.Database,
   params: { vectorSettings: VectorSettings; memoryEnabled: boolean; fileToolsEnabled: boolean },
-): void => {
+): VectorTableName[] => {
   const { vectorSettings, memoryEnabled, fileToolsEnabled } = params
   const vectorColumn = `embedding float[${String(vectorSettings.dimensions)}]`
   const currentSettings = serializeVectorSettings(vectorSettings)
@@ -743,6 +744,10 @@ const createVectorTables = (
   // Immediate because the transaction can read before its first write; see the busy_timeout comment
   // where the database opens.
   createTables.immediate()
+
+  const memoryTables: VectorTableName[] = memoryEnabled ? ["memory_entry_vectors"] : []
+  const fileTables: VectorTableName[] = fileToolsEnabled ? ["file_content_vectors"] : []
+  return ["note_vectors", ...memoryTables, ...fileTables]
 }
 
 // ── Startup reads ───────────────────────────────────────────────
@@ -1041,13 +1046,13 @@ export const createSearchIndex = (
 
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.
-  if (embedder) {
-    createVectorTables(db, {
-      vectorSettings: embedder.vectorSettings,
-      memoryEnabled: memoryDir !== undefined,
-      fileToolsEnabled,
-    })
-  }
+  const vectorTableNames = embedder
+    ? createVectorTables(db, {
+        vectorSettings: embedder.vectorSettings,
+        memoryEnabled: memoryDir !== undefined,
+        fileToolsEnabled,
+      })
+    : []
 
   // ── Memory-entry tables (vault_memory_recall) ──────────────────
   // Created whenever a memory dir is configured: the entry rows and their FTS
@@ -2376,15 +2381,15 @@ export const createSearchIndex = (
   // so `let`.
   let lastEmbeddingJob: Promise<unknown> = Promise.resolve()
 
-  /** Runs a note, file, task or tag embedding job, or one step of the vector table compaction,
-   *  after the previous one settles, whatever its outcome, and returns the job's own result or
-   *  rejection.
+  /** Runs a note, file, task or tag embedding job after the previous one settles, whatever
+   *  its outcome, and returns the job's own result or rejection.
    *  - Jobs for different paths take turns, so the server holds one note's or
    *    file's chunks at a time.
    *  - Only the running job waits on a tool call, so when the foreground wait
    *    times out, one of these jobs' model calls runs, not one per waiting job.
-   *  - embedMemoryEntriesForFile runs outside this queue, so its batches can
-   *    wait and call the model while a job here does. */
+   *  - embedMemoryEntriesForFile and the vector table compaction run outside
+   *    this queue, so a batch of entries or the move of a block can follow the
+   *    model call of a job here. */
   const runEmbeddingJob = <JobResult>(job: () => Promise<JobResult>): Promise<JobResult> => {
     // A promise chain is the queue: each job starts from the one before it.
     // allSettled lets a rejected job release the next one, while the rejection
@@ -2403,7 +2408,7 @@ export const createSearchIndex = (
 
   const { compactVectorTables } = createVectorTableCompaction({
     db,
-    runEmbeddingJob,
+    tableNames: vectorTableNames,
     waitForForegroundWork,
   })
 
@@ -2796,8 +2801,7 @@ export const createSearchIndex = (
     logger: Logger,
   ): Promise<void> => {
     await embedAndStoreFileChunks(params, logger)
-    // With embeddings off, no search reads the vector tables an earlier start left
-    if (embedder) void compactVectorTables(logger)
+    void compactVectorTables(logger)
   }
 
   /** Removes a note's chunks and their vectors, and does nothing when notes are not embedded.
@@ -3789,8 +3793,7 @@ export const createSearchIndex = (
     ])
     // Also after a failed pass: the other pass can have stored new tags or deleted vectors
     void taskTagTexts.embedMissingTexts(logger)
-    // With embeddings off, no search reads the vector tables an earlier start left
-    if (embedder) void compactVectorTables(logger)
+    void compactVectorTables(logger)
     const failure = passOutcomes.find((outcome) => outcome.status === "rejected")
 
     if (failure) throw failure.reason
