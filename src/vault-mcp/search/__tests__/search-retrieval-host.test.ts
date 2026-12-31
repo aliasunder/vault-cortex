@@ -209,9 +209,7 @@ describe("createSearchRetrievalHost", () => {
     const laterSearch = host.retrieve(laterParams, logger)
 
     await expect(waitingSearch).rejects.toThrow(
-      new Error(
-        "the search was not run, because it waited more than 60 s behind other searches; send it again",
-      ),
+      new Error("the search was not run, because it waited more than 60 s behind other searches"),
     )
     await expect(slowSearch).resolves.toMatchObject({ searchMode: "hybrid" })
     await expect(laterSearch).resolves.toMatchObject({ candidates: [] })
