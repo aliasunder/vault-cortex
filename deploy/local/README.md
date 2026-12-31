@@ -568,9 +568,9 @@ folders and the ones below them. The limit holds for every client you connect.
 - **Spelling:** write each folder exactly as in your vault, letter case included,
   with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
   no warning, because the first write creates it as a new folder.
-- **`#` or `$` in a name:** with Compose, put the value in single quotes.
-  Otherwise the name is cut there, and a wider folder can be written. A comma
-  always splits a name, so list the folder above it.
+- **`#` or `$` in a name:** Compose cuts the name there, which can open a wider
+  folder to writes, unless the value is in single quotes. A comma always splits a
+  name, so list the folder above it.
 - **Moves and tag renames:** the move tools and `vault_rename_tag` are hidden,
   because they also change notes in other folders.
 - **Memory:** the agent reads the memory files but can't change them. To let it,
@@ -625,8 +625,8 @@ and the agent can't read, search or change anything outside it. With
 ## Compare the access settings
 
 This table shows what the agent can still do with each setting on. The listed
-folders are the ones you name in that setting. `PROTECTED_PATHS` starts with the
-memory folder and the daily notes folder.
+folders are the ones you name in that setting. Until you set it,
+`PROTECTED_PATHS` lists the memory folder and the daily notes folder.
 
 | Setting                                                           | Read                | Search              | Create                 | Edit                   | Move                          | Delete                 |
 | ----------------------------------------------------------------- | ------------------- | ------------------- | ---------------------- | ---------------------- | ----------------------------- | ---------------------- |

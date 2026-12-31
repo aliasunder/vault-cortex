@@ -193,8 +193,8 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because Obsidian Sync could replace an agent's edit there without keeping a copy.
-3. **Writable folders** — `WRITABLE_FOLDERS` goes by each write tool's `writeTarget`; the path itself is checked later ([Write limit](#path-traversal--boundary-enforcement)):
-   - Tools that write only at the given path stay.
+3. **Writable folders** — `WRITABLE_FOLDERS` goes by each write tool's `writeTarget`:
+   - Tools that write only at the given path stay; [Write limit](#path-traversal--boundary-enforcement) checks the path.
    - Memory write tools stay when the list covers their folder.
    - Both move tools and `vault_rename_tag` go.
 4. **Per-tool disabling** — `DISABLED_TOOLS` removes individually named tools. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
