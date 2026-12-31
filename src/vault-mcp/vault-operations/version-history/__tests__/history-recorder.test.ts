@@ -538,6 +538,27 @@ describe("history recorder", () => {
       ])
     })
 
+    it("takes the record of a letter-case rename back when the file still has its old name", async () => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("plan.md", "text")
+      await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
+
+      const failedRename = startCall("vault_move_note").recordChange(
+        {
+          change: {
+            kind: "moved",
+            fullPath: join(vaultPath, "plan.md"),
+            newFullPath: join(vaultPath, "Plan.md"),
+          },
+          applyChange: () => Promise.reject(failure),
+        },
+        logger,
+      )
+
+      await expect(failedRename).rejects.toBe(failure)
+      expect(describeHistory("plan.md")).toEqual([])
+    })
+
     it("records no creation when another program made the file first", async () => {
       const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
 

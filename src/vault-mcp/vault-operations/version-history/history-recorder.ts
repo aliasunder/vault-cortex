@@ -101,15 +101,23 @@ const planChange = async (params: {
  *  failure for a rename it carried out, and the record then holds the only copy
  *  of the earlier text. A new image or PDF always reads as not made, because its
  *  record holds another kind of fingerprint; no text is lost with it. */
-const wasMadeAnyway = async ({
-  change,
-  stateBefore,
-  resultFingerprint,
-}: PlannedChange): Promise<boolean> => {
+const wasMadeAnyway = async (params: {
+  vaultRoot: string
+  plannedChange: PlannedChange
+}): Promise<boolean> => {
+  const { vaultRoot, plannedChange } = params
+  const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
   const resultPath = change.kind === "moved" ? change.newFullPath : change.fullPath
   const stateAtResult = await readFileState(resultPath)
 
-  if (getStateFingerprint(stateAtResult) === resultFingerprint) return true
+  if (getStateFingerprint(stateAtResult) === resultFingerprint) {
+    if (change.kind !== "moved") return true
+
+    // On a disk that ignores letter case, a file that kept its old name opens
+    // under the new spelling too
+    const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: resultPath })
+    return storedPath.names.join("/") !== pathBefore
+  }
 
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
@@ -219,7 +227,7 @@ export const createHistoryRecorder = (params: {
   ): Promise<void> => {
     const { changeId, operationId, plannedChange } = params
     try {
-      if (await wasMadeAnyway(plannedChange)) return
+      if (await wasMadeAnyway({ vaultRoot, plannedChange })) return
       historyFile.run((store) => store.removeChange({ changeId, operationId }), logger)
     } catch (error) {
       logger.warn("the record of a change that failed could not be removed", {
