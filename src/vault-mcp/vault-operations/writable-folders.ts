@@ -41,6 +41,7 @@ export const findWritableFolder = (params: {
   const holdingFolders = writableFolders.filter((folder) => {
     return isInsideFolderNames({ pathNames, folderNames: folder.split("/") })
   })
+
   // Each of them is a parent of the same path, so the longest is the deepest.
   const deepestFirst = holdingFolders.toSorted((first, second) => second.length - first.length)
   return deepestFirst.at(0)
@@ -82,8 +83,9 @@ const assertInsideWritableFolder = (params: {
   }
 
   const writableFolderDepth = writableFolder.split("/").length
+  const hasLinkBelowFolder = storedPath.depthOfLastLink > writableFolderDepth
 
-  if (storedPath.depthOfLastLink > writableFolderDepth) {
+  if (hasLinkBelowFolder) {
     throw new Error(`write blocked: "${quotedPath}" goes through a symbolic link`)
   }
 }

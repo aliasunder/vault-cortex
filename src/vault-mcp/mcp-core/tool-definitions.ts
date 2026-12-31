@@ -38,9 +38,9 @@ const canKeepToWritableFolders = (
   const { memoryDir, writableFolders } = config
 
   if (!writableFolders) return true
+  if (!writeTarget) return true
 
   switch (writeTarget) {
-    case undefined:
     case "given-path":
       return true
     case "memory-folder":

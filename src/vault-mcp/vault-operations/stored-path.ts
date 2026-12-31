@@ -140,6 +140,7 @@ export const readStoredPath = async (params: {
   const requestedNames = quotedPath.split("/")
   const storedNames: string[] = []
   const identities: EntryIdentity[] = []
+
   // Set again at each link, so the walk ends with the last one's depth
   let depthOfLastLink = 0
 

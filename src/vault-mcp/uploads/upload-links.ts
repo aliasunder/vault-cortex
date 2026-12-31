@@ -161,6 +161,7 @@ export const createUploadLinks = ({
    *  save, because the folder can change in between. */
   const createLink: UploadLinks["createLink"] = async ({ path, overwrite, approvedBy }, logger) => {
     const fullPath = assetOperations.resolveFileWritePath({ vaultPath, path })
+
     // Awaited before the open links are counted: a wait between the count and
     // the new record would let parallel calls pass MAX_OPEN_LINKS.
     await assertWithinWriteLimit({ vaultPath, fullPath, writableFolders })

@@ -1206,6 +1206,8 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
       return
     }
 
+    const anyTemplatePath = memoryFilePath(params.vaultPath, "Me")
+
     // The write limit can leave the memory folder out, or a link on the way to
     // it can lead outside the folders that can be written. The templates share
     // one folder, so checking one path covers them all. A refusal leaves them
@@ -1213,7 +1215,7 @@ export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): 
     try {
       await assertWithinWriteLimit({
         vaultPath: params.vaultPath,
-        fullPath: memoryFilePath(params.vaultPath, "Me"),
+        fullPath: anyTemplatePath,
         writableFolders,
       })
     } catch (error) {
