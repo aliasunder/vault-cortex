@@ -446,7 +446,7 @@ In remote mode, turn on Obsidian Settings → Sync → **Vault configuration syn
 
 Vault Cortex writes to personal notes. You decide what the agent may see and change, and the file safety layer is built to prevent corruption, not just errors.
 
-- **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
+- **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file. `MEMBER_ACCESS` does the same for [one person or agent](#sharing-a-vault-with-several-people) and leaves the others writing.
 - **Create-only mode** — `CREATE_ONLY_MODE=true` lets the agent read and add, but not change, replace, move or delete anything that exists ([local](./deploy/local/README.md#create-only-mode) and [remote](./deploy/remote/README.md#create-only-mode) guides). Adding a task or a memory entry changes a note, so those tools are hidden too.
 - **Only part of the vault** — point a local server at [one folder](./deploy/local/README.md#point-the-server-at-one-folder) (`VAULT_PATH`), or [keep folders off](./deploy/remote/README.md#keep-folders-off-the-server) a remote one (`SYNC_EXCLUDED_FOLDERS`). The agent can't read or search what you leave out.
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note or file moves out of or into them. The default does not protect daily notes kept in the vault root, or in the **Default location for new notes** folder when the Daily notes **New file location** is empty, because protecting that folder would protect every other note in it.
@@ -483,7 +483,7 @@ See [ARCHITECTURE.md → Auth](./ARCHITECTURE.md#auth-oauth-21--defense-in-depth
 
 ### Sharing a vault with several people
 
-Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people), [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people), [Render](./deploy/render/README.md#sharing-a-vault-with-several-people) and [Railway](./deploy/railway/README.md#sharing-a-vault-with-several-people) guides have the steps.
+Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. You can limit any of them, a single agent included, to reading, or to reading and adding. On a CLI install, `npx vault-cortex@latest member add <name>` makes and saves a person's secret, and `member remove <name>` signs them out. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people), [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people), [Render](./deploy/render/README.md#sharing-a-vault-with-several-people) and [Railway](./deploy/railway/README.md#sharing-a-vault-with-several-people) guides have the steps.
 
 ---
 

@@ -47,10 +47,20 @@ PUBLIC_URL=http://localhost:8000
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing or renaming an entry, or changing its secret, ends
-# that person's sign-ins once the container is re-created. Everyone still
-# has full access to the vault. See
+# that person's sign-ins once the container is re-created. Each of them has
+# full access to the vault, unless MEMBER_ACCESS below limits them. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people
 # MEMBER_SECRETS=alex:<secret>,sam:<secret>
+
+# Limits people or agents that MEMBER_SECRETS lists (default: none). Entries are
+# name:access, separated by commas. Valid values for the access:
+# - read-only: their apps can read and search, and change nothing.
+# - create-only: their apps can also create notes and files, but never change,
+#   replace, move or delete one that exists.
+# The server refuses to start on any other access, and on a name MEMBER_SECRETS
+# does not list, so delete a removed person's entry here too. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#limit-what-a-person-or-agent-can-do
+# MEMBER_ACCESS=review-bot:read-only,importer:create-only
 
 # Property set to the person's name when someone signed in with a
 # member secret creates a note and leaves the property out
@@ -342,10 +352,20 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing or renaming an entry, or changing its secret, ends
-# that person's sign-ins once the container is re-created. Everyone still
-# has full access to the vault. See
+# that person's sign-ins once the container is re-created. Each of them has
+# full access to the vault, unless MEMBER_ACCESS below limits them. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people
 # MEMBER_SECRETS=alex:<secret>,sam:<secret>
+
+# Limits people or agents that MEMBER_SECRETS lists (default: none). Entries are
+# name:access, separated by commas. Valid values for the access:
+# - read-only: their apps can read and search, and change nothing.
+# - create-only: their apps can also create notes and files, but never change,
+#   replace, move or delete one that exists.
+# The server refuses to start on any other access, and on a name MEMBER_SECRETS
+# does not list, so delete a removed person's entry here too. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#limit-what-a-person-or-agent-can-do
+# MEMBER_ACCESS=review-bot:read-only,importer:create-only
 
 # Property set to the person's name when someone signed in with a
 # member secret creates a note and leaves the property out

@@ -352,17 +352,24 @@ its sign-in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
-[Signed-in apps](#signed-in-apps) page.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also
+sign everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
 steps it shows.
 
+Each person has full access to the vault, unless you limit them: add
+`MEMBER_ACCESS` under **Environment**, such as `review-bot:read-only`, then save
+and deploy. The remote guide says
+[what each limit allows](../remote/#limit-what-a-person-or-agent-can-do).
+
 To remove a person, delete their entry from `MEMBER_SECRETS` under
-**Environment**, then save and deploy. Signing their apps out isn't enough,
-because their secret still works.
+**Environment**, and from `MEMBER_ACCESS` if you limited them, then save and
+deploy. Signing their apps out isn't enough, because their secret still works.
+
+If the server doesn't start after such a change, open **Logs** and find
+`failed to start server`. That line names the setting to correct.
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what

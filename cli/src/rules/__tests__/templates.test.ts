@@ -263,6 +263,16 @@ describe("the create-only mode switch in the root compose files", () => {
   )
 })
 
+// Without the line, these two files leave every member unlimited, and nothing says so.
+describe("the member limits in the root compose files", () => {
+  it.each([{ composePath: "docker-compose.yml" }, { composePath: "docker-compose.local.yml" }])(
+    "$composePath passes MEMBER_ACCESS through, limiting nobody by default",
+    ({ composePath }) => {
+      expect(readComposeService(composePath).environment.MEMBER_ACCESS).toBe("${MEMBER_ACCESS:-}")
+    },
+  )
+})
+
 /** Runs the step of a deploy workflow that writes the instance's settings file and
  *  returns the file's lines, sorted. Each variable holds the text of its Actions
  *  expression, so a line shows which repository variable or secret fills the
@@ -295,6 +305,7 @@ const SETTINGS_FROM_SECRETS = new Set([
   "VAULT_NAME",
   "VAULT_PASSWORD",
   "MEMBER_SECRETS",
+  "MEMBER_ACCESS",
 ])
 
 /** The line a deploy writes for a setting, with the expression that fills it. */

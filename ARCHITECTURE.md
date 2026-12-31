@@ -197,6 +197,8 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
+The chain runs once for the server and once for each member that `MEMBER_ACCESS` limits ([Member secrets](#auth-oauth-21--defense-in-depth)).
+
 Two more rules hold around the predicate chain:
 
 - **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. The `memory-review` prompt is served only while `vault_update_memory` is. A test disables each tool in turn and checks that no served tool's description or input schema names a tool that is not served.
@@ -1257,6 +1259,15 @@ a member secret.
 - **Using the name:** the JWT carries no name. The server looks it up when a
   session starts, or on each request without one, and logs it as `approvedBy`.
   `AUTHOR_PROPERTY` defaults to it on a new note.
+- **Limiting a member (`MEMBER_ACCESS`):** each client has an MCP server object of
+  its own. For a limited member it is built from the server's config with
+  read-only or create-only mode turned on, so tools, instructions and prompts
+  follow [the same rules](#mcp-tools) as the whole-server mode, and a limit can
+  only take access away. The setting is read at boot, so a changed limit applies
+  without a new approval.
+- **A sign-in the database doesn't have:** its access token is refused, although
+  the signature is valid. Without the row there is no name, and no name means full
+  access.
 
 ### Optional hardening + customization
 
