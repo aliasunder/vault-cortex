@@ -244,26 +244,49 @@ describe("startServer", () => {
       expect(createSearchModels).not.toHaveBeenCalled()
     })
 
+    it("refuses to start when MEMBER_ACCESS names someone MEMBER_SECRETS does not list", async () => {
+      await stubStartupEnvironment()
+      vi.stubEnv("MCP_AUTH_TOKEN", OWNER_TOKEN)
+      vi.stubEnv("MEMBER_SECRETS", `alice:${ALICE_SECRET}`)
+      vi.stubEnv("MEMBER_ACCESS", "bob:read-only")
+
+      await expect(startServer()).rejects.toThrow(
+        new Error(
+          'env-var: "MEMBER_ACCESS" entry 1 has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too',
+        ),
+      )
+      expect(createSearchModels).not.toHaveBeenCalled()
+    })
+
     it("logs no member secrets and no author property when both are unset", async () => {
       const { infoSpy } = await startUntilSearchModels({})
 
       expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
         "config loaded",
         // The line also logs every other feature's settings, which are not this test's concern.
-        expect.objectContaining({ memberSecretCount: 0, authorProperty: undefined }),
+        expect.objectContaining({
+          memberSecretCount: 0,
+          memberAccess: {},
+          authorProperty: undefined,
+        }),
       )
     })
 
-    it("logs how many member secrets are listed and the author property, never a secret", async () => {
+    it("logs how many member secrets are listed, who is limited and the author property, never a secret", async () => {
       const { infoSpy } = await startUntilSearchModels({
         MEMBER_SECRETS: `alice:${ALICE_SECRET},bob:${BOB_SECRET}`,
+        MEMBER_ACCESS: "bob:read-only",
         AUTHOR_PROPERTY: "author",
       })
 
       expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
         "config loaded",
         // The other settings on the line are not this test's concern.
-        expect.objectContaining({ memberSecretCount: 2, authorProperty: "author" }),
+        expect.objectContaining({
+          memberSecretCount: 2,
+          memberAccess: { bob: "read-only" },
+          authorProperty: "author",
+        }),
       )
       const loggedText = JSON.stringify(infoSpy.mock.calls)
       expect([loggedText.includes(ALICE_SECRET), loggedText.includes(BOB_SECRET)]).toEqual([

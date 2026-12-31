@@ -7,7 +7,7 @@ import type { Request, RequestHandler, Response } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import type { InstallMethod } from "../config.js"
+import type { InstallMethod, MemberAccessByName } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-request.js"
 import type { OAuthProvider } from "./oauth-provider.js"
@@ -40,12 +40,14 @@ type SignInsPageHandlers = {
 export const createSignInsPageHandlers = ({
   serverUrl,
   installMethod,
+  memberAccessByName,
   oauthProvider,
   resolveClientIp,
   logger,
 }: {
   serverUrl: URL
   installMethod: InstallMethod | undefined
+  memberAccessByName: MemberAccessByName
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
@@ -71,6 +73,7 @@ export const createSignInsPageHandlers = ({
       pageId,
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
+      memberAccessByName,
       // The server refuses to start when MEMBER_SECRETS has entries and
       // MCP_AUTH_TOKEN is short enough to guess (parseMemberSecrets in config.ts).
       canAddMembers: !oauthProvider.serverTokenIsGuessable,

@@ -668,6 +668,27 @@ describe("setup-server entry point", () => {
     })
   })
 
+  it("exits 1 on a MEMBER_ACCESS list the full server would refuse after the sign-in", async () => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      MEMBER_ACCESS: "alice:read-only",
+    })
+
+    const exitCode = await server.exited
+
+    expect(exitCode).toBe(1)
+    expect(lastLogRecord(server.stderr())).toEqual({
+      timestamp: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+      source: expect.stringMatching(/^setup-server\.ts:\d+$/),
+      level: "error",
+      name: "vault-cortex",
+      message: "failed to start setup server",
+      error:
+        '[Error]: env-var: "MEMBER_ACCESS" entry 1 has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too',
+    })
+  })
+
   it("exits 1 on a PUBLIC_URL the full server would refuse after the sign-in", async () => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),

@@ -1,7 +1,7 @@
 /** The settings the rest of the server reads, validated and typed once by
- *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
- *  points, server.ts and setup-server.ts, read their own connection settings
- *  and apply those parsers to them. */
+ *  loadConfig, and the MEMBER_SECRETS, MEMBER_ACCESS and PUBLIC_URL parsers. The
+ *  entry points, server.ts and setup-server.ts, read their own connection
+ *  settings and apply those parsers to them. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -356,6 +356,60 @@ export const parseMemberSecrets = ({
     }
   }
   return memberSecrets
+}
+
+/** What a member's apps can do when MEMBER_ACCESS names the member:
+ *  - `read-only`: what a client of a READONLY_MODE server can do;
+ *  - `create-only`: what a client of a CREATE_ONLY_MODE server can do. */
+export type MemberAccess = "read-only" | "create-only"
+
+/** The members MEMBER_ACCESS limits, by name. Any other member has the same
+ *  access as MCP_AUTH_TOKEN. */
+export type MemberAccessByName = ReadonlyMap<string, MemberAccess>
+
+const isMemberAccess = (text: string): text is MemberAccess => {
+  return text === "read-only" || text === "create-only"
+}
+
+/**
+ * Parses MEMBER_ACCESS, comma-separated `name:access` entries. An unset or
+ * blank value limits nobody. An entry it can't apply is refused, because a
+ * limit that is silently missing would leave the member with full access.
+ *
+ * A refusal gives the entry's position and quotes neither half, because a
+ * secret pasted from MEMBER_SECRETS could be in either.
+ */
+export const parseMemberAccess = ({
+  memberAccessSetting,
+  memberSecrets,
+}: {
+  memberAccessSetting: string | undefined
+  memberSecrets: ReadonlyArray<MemberSecret>
+}): MemberAccessByName => {
+  const entries = splitCommaSeparatedValues(memberAccessSetting ?? "")
+  const accessByName = new Map<string, MemberAccess>()
+
+  // Each entry is checked against the names before it, so this is a plain loop.
+  for (const [index, entry] of entries.entries()) {
+    const entryLabel = `env-var: "MEMBER_ACCESS" entry ${index + 1}`
+
+    // A member's name can't hold a colon, so a third part means a wrong entry.
+    const [name, access, ...extraParts] = entry.split(":").map((part) => part.trim())
+
+    if (!name || !access || extraParts.length > 0 || !isMemberAccess(access)) {
+      throw new Error(`${entryLabel} must be in the form name:read-only or name:create-only`)
+    }
+    if (!memberSecrets.some((memberSecret) => memberSecret.name === name)) {
+      throw new Error(
+        `${entryLabel} has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too`,
+      )
+    }
+    if (accessByName.has(name)) {
+      throw new Error(`${entryLabel} repeats the name of an earlier entry`)
+    }
+    accessByName.set(name, access)
+  }
+  return accessByName
 }
 
 /** Parses PUBLIC_URL, the address clients sign in through and every token and

@@ -15,7 +15,7 @@ import {
 import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
-import type { VaultConfig } from "../config.js"
+import type { MemberAccessByName, VaultConfig } from "../config.js"
 import { createMcpServerFactory } from "./mcp-server-factory.js"
 import { createSessionHandler } from "./session-handler.js"
 import { createSessionlessHandler } from "./sessionless-handler.js"
@@ -35,6 +35,7 @@ type McpRoutesOptions = {
    *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (signInId: string) => string | undefined
   config: VaultConfig
+  memberAccessByName: MemberAccessByName
   resolveClientIp: ClientIpResolver
   serverUrl: URL
   /** Whether /mcp rate-limits failed sign-in attempts. server.ts turns it
@@ -65,6 +66,7 @@ export const createMcpRoutes = ({
   tokenVerifier,
   resolveApprovedBy,
   config,
+  memberAccessByName,
   resolveClientIp,
   serverUrl,
   failedAuthLimiterEnabled,
@@ -77,6 +79,7 @@ export const createMcpRoutes = ({
     bodyTagParser,
     uploadLinks,
     config,
+    memberAccessByName,
   })
 
   /** Checks a token, and logs a failure that is not a refusal, such as an

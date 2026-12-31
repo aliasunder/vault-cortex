@@ -5,7 +5,7 @@
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
-import type { InstallMethod } from "../../config.js"
+import type { InstallMethod, MemberAccess, MemberAccessByName } from "../../config.js"
 import {
   FORGET_FORM_SCRIPT,
   renderPressedButtonScript,
@@ -411,17 +411,16 @@ const renderUnknownAppHelp = ({
   return renderFold({ id: UNKNOWN_APP_ID, summary: "Don't know an app?", isOpen, bodyHtml: advice })
 }
 
-/** The steps for changing a setting where the install keeps it. */
+/** The steps for changing one or more settings where the install keeps them. */
 const renderSettingSteps = ({
-  changeHtml,
+  changesHtml,
   applyHtml,
 }: {
-  changeHtml: string
+  changesHtml: ReadonlyArray<string>
   applyHtml: string
 }): string => {
   return `<ol class="short">
-  <li>${changeHtml}</li>
-  <li>${applyHtml}</li>
+  ${[...changesHtml, applyHtml].map((stepHtml) => `<li>${stepHtml}</li>`).join("\n  ")}
 </ol>`
 }
 
@@ -449,16 +448,48 @@ ${commandField}
 <p class="hint">${note} ${CLI_DIR_NOTE}</p>`
 }
 
+/** What a person's apps can do, for under the person's name. It is also how the owner
+ *  sees that MEMBER_ACCESS reached the server. */
+const memberAccessToSentence = (access: MemberAccess | undefined): string => {
+  switch (access) {
+    case "read-only":
+      return "Can only read and search (<code>read-only</code>)."
+    case "create-only":
+      return "Can only read, search and add (<code>create-only</code>)."
+    case undefined:
+      return "Same access as your MCP token."
+  }
+}
+
+/** What removing a person adds when MEMBER_ACCESS limits them: a step of its own, and
+ *  what to do when they are added again, as they are for a new secret. */
+const renderLimitRemoval = ({
+  memberName,
+  access,
+}: {
+  memberName: string
+  access: MemberAccess
+}): { stepHtml: string; addAgainHtml: string } => {
+  const entryHtml = `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
+  return {
+    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
+    addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get full access.</p>`,
+  }
+}
+
 /** How to remove one person, for the end of the list of their apps. */
 const renderRemoveMember = ({
   memberName,
   memberNames,
+  access,
   installMethod,
   isOpen,
 }: {
   memberName: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  /** The person's limit in MEMBER_ACCESS, or undefined when they have none. */
+  access: MemberAccess | undefined
   installMethod: InstallMethod | undefined
   isOpen: boolean
 }): string => {
@@ -466,8 +497,12 @@ const renderRemoveMember = ({
   const deleteEntry = `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`
   const otherEntriesNote =
     memberNames.length > 1 ? listNoteHtml : "If it is the only entry, delete the whole setting."
+  const limitRemoval = access ? renderLimitRemoval({ memberName, access }) : undefined
   const settingSteps = renderSettingSteps({
-    changeHtml: [deleteEntry, otherEntriesNote].filter(Boolean).join(" "),
+    changesHtml: [
+      [deleteEntry, otherEntriesNote].filter(Boolean).join(" "),
+      ...(limitRemoval ? [limitRemoval.stepHtml] : []),
+    ],
     applyHtml,
   })
   const editSteps = `${settingSteps}
@@ -481,15 +516,21 @@ const renderRemoveMember = ({
     installMethod === "cli" && isSafeInCommand
       ? renderMemberCommand({
           command: `remove ${quotedName}`,
-          note: "It deletes the entry, restarts the server and signs out their apps.",
+          note: limitRemoval
+            ? "It deletes the entry and their limit in <code>MEMBER_ACCESS</code>, restarts the server and signs out their apps."
+            : "It deletes the entry, restarts the server and signs out their apps.",
         })
       : editSteps
+  const bodyParts = [
+    "<p>Signing out their apps isn't enough, because their secret still works.</p>",
+    steps,
+    limitRemoval?.addAgainHtml,
+  ]
 
   return renderFold({
     summary: escapeHtml(memberNameToRemovalSummary(memberName)),
     isOpen,
-    bodyHtml: `<p>Signing out their apps isn't enough, because their secret still works.</p>
-${steps}`,
+    bodyHtml: bodyParts.filter(Boolean).join("\n"),
   })
 }
 
@@ -527,12 +568,14 @@ const renderSignIns = ({
   signIns,
   pageId,
   memberNames,
+  memberAccessByName,
   installMethod,
   memberNamesWithOpenSteps,
 }: {
   signIns: ReadonlyArray<ListedSignIn>
   pageId: string
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
   installMethod: InstallMethod | undefined
   memberNamesWithOpenSteps: ReadonlyArray<string>
 }): string => {
@@ -546,8 +589,9 @@ const renderSignIns = ({
   const ownHeading = groupNames.length > 0 ? "<h2>Approved with your MCP token</h2>\n" : ""
   const ownGroup = ownSignIns.length > 0 ? `${ownHeading}${renderAppRows(ownSignIns)}` : ""
 
-  /** One person's apps, then the steps for removing that person. */
+  /** What one person can do, their apps, then the steps for removing that person. */
   const renderMemberGroup = (memberName: string): string => {
+    const access = memberAccessByName.get(memberName)
     const memberSignIns = signInsByApprover.get(memberName) ?? []
     const appsHtml =
       memberSignIns.length > 0
@@ -555,8 +599,9 @@ const renderSignIns = ({
         : `<p class="muted">No app signed in.</p>`
     const isOpen = memberNamesWithOpenSteps.includes(memberName)
     return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
+<p class="muted">${memberAccessToSentence(access)}</p>
 ${appsHtml}
-${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
+${renderRemoveMember({ memberName, memberNames, access, installMethod, isOpen })}`
   }
 
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
@@ -592,7 +637,9 @@ const renderChangeToken = ({
     renderSettingSteps({
       // Docker Compose reads a `$` or a leading quote in a .env value as syntax, so the new
       // token is only letters and digits.
-      changeHtml: `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
+      changesHtml: [
+        `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
+      ],
       applyHtml,
     })
   const memberNote = hasMembers
@@ -704,6 +751,7 @@ export const renderNewSecretPage = ({
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
+    <p class="hint">${safeName} then has the same access as your MCP token. To allow less, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place.</p>
   </li>
   <li>${applyHtml}</li>
   <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
@@ -805,7 +853,7 @@ ${nameForm}`,
     }),
   ].join("\n")
   const bodyParts = [
-    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
+    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault, unless <code>MEMBER_ACCESS</code> limits its name to <code>read-only</code> or <code>create-only</code>. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
       ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
       : "",
@@ -834,6 +882,7 @@ const LOCAL_TIMES_SCRIPT = `
 type SignInsPageParams = AddMemberParams & {
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
   signIns: ReadonlyArray<ListedSignIn>
   lastAction?: LastAction | undefined
 }
@@ -849,6 +898,7 @@ export const renderSignInsPage = ({
   lastAction,
   pageId,
   memberNames,
+  memberAccessByName,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -882,6 +932,7 @@ export const renderSignInsPage = ({
       signIns,
       pageId,
       memberNames,
+      memberAccessByName,
       installMethod,
       // A person's secret still works after their app is signed out.
       memberNamesWithOpenSteps: listApprovers(signedOut),

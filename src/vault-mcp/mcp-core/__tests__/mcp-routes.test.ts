@@ -243,6 +243,7 @@ const setupHarness = async (
       tokenVerifier,
       resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
+      memberAccessByName: new Map(),
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: config.trustForwardedHops,
         trustCdnClientIpHeader: config.trustCdnClientIpHeader,

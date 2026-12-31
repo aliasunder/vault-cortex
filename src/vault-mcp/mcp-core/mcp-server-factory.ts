@@ -11,7 +11,7 @@ import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
-import type { VaultConfig } from "../config.js"
+import type { MemberAccess, MemberAccessByName, VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
 import { registerPrompts } from "./prompt-definitions.js"
@@ -54,15 +54,39 @@ type McpServerFactoryOptions = {
   bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
   config: VaultConfig
+  memberAccessByName: MemberAccessByName
 }
 
 export type CreateMcpServer = (params: {
   /** The parent of every tool and prompt logger. */
   logger: Logger
   /** The member name the server's tools act under, or undefined when
-   *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. */
+   *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. The
+   *  name also decides the member's access. */
   approvedBy: string | undefined
 }) => McpServer
+
+/** A limited member's config. It only ever turns a mode on, so a member can
+ *  never do more than the server's own modes allow. */
+const limitConfig = (config: VaultConfig, access: MemberAccess): VaultConfig => {
+  switch (access) {
+    case "read-only":
+      return { ...config, readOnlyMode: true }
+    case "create-only":
+      return { ...config, createOnlyMode: true }
+  }
+}
+
+type ServerProfile = Readonly<{
+  config: VaultConfig
+  instructions: string
+  description: string
+}>
+
+/** What a server built from this config tells its client, with the config. */
+const configToServerProfile = (config: VaultConfig): ServerProfile => {
+  return { config, ...buildServerMetadata(config, computeEnabledToolNames(config)) }
+}
 
 export const createMcpServerFactory = ({
   vaultPath,
@@ -70,11 +94,23 @@ export const createMcpServerFactory = ({
   pdfExtractor,
   bodyTagParser,
   uploadLinks,
-  config,
+  config: serverConfig,
+  memberAccessByName,
 }: McpServerFactoryOptions): CreateMcpServer => {
-  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
+  const unlimitedProfile = configToServerProfile(serverConfig)
+  const profileByLimitedMember = new Map(
+    [...memberAccessByName].map(([name, access]) => {
+      return [name, configToServerProfile(limitConfig(serverConfig, access))]
+    }),
+  )
+
+  const findProfile = (approvedBy: string | undefined): ServerProfile => {
+    if (approvedBy === undefined) return unlimitedProfile
+    return profileByLimitedMember.get(approvedBy) ?? unlimitedProfile
+  }
 
   return ({ logger, approvedBy }) => {
+    const { config, instructions, description } = findProfile(approvedBy)
     const server = new McpServer(
       {
         name: "vault-cortex",

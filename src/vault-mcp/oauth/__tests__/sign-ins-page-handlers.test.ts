@@ -175,6 +175,20 @@ describe("opening the sign-ins page", () => {
     ])
   })
 
+  it("shows the limit that MEMBER_ACCESS sets for a person", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "read-only"]]),
+    })
+
+    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+
+    expect(await response.text()).toContain(
+      '<p class="muted">Can only read and search (<code>read-only</code>).</p>',
+    )
+  })
+
   it("opens with a token that was copied over two lines", async () => {
     const { post } = await openPage()
 

@@ -174,10 +174,12 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       memoryDir: config.memoryDir,
     }),
     config,
+    memberAccessByName: new Map(),
   })
   const server = createMcpServer({
     logger: silentLogger,
-    // A member's name changes what a tool call does, never the text it lists.
+    // A member's name alone never changes the listed text. One that MEMBER_ACCESS
+    // limits gets the text of that mode, which has combos of its own.
     approvedBy: undefined,
   })
 
