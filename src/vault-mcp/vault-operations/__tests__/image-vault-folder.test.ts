@@ -1,4 +1,15 @@
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink } from "node:fs/promises"
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises"
+import { constants } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -49,8 +60,8 @@ const expectedRefusal = (vaultPath: string): Error => {
   )
 }
 
-const TOP_LEVEL_READ_ONLY =
-  "only folders below the vault folder are mounted, so its top level is made read-only"
+const ONLY_BELOW_MOUNTED =
+  "only folders below the vault folder are mounted, so a note outside them would be lost with the container"
 
 describe("guardImageVaultFolder", () => {
   it("refuses the image's empty folder with nothing mounted at it", async () => {
@@ -107,38 +118,68 @@ describe("guardImageVaultFolder", () => {
     expect(warnSpy).not.toHaveBeenCalled()
   })
 
-  it("makes the folder read-only when only a folder below it is mounted", async () => {
-    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
-    // Docker creates the folder that a mount below needs.
-    await mkdir(join(imageVaultFolder, "Work"), { mode: 0o755 })
+  it("makes every folder that isn't mounted read-only when only a folder below is mounted, and keeps the modes in the mount", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "My Work")])
+    const logFolder = join(imageVaultFolder, "logs")
+    await mkdir(join(imageVaultFolder, "My Work", "Plans"), { recursive: true, mode: 0o755 })
+    await mkdir(join(logFolder, "old"), { recursive: true, mode: 0o755 })
+    onTestFinished(async () => {
+      // A read-only folder can't be emptied until its owner may write again.
+      await chmod(logFolder, 0o755)
+    })
     const warnSpy = spyOnWarnings()
 
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
-    expect(await readMode(imageVaultFolder)).toBe(0o555)
-    expect(await readMode(join(imageVaultFolder, "Work"))).toBe(0o755)
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(TOP_LEVEL_READ_ONLY, {
+    expect({
+      vault: await readMode(imageVaultFolder),
+      logs: await readMode(logFolder),
+      "logs/old": await readMode(join(logFolder, "old")),
+      "My Work": await readMode(join(imageVaultFolder, "My Work")),
+      "My Work/Plans": await readMode(join(imageVaultFolder, "My Work", "Plans")),
+    }).toEqual({
+      vault: 0o555,
+      logs: 0o555,
+      "logs/old": 0o555,
+      "My Work": 0o755,
+      "My Work/Plans": 0o755,
+    })
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
       vaultPath: imageVaultFolder,
     })
   })
 
-  it("goes on when the folder's mode can't be changed, and logs why", async () => {
+  it.each([
+    { label: "belongs to another user", code: "EACCES" },
+    { label: "is on a read-only disk", code: "EROFS" },
+  ])("starts without a change of mode when the folder $label", async ({ code }) => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
     await mkdir(join(imageVaultFolder, "Work"))
-    // What the kernel answers a server that runs as another user than the folder's owner.
-    vi.mocked(chmod).mockRejectedValueOnce(new Error("EPERM: operation not permitted, chmod"))
-    const warnSpy = spyOnWarnings()
+    vi.mocked(access).mockRejectedValueOnce(Object.assign(new Error(code), { code }))
+    spyOnWarnings()
 
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
-    expect(warnSpy).toHaveBeenCalledTimes(2)
-    expect(warnSpy).toHaveBeenNthCalledWith(1, TOP_LEVEL_READ_ONLY, {
-      vaultPath: imageVaultFolder,
-    })
-    expect(warnSpy).toHaveBeenNthCalledWith(2, "could not make the vault folder read-only", {
-      folderPath: imageVaultFolder,
-      error: "[Error]: EPERM: operation not permitted, chmod",
-    })
+    expect(access).toHaveBeenCalledExactlyOnceWith(imageVaultFolder, constants.W_OK)
+    expect(await readMode(imageVaultFolder)).toBe(0o755)
+  })
+
+  it("refuses the start when a writable folder that isn't mounted can't be made read-only", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    // What the kernel answers a server that runs as another user than the owner
+    // of a folder that everyone may write to.
+    vi.mocked(chmod).mockRejectedValueOnce(new Error("EPERM: operation not permitted, chmod"))
+    spyOnWarnings()
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toThrow(
+      new Error(
+        `${imageVaultFolder} is not mounted, so a note in it would be lost with the container, and the server can't make it read-only. In Docker, mount a folder or a volume at that path.`,
+        { cause: new Error("EPERM: operation not permitted, chmod") },
+      ),
+    )
   })
 
   it("refuses the image's folder with nothing mounted at it when it already holds a log folder", async () => {

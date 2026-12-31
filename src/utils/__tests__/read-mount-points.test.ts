@@ -20,13 +20,29 @@ describe("readMountPoints", () => {
         "263 262 0:47 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw",
         "323 262 254:0 /var/lib/docker/volumes/notes/_data /vault rw,relatime master:1 - ext4 /dev/root rw",
         "324 262 254:0 /srv/a\\040b /data rw,relatime shared:7 master:1 - ext4 /dev/root rw",
-        "325 262 254:0 /srv/c /My\\040Vault rw,relatime - ext4 /dev/root rw",
         "",
       ].join("\n"),
     )
 
-    expect(await readMountPoints()).toEqual(["/", "/proc", "/vault", "/data", "/My\\040Vault"])
+    expect(await readMountPoints()).toEqual(["/", "/proc", "/vault", "/data"])
     expect(readFile).toHaveBeenCalledExactlyOnceWith("/proc/self/mountinfo", "utf8")
+  })
+
+  it("returns a path as it is on disk, with the characters that the kernel escapes", async () => {
+    stubMountInfo(
+      [
+        "325 262 254:0 /srv/c /My\\040Vault\\0402 rw,relatime - ext4 /dev/root rw",
+        "326 262 254:0 /srv/d /tab\\011line\\012back\\134slash rw,relatime - ext4 /dev/root rw",
+        "327 262 254:0 /srv/e /back\\134040slash rw,relatime - ext4 /dev/root rw",
+        "",
+      ].join("\n"),
+    )
+
+    expect(await readMountPoints()).toEqual([
+      "/My Vault 2",
+      "/tab\tline\nback\\slash",
+      "/back\\040slash",
+    ])
   })
 
   it("throws on a line without a mount point", async () => {

@@ -14,13 +14,12 @@ import {
   containerExitCode,
   containerLogs,
   dockerOrThrow,
-  ensureRunVolume,
   publishedPort,
+  runCommandInImage,
   runImageContainer,
-  runLabelArgs,
   waitForHealthz,
   waitForStopped,
-  uniqueRunName,
+  uniqueRunObjectName,
 } from "./docker-harness.js"
 
 const IMAGE = inject("localImage")
@@ -42,28 +41,19 @@ const TEST_TIMEOUT_MS = 150_000
 /** The user the image's server runs as. */
 const SERVER_USER = "1000:1000"
 
-const uniqueName = (scenario: string): string => uniqueRunName("local", scenario)
+const uniqueName = (scenario: string): string => uniqueRunObjectName("local", scenario)
 
 /** Changes the owner of a volume or a host folder, contents included, from a
  *  container that runs as root. The person running the tests may be another
  *  user than the server's. */
 const changeOwner = async (source: string, owner: string): Promise<void> => {
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--user",
-    "0",
-    "--entrypoint",
-    "chown",
-    "-v",
-    `${source}:/target`,
-    IMAGE,
-    "-R",
-    owner,
-    "/target",
-  ])
+  await runCommandInImage({
+    image: IMAGE,
+    entrypoint: "chown",
+    args: ["-R", owner, "/target"],
+    volumes: [`${source}:/target`],
+    user: "0",
+  })
 }
 
 /** An empty folder on the host that the server's user owns. */
@@ -190,18 +180,19 @@ describe("local image boot", () => {
   })
 
   it(
-    "writes only to the mounted folder when just a folder below the vault folder is mounted",
+    "writes only to the mounted folder when just a folder below the vault folder is mounted, also with LOG_DIR inside the vault folder",
     async () => {
       const workVolume = uniqueName("work")
-      // The image has no /vault/Work whose owner Docker could give the volume.
-      await ensureRunVolume(workVolume)
+      // The image has no such folder whose owner Docker could give the volume.
       await changeOwner(workVolume, SERVER_USER)
       const { name, cleanup } = await runImageContainer({
         name: uniqueName("mount-below"),
         image: IMAGE,
         // With memory on, the start stops at the memory folder, which goes at the top level.
-        env: { ...BASE_ENV, MEMORY_ENABLED: "false" },
-        volumes: [`${workVolume}:/vault/Work`],
+        // The server creates LOG_DIR and owns it, so only the check keeps notes out of it.
+        env: { ...BASE_ENV, MEMORY_ENABLED: "false", LOG_DIR: "/vault/logs" },
+        // The kernel's list of mounts spells the space as an escape.
+        volumes: [`${workVolume}:/vault/My Work`],
         publishPort: true,
       })
       onTestFinished(cleanup)
@@ -210,20 +201,31 @@ describe("local image boot", () => {
       const below = await callServerTool({
         port,
         name: "vault_write_note",
-        args: { path: "Work/Kept.md", body: "Kept in the volume." },
+        args: { path: "My Work/Kept.md", body: "Kept in the volume." },
       })
       const topLevel = await callServerTool({
         port,
         name: "vault_write_note",
         args: { path: "Lost.md", body: "Would be lost with the container." },
       })
+      const logFolder = await callServerTool({
+        port,
+        name: "vault_write_note",
+        args: { path: "logs/Lost.md", body: "Would be lost with the container." },
+      })
 
-      expect(below).toEqual({ isError: false, text: "Wrote Work/Kept.md" })
+      expect(below).toEqual({ isError: false, text: "Wrote My Work/Kept.md" })
+      // The write goes to a temporary file with a random name first.
       expect(topLevel).toEqual({
         isError: true,
-        // The write goes to a temporary file with a random name first.
         text: expect.stringMatching(
           /^\[Error\]: EACCES: permission denied, open '\.[\w-]+\.tmp'\. Ask the vault's owner to fix the file's or folder's permissions\.$/,
+        ),
+      })
+      expect(logFolder).toEqual({
+        isError: true,
+        text: expect.stringMatching(
+          /^\[Error\]: EACCES: permission denied, open 'logs\/\.[\w-]+\.tmp'\. Ask the vault's owner to fix the file's or folder's permissions\.$/,
         ),
       })
     },

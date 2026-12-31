@@ -107,7 +107,7 @@ sign-in stopped working. A run downloads about 59 MB of search models for each
 image. Build both images, then name them with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
 
 ```bash
-docker build --target local -t vault-cortex:local-ci .
+npm run build:local-image
 npm run build:remote-image
 LOCAL_IMAGE=vault-cortex:local-ci REMOTE_IMAGE=vault-cortex:remote-ci npm run test:upgrade
 ```

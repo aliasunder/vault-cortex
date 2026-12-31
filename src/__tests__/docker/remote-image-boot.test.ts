@@ -47,7 +47,7 @@ import {
   startFakeObsidianApiInContainer,
   waitForHealthz,
   waitForStopped,
-  uniqueRunName,
+  uniqueRunObjectName,
 } from "./docker-harness.js"
 import type { ContainerHandle } from "./docker-harness.js"
 
@@ -80,6 +80,10 @@ const FAILING_SYNC_STOP_DEADLINE_MS = 90_000
  *  more for seeding the token volume and starting the container. */
 const FAILING_LOGIN_BOOT_DEADLINE_MS = BOOT_DEADLINE_MS + 75_000
 const FAILING_LOGIN_HOOK_TIMEOUT_MS = FAILING_LOGIN_BOOT_DEADLINE_MS + 60_000
+
+/** A hook that boots the container, restarts it and waits for each. Vitest must
+ *  not end it before the second wait does, whose error carries the logs. */
+const RESTART_HOOK_TIMEOUT_MS = 2 * BOOT_DEADLINE_MS + 60_000
 
 /** init-first-sync's progress, retry, and outcome lines all name the step:
  *  "First sync (attempt …)", "First sync failed …", "First sync did not
@@ -193,7 +197,7 @@ const OWNERSHIP_LINE = "Ownership IDs changed"
 /** In init-first-sync's warning about synced files gone from the vault folder. */
 const LOST_FILES_TEXT = "are missing from the vault folder"
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
+const uniqueName = (scenario: string): string => uniqueRunObjectName("remote", scenario)
 
 const bootedStartedAt = async (name: string): Promise<string> => {
   const result = await docker(["inspect", "-f", "{{.State.StartedAt}}", name])
@@ -997,7 +1001,7 @@ describe("remote image boot — notes deleted by hand while the container ran", 
       port: restartedPort,
       deadlineMs: BOOT_DEADLINE_MS,
     })
-  })
+  }, RESTART_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
     await handle?.cleanup()
@@ -1122,7 +1126,7 @@ describe("remote image boot — one synced note lost from the vault folder", () 
     await dockerOrThrow(["restart", name])
     const restartedPort = await publishedPort(name)
     await waitForHealthz({ name, port: restartedPort, deadlineMs: BOOT_DEADLINE_MS })
-  })
+  }, RESTART_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
     await handle?.cleanup()
@@ -1968,17 +1972,21 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     )
   })
 
-  it("restarts the setup server, not the container, when it dies before a sign-in", async () => {
-    // Killed, the way a crash looks to s6. The rejected token on the volume
-    // must not read as a completed sign-in: the finish script leaves the
-    // container up and s6 brings the page back.
-    await execInContainer(name, ["/command/s6-svc", "-k", "/run/service/svc-vault-mcp"])
-    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
-    const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()
-    const logs = await containerLogs(name)
-    expect(health).toEqual({ ok: true, mode: "setup" })
-    expect(logs).not.toContain("[vault-cortex] Setup complete")
-  })
+  it(
+    "restarts the setup server, not the container, when it dies before a sign-in",
+    async () => {
+      // Killed, the way a crash looks to s6. The rejected token on the volume
+      // must not read as a completed sign-in: the finish script leaves the
+      // container up and s6 brings the page back.
+      await execInContainer(name, ["/command/s6-svc", "-k", "/run/service/svc-vault-mcp"])
+      await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+      const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()
+      const logs = await containerLogs(name)
+      expect(health).toEqual({ ok: true, mode: "setup" })
+      expect(logs).not.toContain("[vault-cortex] Setup complete")
+    },
+    BOOT_DEADLINE_MS + 30_000,
+  )
 })
 
 describe("remote image boot — env var token wins over a token file on the volume", () => {

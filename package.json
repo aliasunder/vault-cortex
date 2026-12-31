@@ -79,6 +79,7 @@
     "test:as-nobody": "tsx scripts/test-as-nobody.ts",
     "test:watch": "vitest",
     "test:cli-pty": "vitest run --config vitest.cli-pty.config.ts",
+    "build:local-image": "docker build --target local -t vault-cortex:local-ci .",
     "build:remote-image": "docker build --target remote -t vault-cortex:remote-ci .",
     "test:image-boot": "vitest run --config vitest.image-boot.config.ts",
     "test:upgrade": "vitest run --config vitest.upgrade.config.ts",

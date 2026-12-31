@@ -5,8 +5,9 @@
  *    labelled containers with their anonymous volumes, its labelled volumes,
  *    and the images it built. Each test sweeps a run ID of its own, never the
  *    current run's.
- *  - `prepareImages`, when the second build fails, removes the first image only
- *    if the run built it.
+ *  - `prepareImages` checks the images the caller named before it builds one.
+ *    When the second build fails, it removes the first image only if the run
+ *    built it, and always throws the build's error.
  *  Needs Docker, like the rest of the image-boot tier. */
 
 import { randomUUID } from "node:crypto"
@@ -20,7 +21,7 @@ import {
   outputLines,
   runLabel,
   runLabelArgs,
-  uniqueRunName,
+  uniqueRunObjectName,
 } from "../docker-harness.js"
 import {
   assertSuppliedImagePresent,
@@ -28,9 +29,11 @@ import {
   removeRunObjects,
 } from "./image-boot-global-setup.js"
 
+vi.mock("../docker-harness.js", { spy: true })
+
 const IMAGE = inject("remoteImage")
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
+const uniqueName = (scenario: string): string => uniqueRunObjectName("remote", scenario)
 
 /** IDs of every container, in any state, named exactly `name`, as `docker ps`
  *  prints them. */
@@ -361,5 +364,54 @@ describe("prepareImages", () => {
     expect(await dockerOrThrow(["image", "inspect", "-f", "{{.Id}}", suppliedImage])).toBe(
       await dockerOrThrow(["image", "inspect", "-f", "{{.Id}}", IMAGE]),
     )
+  })
+
+  it("stops before any build when the second image the caller names doesn't exist", async () => {
+    const runId = randomUUID()
+    const missingImage = `vault-cortex:${uniqueName("never-built")}`
+    const repositoryRoot = await createFailingLocalBuildFolder()
+    stubSuppliedRemoteImage(undefined)
+    vi.stubEnv("LOCAL_IMAGE", missingImage)
+    const premiseInspection = await docker(["image", "inspect", missingImage])
+    expect(premiseInspection.code).not.toBe(0)
+    const printedLines = capturePrintedLines()
+
+    await expect(prepareImages({ runId, repositoryRoot })).rejects.toThrow(
+      new Error(
+        `LOCAL_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. Build it with: npm run build:local-image`,
+      ),
+    )
+
+    // A build that ran would have been removed again, which prints a summary.
+    expect(printedLines).toEqual([])
+  })
+
+  it("throws the build's error, and prints the cleanup's, when the first image can't be removed either", async () => {
+    const runId = randomUUID()
+    const builtImage = `vault-cortex:remote-boot-${runId}`
+    const repositoryRoot = await createFailingLocalBuildFolder()
+    stubSuppliedRemoteImage(undefined)
+    const harness =
+      await vi.importActual<typeof import("../docker-harness.js")>("../docker-harness.js")
+    vi.mocked(docker).mockImplementation(async (args) => {
+      const isImageRemoval = args[0] === "image" && args[1] === "rm"
+      return isImageRemoval
+        ? { code: 1, stdout: "", stderr: "image is in use" }
+        : harness.docker(args)
+    })
+    onTestFinished(async () => {
+      vi.mocked(docker).mockReset()
+      await dockerOrThrow(["image", "rm", builtImage])
+    })
+    const printedLines = capturePrintedLines()
+
+    await expect(prepareImages({ runId, repositoryRoot })).rejects.toThrow(
+      new Error(`docker build of vault-cortex:local-boot-${runId} exited 1`),
+    )
+
+    expect(printedLines).toEqual([
+      `container test run ${runId}: removed 0 Docker object(s)`,
+      `[Error]: container test run ${runId} left Docker objects behind:\nimage ${builtImage}: image is in use`,
+    ])
   })
 })

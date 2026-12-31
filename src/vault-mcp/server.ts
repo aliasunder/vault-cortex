@@ -167,9 +167,9 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Read here, not in loadConfig, because each secret is checked against
-  // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
-  // receives.
+  // Read here, not in loadConfig, because each member's secret is compared with
+  // MCP_AUTH_TOKEN, and neither setting may enter VaultConfig, which every tool
+  // group receives.
   const memberSecrets = parseMemberSecrets({
     memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
     authToken,

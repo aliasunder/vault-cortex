@@ -1497,7 +1497,8 @@ the MCP server as PID 1's only child.
 The image creates `/vault` for the server's user, because Docker gives a new,
 empty volume the owner of the image's folder at that path. The server refuses
 to start on that folder while nothing is mounted at or below it, because notes
-written there would be lost with the container.
+written there would be lost with the container. When only folders below it are
+mounted, the server makes every other folder in it read-only.
 
 ### Docker runtime hardening
 

@@ -42,7 +42,7 @@ export const SUPPLIED_IMAGE_SETTINGS = {
   remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
   local: {
     variableName: "LOCAL_IMAGE",
-    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
+    buildCommand: "npm run build:local-image",
   },
 } as const
 
@@ -181,8 +181,7 @@ export const removeRunObjects = async ({
   }
 }
 
-/** The image the caller named, once Docker can inspect it, or a new build of
- *  the target for this run. */
+/** The image the caller named, or a new build of the target for this run. */
 const prepareImage = async ({
   target,
   runId,
@@ -192,13 +191,9 @@ const prepareImage = async ({
   runId: string
   repositoryRoot: string
 }): Promise<{ image: string; builtByRun: boolean }> => {
-  const { variableName, buildCommand } = SUPPLIED_IMAGE_SETTINGS[target]
-  const suppliedImage = process.env[variableName]
+  const suppliedImage = process.env[SUPPLIED_IMAGE_SETTINGS[target].variableName]
 
-  if (suppliedImage) {
-    await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildCommand })
-    return { image: suppliedImage, builtByRun: false }
-  }
+  if (suppliedImage) return { image: suppliedImage, builtByRun: false }
 
   const image = `vault-cortex:${target}-boot-${runId}`
   await buildRunImage({ target, image, repositoryRoot })
@@ -211,12 +206,19 @@ const listImagesBuiltByRun = (preparedImages: ReadonlyArray<PreparedImage>): str
   return preparedImages.filter(({ builtByRun }) => builtByRun).map(({ image }) => image)
 }
 
-/** Prepares both images, one after the other, so the second build reuses the
- *  stages the first one made. */
+/** Checks the images the caller named first, so that a mistyped name fails before
+ *  a build that takes minutes. Then prepares both images, one after the other, so
+ *  the second build reuses the stages the first one made. */
 export const prepareImages = async (params: {
   runId: string
   repositoryRoot: string
 }): Promise<{ remote: PreparedImage; local: PreparedImage }> => {
+  for (const { variableName, buildCommand } of Object.values(SUPPLIED_IMAGE_SETTINGS)) {
+    const image = process.env[variableName]
+
+    if (image) await assertSuppliedImagePresent({ image, variableName, buildCommand })
+  }
+
   const remote = await prepareImage({ ...params, target: "remote" })
 
   try {
@@ -225,7 +227,12 @@ export const prepareImages = async (params: {
   } catch (error) {
     // Vitest gets the teardown only from a setup that finished, so the first
     // image is removed here.
-    await removeRunObjects({ runId: params.runId, ownedImages: listImagesBuiltByRun([remote]) })
+    try {
+      await removeRunObjects({ runId: params.runId, ownedImages: listImagesBuiltByRun([remote]) })
+    } catch (cleanupError) {
+      // Printed, so that the error that stopped the setup is the one thrown.
+      printLine(describeError(cleanupError))
+    }
     throw error
   }
 }

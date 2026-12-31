@@ -32,7 +32,7 @@ export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())
 
 /** A new container, volume or image name, which tells a reader of `docker ps` or
  *  of arch_smoke.yml's container diagnostics which run and scenario left it. */
-export const uniqueRunName = (imageTarget: "remote" | "local", scenario: string): string => {
+export const uniqueRunObjectName = (imageTarget: "remote" | "local", scenario: string): string => {
   // The dashes go so that the run is one segment of the dash-separated name.
   // Twelve hex characters keep names short and still tell runs apart.
   const runNamePart = currentRunId().replaceAll("-", "").slice(0, 12)
@@ -71,20 +71,12 @@ const runOracleInImage = async (params: {
   image: string
   oracleArgs: string[]
 }): Promise<string> => {
-  return dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${FIXTURES_PATH}:/fixtures:ro`,
-    params.image,
-    "--no-warnings",
-    "/fixtures/sync-engine-oracle.ts",
-    ...params.oracleArgs,
-  ])
+  return runCommandInImage({
+    image: params.image,
+    entrypoint: "node",
+    args: ["--no-warnings", "/fixtures/sync-engine-oracle.ts", ...params.oracleArgs],
+    volumes: [`${FIXTURES_PATH}:/fixtures:ro`],
+  })
 }
 
 /** What the engine does with the files init-first-sync queues or drops. */
@@ -244,7 +236,7 @@ const listRunVolumes = async (): Promise<ReadonlySet<string>> => {
  *  that name exists without it. `docker volume create` returns an existing
  *  volume unchanged, so without the check this run would seed, and its cleanup
  *  delete, a volume another run made. */
-export const ensureRunVolume = async (name: string): Promise<void> => {
+const ensureRunVolume = async (name: string): Promise<void> => {
   await dockerOrThrow(["volume", "create", ...runLabelArgs(), name])
 
   const runVolumes = await listRunVolumes()
@@ -252,6 +244,44 @@ export const ensureRunVolume = async (name: string): Promise<void> => {
   if (!runVolumes.has(name)) {
     throw new Error(`volume ${name} exists without this run's ${RUN_LABEL_KEY} label`)
   }
+}
+
+/** Runs one command in a throwaway container of the image, in place of the
+ *  image's own entrypoint, and returns what the command prints. */
+export const runCommandInImage = async (options: {
+  image: string
+  entrypoint: string
+  args: ReadonlyArray<string>
+  /** `docker run -v` specs. A named volume gets this run's label. */
+  volumes: ReadonlyArray<string>
+  /** The image's own user when left out. */
+  user?: string
+  /** A name that Docker picks when left out. */
+  name?: string
+}): Promise<string> => {
+  const { image, entrypoint, args, volumes, user, name } = options
+  const namedVolumes = volumes.map(namedVolumeOf).filter((volume) => volume !== undefined)
+
+  // `docker run -v` would create a missing volume without the run's label,
+  // and `--rm` leaves named volumes behind, so the teardown would never find it.
+  for (const volume of namedVolumes) {
+    await ensureRunVolume(volume)
+  }
+
+  return dockerOrThrow([
+    "run",
+    "--rm",
+    // `runImageContainer` says what a pull could do.
+    "--pull=never",
+    ...runLabelArgs(),
+    ...(name ? ["--name", name] : []),
+    ...(user ? ["--user", user] : []),
+    "--entrypoint",
+    entrypoint,
+    ...volumes.flatMap((spec) => ["-v", spec]),
+    image,
+    ...args,
+  ])
 }
 
 /** Node one-liner that prints how many files the sync state under a config
@@ -340,20 +370,13 @@ export const seedSyncState = async ({
   mountPath: string
   knownFiles: number
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync } = require("node:fs")
       const { join } = require("node:path")
       const { DatabaseSync } = require("node:sqlite")
@@ -365,9 +388,11 @@ export const seedSyncState = async ({
       for (let i = 0; i < Number(process.argv[2]); i += 1) insert.run("note-" + i + ".md", "{}")
       db.close()
     `,
-    mountPath,
-    String(knownFiles),
-  ])
+      mountPath,
+      String(knownFiles),
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Seed a named config volume with a Sync token file at the path the Sync
@@ -391,29 +416,24 @@ export const seedSyncToken = async ({
   configDir: string
   token: string
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync, writeFileSync } = require("node:fs")
       const { join } = require("node:path")
       const tokenDir = join(process.argv[1], "obsidian-headless")
       mkdirSync(tokenDir, { recursive: true, mode: 0o700 })
       writeFileSync(join(tokenDir, "auth_token"), process.argv[2], { mode: 0o600 })
     `,
-    configDir,
-    token,
-  ])
+      configDir,
+      token,
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Seed a named config volume with one vault's Sync setup
@@ -435,30 +455,25 @@ export const seedSyncSetup = async ({
   vaultId: string
   configJson: string
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync, writeFileSync } = require("node:fs")
       const { join } = require("node:path")
       const setupDir = join(process.argv[1], "obsidian-headless", "sync", process.argv[2])
       mkdirSync(setupDir, { recursive: true })
       writeFileSync(join(setupDir, "config.json"), process.argv[3])
     `,
-    mountPath,
-    vaultId,
-    configJson,
-  ])
+      mountPath,
+      vaultId,
+      configJson,
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Raw bytes of a file on a named volume, read by a throwaway container from
@@ -475,21 +490,12 @@ export const readVolumeFile = async ({
   mountPath: string
   path: string
 }): Promise<string> => {
-  // `docker run -v` would create a missing volume without the run's label,
-  // and `--rm` leaves named volumes behind, so the teardown would never find it.
-  await ensureRunVolume(volume)
-  return dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "cat",
-    "-v",
-    `${volume}:${mountPath}`,
+  return runCommandInImage({
     image,
-    path,
-  ])
+    entrypoint: "cat",
+    args: [path],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Port the in-container stand-in for api.obsidian.md listens on; the

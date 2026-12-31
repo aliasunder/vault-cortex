@@ -1,6 +1,6 @@
 /** Records hidden entries and links without following links or normalizing their names. */
 
-import { dockerOrThrow, runLabelArgs } from "../../docker/docker-harness.js"
+import { runCommandInImage } from "../../docker/docker-harness.js"
 
 const RECORD_SCRIPT = `
   const fs = require("node:fs")
@@ -50,23 +50,14 @@ export const readVaultRecord = async ({
   volume: string
   name: string
 }): Promise<Record<string, string>> => {
-  const output = await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    "--name",
-    name,
-    ...runLabelArgs(),
-    "--user",
-    "0",
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:/vault:ro`,
+  const output = await runCommandInImage({
     image,
-    "-e",
-    RECORD_SCRIPT,
-  ])
+    entrypoint: "node",
+    args: ["-e", RECORD_SCRIPT],
+    volumes: [`${volume}:/vault:ro`],
+    user: "0",
+    name,
+  })
   const encoded: unknown = JSON.parse(output)
 
   if (typeof encoded !== "object" || encoded === null) throw new Error("malformed vault record")

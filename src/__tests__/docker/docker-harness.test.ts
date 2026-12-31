@@ -11,12 +11,12 @@ import {
   outputLines,
   runContainer,
   runLabel,
-  uniqueRunName,
+  uniqueRunObjectName,
 } from "./docker-harness.js"
 
 const IMAGE = inject("remoteImage")
 
-const uniqueName = (scenario: string): string => uniqueRunName("remote", scenario)
+const uniqueName = (scenario: string): string => uniqueRunObjectName("remote", scenario)
 
 /** IDs of every container, in any state, named exactly `name`. */
 const containersNamed = async (name: string): Promise<string[]> => {
