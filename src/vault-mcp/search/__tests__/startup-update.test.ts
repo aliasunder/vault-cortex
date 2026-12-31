@@ -1052,6 +1052,55 @@ describe("the re-read pass", () => {
     expect(embeddedTexts).toEqual([])
   })
 
+  it("compacts a vector table that deleted vectors fill, with no note edited", async () => {
+    const vault = await createVault({
+      "one.md": "firstamber",
+      "two.md": "secondjade",
+      "three.md": "thirdopal",
+      "four.md": "fourthquartz",
+    })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    const storedVectors = (): unknown[] => {
+      return database
+        .prepare("SELECT chunk_id, embedding FROM note_vectors ORDER BY chunk_id")
+        .all()
+    }
+    const countBlocks = (): unknown => {
+      return database.prepare("SELECT COUNT(*) FROM note_vectors_chunks").pluck().get()
+    }
+    const vectorsBefore = storedVectors()
+    // Puts each note's vector into a block of its own, among 1,023 vectors that belong to no chunk,
+    // which the next start deletes
+    const insertVector = database.prepare(
+      "INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)",
+    )
+    const unusedVector = Buffer.from(new Float32Array(DIMENSIONS).buffer)
+    database.transaction(() => {
+      const chunkIds = database.prepare("SELECT id FROM note_chunks ORDER BY id").pluck().all()
+      for (const [blockIndex, chunkId] of chunkIds.entries()) {
+        const vector = database
+          .prepare("SELECT embedding FROM note_vectors WHERE chunk_id = ?")
+          .pluck()
+          .get(BigInt(Number(chunkId)))
+        database.prepare("DELETE FROM note_vectors WHERE chunk_id = ?").run(BigInt(Number(chunkId)))
+        for (let slot = 1; slot < 1_024; slot++) {
+          insertVector.run(BigInt(1_000_000 + blockIndex * 1_024 + slot), unusedVector)
+        }
+        insertVector.run(BigInt(Number(chunkId)), vector)
+      }
+    })()
+    expect(countBlocks()).toBeGreaterThanOrEqual(4)
+
+    await startAndFinish(vault)
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+    expect(storedVectors()).toEqual(vectorsBefore)
+  })
+
   it("embeds every kept note after a commit is added to the model's name", async () => {
     const vault = await createVault({ "note.md": "keptamber", "data.txt": "keptopal" })
     await startAndFinish(vault)

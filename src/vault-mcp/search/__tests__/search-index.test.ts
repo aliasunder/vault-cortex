@@ -12505,6 +12505,96 @@ describe("vectors reused by chunk text", () => {
     },
   )
 
+  it.each(sourceKinds)(
+    "$label: edits overwrite a piece's vector in place, so they take no room in the vector table",
+    async ({ sourceKind }) => {
+      const embedder = createTextVectorEmbedder()
+      const fixture = await createEmbeddingRaceIndex(sourceKind, embedder)
+      await saveAndEmbed(fixture, "draft zero")
+      const [firstRow] = readStoredChunks(fixture, sourceKind)
+
+      // sqlite-vec stores vectors in blocks of 1,024 and reuses no slot of a deleted one, so
+      // a new slot for each edit would fill the first block and open a second
+      for (let edit = 1; edit <= 1_100; edit++) {
+        await saveAndEmbed(fixture, `draft ${String(edit)}`)
+      }
+
+      const rowsAfter = readStoredChunks(fixture, sourceKind)
+      const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
+      const vectorSlots = fixture.inspect
+        .prepare(`SELECT chunk_id AS block, chunk_offset AS slot FROM ${vectorTable}_rowids`)
+        .all()
+      expect(rowsAfter.map(({ id, chunk_text }) => ({ id, chunk_text }))).toEqual([
+        { id: firstRow?.id, chunk_text: expect.stringContaining("draft 1100") },
+      ])
+      expect(vectorSlots).toEqual([{ block: 1, slot: 0 }])
+      const { stored, expected } = vectorsAgainstText(rowsAfter)
+      expect(stored).toEqual(expected)
+    },
+  )
+
+  it.each(sourceKinds)(
+    "$label: embedding a source compacts a vector table that deletions left almost empty",
+    async ({ sourceKind }) => {
+      const embedder = createTextVectorEmbedder()
+      const fixture = await createEmbeddingRaceIndex(sourceKind, embedder)
+      const vectorTable = sourceKind === "note" ? "note_vectors" : "file_content_vectors"
+      const countBlocks = (): unknown => {
+        return fixture.inspect.prepare(`SELECT COUNT(*) FROM ${vectorTable}_chunks`).pluck().get()
+      }
+      const embedSource = async (name: string, content: string): Promise<void> => {
+        const source = { rawContent: content, fileStat: testStat(1000) }
+
+        if (sourceKind === "note") {
+          const notePath = `${name}.md`
+          const sourceVersion = fixture.searchIndex.upsertNote(
+            withBodyTags({ filePath: notePath, ...source }),
+            logger,
+          )
+          await fixture.searchIndex.embedNote({ notePath, sourceVersion }, logger)
+          return
+        }
+        const filePath = `${name}.txt`
+        const sourceVersion = fixture.searchIndex.upsertFileContent({ filePath, ...source }, logger)
+        await fixture.searchIndex.embedFileContent({ filePath, sourceVersion }, logger)
+      }
+      const removeSource = (name: string): void => {
+        if (sourceKind === "note") {
+          fixture.searchIndex.removeNote(`${name}.md`)
+          return
+        }
+        fixture.searchIndex.removeFileContent({ filePath: `${name}.txt` }, logger)
+      }
+      // A short source before each long one, so every block of 1,024 vectors keeps one that stays.
+      // The long ones repeat one section, so they call the model twice each.
+      const longContent = Array.from({ length: 1_023 }, () => "## same\nword").join("\n")
+      const names = ["one", "two", "three", "four"]
+      for (const name of names) {
+        await embedSource(`short ${name}`, `the ${name} short text`)
+        await embedSource(`long ${name}`, longContent)
+      }
+      for (const name of names) removeSource(`long ${name}`)
+      expect(countBlocks()).toBe(4)
+
+      await embedSource("last", "the last short text")
+
+      // Five vectors need one block, so at most two may stay
+      await vi.waitFor(() => {
+        expect(countBlocks()).toBe(2)
+      })
+      const rowsAfter = readStoredChunks(fixture, sourceKind)
+      expect(rowsAfter.map((row) => row.chunk_text).toSorted()).toEqual([
+        expect.stringContaining("the last short text"),
+        expect.stringContaining("the four short text"),
+        expect.stringContaining("the one short text"),
+        expect.stringContaining("the three short text"),
+        expect.stringContaining("the two short text"),
+      ])
+      const { stored, expected } = vectorsAgainstText(rowsAfter)
+      expect(stored).toEqual(expected)
+    },
+  )
+
   // Shortening worked before reuse too, so this guards that reuse never keeps the old tail
   it.each(sourceKinds)(
     "$label: a shortened source loses its stale tail and keeps every other vector",
