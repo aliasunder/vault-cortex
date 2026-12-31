@@ -205,8 +205,9 @@ These effects are by design:
   them. A secret removed from a note therefore stays readable until its versions
   expire, and on the disk up to a day longer. The guides say how to delete them
   at once ([local](./deploy/local/README.md#version-history),
-  [remote](./deploy/remote/README.md#version-history)), and
-  `VERSION_HISTORY_ENABLED=false` keeps none.
+  [remote](./deploy/remote/README.md#version-history)).
+  `VERSION_HISTORY_ENABLED=false` keeps no more, and the ones already kept still
+  expire on their dates.
 - A client that makes enough changes can fill `VERSION_HISTORY_MAX_BYTES`, which
   removes the oldest versions of other notes before their time.
 - A version records what the client calls itself. Nothing checks that name.

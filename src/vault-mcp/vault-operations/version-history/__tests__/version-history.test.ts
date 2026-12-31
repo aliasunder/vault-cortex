@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
+import { unrecordedChanges } from "../change-recorder.js"
 import { createVersionHistory } from "../version-history.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 import type { TestHistory } from "./helpers/create-test-history.js"
@@ -260,5 +261,29 @@ describe("version history", () => {
         logger,
       )
     }).toThrow(new Database.SqliteError("unable to open database file", "SQLITE_CANTOPEN"))
+  })
+
+  it("starts with the history off when the file cannot be opened", async () => {
+    const { dbPath, vaultPath } = await createTestHistory({ enabled: false })
+    await mkdir(dbPath)
+    const logError = vi.spyOn(logger, "error")
+    onTestFinished(() => logError.mockRestore())
+
+    const history = createVersionHistory(
+      { vaultPath, dbPath, enabled: false, retentionDays: 30, maxBytes: 500_000_000 },
+      logger,
+    )
+
+    const recorder = history.startRecorder({
+      tool: "vault_write_note",
+      member: undefined,
+      app: undefined,
+    })
+    expect(recorder).toBe(unrecordedChanges)
+    expect(logError).toHaveBeenCalledTimes(1)
+    expect(logError).toHaveBeenCalledWith(
+      "version history is off, and its old versions cannot be removed",
+      { error: "[SqliteError]: unable to open database file" },
+    )
   })
 })

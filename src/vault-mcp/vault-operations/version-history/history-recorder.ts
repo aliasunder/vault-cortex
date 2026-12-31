@@ -195,24 +195,21 @@ export const createHistoryRecorder = (params: {
     }
   }
 
-  /** Takes back the record of a change that threw, unless it was made anyway, and
-   *  returns whether it did. The caller gets the change's own error, so a failure
-   *  here is only logged. */
+  /** Takes back the record of a change that threw, unless it was made anyway. The
+   *  caller gets the change's own error, so a failure here is only logged. */
   const dropRecordIfNotMade = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const { changeId, operationId, plannedChange } = params
     try {
-      if (await wasMadeAnyway(plannedChange)) return false
+      if (await wasMadeAnyway(plannedChange)) return
       historyFile.run((store) => store.removeChange({ changeId, operationId }), logger)
-      return true
     } catch (error) {
       logger.warn("the record of a change that failed could not be removed", {
         path: plannedChange.path,
         error: describeError(error),
       })
-      return false
     }
   }
 
@@ -238,17 +235,15 @@ export const createHistoryRecorder = (params: {
       const changeId = keepChange(operation, plannedChange, logger)
       try {
         const result = await applyChange()
+        // Only now, so that a call that tries a failed change again records it
         recordedFingerprints.set(path, fingerprintBefore)
         return result
       } catch (error) {
         const { operationId } = operation
-        const isRecordDropped =
-          changeId !== null &&
-          (await dropRecordIfNotMade({ changeId, operationId, plannedChange }, logger))
 
-        // Without its record, the text has to be kept again when the call tries
-        // the change once more
-        if (!isRecordDropped) recordedFingerprints.set(path, fingerprintBefore)
+        if (changeId !== null) {
+          await dropRecordIfNotMade({ changeId, operationId, plannedChange }, logger)
+        }
         throw error
       }
     },

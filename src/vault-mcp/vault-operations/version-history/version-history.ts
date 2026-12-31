@@ -132,6 +132,22 @@ const pickFirstChangePerFile = (changesInOrder: readonly RecordedChange[]): Reco
   })
 }
 
+/** Opens the file of a history that is switched off, so its versions expire. A
+ *  file that cannot be opened is left alone, because switching the history off is
+ *  the way out when it fails, and must not stop the server's start. */
+const openForExpiryOnly = (dbPath: string, logger: Logger): HistoryFile | null => {
+  if (!existsSync(dbPath)) return null
+
+  try {
+    return openHistoryFile(dbPath, logger)
+  } catch (error) {
+    logger.error("version history is off, and its old versions cannot be removed", {
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
 /** Builds version history over the vault at `vaultPath`. With `enabled` false it
  *  records and serves nothing, and only lets a history.db from before expire. */
 export const createVersionHistory = (
@@ -146,7 +162,7 @@ export const createVersionHistory = (
 ): VersionHistory => {
   const { dbPath, enabled, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
-  const historyFile = enabled || existsSync(dbPath) ? openHistoryFile(dbPath, logger) : null
+  const historyFile = enabled ? openHistoryFile(dbPath, logger) : openForExpiryOnly(dbPath, logger)
 
   const requireHistoryFile = (): HistoryFile => {
     if (!enabled || !historyFile) throw new Error("version history is off")

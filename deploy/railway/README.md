@@ -288,7 +288,8 @@ release lists what changed since the last one, and an entry marked
   volume and variables stay. **Redeploy** brings it back.
 - **Delete** — **Settings → Delete Service**, then delete the volume from the
   project canvas. Your vault in Obsidian Sync is untouched — the container
-  only held a copy.
+  only held a copy. The [earlier versions](../remote/README.md#version-history)
+  of your notes that the server kept go with the volume.
 
 ## Configuration
 

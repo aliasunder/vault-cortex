@@ -620,7 +620,7 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 The server keeps the text a file had before each change a tool makes to it (`vault-operations/version-history/`). One tool call is one **operation**, with an ID, the time, the tool, the member who approved the sign-in and the client's own name. A version is named by a path and an operation: it is the text of that path just before that operation. So the ID that names one note's version also names everything a tag rename or a move did.
 
-**Recording.** Each tool call gets a recorder, which every function that changes the vault takes as a required parameter, so a new one that forgets it does not compile. The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
+**Recording.** Each tool call gets a recorder, a required parameter of every function that changes the vault. A new save over an existing file does not compile without it, and the integration test's table of write tools catches a new create, move or delete that leaves it out. The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
 
 **What is kept.**
 

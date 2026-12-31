@@ -274,6 +274,8 @@ release lists what changed since the last one, and an entry marked
   your Blueprint → **Settings → Disconnect Blueprint**, then the service →
   **Settings → Delete Service**. Deleting the service deletes the disk too.
   Your vault in Obsidian Sync is untouched — the container only held a copy.
+  The [earlier versions](../remote/README.md#version-history) of your notes that
+  the server kept go with the disk.
 
 ## Configuration
 
