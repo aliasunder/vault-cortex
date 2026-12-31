@@ -8789,7 +8789,7 @@ describe("version history", () => {
     expect(await isAsLastRecorded("foo.md")).toBe(true)
     const operationId =
       history.listVersions("foo.md", createLoggerMock())[0]?.operation.operationId ?? ""
-    const files = history.listOperationFiles(operationId, createLoggerMock())
+    const files = history.listOperationFiles({ operationId, notesOnly: false }, createLoggerMock())
     expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
       { change: "moved", path: "Foo.md" },
     ])

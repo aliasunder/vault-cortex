@@ -6870,11 +6870,13 @@ describe("version history refusals", () => {
 
     expect(await restore("versions-binary.csv", binaryOperation)).toEqual(
       toolErrorResult(
-        '[Error]: cannot restore "versions-binary.csv": its current content is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+        '[Error]: cannot restore "versions-binary.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
       ),
     )
     expect(await restore("versions-folder.csv", folderOperation)).toEqual(
-      toolErrorResult('[Error]: not a file: "versions-folder.csv" is a folder'),
+      toolErrorResult(
+        '[Error]: cannot restore "versions-folder.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+      ),
     )
     expect(await restore("versions-link.csv", linkOperation)).toEqual(
       toolErrorResult('[Error]: not a file: "versions-link.csv" is a link that leads nowhere'),

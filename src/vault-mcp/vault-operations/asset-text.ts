@@ -9,6 +9,11 @@ export type AssetTextResult = Readonly<{
   lineWindow?: LineWindow
 }>
 
+/** The largest text a client can send, in one tool call or through an upload link.
+ *  POST /mcp parses no larger body (mcp-routes.ts). What the server reads or keeps
+ *  of such a text goes up to the same size. */
+export const MAX_CLIENT_TEXT_BYTES = 5 * 1024 * 1024
+
 /** Fixed cap on text output (text files, canvas outlines and PDF text) so a huge text asset
  *  cannot blow a client's response limit. Not an env var on purpose: text past this size is
  *  read in line windows rather than raised into a bigger response. */

@@ -4,7 +4,7 @@ import {
   atomicWriteFile,
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
-  atomicWriteFileExclusive,
+  atomicCreateFile,
   checkNewNamesAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
@@ -591,16 +591,8 @@ const saveNewFile = async (
 ): Promise<void> => {
   const { fullPath, content, hardLinksSupported, changeRecorder } = params
   try {
-    await changeRecorder.recordChange(
-      {
-        change: { kind: "saved", fullPath, content },
-        applyChange: () => {
-          return atomicWriteFileExclusive(
-            { filePath: fullPath, content, hardLinksSupported },
-            logger,
-          )
-        },
-      },
+    await atomicCreateFile(
+      { filePath: fullPath, content, hardLinksSupported, changeRecorder },
       logger,
     )
   } catch (error) {

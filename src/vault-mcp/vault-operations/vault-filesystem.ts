@@ -527,7 +527,7 @@ export const carriedMode = (sourceMode: number): number => {
  * truncated — readers (notably the obsidian-sync container) see either the old
  * content or the new content, never a 0-byte or partial write.
  *
- * Overwrites an existing target; use `atomicWriteFileExclusive` when the file
+ * Overwrites an existing target; use `atomicCreateFile` when the file
  * must not already exist. Text content is saved as UTF-8, bytes as given.
  *
  * The recorder keeps the target's text right before the rename, so an edit that
@@ -574,8 +574,8 @@ export const atomicWriteFile = async (
  *   the name first, and a writer outside the server that replaces the
  *   reservation before the rename is overwritten.
  *
- * It records nothing in version history, unlike atomicWriteFile, so its caller
- * wraps it in `recordChange`.
+ * It records nothing in version history. Save a new file with
+ * {@link atomicCreateFile}; a move records itself.
  */
 export const atomicWriteFileExclusive = async (
   params: {
@@ -594,6 +594,24 @@ export const atomicWriteFileExclusive = async (
       stage: async (tmpPath, createOption) => {
         await writeFile(tmpPath, params.content, { encoding: "utf8", ...createOption })
       },
+    },
+    logger,
+  )
+}
+
+/** Saves a file that must be new, and records its creation in version history.
+ *  Fails with `EEXIST` when the file exists, as {@link atomicWriteFileExclusive}
+ *  does. */
+export const atomicCreateFile = async (
+  params: Parameters<typeof atomicWriteFileExclusive>[0] & ChangeRecording,
+  logger: Logger,
+): Promise<void> => {
+  const { changeRecorder, ...saveParams } = params
+  const { filePath, content } = saveParams
+  await changeRecorder.recordChange(
+    {
+      change: { kind: "saved", fullPath: filePath, content },
+      applyChange: () => atomicWriteFileExclusive(saveParams, logger),
     },
     logger,
   )
@@ -1046,20 +1064,12 @@ const writeNote = async (
 
     if (existing === null) {
       try {
-        const saveNewNote = (): Promise<void> => {
-          return atomicWriteFileExclusive(
-            {
-              filePath: fullPath,
-              content: serialized,
-              hardLinksSupported: !params.windowsBindMount,
-            },
-            logger,
-          )
-        }
-        await changeRecorder.recordChange(
+        await atomicCreateFile(
           {
-            change: { kind: "saved", fullPath, content: serialized },
-            applyChange: saveNewNote,
+            filePath: fullPath,
+            content: serialized,
+            hardLinksSupported: !params.windowsBindMount,
+            changeRecorder,
           },
           logger,
         )

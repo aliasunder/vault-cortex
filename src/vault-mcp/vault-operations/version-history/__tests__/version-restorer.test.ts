@@ -282,7 +282,7 @@ describe("restoreVersion", () => {
 
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
         new Error(
-          'cannot restore "data.csv": its current content is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
         ),
       )
       expect(await readFile(join(vaultPath, "data.csv"))).toEqual(binaryBytes)
@@ -335,7 +335,9 @@ describe("restoreVersion", () => {
     await symlink(join(vaultPath, "missing"), join(vaultPath, "Link.md"))
 
     await expect(restore({ path: "Folder.md" })).rejects.toThrow(
-      new Error('not a file: "Folder.md" is a folder'),
+      new Error(
+        'cannot restore "Folder.md": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+      ),
     )
     await expect(restore({ path: "Link.md" })).rejects.toThrow(
       new Error('not a file: "Link.md" is a link that leads nowhere'),

@@ -174,7 +174,6 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       {
         vaultPath: "/vault",
         dbPath: ":memory:",
-        enabled: config.versionHistoryEnabled,
         retentionDays: config.versionHistoryRetentionDays,
         maxBytes: config.versionHistoryMaxBytes,
       },

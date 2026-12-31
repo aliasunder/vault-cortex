@@ -24,6 +24,7 @@ import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-route
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
+import { createSwitchedOffHistory } from "./vault-operations/version-history/switched-off-history.js"
 import { createVersionHistory } from "./vault-operations/version-history/version-history.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
@@ -405,16 +406,14 @@ export const startServer = async (): Promise<void> => {
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 
-    const versionHistory = createVersionHistory(
-      {
-        vaultPath,
-        dbPath: historyDbPath,
-        enabled: config.versionHistoryEnabled,
-        retentionDays: config.versionHistoryRetentionDays,
-        maxBytes: config.versionHistoryMaxBytes,
-      },
-      logger,
-    )
+    const historySettings = {
+      dbPath: historyDbPath,
+      retentionDays: config.versionHistoryRetentionDays,
+      maxBytes: config.versionHistoryMaxBytes,
+    }
+    const versionHistory = config.versionHistoryEnabled
+      ? createVersionHistory({ ...historySettings, vaultPath }, logger)
+      : createSwitchedOffHistory(historySettings, logger)
 
     // Mounted only when the link tool is served, so with links off, in
     // read-only mode or with vault_write_file disabled, PUT /upload is a 404

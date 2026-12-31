@@ -1,11 +1,10 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { existsSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { describe, expect, it } from "vitest"
+import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
-import { unrecordedChanges } from "../change-recorder.js"
 import { createVersionHistory } from "../version-history.js"
+import { createDataFolders } from "./helpers/create-data-folders.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 
 describe("version history", () => {
@@ -64,7 +63,10 @@ describe("version history", () => {
     expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
       { fileCount: 1, firstPaths: ["Plan.md"] },
     ])
-    const files = history.listOperationFiles(operations[0]?.operationId ?? "", logger)
+    const files = history.listOperationFiles(
+      { operationId: operations[0]?.operationId ?? "", notesOnly: false },
+      logger,
+    )
     expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
       { change: "moved", path: "plan.md" },
     ])
@@ -99,7 +101,10 @@ describe("version history", () => {
     expect(operations.map(({ tool, fileCount }) => ({ tool, fileCount }))).toEqual([
       { tool: "vault_rename_tag", fileCount: 120 },
     ])
-    const files = history.listOperationFiles(operations[0]?.operationId ?? "", logger)
+    const files = history.listOperationFiles(
+      { operationId: operations[0]?.operationId ?? "", notesOnly: false },
+      logger,
+    )
     expect(files.map(({ path }) => path)).toEqual(paths)
   })
 
@@ -135,13 +140,12 @@ describe("version history", () => {
       expect(await isAsLastRecorded("Plan.md")).toBe(false)
     })
 
-    it("is true for a deleted note that is still gone, and false once it is back", async () => {
+    it("is false for a deleted note that somebody wrote again with another text", async () => {
       const { deleteFile, isAsLastRecorded, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "one")
       await deleteFile("Plan.md")
-
-      expect(await isAsLastRecorded("Plan.md")).toBe(true)
       await writeOutside("Plan.md", "a new note")
+
       expect(await isAsLastRecorded("Plan.md")).toBe(false)
     })
 
@@ -193,31 +197,13 @@ describe("version history", () => {
     })
   })
 
-  describe("switched off", () => {
-    it("makes changes without a record and creates no file", async () => {
-      const { dbPath, deleteFile, history, save, vaultPath, writeOutside } =
-        await createTestHistory({ enabled: false })
-      await writeOutside("Plan.md", "one")
-
-      await save("Plan.md", "two")
-
-      expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("two")
-      await deleteFile("Plan.md")
-      expect(existsSync(join(vaultPath, "Plan.md"))).toBe(false)
-      expect(existsSync(dbPath)).toBe(false)
-      expect(() => history.listVersions("Plan.md", logger)).toThrow(
-        new Error("version history is off"),
-      )
-    })
-  })
-
   it("keeps the versions over a restart", async () => {
     const { dbPath, save, vaultPath, writeOutside } = await createTestHistory()
     await writeOutside("Plan.md", "one")
     await save("Plan.md", "two")
 
     const reopened = createVersionHistory(
-      { vaultPath, dbPath, enabled: true, retentionDays: 30, maxBytes: 500_000_000 },
+      { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000 },
       logger,
     )
 
@@ -227,38 +213,14 @@ describe("version history", () => {
   })
 
   it("stops the start when the file cannot be opened", async () => {
-    const { dbPath, vaultPath } = await createTestHistory({ enabled: false })
+    const { dbPath, vaultPath } = await createDataFolders()
     await mkdir(dbPath)
 
     expect(() => {
       return createVersionHistory(
-        { vaultPath, dbPath, enabled: true, retentionDays: 30, maxBytes: 500_000_000 },
+        { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000 },
         logger,
       )
     }).toThrow(new Database.SqliteError("unable to open database file", "SQLITE_CANTOPEN"))
-  })
-
-  it("starts with the history off when the file cannot be opened", async () => {
-    const { dbPath, vaultPath } = await createTestHistory({ enabled: false })
-    await mkdir(dbPath)
-    const logError = vi.spyOn(logger, "error")
-    onTestFinished(() => logError.mockRestore())
-
-    const history = createVersionHistory(
-      { vaultPath, dbPath, enabled: false, retentionDays: 30, maxBytes: 500_000_000 },
-      logger,
-    )
-
-    const recorder = history.startRecorder({
-      tool: "vault_write_note",
-      member: undefined,
-      app: undefined,
-    })
-    expect(recorder).toBe(unrecordedChanges)
-    expect(logError).toHaveBeenCalledTimes(1)
-    expect(logError).toHaveBeenCalledWith(
-      "version history is off, and its old versions cannot be removed",
-      { error: "[SqliteError]: unable to open database file" },
-    )
   })
 })

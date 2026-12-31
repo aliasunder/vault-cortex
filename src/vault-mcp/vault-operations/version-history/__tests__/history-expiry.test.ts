@@ -139,7 +139,7 @@ describe("version history expiry", () => {
     // Room for three of the five texts, which take about 110 KB each
     const maxBytes = 420_000
     const reopened = createVersionHistory(
-      { vaultPath, dbPath, enabled: true, retentionDays: 30, maxBytes },
+      { vaultPath, dbPath, retentionDays: 30, maxBytes },
       logger,
     )
 
@@ -155,7 +155,7 @@ describe("version history expiry", () => {
       await save(`Note ${index}.md`, "text", startCall(`create ${index}`))
     }
     const reopened = createVersionHistory(
-      { vaultPath, dbPath, enabled: true, retentionDays: 30, maxBytes: 1 },
+      { vaultPath, dbPath, retentionDays: 30, maxBytes: 1 },
       logger,
     )
     const fullPath = join(vaultPath, "New.md")
@@ -249,40 +249,5 @@ describe("version history expiry", () => {
     await runExpiry(history)
     expect(existsSync(copyPath)).toBe(false)
     expect(existsSync(`${copyPath}-wal`)).toBe(false)
-  })
-
-  it("expires a history that was switched off, and removes the file when it is empty", async () => {
-    const { dbPath, save, vaultPath } = await createTestHistory()
-    await save("Plan.md", "text")
-    const switchOff = (): VersionHistory => {
-      return createVersionHistory(
-        { vaultPath, dbPath, enabled: false, retentionDays: 30, maxBytes: 500_000_000 },
-        logger,
-      )
-    }
-
-    setClock("2026-01-30T12:00:00Z")
-    await runExpiry(switchOff())
-    expect(existsSync(dbPath)).toBe(true)
-
-    setClock("2026-01-31T12:00:01Z")
-    switchOff().startExpirySchedule(logger)
-    await vi.waitFor(() => expect(existsSync(dbPath)).toBe(false))
-    expect(existsSync(`${dbPath}-wal`)).toBe(false)
-  })
-
-  it("removes a damaged copy that is left alone when the history is switched off", async () => {
-    const { dbPath, vaultPath } = await createTestHistory({ enabled: false })
-    const copyPath = dbPath.replace(".db", ".damaged.db")
-    writeFileSync(copyPath, "a text somebody removed on purpose")
-
-    const history = createVersionHistory(
-      { vaultPath, dbPath, enabled: false, retentionDays: 30, maxBytes: 500_000_000 },
-      logger,
-    )
-    history.startExpirySchedule(logger)
-
-    await vi.waitFor(() => expect(existsSync(copyPath)).toBe(false))
-    expect(existsSync(dbPath)).toBe(false)
   })
 })

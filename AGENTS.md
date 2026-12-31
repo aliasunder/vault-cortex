@@ -897,8 +897,8 @@ the description and each parameter's Zod `.describe()` text.
 4. **Version history** — a data-layer function that changes the vault takes
    `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`), and
    its handler passes on the `changeRecorder` it gets as its third argument.
-   `atomicWriteFile` records a save itself. Wrap a create, a move or a delete in
-   `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
+   `atomicWriteFile` and `atomicCreateFile` record themselves. Wrap a move or a
+   delete in `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
    (`server-version-history.test.ts`) notices when that is missing.
 5. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a

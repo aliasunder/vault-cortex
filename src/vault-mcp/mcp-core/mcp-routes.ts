@@ -4,6 +4,7 @@
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
+import { MAX_CLIENT_TEXT_BYTES } from "../vault-operations/asset-text.js"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
@@ -55,10 +56,8 @@ const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 /** The largest JSON body POST /mcp parses, in bytes:
  *  - large note writes need room, and the parser runs only after a valid token;
  *  - search indexes a canvas up to the same size (MAX_INDEXED_CANVAS_BYTES in
- *    search/search-row-text.ts), and version history keeps a text file up to it
- *    (MAX_KEPT_FILE_BYTES in version-history/file-state.ts), so change the three
- *    together. */
-export const MCP_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024
+ *    search/search-row-text.ts), so change the two together. */
+export const MCP_JSON_BODY_LIMIT_BYTES = MAX_CLIENT_TEXT_BYTES
 
 export const createMcpRoutes = ({
   vaultPath,

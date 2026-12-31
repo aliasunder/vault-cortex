@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, rename, rm, unlink, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { onTestFinished } from "vitest"
 import { logger } from "../../../../../logger.js"
 import type { ChangeRecorder } from "../../change-recorder.js"
+import { readFileState } from "../../file-state.js"
 import { createVersionHistory } from "../../version-history.js"
 import type { FileVersion, VersionHistory } from "../../version-history.js"
+import { createDataFolders } from "./create-data-folders.js"
 
 export type TestHistory = {
   vaultPath: string
@@ -43,23 +43,11 @@ type DescribedVersion = {
 /** Makes an empty vault and a data folder beside it, removed when the test ends,
  *  with a version history over them. */
 export const createTestHistory = async (
-  settings: { enabled?: boolean; retentionDays?: number; maxBytes?: number } = {},
+  settings: { retentionDays?: number; maxBytes?: number } = {},
 ): Promise<TestHistory> => {
-  const rootPath = await mkdtemp(join(tmpdir(), "version-history-"))
-  onTestFinished(() => rm(rootPath, { recursive: true, force: true }))
-  const vaultPath = join(rootPath, "vault")
-  const dbPath = join(rootPath, "data", "history.db")
-  await mkdir(vaultPath)
-  await mkdir(dirname(dbPath))
+  const { vaultPath, dbPath } = await createDataFolders()
   const history = createVersionHistory(
-    {
-      vaultPath,
-      dbPath,
-      enabled: true,
-      retentionDays: 30,
-      maxBytes: 500_000_000,
-      ...settings,
-    },
+    { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000, ...settings },
     logger,
   )
 
@@ -119,8 +107,11 @@ export const createTestHistory = async (
         earlierText: readEarlierText(version),
       }))
     },
-    isAsLastRecorded: (path) => {
-      return history.isAsLastRecorded({ path, fullPath: join(vaultPath, path) }, logger)
+    isAsLastRecorded: async (path) => {
+      const state = await readFileState(join(vaultPath, path))
+
+      if (state.kind === "absent") throw new Error(`no file at ${path}`)
+      return history.isAsLastRecorded({ path, fingerprint: state.fingerprint }, logger)
     },
   }
 }

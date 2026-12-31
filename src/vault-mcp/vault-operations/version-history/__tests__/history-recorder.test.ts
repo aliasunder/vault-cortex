@@ -556,7 +556,10 @@ describe("history recorder", () => {
 
       const { operations, total } = history.listOperations({ limit: 20, notesOnly: false }, logger)
       expect(total).toBe(1)
-      const files = history.listOperationFiles(operations[0]?.operationId ?? "", logger)
+      const files = history.listOperationFiles(
+        { operationId: operations[0]?.operationId ?? "", notesOnly: false },
+        logger,
+      )
       expect(files).toEqual([
         {
           change: "moved",
@@ -628,7 +631,7 @@ describe("history recorder", () => {
     })
 
     it("sees a later change to a moved image, which it does not read", async () => {
-      const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const { isAsLastRecorded, startCall, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("photo.png", Buffer.from([0x89, 0x50, 0x00]))
       const oldFullPath = join(vaultPath, "photo.png")
       const newFullPath = join(vaultPath, "picture.png")
@@ -644,12 +647,9 @@ describe("history recorder", () => {
         logger,
       )
 
-      const isAsMoved = (): Promise<boolean> => {
-        return history.isAsLastRecorded({ path: "picture.png", fullPath: newFullPath }, logger)
-      }
-      expect(await isAsMoved()).toBe(true)
+      expect(await isAsLastRecorded("picture.png")).toBe(true)
       await writeOutside("picture.png", Buffer.from([0x89, 0x50, 0x00, 0x01]))
-      expect(await isAsMoved()).toBe(false)
+      expect(await isAsLastRecorded("picture.png")).toBe(false)
     })
 
     it("records a letter-case rename under the spelling that was asked for", async () => {

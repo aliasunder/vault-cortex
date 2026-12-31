@@ -18,6 +18,7 @@ import {
 import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
+import { MAX_CLIENT_TEXT_BYTES } from "./asset-text.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
@@ -30,10 +31,6 @@ export class UnusableTemplateError extends Error {
     super(`template "${templatePath}" cannot start a note: ${reason}`, { cause })
   }
 }
-
-/** The most a template and the note made from it may hold, which is as much as a
- *  client can write in one request. */
-const MAX_TEXT_BYTES = 5 * 1024 * 1024
 
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
@@ -219,7 +216,7 @@ const createNote = async (
 
   // Checked before any other work on the text, because filling it in and reading
   // its properties take many times its size in memory
-  if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
+  if (Buffer.byteLength(templateText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
       reason: "it is over 5 MB",
@@ -250,7 +247,7 @@ const createNote = async (
 
   // Limits what one call can write. Titles, merged properties and the body can make
   // the note far larger than its template.
-  if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
+  if (Buffer.byteLength(noteText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
       reason: "the new note would be over 5 MB",

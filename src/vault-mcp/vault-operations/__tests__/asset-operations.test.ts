@@ -31,8 +31,9 @@ vi.mock("node:fs/promises", { spy: true })
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
-import { atomicWriteFileExclusive } from "../vault-filesystem.js"
+import { atomicCreateFile } from "../vault-filesystem.js"
 import { assetOperations as recordedAssetOperations } from "../asset-operations.js"
+import { unrecordedChanges } from "../version-history/change-recorder.js"
 import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
@@ -1240,7 +1241,7 @@ describe("buildAssetListing", () => {
 
 const actualVaultFilesystem =
   await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
-const mockedAtomicWriteFileExclusive = vi.mocked(atomicWriteFileExclusive)
+const mockedAtomicCreateFile = vi.mocked(atomicCreateFile)
 const actualFs =
   await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
 const mockedReadFileBytePrefixOrNull = vi.mocked(readFileBytePrefixOrNull)
@@ -1350,9 +1351,9 @@ describe("writeAssetContent — creating", () => {
       const vaultPath = await makeTempVault()
       const filePath = join(vaultPath, "plan.canvas")
       // Stands in for Obsidian Sync writing the same path between the check and the save
-      mockedAtomicWriteFileExclusive.mockImplementationOnce(async (params, saveLogger) => {
+      mockedAtomicCreateFile.mockImplementationOnce(async (params, saveLogger) => {
         await writeFile(filePath, "from sync", "utf8")
-        return actualVaultFilesystem.atomicWriteFileExclusive(params, saveLogger)
+        return actualVaultFilesystem.atomicCreateFile(params, saveLogger)
       })
 
       await expect(
@@ -1364,9 +1365,9 @@ describe("writeAssetContent — creating", () => {
       expect(await readFile(filePath, "utf8")).toBe("from sync")
       expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
       // The save turns hard links off exactly on a Windows bind mount
-      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledTimes(1)
-      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledWith(
-        { filePath, content: "{}", hardLinksSupported },
+      expect(mockedAtomicCreateFile).toHaveBeenCalledTimes(1)
+      expect(mockedAtomicCreateFile).toHaveBeenCalledWith(
+        { filePath, content: "{}", hardLinksSupported, changeRecorder: unrecordedChanges },
         logger,
       )
     },

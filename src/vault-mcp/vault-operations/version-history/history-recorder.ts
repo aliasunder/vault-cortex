@@ -12,7 +12,7 @@ import { readStoredPath } from "../stored-path.js"
 import { EarlierTextNotKeptError } from "./change-recorder.js"
 import type { ChangeRecorder, VaultChange } from "./change-recorder.js"
 import type { Operation, VersionsStore } from "./db/versions-store.js"
-import { contentFingerprint, matchesFingerprint, readFileState } from "./file-state.js"
+import { contentFingerprint, readFileState } from "./file-state.js"
 import type { FileState } from "./file-state.js"
 import { removeOldestOverLimit } from "./history-expiry.js"
 import { isDamagedFileError } from "./history-file.js"
@@ -99,26 +99,22 @@ const planChange = async (params: {
 
 /** Whether a change that threw was made all the same. A network disk can report a
  *  failure for a rename it carried out, and the record then holds the only copy
- *  of the earlier text. */
+ *  of the earlier text. A new image or PDF always reads as not made, because its
+ *  record holds another kind of fingerprint; no text is lost with it. */
 const wasMadeAnyway = async ({
   change,
   stateBefore,
   resultFingerprint,
 }: PlannedChange): Promise<boolean> => {
-  const resultIsThere = await matchesFingerprint({
-    fullPath: change.kind === "moved" ? change.newFullPath : change.fullPath,
-    fingerprint: resultFingerprint,
-  })
+  const resultPath = change.kind === "moved" ? change.newFullPath : change.fullPath
+  const stateAtResult = await readFileState(resultPath)
 
-  if (resultIsThere) return true
+  if (getStateFingerprint(stateAtResult) === resultFingerprint) return true
 
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
-  const fileIsAsBefore = await matchesFingerprint({
-    fullPath: change.fullPath,
-    fingerprint: stateBefore.fingerprint,
-  })
-  return !fileIsAsBefore
+  const stateNow = await readFileState(change.fullPath)
+  return getStateFingerprint(stateNow) !== stateBefore.fingerprint
 }
 
 export const createHistoryRecorder = (params: {

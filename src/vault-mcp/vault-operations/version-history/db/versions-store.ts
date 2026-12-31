@@ -48,10 +48,6 @@ export type RecordedChange = Change &
   Operation &
   Readonly<{ changeId: number; earlierBytes: number | null }>
 
-/** An operation with the number of files it changed. A file that it changed twice
- *  counts once. */
-export type RecordedOperation = Operation & Readonly<{ fileCount: number }>
-
 /** A kept text as it is stored: whole, or with the whole text it differs
  *  from. */
 type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buffer | null }>
@@ -84,18 +80,13 @@ export type VersionsStore = {
   /** Every change at a path, newest first, and for each file that was moved
    *  there, its changes from before the move. */
   listChangesOfPath: (path: string) => RecordedChange[]
-  /** An operation's changes in the order they were made. */
-  listChangesOfOperation: (operationId: string) => RecordedChange[]
+  /** The first change of each file an operation changed, in the order they were
+   *  made. Only a letter-case rename changes a file twice: it renames the note,
+   *  then edits its links at the new name. */
+  listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** The newest operations first. With `notesOnly`, only those that changed a
-   *  note, and only their notes are counted. */
-  listOperations: (params: { limit: number; notesOnly: boolean }) => RecordedOperation[]
-  /** The first files an operation changed, each by the path it left the file at,
-   *  or by the path of a file it deleted. */
-  listPathsOfOperation: (params: {
-    operationId: string
-    limit: number
-    notesOnly: boolean
-  }) => string[]
+   *  note. */
+  listOperations: (params: { limit: number; notesOnly: boolean }) => Operation[]
   countOperations: (params: { notesOnly: boolean }) => number
   findOldestOperation: () => Operation | undefined
   /** Removes an operation with its changes, and each text that no other text
@@ -209,9 +200,6 @@ const RECORDED_CHANGE_JOINS_SQL = `
  *  turns a note into another kind of file. */
 const IS_NOTE_CHANGE_SQL = `substr(COALESCE(changes.path_before, changes.path_after), -3) = '.md'`
 
-/** The path a change left the file at, or the path of a deleted file. */
-const LATEST_PATH_SQL = "COALESCE(changes.path_after, changes.path_before)"
-
 export const createVersionsStore = (dbPath: string): VersionsStore => {
   const db = openDatabase(dbPath)
 
@@ -278,43 +266,36 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     ${RECORDED_CHANGE_JOINS_SQL}
     ORDER BY changes.change_id DESC
   `)
-  const selectChangesOfOperationStmt = db.prepare<[string], RecordedChange>(`
+
+  // Changes that left a file at the same path are changes to one file. A deleted
+  // file has no such path, so its old one stands for it.
+  const selectFirstChangePerFileStmt = db.prepare<
+    [{ operationId: string; notesOnly: number }],
+    RecordedChange
+  >(`
     SELECT ${RECORDED_CHANGE_COLUMNS_SQL}
     FROM changes ${RECORDED_CHANGE_JOINS_SQL}
-    WHERE changes.operation_id = ?
+    WHERE changes.change_id IN (
+        SELECT MIN(change_id)
+        FROM changes
+        WHERE operation_id = @operationId
+        GROUP BY COALESCE(path_after, path_before)
+      )
+      AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
     ORDER BY changes.change_id
   `)
-  const selectOperationsStmt = db.prepare<
-    [{ limit: number; notesOnly: number }],
-    RecordedOperation
-  >(`
-    SELECT
-      operations.operation_id AS operationId,
-      operations.started_at AS startedAt,
-      operations.tool AS tool,
-      operations.member AS member,
-      operations.app AS app,
-      COUNT(DISTINCT ${LATEST_PATH_SQL}) AS fileCount
+  const selectOperationsStmt = db.prepare<[{ limit: number; notesOnly: number }], Operation>(`
+    SELECT operation_id AS operationId, started_at AS startedAt, tool, member, app
     FROM operations
-    JOIN changes ON changes.operation_id = operations.operation_id
-    WHERE @notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL}
-    GROUP BY operations.operation_id
-    ORDER BY operations.started_at DESC, operations.rowid DESC
+    WHERE EXISTS (
+      SELECT 1
+      FROM changes
+      WHERE changes.operation_id = operations.operation_id
+        AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
+    )
+    ORDER BY started_at DESC, rowid DESC
     LIMIT @limit
   `)
-  const selectPathsOfOperationStmt = db
-    .prepare<[{ operationId: string; limit: number; notesOnly: number }], string>(
-      `
-    SELECT ${LATEST_PATH_SQL} AS latestPath
-    FROM changes
-    WHERE changes.operation_id = @operationId
-      AND (@notesOnly = 0 OR ${IS_NOTE_CHANGE_SQL})
-    GROUP BY latestPath
-    ORDER BY MIN(changes.change_id)
-    LIMIT @limit
-  `,
-    )
-    .pluck()
   const countOperationsStmt = db
     .prepare<[{ notesOnly: number }], number>(
       `
@@ -400,12 +381,11 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
     findNewestChangeAt: (path) => selectNewestChangeAtStmt.get({ path }),
     listChangesOfPath: (path) => selectChangesOfPathStmt.all({ path }),
-    listChangesOfOperation: (operationId) => selectChangesOfOperationStmt.all(operationId),
+    listFirstChangePerFile: ({ operationId, notesOnly }) => {
+      return selectFirstChangePerFileStmt.all({ operationId, notesOnly: Number(notesOnly) })
+    },
     listOperations: ({ limit, notesOnly }) => {
       return selectOperationsStmt.all({ limit, notesOnly: Number(notesOnly) })
-    },
-    listPathsOfOperation: ({ operationId, limit, notesOnly }) => {
-      return selectPathsOfOperationStmt.all({ operationId, limit, notesOnly: Number(notesOnly) })
     },
     countOperations: ({ notesOnly }) => {
       return countOperationsStmt.get({ notesOnly: Number(notesOnly) }) ?? 0

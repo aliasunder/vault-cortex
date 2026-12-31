@@ -4,13 +4,14 @@
 
 import { setImmediate as waitForNextTurn } from "node:timers/promises"
 import { DateTime, Duration } from "luxon"
+import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import type { VersionsStore } from "./db/versions-store.js"
 import type { HistoryFile } from "./history-file.js"
 
 /** How often expired operations are removed, so one can outlive the retention
  *  time by up to a day. */
-export const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
+const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 
 /** How many operations an expiry removes before it gives their room back to the
  *  disk. SQLite gives back all freed room in one step, and for most of a 500 MB
@@ -92,4 +93,27 @@ export const removeExpiredOperations = async (
 
   const oldestOperation = historyFile.run((store) => store.findOldestOperation(), logger)
   return { hasOperationsLeft: Boolean(oldestOperation) }
+}
+
+/** Runs an expiry now, and again each day while it answers that it is needed. One
+ *  that fails is logged and tried again. */
+export const startDailyExpiry = (runExpiry: () => Promise<boolean>, logger: Logger): void => {
+  const runAndReportNeed = async (): Promise<boolean> => {
+    try {
+      return await runExpiry()
+    } catch (error) {
+      logger.error("version history expiry failed", { error: describeError(error) })
+      return true
+    }
+  }
+
+  // A timeout chain and not setInterval, so a slow run never overlaps the next.
+  // The timer never keeps the process alive.
+  const runAndReschedule = async (): Promise<void> => {
+    const isNeededAgain = await runAndReportNeed()
+
+    if (isNeededAgain) setTimeout(() => void runAndReschedule(), EXPIRY_INTERVAL_MS).unref()
+  }
+
+  void runAndReschedule()
 }

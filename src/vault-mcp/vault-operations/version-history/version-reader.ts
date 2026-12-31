@@ -86,8 +86,6 @@ const listFileVersions = async (
   return { path, versions: versions.slice(0, limit), total: versions.length }
 }
 
-const isNoteVersion = ({ path }: FileVersion): boolean => path.endsWith(".md")
-
 /** Lists the files an operation changed, and counts all of them. An operation the
  *  history does not hold has none. */
 const listOperationFiles = async (
@@ -95,13 +93,12 @@ const listOperationFiles = async (
   logger: Logger,
 ): Promise<Readonly<{ operation: Operation | null; files: FileVersion[]; total: number }>> => {
   const { versionHistory, operationId, notesOnly, limit } = params
-  const changedFiles = versionHistory.listOperationFiles(operationId, logger)
-  const servedFiles = notesOnly ? changedFiles.filter(isNoteVersion) : changedFiles
-  logger.info("listed files of an operation", { operationId, total: servedFiles.length })
+  const files = versionHistory.listOperationFiles({ operationId, notesOnly }, logger)
+  logger.info("listed files of an operation", { operationId, total: files.length })
   return {
-    operation: servedFiles.at(0)?.operation ?? null,
-    files: servedFiles.slice(0, limit),
-    total: servedFiles.length,
+    operation: files.at(0)?.operation ?? null,
+    files: files.slice(0, limit),
+    total: files.length,
   }
 }
 

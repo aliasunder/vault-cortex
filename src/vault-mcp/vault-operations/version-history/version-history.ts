@@ -9,18 +9,11 @@
 import { resolve } from "node:path"
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
-import { unrecordedChanges } from "./change-recorder.js"
 import type { ChangeRecorder } from "./change-recorder.js"
-import type {
-  Operation,
-  RecordedChange,
-  RecordedOperation,
-  VersionsStore,
-} from "./db/versions-store.js"
-import { contentFingerprint, matchesFingerprint } from "./file-state.js"
-import { EXPIRY_INTERVAL_MS, removeExpiredOperations } from "./history-expiry.js"
-import { hasHistoryFiles, openHistoryFile } from "./history-file.js"
-import type { HistoryFile } from "./history-file.js"
+import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
+import { contentFingerprint } from "./file-state.js"
+import { removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
+import { openHistoryFile } from "./history-file.js"
 import { createHistoryRecorder } from "./history-recorder.js"
 import type { OperationSource } from "./history-recorder.js"
 import { keptTexts } from "./kept-texts.js"
@@ -47,8 +40,9 @@ export type FileVersion = FileChange &
 const MAX_LISTED_PATHS = 5
 
 /** An operation in the list of the vault's newest ones. */
-export type OperationSummary = RecordedOperation &
+export type OperationSummary = Operation &
   Readonly<{
+    fileCount: number
     /** The first files it changed, at most MAX_LISTED_PATHS. */
     firstPaths: readonly string[]
   }>
@@ -62,7 +56,10 @@ export type VersionHistory = {
    *  path, and for a file that was moved there, its changes from before. */
   listVersions: (path: string, logger: Logger) => FileVersion[]
   /** What one operation did to each file, in the order it was done. */
-  listOperationFiles: (operationId: string, logger: Logger) => FileVersion[]
+  listOperationFiles: (
+    params: { operationId: string; notesOnly: boolean },
+    logger: Logger,
+  ) => FileVersion[]
   /** The newest operations in the vault, and how many there are in all. */
   listOperations: (
     params: { limit: number; notesOnly: boolean },
@@ -70,9 +67,10 @@ export type VersionHistory = {
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
   readText: (textId: number, logger: Logger) => Buffer
   /** True when nobody has changed the file at a path in Obsidian or elsewhere
-   *  since the server's newest recorded change. It is then as that change left
-   *  it, or as it was before a change that was recorded and never made. */
-  isAsLastRecorded: (params: { path: string; fullPath: string }, logger: Logger) => Promise<boolean>
+   *  since the server's newest recorded change. Its fingerprint is then the one
+   *  that change left, or the one from before a change that was recorded and
+   *  never made. */
+  isAsLastRecorded: (params: { path: string; fingerprint: string }, logger: Logger) => boolean
   /** Removes expired operations now and once a day. */
   startExpirySchedule: (logger: Logger) => void
 }
@@ -122,67 +120,22 @@ const pickOneChangePerOperation = (
   })
 }
 
-/** Leaves the first change of each file an operation changed. Only a letter-case
- *  rename changes a file twice: it renames the note, then edits its links at the
- *  new name. */
-const pickFirstChangePerFile = (changesInOrder: readonly RecordedChange[]): RecordedChange[] => {
-  const firstChanges: RecordedChange[] = []
-  const pathsLeftByEarlierChanges = new Set<string>()
-
-  for (const change of changesInOrder) {
-    const { pathBefore, pathAfter } = change
-    const startsFromEarlierChange = pathBefore !== null && pathsLeftByEarlierChanges.has(pathBefore)
-
-    if (!startsFromEarlierChange) firstChanges.push(change)
-    if (pathAfter !== null) pathsLeftByEarlierChanges.add(pathAfter)
-  }
-  return firstChanges
-}
-
-/** Opens the file of a history that is switched off, so its versions expire. A
- *  file that cannot be opened is left alone, because switching the history off is
- *  the way out when it fails, and must not stop the server's start. */
-const openForExpiryOnly = (dbPath: string, logger: Logger): HistoryFile | null => {
-  if (!hasHistoryFiles(dbPath)) return null
-
-  try {
-    return openHistoryFile(dbPath, logger)
-  } catch (error) {
-    logger.error("version history is off, and its old versions cannot be removed", {
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Builds version history over the vault at `vaultPath`. With `enabled` false it
- *  records and serves nothing, and only lets a history.db from before expire. */
+/** Builds version history over the vault at `vaultPath`. createSwitchedOffHistory
+ *  stands in for it while the setting is off. */
 export const createVersionHistory = (
-  params: {
-    vaultPath: string
-    dbPath: string
-    enabled: boolean
-    retentionDays: number
-    maxBytes: number
-  },
+  params: { vaultPath: string; dbPath: string; retentionDays: number; maxBytes: number },
   logger: Logger,
 ): VersionHistory => {
-  const { dbPath, enabled, retentionDays, maxBytes } = params
+  const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
-  const historyFile = enabled ? openHistoryFile(dbPath, logger) : openForExpiryOnly(dbPath, logger)
-
-  const requireHistoryFile = (): HistoryFile => {
-    if (!enabled || !historyFile) throw new Error("version history is off")
-    return historyFile
-  }
+  const historyFile = openHistoryFile(dbPath, logger)
 
   /** Runs a read. An error of SQLite leaves as an error of the server's disk,
    *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
    *  every SQLITE_ error as one of the search index. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
-    const file = requireHistoryFile()
     try {
-      return file.run(work, readLogger)
+      return historyFile.run(work, readLogger)
     } catch (error) {
       readLogger.error("version history could not be read", { error: describeError(error) })
       throw new Error(
@@ -196,8 +149,8 @@ export const createVersionHistory = (
     return readHistory((store) => keptTexts.readText(store, textId), readLogger)
   }
 
-  const isAsLastRecorded: VersionHistory["isAsLastRecorded"] = async (
-    { path, fullPath },
+  const isAsLastRecorded: VersionHistory["isAsLastRecorded"] = (
+    { path, fingerprint },
     readLogger,
   ) => {
     const newestChange = readHistory((store) => store.findNewestChangeAt(path), readLogger)
@@ -205,65 +158,38 @@ export const createVersionHistory = (
     if (!newestChange) return false
 
     const { pathBefore, pathAfter, resultFingerprint, textId } = newestChange
-    const fingerprintLeft = pathAfter === path ? resultFingerprint : null
 
-    if (await matchesFingerprint({ fullPath, fingerprint: fingerprintLeft })) return true
+    if (pathAfter === path && resultFingerprint === fingerprint) return true
 
     // The newest change can have a record without having been made: the server
     // stopped in between, or a move failed halfway and left the old file. The
     // file then still has the text from before that change.
     if (pathBefore !== path || textId === null) return false
-    const earlierText = readText(textId, readLogger)
-    return matchesFingerprint({ fullPath, fingerprint: contentFingerprint(earlierText) })
-  }
-
-  /** Expires the operations, and returns whether another run is needed. A history
-   *  that is switched off is removed once its last operation has expired. */
-  const runExpiry = async (file: HistoryFile, expiryLogger: Logger): Promise<boolean> => {
-    try {
-      const { hasOperationsLeft } = await removeExpiredOperations(
-        { historyFile: file, retentionDays, maxBytes },
-        expiryLogger,
-      )
-
-      if (enabled || hasOperationsLeft) return true
-      file.remove()
-      return false
-    } catch (error) {
-      expiryLogger.error("version history expiry failed", { error: describeError(error) })
-      return true
-    }
+    return contentFingerprint(readText(textId, readLogger)) === fingerprint
   }
 
   return {
     startRecorder: (source) => {
-      if (!enabled) return unrecordedChanges
-      return createHistoryRecorder({
-        vaultRoot,
-        historyFile: requireHistoryFile(),
-        maxBytes,
-        source,
-      })
+      return createHistoryRecorder({ vaultRoot, historyFile, maxBytes, source })
     },
     listVersions: (path, readLogger) => {
       const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)
       return pickOneChangePerOperation(changes, path).map(toFileVersion)
     },
-    listOperationFiles: (operationId, readLogger) => {
-      const changes = readHistory((store) => store.listChangesOfOperation(operationId), readLogger)
-      return pickFirstChangePerFile(changes).map(toFileVersion)
+    listOperationFiles: (listParams, readLogger) => {
+      const changes = readHistory((store) => store.listFirstChangePerFile(listParams), readLogger)
+      return changes.map(toFileVersion)
     },
     listOperations: (listParams, readLogger) => {
       return readHistory((store) => {
         const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
-          const firstPaths = store.listPathsOfOperation({
-            operationId,
-            limit: MAX_LISTED_PATHS,
-            notesOnly,
-          })
-          return { ...operation, firstPaths }
+          const changes = store.listFirstChangePerFile({ operationId, notesOnly })
+          const firstPaths = changes
+            .slice(0, MAX_LISTED_PATHS)
+            .flatMap(({ pathBefore, pathAfter }) => pathAfter ?? pathBefore ?? [])
+          return { ...operation, fileCount: changes.length, firstPaths }
         })
         return { operations, total: store.countOperations(listParams) }
       }, readLogger)
@@ -271,15 +197,10 @@ export const createVersionHistory = (
     readText,
     isAsLastRecorded,
     startExpirySchedule: (expiryLogger) => {
-      // A timeout chain and not setInterval, so a slow run never overlaps the
-      // next. The timer never keeps the process alive.
-      const runAndReschedule = async (file: HistoryFile): Promise<void> => {
-        const needsNextRun = await runExpiry(file, expiryLogger)
-
-        if (needsNextRun) setTimeout(() => void runAndReschedule(file), EXPIRY_INTERVAL_MS).unref()
-      }
-
-      if (historyFile) void runAndReschedule(historyFile)
+      startDailyExpiry(async () => {
+        await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
+        return true
+      }, expiryLogger)
     },
   }
 }

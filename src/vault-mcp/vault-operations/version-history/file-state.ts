@@ -8,11 +8,10 @@ import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { isMissingPathError } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
+import { MAX_CLIENT_TEXT_BYTES } from "../asset-text.js"
 
-/** The largest file, other than a note, whose text is kept. No client can write
- *  a larger text: it is the body limit of POST /mcp and the limit of an upload
- *  link for text. */
-export const MAX_KEPT_FILE_BYTES = 5 * 1024 * 1024
+/** The largest file, other than a note, whose text is kept. */
+export const MAX_KEPT_FILE_BYTES = MAX_CLIENT_TEXT_BYTES
 
 /** MAX_KEPT_FILE_BYTES as the messages and tool texts give it. */
 export const MAX_KEPT_FILE_MIB = MAX_KEPT_FILE_BYTES / (1024 * 1024)
@@ -84,19 +83,4 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
-}
-
-/** True when the file at the path has the content or the stat a fingerprint was
- *  made from. Null stands for a file that does not exist. */
-export const matchesFingerprint = async (params: {
-  fullPath: string
-  fingerprint: string | null
-}): Promise<boolean> => {
-  const { fullPath, fingerprint } = params
-  const stats = await statBigintOrNull(fullPath)
-
-  if (!fingerprint) return !stats
-  if (!stats) return false
-  if (fingerprint.startsWith("stat:")) return statFingerprint(stats) === fingerprint
-  return stats.isFile() && contentFingerprint(await readFile(fullPath)) === fingerprint
 }

@@ -1,13 +1,13 @@
 /** Puts an earlier text of a file back in the vault. The text it replaces is
  *  recorded like that of any other change, so a restore can be taken back. */
 
-import { lstatOrNull, statOrNull } from "../../../utils/fs.js"
+import { lstatOrNull } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import type { Logger } from "../../../logger.js"
 import {
   atomicWriteFile,
-  atomicWriteFileExclusive,
+  atomicCreateFile,
   carriedMode,
   checkNewNamesAndCreateParents,
 } from "../vault-filesystem.js"
@@ -30,20 +30,6 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-const assertPathHoldsFileOrNothing = async (params: {
-  fullPath: string
-  path: string
-}): Promise<void> => {
-  const { fullPath, path } = params
-  const stats = await statOrNull(fullPath)
-
-  // stat follows a symlink, so one that leads nowhere reads as no file
-  const unfollowedStats = stats ? null : await lstatOrNull(fullPath)
-
-  if (stats && !stats.isFile()) throw new Error(`not a file: "${path}" is a folder`)
-  if (unfollowedStats) throw new Error(`not a file: "${path}" is a link that leads nowhere`)
-}
-
 /** Creates the file of a deleted path again. It gets the permission bits it had,
  *  less those carriedMode never gives a new file. */
 const createRestoredFile = async (
@@ -63,21 +49,15 @@ const createRestoredFile = async (
   // A Windows-drive bind mount ignores Unix modes
   const restoresMode = modeBefore !== null && !windowsBindMount
 
-  const createFile = (): Promise<void> => {
-    return atomicWriteFileExclusive(
+  try {
+    await atomicCreateFile(
       {
         filePath: fullPath,
         content: text,
         hardLinksSupported: !windowsBindMount,
         ...(restoresMode && { mode: carriedMode(modeBefore) }),
+        changeRecorder,
       },
-      logger,
-    )
-  }
-
-  try {
-    await changeRecorder.recordChange(
-      { change: { kind: "saved", fullPath, content: text }, applyChange: createFile },
       logger,
     )
   } catch (error) {
@@ -122,12 +102,15 @@ const restoreVersion = async (
   return withExclusiveFileLock(fullPath, async () => {
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
-    await assertPathHoldsFileOrNothing({ fullPath, path })
     const currentState = await readFileState(fullPath)
     const originAdvisories = describeOriginAdvisories(path, version)
     const restored = { path, outcome: "restored" as const, bytes: text.length }
 
     if (currentState.kind === "absent") {
+      // A link that leads nowhere reads as no file, and `overwrite` would not help
+      if (await lstatOrNull(fullPath)) {
+        throw new Error(`not a file: "${path}" is a link that leads nowhere`)
+      }
       const nameAdvisories = await createRestoredFile(
         {
           vaultPath,
@@ -146,7 +129,7 @@ const restoreVersion = async (
 
     if (currentState.kind === "other") {
       throw new Error(
-        `cannot restore "${path}": its current content is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB, so no version of it could be kept`,
+        `cannot restore "${path}": what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB, so no version of it could be kept`,
       )
     }
     if (currentState.bytes.equals(text)) {
@@ -154,7 +137,8 @@ const restoreVersion = async (
     }
 
     const isReplaceable =
-      overwrite || (await versionHistory.isAsLastRecorded({ path, fullPath }, logger))
+      overwrite ||
+      versionHistory.isAsLastRecorded({ path, fingerprint: currentState.fingerprint }, logger)
 
     if (!isReplaceable) throw new Error(changedSinceMessage(path))
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
