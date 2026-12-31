@@ -419,7 +419,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
     TOOL_NAMES.VAULT_UNDO_OPERATION,
     {
       title: "Undo Operation",
-      description: `Undo everything one earlier tool call changed. Edited and deleted files get their exact earlier text back, files it created are deleted, and a moved file goes back with every link to it. A file that was changed since is left alone and named.
+      description: `Undo everything one earlier tool call changed. Notes and text files it edited or deleted get their exact earlier text back, those it created are deleted, and a moved file goes back with every link to it. A file that was changed since is left alone and named.
 
 Example: vault_undo_operation({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d", dry_run: true }) — lists what the undo of a tag merge would do to each note
 Example: vault_undo_operation({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
@@ -431,27 +431,27 @@ Parameters:
 
 Behavior:
 - Undoing a move is the exception to "left alone": a file that was edited since goes back with its edits, and links to it are updated in every note, also in notes edited or written since. A dry run does not list the notes written since.
-- When somebody made the same change again since, an undo takes that change back too.
+- When somebody made the operation's change again after it, an undo takes that repeated change back too.
 - No version of an image or a PDF is kept, so one that was added stays, and one that was replaced or deleted does not come back.
 - An undo is an operation too, so it can be undone by its own operation_id.
-- The same call again finishes an undo that stopped or left files out, and changes nothing when all is done.
+- The same call again finishes an undo that stopped, and puts back a file that was left out once the reason for that is gone. It changes nothing when all is done.
 - After the undo of a move stopped, making the same call again can name a linking note as changed since although only the spelling of its links differs from before the move.
 - A large undo goes on after a client stops waiting for it.
 
 Errors:
 - no such operation — it changed nothing, or its versions have expired${findUndoIdRemedy}
 - operation is still running or being undone — wait, then retry
-- cannot undo the move, nothing was changed — the message says what stands in the way; when both files exist, do what it says; when a later call moved or deleted the file, undo that call first${moveByHandRemedy}${moveBackErrorEntry}
+- cannot undo the move, nothing was changed — the message says what stands in the way; when a file is at both the old and the new path, do what it says; when a later call moved or deleted the file, undo that call first${moveByHandRemedy}${moveBackErrorEntry}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
 Returns: JSON. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.
-- undone_operation: operation_id, changed_at, tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked).
+- undone_operation: operation_id, changed_at (when it ran), tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked).
 - files_undone, files_not_undone and files_unchanged (already as before the operation): counts.
 - not_undone: each with path and reason.
-- undone: each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
+- undone: each with path (before this undo) and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
 - operation_id: this undo's own, absent from a dry run and when nothing changed.
-- pruned_empty_folders (a count) and advisories (warnings about a name it created): only when there are any.`,
+- pruned_empty_folders (a count) and advisories (warnings about a name the undo created): only when there are any.`,
       inputSchema: {
         operation_id: z
           .string()

@@ -914,6 +914,40 @@ describe("undoing a move", () => {
     expect(JSON.parse(canvasNow)).toEqual(JSON.parse(buildCanvas("[[Draft]]")))
   })
 
+  it("keeps the updated links of a note whose exact text the disk refuses, and finishes the others", async () => {
+    // The move back spells `[[note]]` as `[[Note]]`, so both notes need their exact text
+    const warn = vi.fn()
+    const vault = await createUndoVault(
+      { "Note.md": "The note.\n", "One.md": "[[note]] one\n", "Two.md": "[[note]] two\n" },
+      { logger: { ...logger, warn } },
+    )
+    const moveId = await vault.move("Note.md", "Renamed.md")
+
+    const { undone, notUndone } = await vault.undo(moveId, {
+      moveFile: async (...moveArguments) => {
+        const moveResult = await vault.moveBack(...moveArguments)
+        await failSavesOf("One.md", Object.assign(new Error("EIO: i/o error"), { code: "EIO" }))
+        return moveResult
+      },
+    })
+
+    expect(notUndone).toEqual([])
+    expect(undone).toEqual([
+      { path: "Renamed.md", action: "moved_back", pathNow: "Note.md" },
+      { path: "One.md", action: "links_updated" },
+      { path: "Two.md", action: "text_restored" },
+    ])
+    expect(await vault.readVault()).toEqual({
+      "Note.md": "The note.\n",
+      "One.md": "[[Note]] one\n",
+      "Two.md": "[[note]] two\n",
+    })
+    expect(warn).toHaveBeenCalledExactlyOnceWith("undo could not put a file's exact text back", {
+      path: "One.md",
+      error: "[Error]: EIO: i/o error",
+    })
+  })
+
   it("counts a note as written since whose times lie two seconds before the move", async () => {
     // A FAT disk rounds the time of a write down by up to two seconds, so a note saved
     // right after the move can look like this
