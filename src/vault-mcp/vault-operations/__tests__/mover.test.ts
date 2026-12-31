@@ -7701,6 +7701,68 @@ describe("a link the move would redirect that the index has not read", () => {
     })
     expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(FOUND_BY_SCAN, expect.anything())
   })
+
+  it(
+    "is rewritten in every note of a vault with linear CPU growth",
+    () => {
+      const moverUrl = new URL("../mover.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+      const timingUrl = new URL(
+        "../../obsidian-markdown/__tests__/helpers/linear-timing.ts",
+        import.meta.url,
+      ).href
+      const output = runScriptInChild(String.raw`
+      import assert from "node:assert/strict";
+      import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+      import { tmpdir } from "node:os";
+      import { join } from "node:path";
+      import { mover } from ${JSON.stringify(moverUrl)};
+      import { logger } from ${JSON.stringify(loggerUrl)};
+      import { assertLinearGrowth } from ${JSON.stringify(timingUrl)};
+      const rootPath = await mkdtemp(join(tmpdir(), "move-redirect-scan-"));
+      const sizes = [125, 1000];
+      const samples = sizes.map(() => []);
+      try {
+        for (let round = 0; round < 4; round += 1) {
+          for (const [index, size] of sizes.entries()) {
+            const vaultPath = join(rootPath, round + "-" + size);
+            const linkingPaths = Array.from({ length: size }, (_, number) => "p/s" + number + ".md");
+            for (const folder of ["m", "p", "z"]) await mkdir(join(vaultPath, folder), { recursive: true });
+            await writeFile(join(vaultPath, "m/real.md"), "linked");
+            await writeFile(join(vaultPath, "z/draft.md"), "moved");
+            for (const path of linkingPaths) await writeFile(join(vaultPath, path), "See [[real]].\n");
+            const started = process.threadCpuUsage();
+            const result = await mover.moveNote({
+              vaultPath, oldPath: "z/draft.md", newPath: "p/x/real.md",
+              protectedPaths: [], backlinkSources: [], linksNamingDestination: [],
+              allNotePaths: ["m/real.md", "z/draft.md", ...linkingPaths], allAssetPaths: [],
+              pruneEmptyFolders: false, windowsBindMount: false,
+              syncClient: { kind: "unknown" },
+            }, logger);
+            const cpu = process.threadCpuUsage(started);
+            // The first round warms the code up
+            if (round > 0) samples[index].push((cpu.user + cpu.system) / 1000);
+            assert.deepEqual(result, {
+              moved_to: "p/x/real.md", links_updated: size,
+              updated_notes: linkingPaths.toSorted(), pruned_empty_folders: 0,
+            });
+            for (const path of linkingPaths) {
+              assert.equal(await readFile(join(vaultPath, path), "utf8"), "See [[m/real]].\n");
+            }
+          }
+        }
+        const medians = samples.map(values => values.toSorted((a, b) => a - b)[1]);
+        assertLinearGrowth({ label: "move redirect scan", sizes, medians, floorMs: 10 });
+        process.stdout.write("passed");
+      } finally {
+        await rm(rootPath, { recursive: true, force: true });
+      }
+    `)
+
+      expect(output).toBe("passed")
+    },
+    CHILD_DEADLINE_MS,
+  )
 })
 
 describe("a rename that adds or removes a file's last extension", () => {
