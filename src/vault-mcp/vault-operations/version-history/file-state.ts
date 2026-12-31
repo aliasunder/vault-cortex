@@ -6,6 +6,7 @@ import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { isMissingPathError } from "../../../utils/fs.js"
+import { isErrnoException } from "../../../utils/is-errno-exception.js"
 
 /** The largest file, other than a note, whose text is kept. No client can write
  *  a larger text: it is the body limit of POST /mcp and the limit of an upload
@@ -41,6 +42,18 @@ const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> =
   }
 }
 
+/** Reads a file whose text may be kept, or returns null for one that is not a note
+ *  and that the server has no permission to read. Whether such a file is text is
+ *  unknown, and moving or deleting it needs no read. */
+const readKeptBytesOrNull = async (fullPath: string, isNote: boolean): Promise<Buffer | null> => {
+  try {
+    return await readFile(fullPath)
+  } catch (error) {
+    if (!isNote && isErrnoException(error, "EACCES")) return null
+    throw error
+  }
+}
+
 /** Reads the state of the file at a path. A symlink is followed, as every read
  *  of the vault follows it, so a broken one counts as absent. The size is read
  *  before the content, so a large file never enters memory. */
@@ -55,10 +68,10 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   if (!isReadable) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
 
-  const bytes = await readFile(fullPath)
+  const bytes = await readKeptBytesOrNull(fullPath, isNote)
   // A note is kept with bytes that are not UTF-8 too, because the edit tools
   // change such a note
-  const isKept = isNote || decodeTextBuffer(bytes).status === "text"
+  const isKept = bytes && (isNote || decodeTextBuffer(bytes).status === "text")
 
   if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }

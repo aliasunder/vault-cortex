@@ -8760,7 +8760,7 @@ describe("version history", () => {
   })
 
   it("records a letter-case rename once, with the text from before its links changed", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
       await createTestHistory()
     await writeOutside("Foo.md", "Self [[Foo]].\n")
     // A disk that ignores letter case opens the note under both spellings
@@ -8787,6 +8787,12 @@ describe("version history", () => {
       },
     ])
     expect(await isAsLastRecorded("foo.md")).toBe(true)
+    const operationId =
+      history.listVersions("foo.md", createLoggerMock())[0]?.operation.operationId ?? ""
+    const files = history.listOperationFiles(operationId, createLoggerMock())
+    expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
+      { change: "moved", path: "Foo.md" },
+    ])
   })
 
   it("keeps a text that reaches the old path while the move runs", async () => {

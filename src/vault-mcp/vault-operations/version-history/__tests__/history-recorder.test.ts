@@ -17,6 +17,7 @@ import Database from "better-sqlite3"
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
 import { UUID_PATTERN } from "../../../../__tests__/helpers/uuid-pattern.js"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../change-recorder.js"
@@ -220,6 +221,26 @@ describe("history recorder", () => {
     })
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("first")
   })
+
+  it.skipIf(runsAsRoot)(
+    "deletes a file it may not read without its text, and refuses such a note",
+    async () => {
+      const { deleteFile, describeHistory, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("private.csv", "a,b")
+      await writeOutside("Private.md", "secret")
+      await chmod(join(vaultPath, "private.csv"), 0o000)
+      await chmod(join(vaultPath, "Private.md"), 0o000)
+
+      await deleteFile("private.csv")
+      const refusal = await captureRejection(deleteFile("Private.md"))
+
+      expect(refusal).toMatchObject({ code: "EACCES", syscall: "open" })
+      expect(describeHistory("private.csv")).toEqual([
+        { change: "deleted", path: "private.csv", tool: "vault_delete_note", earlierText: null },
+      ])
+      expect(await readdir(vaultPath)).toEqual(["Private.md"])
+    },
+  )
 
   it("lets a change go ahead that loses no text when it cannot be recorded", async () => {
     const { vaultPath, writeOutside } = await createTestHistory()
