@@ -8372,7 +8372,9 @@ describe("moveFile — failures during the commit", () => {
     await expect(
       moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
     ).rejects.toThrow(
-      new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      new Error(
+        'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+      ),
     )
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
     expect(await noteExists("pictures/photo.png")).toBe(false)
@@ -8392,7 +8394,9 @@ describe("moveFile — failures during the commit", () => {
       await expect(
         moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
       ).rejects.toThrow(
-        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+        new Error(
+          'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+        ),
       )
       expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
       expect(await readdir(destinationFolder)).toEqual([])
@@ -8424,7 +8428,9 @@ describe("moveFile — failures during the commit", () => {
           windowsBindMount: true,
         }),
       ).rejects.toThrow(
-        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+        new Error(
+          'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+        ),
       )
       expect(await readdir(join(vault, "pictures"))).toEqual([])
       await chmod(join(vault, "assets/photo.png"), 0o600)
@@ -8549,7 +8555,9 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
         windowsBindMount: true,
       }),
     ).rejects.toThrow(
-      new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      new Error(
+        'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+      ),
     )
     expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })

@@ -286,7 +286,18 @@ const linkOrRenameParkedEntry = async (
     }
   }
 
-  await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
+  try {
+    await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
+  } catch (error) {
+    // As when parking, a disk can report a failure for a rename it carried out
+    const isPlaced = !(await lstatOrNull(parkedFullPath)) && (await lstatOrNull(targetFullPath))
+
+    if (!isPlaced) throw error
+    logger.warn("the disk reported a failure for a rename it carried out", {
+      path: targetFullPath,
+      error: describeError(error),
+    })
+  }
   return { parkedNameRemains: false }
 }
 

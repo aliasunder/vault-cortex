@@ -1053,7 +1053,9 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
           error: describeError(error),
         },
       )
-      throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
+      // A disk can report a failure for a file it did create, so the message only
+      // says what is certain
+      throw new Error(`move aborted: could not write to "${newPath}". "${oldPath}" is unchanged.`, {
         cause: error,
       })
     }

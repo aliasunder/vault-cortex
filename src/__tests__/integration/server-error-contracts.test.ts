@@ -3091,7 +3091,7 @@ describe("move aborts", () => {
       })
       expectToolError(
         result,
-        '[Error]: move aborted: could not write to "Locked/alpha.md". Nothing was written.',
+        '[Error]: move aborted: could not write to "Locked/alpha.md". "Projects/alpha.md" is unchanged.',
       )
       await expect(readProjectNote("alpha.md")).resolves.toBe(sourceBefore)
     },
@@ -3439,7 +3439,7 @@ describe("vault_move_file error contracts", () => {
 
       expect(result).toEqual(
         toolErrorResult(
-          '[Error]: move aborted: could not write to "LockedFiles/bound.txt". Nothing was written.',
+          '[Error]: move aborted: could not write to "LockedFiles/bound.txt". "Scratch/locked-bound.txt" is unchanged.',
         ),
       )
       await expect(readVaultFile("Scratch/locked-bound.txt")).resolves.toBe("bound\n")
@@ -6852,7 +6852,8 @@ describe("version history refusals", () => {
     }
     const deletePlantedFile = async (path: string): Promise<string> => {
       await plantFile(path, "a,b\n")
-      return changeFile("vault_delete_file", { path }, path)
+      const deleteTool = path.endsWith(".md") ? "vault_delete_note" : "vault_delete_file"
+      return changeFile(deleteTool, { path }, path)
     }
     const restore = (path: string, operationId: string): Promise<CallToolResult> => {
       return callTool({
@@ -6863,9 +6864,11 @@ describe("version history refusals", () => {
     }
     const binaryOperation = await deletePlantedFile("versions-binary.csv")
     const folderOperation = await deletePlantedFile("versions-folder.csv")
+    const noteOperation = await deletePlantedFile("versions-folder.md")
     const linkOperation = await deletePlantedFile("versions-link.csv")
-    await writeFile(join(serverVaultPath, "versions-binary.csv"), Buffer.from([0, 1, 2]))
+    await writeFile(join(serverVaultPath, "versions-binary.csv"), Buffer.from([0xff, 1, 2]))
     await mkdir(join(serverVaultPath, "versions-folder.csv"))
+    await mkdir(join(serverVaultPath, "versions-folder.md"))
     await symlink("missing.csv", join(serverVaultPath, "versions-link.csv"))
 
     expect(await restore("versions-binary.csv", binaryOperation)).toEqual(
@@ -6876,6 +6879,11 @@ describe("version history refusals", () => {
     expect(await restore("versions-folder.csv", folderOperation)).toEqual(
       toolErrorResult(
         '[Error]: cannot restore "versions-folder.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+      ),
+    )
+    expect(await restore("versions-folder.md", noteOperation)).toEqual(
+      toolErrorResult(
+        '[Error]: cannot restore "versions-folder.md": a folder has this name now, so no version of it could be kept',
       ),
     )
     expect(await restore("versions-link.csv", linkOperation)).toEqual(

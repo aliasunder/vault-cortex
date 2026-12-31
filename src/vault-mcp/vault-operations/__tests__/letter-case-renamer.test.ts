@@ -1,5 +1,6 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { existsSync, mkdtempSync } from "node:fs"
+import type { PathLike } from "node:fs"
 import {
   link,
   lstat,
@@ -108,6 +109,16 @@ const setupVault = async () => {
   }
 
   return { vault, renameSpec, readVaultFiles, findParkedSpecPath, readParkingFolders }
+}
+
+/** Renames as asked and then fails, as a network disk can. */
+const renameAndReportFailure = async (source: PathLike, destination: PathLike): Promise<void> => {
+  await actualFs.rename(source, destination)
+  throw Object.assign(new Error("EIO: i/o error, rename"), {
+    errno: -5,
+    code: "EIO",
+    syscall: "rename",
+  })
 }
 
 /** A Sync client's list holding the given paths, and the renamer's handle on it. */
@@ -312,16 +323,24 @@ describe("renameLetterCase when a step fails", () => {
   it("goes on when the disk reports a failure for the park it carried out", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     stubRenameWait()
-    vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
-      await actualFs.rename(source, destination)
-      throw Object.assign(new Error("EIO: i/o error, rename"), {
-        errno: -5,
-        code: "EIO",
-        syscall: "rename",
-      })
-    })
+    vi.mocked(rename).mockImplementationOnce(renameAndReportFailure)
 
     await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
+  it("goes on when the disk reports a failure for the new name it gave", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    // The first rename parks the entry, and without hard links the second one
+    // gives it the new name
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(renameAndReportFailure)
+
+    await renameSpec({ hardLinksSupported: false })
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
     expect(await readParkingFolders()).toEqual([])
