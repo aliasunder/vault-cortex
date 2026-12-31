@@ -254,7 +254,7 @@ Every tool handles a note's properties block by the same rules, so a write never
   - **A tag rename** changes only the property the server reads tags from, and refuses a note whose block a merge would write again whole.
 - **Property names** in a merge match exactly, except `tags` and `aliases`, which the server reads from the first key so spelled in any letter case: `tags` sent to a note that has only `Tags` changes `Tags`. On a note that has both `Tags` and `tags`, an update that names only one is refused unless it sets a value for the first, because the server can't tell which key the call means.
 - **Results** are checked when body text could become the properties block. With no properties to write, a body that starts with `---` lines becomes that block, and the write is refused when the server could not read or keep it. That happens with a new body that starts with those lines, an edit that removes the text above them (deleting a heading), or a call that removes every property.
-- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
+- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-error-results.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
@@ -1805,7 +1805,7 @@ Docker hardening, and durability seatbelts above.
 #### Error boundary + info-leak prevention
 
 - **`safeHandler()`** (built per server by `createSafeHandlers` in
-  `tool-helpers.ts`): wraps every MCP tool handler with try/catch. Errors
+  `tool-error-results.ts`): wraps every MCP tool handler with try/catch. Errors
   return a structured `isError` response with the error's name and message,
   plus one remedy sentence for a raw filesystem or search-index error
   (`coded-error-remedy.ts`, keyed on the error's code and syscall) or

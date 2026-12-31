@@ -166,8 +166,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
-    `tool-helpers.ts` holds the registration plumbing and the `format*`
-    helpers for result text built per call. The text after a write (its
+    `tool-helpers.ts` holds the registration plumbing and the `format*` helpers
+    for result text built per call, and `tool-error-results.ts` what a failed
+    call returns: the error's text and its remedy. The text after a write (its
     confirmation, then any advisories) is built with
     `utils/write-result-text.ts`, because `PUT /upload` returns it too.
     `tool-description-text.ts` holds description text that two or more tool

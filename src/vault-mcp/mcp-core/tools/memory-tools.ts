@@ -6,7 +6,8 @@ import { createMemoryStore } from "../../vault-operations/memory-store.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
+import { createStrictInputObject } from "./tool-helpers.js"
+import { toolInputErrorResult } from "./tool-error-results.js"
 import {
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,

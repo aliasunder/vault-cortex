@@ -24,8 +24,8 @@ import {
   formatTextWindow,
   MAX_GLOB_LENGTH,
   readMoveInputs,
-  toolInputErrorResult,
 } from "./tool-helpers.js"
+import { toolInputErrorResult } from "./tool-error-results.js"
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
