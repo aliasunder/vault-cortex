@@ -646,10 +646,10 @@ Both limits pass over a call that is still running and an operation that is bein
 
 **Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file that somebody changed outside the server, in Obsidian for example, since its last recorded change is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
 
-**Undoing.** `vault_undo_operation` puts back everything one operation changed. The undo is an operation too, so it can be undone.
+**Undoing.** `vault_undo_operation` puts back everything one operation changed. An undo is an operation too, so it can be undone.
 
-- **Each file is compared by its content with what the operation left.** One that differs is left alone and named, and the others get their exact earlier bytes back. An image or a PDF that the operation added stays, because no version of it is kept.
-- **A moved file goes back through the mover,** which works from the text every note has now, so later edits stay and links work. The notes nobody has edited since then get their exact earlier text, unless a link in it would lead to a newer note.
+- **Each file is compared by its content with what the operation left.** One that differs is left alone and named, and the others get their exact earlier bytes back. An added image or PDF stays, because no version of it is kept.
+- **A moved file goes back through the mover,** so later edits stay and links work. The notes nobody has edited since then get their exact earlier text, unless a link in it would lead to a newer note.
 - **After a move that stopped halfway,** the undo refuses and names the new file as the one to delete, because a link that was not updated yet still leads to the old one.
 
 **Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
