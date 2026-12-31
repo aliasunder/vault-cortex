@@ -230,9 +230,9 @@ These effects are by design:
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
 - Disabling `vault_write_note` hides `vault_restore_version` too, and disabling
-  `vault_write_file` limits it to notes. Disabling `vault_read_note` leaves
-  `vault_list_versions` and `vault_read_version` on, so `DISABLED_TOOLS` has to
-  name them too.
+  `vault_write_file` limits it to notes. Disabling `vault_read_note` or
+  `vault_read_file` leaves `vault_list_versions` and `vault_read_version` on, so
+  `DISABLED_TOOLS` has to name them too.
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file

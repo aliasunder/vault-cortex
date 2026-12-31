@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { chmod, link, mkdir, readFile, readdir, rm, stat, symlink } from "node:fs/promises"
+import { chmod, link, lstat, mkdir, readFile, readdir, rm, stat, symlink } from "node:fs/promises"
 import { join } from "node:path"
 
 // Pass-through spies, so a test can stand in for a disk that opens one entry
@@ -370,6 +370,23 @@ describe("restoreVersion", () => {
     )
   })
 
+  it("refuses while another write runs to the file that a path with a backslash names", async () => {
+    const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Work/Plan.md", "first")
+    await save("Work/Plan.md", "second")
+    const otherWrite = Promise.withResolvers<undefined>()
+    const notePath = join(vaultPath, "Work/Plan.md")
+    const lockedWrite = withExclusiveFileLock(notePath, () => otherWrite.promise)
+    onTestFinished(async () => {
+      otherWrite.resolve(undefined)
+      await lockedWrite
+    })
+
+    await expect(restore({ path: "Work\\Plan.md" })).rejects.toThrow(
+      new Error("concurrent write in progress"),
+    )
+  })
+
   describe("path guards", () => {
     it("refuses an alias of a hidden folder, and creates nothing through it", async () => {
       const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
@@ -385,27 +402,26 @@ describe("restoreVersion", () => {
       expect(await readdir(vaultPath)).toEqual([".trash"])
     })
 
-    it("judges the stored names only while it holds the file's lock", async () => {
-      const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
-      await writeOutside("Work/Plan.md", "first")
-      await deleteFile("Work/Plan.md")
-      await rm(join(vaultPath, "Work"), { recursive: true })
-      await mkdir(join(vaultPath, ".trash"))
-      stubLstatAliases(new Map([[join(vaultPath, "Work"), join(vaultPath, ".trash")]]))
-      const otherWrite = Promise.withResolvers<undefined>()
-      const notePath = join(vaultPath, "Work/Plan.md")
-      const lockedWrite = withExclusiveFileLock(notePath, () => otherWrite.promise)
+    it("holds the file's lock while it checks the stored names", async () => {
+      const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+      await writeOutside("Plan.md", "first")
+      await save("Plan.md", "second")
+      const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+      const refusals: unknown[] = []
+      onTestFinished(() => vi.mocked(lstat).mockRestore())
+      // The check of the stored names makes the restore's first lstat
+      vi.mocked(lstat).mockImplementationOnce(async (path, options) => {
+        try {
+          await withExclusiveFileLock(join(vaultPath, "Plan.md"), async () => {})
+        } catch (error) {
+          refusals.push(error)
+        }
+        return actualFs.lstat(path, options)
+      })
 
-      // With the names judged first, this would be the refusal of a hidden path
-      await expect(restore({ path: "Work/Plan.md" })).rejects.toThrow(
-        new Error("concurrent write in progress"),
-      )
+      await restore({ path: "Plan.md" })
 
-      otherWrite.resolve(undefined)
-      await lockedWrite
-      await expect(restore({ path: "Work/Plan.md" })).rejects.toThrow(
-        new Error('hidden path blocked: "Work/Plan.md" targets a hidden file or folder'),
-      )
+      expect(refusals).toEqual([new Error("concurrent write in progress")])
     })
 
     it.skipIf(tempDiskIgnoresLetterCase)(

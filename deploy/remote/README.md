@@ -883,8 +883,8 @@ days. Ask the agent to list a note's versions, show you one, or put one back,
 even with Obsidian closed. Putting a version back is itself a change, so you can
 undo that too.
 
-Canvases, Bases and other text files up to 5 MiB are kept the same way. Images
-and PDFs are not, and neither is a change you make in Obsidian, which
+Canvases, Bases and other UTF-8 text files up to 5 MiB are kept the same way.
+Images and PDFs are not, and neither is a change you make in Obsidian, which
 Obsidian Sync's version history covers.
 
 The versions are in `history.db` on the data volume (`mcp_data`), never in your
