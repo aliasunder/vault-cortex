@@ -202,11 +202,8 @@ These effects are by design:
 - For 30 days by default, any signed-in client can read the text a note or text
   file had before a tool changed or deleted it. So a secret removed from a note
   stays readable that long, and in `history.db` up to two days longer, unless the
-  owner [deletes the versions](./deploy/remote/README.md#version-history). A
-  `history.db` that the server could not read and set aside can hold it twice as
-  long; no client can read that file.
-- A client that makes enough changes can push older versions out before their
-  time.
+  owner [deletes the versions](./deploy/remote/README.md#version-history).
+- A client that makes enough changes can push older versions out early.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
@@ -216,7 +213,7 @@ These effects are by design:
   never accepted as a bearer token. The member's name appears on the server's
   log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
   the agent can override, not verified authorship. The client name a kept
-  version records is not verified either, because the client states it itself.
+  version records is not verified either.
 
 ### Read-only mode
 
