@@ -38,13 +38,14 @@ const removeFiles = (paths: readonly string[]): void => {
   for (const path of paths) rmSync(path, { force: true })
 }
 
-/** True for a file SQLite cannot read as a database, and for one with a layout
- *  another version of the server wrote. A full disk or a missing permission is
- *  neither. */
+/** True for a file SQLite cannot read as a database, for one that ends too early,
+ *  and for one with a layout another version of the server wrote. A full disk or a
+ *  missing permission is none of these. */
 export const isDamagedFileError = (error: unknown): boolean => {
   if (error instanceof UnknownHistoryLayoutError) return true
   if (!isErrnoException(error)) return false
-  return error.code === "SQLITE_NOTADB" || error.code.startsWith("SQLITE_CORRUPT")
+  if (error.code === "SQLITE_NOTADB" || error.code === "SQLITE_IOERR_SHORT_READ") return true
+  return error.code.startsWith("SQLITE_CORRUPT")
 }
 
 /** Moves a damaged file and its two companions out of the way, in place of an

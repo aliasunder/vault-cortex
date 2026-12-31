@@ -8,7 +8,8 @@ import { logger } from "../../../../logger.js"
 import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
-import { damageFile } from "./helpers/damage-file.js"
+import { createVariedText } from "./helpers/create-varied-text.js"
+import { cutFileShort, damageFile } from "./helpers/damage-file.js"
 
 const createDbPath = async (): Promise<string> => {
   const folderPath = await mkdtemp(join(tmpdir(), "history-file-"))
@@ -137,6 +138,25 @@ describe("history file", () => {
     expect(readFileSync(join(vaultPath, "Plan.md"), "utf8")).toBe("three")
     expect(readEarlierTexts("Plan.md")).toEqual(["two"])
   })
+
+  it.each([{ keptShare: 0.3 }, { keptShare: 0.6 }, { keptShare: 0.9 }])(
+    "sets a file aside that was cut to $keptShare of its size",
+    async ({ keptShare }) => {
+      const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()
+      // Versions of one long note, so that the next change of the note reads the
+      // part that is cut off
+      await writeOutside("Plan.md", createVariedText(3000, 1))
+      await save("Plan.md", createVariedText(3000, 2))
+      await save("Plan.md", createVariedText(3000, 3))
+      await save("Plan.md", "newest")
+      cutFileShort(dbPath, keptShare)
+
+      await save("Plan.md", "newer still")
+
+      expect(readEarlierTexts("Plan.md")).toEqual(["newest"])
+      expect(existsSync(dbPath.replace(".db", ".damaged.db"))).toBe(true)
+    },
+  )
 
   it("opens the file again after a damaged one could not be set aside", async () => {
     const dbPath = await createDbPath()

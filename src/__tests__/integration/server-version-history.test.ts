@@ -112,7 +112,7 @@ type WriteCase = {
 }
 
 /** At least one call for each tool that writes to the vault. Every case has its
- *  own folder, so none reads another's history. */
+ *  own file, so none reads another's history. */
 const WRITE_CASES: readonly WriteCase[] = [
   {
     tool: "vault_write_note",

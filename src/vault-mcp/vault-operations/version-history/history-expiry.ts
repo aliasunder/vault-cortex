@@ -48,8 +48,9 @@ const removeOldestIfPastLimits = (
 }
 
 /** Removes the operations past the retention time or over the size limit, then
- *  gives the room back to the disk. Returns whether operations are left. Operations go one by one with a turn of
- *  the event loop in between, so a long expiry never holds up a request. */
+ *  gives the room back to the disk. Returns whether operations are left.
+ *  Operations go one by one with a turn of the event loop in between, so a long
+ *  expiry never holds up a request. */
 export const removeExpiredOperations = async (
   params: { historyFile: HistoryFile; retentionDays: number; maxBytes: number },
   logger: Logger,

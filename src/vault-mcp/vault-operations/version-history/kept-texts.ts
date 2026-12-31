@@ -2,7 +2,7 @@
  *  difference to a whole text of the same path, which takes far less room for a
  *  large note that changes often. */
 
-import { Duration } from "luxon"
+import { DateTime } from "luxon"
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import type { VersionsStore } from "./db/versions-store.js"
@@ -16,7 +16,7 @@ import {
 /** How long a whole text serves as the base of later ones. A base outlives its
  *  own operation while a difference needs it, so this is also how much longer
  *  than the retention time a text can stay. */
-const BASE_TEXT_LIFETIME_MS = Duration.fromObject({ hours: 24 }).toMillis()
+const BASE_TEXT_LIFETIME = { hours: 24 }
 
 /** A text whose difference is larger than this part of it is stored whole
  *  instead. Each later difference to the same base would be about as large, so
@@ -40,7 +40,8 @@ const buildDifferenceOrNull = (
   { store, path, bytes, now }: TextToKeep,
   logger: Logger,
 ): { baseId: number; data: Buffer } | null => {
-  const base = store.findNewestWholeText({ path, keptSince: now - BASE_TEXT_LIFETIME_MS })
+  const keptSince = DateTime.fromMillis(now).minus(BASE_TEXT_LIFETIME).toMillis()
+  const base = store.findNewestWholeText({ path, keptSince })
 
   if (!base) return null
   try {
