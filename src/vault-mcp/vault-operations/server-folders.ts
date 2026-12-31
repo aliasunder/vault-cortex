@@ -65,17 +65,13 @@ const resolveMissingPath = (path: string): string => {
   return address
 }
 
-/** The real address of an absolute path, whether or not an entry is there.
- *  It is folded for comparison only, because a disk that ignores letter case
- *  opens a folder under any spelling, and realpath can keep the one it is given.
- *  On other disks, a folder whose name differs from a server folder's only in
- *  letter case is then refused too, which is the safe side. */
-const resolveComparablePath = (path: string): string => {
+/** The real address of an absolute path, whether or not an entry is there. */
+const resolveFolderPath = (path: string): string => {
   try {
-    return caseFoldPath(realpathSync(path))
+    return realpathSync(path)
   } catch (error) {
     if (!isMissingPathError(error)) throw error
-    return caseFoldPath(resolveMissingPath(path))
+    return resolveMissingPath(path)
   }
 }
 
@@ -84,10 +80,12 @@ const isWithinFolder = (params: { folder: string; path: string }): boolean => {
   return pathFromFolder.split(sep)[0] !== ".." && !isAbsolute(pathFromFolder)
 }
 
-/** The server's folders, by their comparable paths. One that contains the vault is
- *  left out, because it would refuse every link inside the vault. */
+/** The server's folders, by their real paths. One that contains the vault is
+ *  left out, because it would refuse every link inside the vault. Their exact
+ *  spellings are compared for that, because on a disk that tells letter case
+ *  apart, `/srv/data` does not contain `/srv/DATA/vault`. */
 const readServerFolders = (vaultRoot: string): string[] => {
-  const vaultPath = resolveComparablePath(vaultRoot)
+  const vaultPath = resolveFolderPath(vaultRoot)
   const dataFolder = resolveDataFolder(env.get("INDEX_DB_PATH").asString())
   const syncEnabled = env.get("OBSIDIAN_SYNC").default("false").asBool()
   const syncFolders = syncEnabled
@@ -97,7 +95,7 @@ const readServerFolders = (vaultRoot: string): string[] => {
       ]
     : []
   const folders = ["/proc", "/sys", "/dev", "/run", dataFolder, ...syncFolders]
-  const resolvedFolders = folders.map(resolveComparablePath)
+  const resolvedFolders = folders.map(resolveFolderPath)
   return resolvedFolders.filter((folder) => !isWithinFolder({ folder, path: vaultPath }))
 }
 
@@ -121,16 +119,21 @@ const listPathsBelowVault = (params: { path: string; vaultRoot: string }): strin
 }
 
 /** Whether a path in the vault goes through a link that leads into one of the
- *  server's folders, or to a folder that contains one, such as `/`. Only links
- *  are judged, so a data folder kept inside the vault stays an ordinary folder. */
+ *  server's folders, or to a folder that contains one, such as `/`.
+ *  - Only links are judged, so a data folder kept inside the vault stays an
+ *    ordinary folder.
+ *  - Letter case is ignored, because some disks open a folder under any
+ *    spelling and realpath can keep the one it is given. On other disks, a
+ *    folder that differs from a server folder only in letter case is refused
+ *    too. */
 export const leadsToServerFolder = (path: string): boolean => {
   const vaultRoot = resolve(env.get("VAULT_PATH").default("/vault").asString())
   const linkTargets = listPathsBelowVault({ path: resolve(path), vaultRoot })
     .filter(isSymbolicLinkPath)
-    .map(resolveComparablePath)
+    .map((linkPath) => caseFoldPath(resolveFolderPath(linkPath)))
 
   if (linkTargets.length === 0) return false
-  const serverFolders = readServerFolders(vaultRoot)
+  const serverFolders = readServerFolders(vaultRoot).map(caseFoldPath)
   return linkTargets.some((linkTarget) => {
     return serverFolders.some((folder) => {
       return (

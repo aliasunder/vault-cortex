@@ -192,6 +192,14 @@ describe("server folders", () => {
     expect(await refusesLinkTo({ vault: vaultAlias, target: join(root, "other") })).toBe(false)
   })
 
+  it("keeps a server folder whose name differs from a folder above the vault only in letter case", async () => {
+    const { root, data } = await createFolders()
+    const vault = join(root, "DATA", "vault")
+    await mkdir(vault, { recursive: true })
+    vi.stubEnv("VAULT_PATH", vault)
+    expect(await refusesLinkTo({ vault, target: join(data, "state.md") })).toBe(true)
+  })
+
   it("refuses links to the configured Sync folder only while Sync is enabled", async () => {
     const { root, vault } = await createFolders()
     const config = join(root, "config")
