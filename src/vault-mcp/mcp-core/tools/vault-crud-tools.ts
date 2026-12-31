@@ -179,28 +179,168 @@ const describeExistingNoteHandling = (createOnlyMode: boolean) => {
   }
 }
 
-export const registerVaultCrudTools = ({
+const registerWriteNoteTool = ({
   registerTool,
   isToolEnabled,
   safeHandler,
-  safeHandlerContent,
   whenToolEnabledText,
   formatEnabledToolList,
   vaultPath,
-  search,
-  bodyTagParser,
   config,
   approvedBy,
 }: ToolRegistrationContext): void => {
+  const templateNotFoundRemedy = isToolEnabled("vault_list_notes")
+    ? "find its path with vault_list_notes, in the folder the message names, if any"
+    : "check the path's spelling and letter case, and the folder the message names, if any"
+
+  // The routing line names only the partial-edit tools the server serves, and
+  // drops out when it serves neither.
+  const partialEditToolNames = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
+
+  const writeNoteAlternativeLines = [
+    partialEditToolNames ? `Prefer ${partialEditToolNames} to change part of a note.` : "",
+    whenToolEnabledText(
+      "vault_update_properties",
+      "Prefer vault_update_properties for property-only edits (no body round-trip).",
+    ),
+    whenToolEnabledText(
+      "vault_update_memory",
+      `Prefer vault_update_memory for appending dated entries to ${config.memoryDir}/ memory files.`,
+    ),
+    whenToolEnabledText(
+      "vault_write_file",
+      "For a non-markdown file (.canvas, .base, .json), use vault_write_file.",
+    ),
+  ]
+    .filter(Boolean)
+    .map((line) => `\n${line}`)
+    .join("")
+
+  // Computed once for each McpServer, which serves one session or one request
+  // without a session, so approvedBy names the member behind it.
+  const newNoteProperties = authorPropertyDefault({
+    authorProperty: config.authorProperty,
+    approvedBy,
+  })
+  const existingNoteText = describeExistingNoteHandling(config.createOnlyMode)
+
+  registerTool(
+    TOOL_NAMES.VAULT_WRITE_NOTE,
+    {
+      title: "Write Note",
+      description: `${existingNoteText.opener}
+
+Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })${existingNoteText.overwriteExample}
+Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
+
+When to use: ${existingNoteText.whenToUse}${writeNoteAlternativeLines}
+
+Behavior:${existingNoteText.mergeBehaviorEntry}
+- A new note leaves out keys set to null.
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
+
+Errors:
+- note already exists — ${existingNoteText.noteExistsRemedy}
+- template not found — ${templateNotFoundRemedy}
+- template cannot start a note — write the note with body and properties instead
+- path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
+- cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
+${PATH_SAFETY_ERROR_ENTRY}
+${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
+- body or template contains a control character — remove the character the message names
+${FILESYSTEM_ERROR_ENTRY}${existingNoteText.brokenBlockErrorEntry}
+${OPENING_BLOCK_ERROR_ENTRY}
+
+Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
+
+Returns: "Wrote <path>".`,
+      inputSchema: {
+        path: z
+          .string()
+          .min(1)
+          .describe(
+            'Vault-relative path including the ".md" extension (e.g. "Projects/notes.md"). Parent folders are created as needed. Use the exact letter case.',
+          ),
+        body: z
+          .string()
+          .describe(
+            'Markdown body content, "" for none — do not include a properties block (the --- lines); use the properties parameter instead.',
+          ),
+        properties: z
+          .record(z.string().min(1), z.unknown())
+          .optional()
+          .describe("The note's properties."),
+        ...buildOverwriteInput({
+          createOnlyMode: config.createOnlyMode,
+          description: "Allow overwriting an existing note (default: false).",
+        }),
+        template: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Vault-relative path of the note to start a new note from (e.g. "Templates/Meeting.md").',
+          ),
+      },
+    },
+    async ({ path, body, properties, overwrite, template }, reqLogger) => {
+      reqLogger.info("tool_call", {
+        path,
+        hasProperties: Boolean(properties),
+        overwrite,
+        template,
+      })
+      return safeHandler(
+        reqLogger,
+        () => {
+          const writeParams = {
+            vaultPath,
+            path,
+            body,
+            properties,
+            newNoteProperties,
+            windowsBindMount: config.windowsBindMount,
+          }
+
+          // overwrite is ignored on purpose: a template only starts a new note, so
+          // createNote refuses an existing one
+          if (template) {
+            return noteTemplates.createNote(
+              { ...writeParams, templatePath: template, dailyNotesFolder: config.dailyNotesFolder },
+              reqLogger,
+            )
+          }
+          return vaultFs.writeNote({ ...writeParams, overwrite: overwrite === true }, reqLogger)
+        },
+        ({ advisories }) => {
+          reqLogger.info("tool_result", { outcome: "written" })
+          return appendSentences(`Wrote ${path}`, advisories)
+        },
+      )
+    },
+  )
+}
+
+export const registerVaultCrudTools = (context: ToolRegistrationContext): void => {
+  const {
+    registerTool,
+    isToolEnabled,
+    safeHandler,
+    safeHandlerContent,
+    whenToolEnabledText,
+    formatEnabledToolList,
+    vaultPath,
+    search,
+    bodyTagParser,
+    config,
+  } = context
+
   // The not-found remedies name vault_list_notes or vault_read_note only while
   // that tool is served; otherwise they fall back to a check that needs no tool.
   const listNotesEnabled = isToolEnabled("vault_list_notes")
   const noteNotFoundRemedy = listNotesEnabled
     ? "verify path with vault_list_notes"
     : "check the path's spelling and letter case"
-  const templateNotFoundRemedy = listNotesEnabled
-    ? "find its path with vault_list_notes, in the folder the message names, if any"
-    : "check the path's spelling and letter case, and the folder the message names, if any"
   const readNoteEnabled = isToolEnabled("vault_read_note")
   const textNotFoundRemedy = readNoteEnabled
     ? "verify exact text with vault_read_note"
@@ -546,132 +686,7 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     },
   )
 
-  // The routing line names only the partial-edit tools the server serves, and
-  // drops out when it serves neither.
-  const partialEditToolNames = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
-
-  const writeNoteAlternativeLines = [
-    partialEditToolNames ? `Prefer ${partialEditToolNames} to change part of a note.` : "",
-    whenToolEnabledText(
-      "vault_update_properties",
-      "Prefer vault_update_properties for property-only edits (no body round-trip).",
-    ),
-    whenToolEnabledText(
-      "vault_update_memory",
-      `Prefer vault_update_memory for appending dated entries to ${config.memoryDir}/ memory files.`,
-    ),
-    whenToolEnabledText(
-      "vault_write_file",
-      "For a non-markdown file (.canvas, .base, .json), use vault_write_file.",
-    ),
-  ]
-    .filter(Boolean)
-    .map((line) => `\n${line}`)
-    .join("")
-
-  // Computed once for each McpServer, which serves one session or one request
-  // without a session, so approvedBy names the member behind it.
-  const newNoteProperties = authorPropertyDefault({
-    authorProperty: config.authorProperty,
-    approvedBy,
-  })
-  const existingNoteText = describeExistingNoteHandling(config.createOnlyMode)
-
-  registerTool(
-    TOOL_NAMES.VAULT_WRITE_NOTE,
-    {
-      title: "Write Note",
-      description: `${existingNoteText.opener}
-
-Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })${existingNoteText.overwriteExample}
-Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
-
-When to use: ${existingNoteText.whenToUse}${writeNoteAlternativeLines}
-
-Behavior:${existingNoteText.mergeBehaviorEntry}
-- A new note leaves out keys set to null.
-- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
-
-Errors:
-- note already exists — ${existingNoteText.noteExistsRemedy}
-- template not found — ${templateNotFoundRemedy}
-- template cannot start a note — write the note with body and properties instead
-- path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
-- cannot write note, that path is not a file — a folder or a broken symlink has this name; choose another path
-${PATH_SAFETY_ERROR_ENTRY}
-${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
-- body or template contains a control character — remove the character the message names
-${FILESYSTEM_ERROR_ENTRY}${existingNoteText.brokenBlockErrorEntry}
-${OPENING_BLOCK_ERROR_ENTRY}
-
-Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
-
-Returns: "Wrote <path>".`,
-      inputSchema: {
-        path: z
-          .string()
-          .min(1)
-          .describe(
-            'Vault-relative path including the ".md" extension (e.g. "Projects/notes.md"). Parent folders are created as needed. Use the exact letter case.',
-          ),
-        body: z
-          .string()
-          .describe(
-            'Markdown body content, "" for none — do not include a properties block (the --- lines); use the properties parameter instead.',
-          ),
-        properties: z
-          .record(z.string().min(1), z.unknown())
-          .optional()
-          .describe("The note's properties."),
-        ...buildOverwriteInput({
-          createOnlyMode: config.createOnlyMode,
-          description: "Allow overwriting an existing note (default: false).",
-        }),
-        template: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Vault-relative path of the note to start a new note from (e.g. "Templates/Meeting.md").',
-          ),
-      },
-    },
-    async ({ path, body, properties, overwrite, template }, reqLogger) => {
-      reqLogger.info("tool_call", {
-        path,
-        hasProperties: Boolean(properties),
-        overwrite,
-        template,
-      })
-      return safeHandler(
-        reqLogger,
-        () => {
-          const writeParams = {
-            vaultPath,
-            path,
-            body,
-            properties,
-            newNoteProperties,
-            windowsBindMount: config.windowsBindMount,
-          }
-
-          // overwrite is ignored on purpose: a template only starts a new note, so
-          // createNote refuses an existing one
-          if (template) {
-            return noteTemplates.createNote(
-              { ...writeParams, templatePath: template, dailyNotesFolder: config.dailyNotesFolder },
-              reqLogger,
-            )
-          }
-          return vaultFs.writeNote({ ...writeParams, overwrite: overwrite === true }, reqLogger)
-        },
-        ({ advisories }) => {
-          reqLogger.info("tool_result", { outcome: "written" })
-          return appendSentences(`Wrote ${path}`, advisories)
-        },
-      )
-    },
-  )
+  registerWriteNoteTool(context)
 
   // The leading-callout edit calls vault_read_note, then vault_replace_in_note,
   // so it is left out when either tool is disabled.
