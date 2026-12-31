@@ -193,7 +193,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write. The memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
-3. **Create-only mode** — `CREATE_ONLY_MODE=true` hides every write tool whose registry entry says `changesExisting: "always"`. The three that create (`vault_write_note`, `vault_write_file`, `vault_get_upload_link`) lose their `overwrite` input, and without it the save functions refuse a path that exists ([Data integrity](#data-integrity)).
+3. **Create-only mode** — `CREATE_ONLY_MODE=true` hides every write tool whose registry entry says `changesExisting: "always"`. The three that create a note or file (`vault_write_note`, `vault_write_file`, `vault_get_upload_link`) lose their `overwrite` input, and without it the save functions refuse a path that exists ([Data integrity](#data-integrity)).
 4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 

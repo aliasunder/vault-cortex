@@ -166,9 +166,9 @@ mechanism-level detail.
 ### Signed-in client access
 
 A signed-in client can read, write, delete and move visible notes and files,
-except that the protected folders refuse deletes and moves. `READONLY_MODE`
-and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)), and
-so does `CREATE_ONLY_MODE` (see [Create-only mode](#create-only-mode)).
+except that the protected folders refuse deletes and moves. `READONLY_MODE`,
+`CREATE_ONLY_MODE` and `DISABLED_TOOLS` narrow that (see
+[Read-only mode](#read-only-mode) and [Create-only mode](#create-only-mode)).
 These effects are by design:
 
 - `vault_read_file` returns any visible non-markdown file whose bytes are
@@ -237,8 +237,8 @@ These effects are by design:
 While `CREATE_ONLY_MODE` is on, no client can change, replace, move or delete a
 note or file that exists, whichever token or member secret it signed in with:
 
-- Every tool that does is hidden at registration, also the ones that add a task
-  or a memory entry to a note.
+- Every tool that does is hidden at registration, including the ones that add a
+  task or a memory entry to a note.
 - `vault_write_note`, `vault_write_file` and `vault_get_upload_link` are served
   without their `overwrite` input. A call that sends it is refused, and so is a
   write to a path that exists, an upload included.
@@ -254,8 +254,8 @@ These are by design:
   server's control, such as a `dataviewjs` block or a
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
 - Under Obsidian Sync, a client can create a file at the path of one that has
-  not reached the server yet, and Sync can then keep the client's
-  ([the way back for a note](./deploy/remote/README.md#create-only-mode)).
+  not reached the server yet, and Sync can then keep only the client's
+  ([how to recover a note](./deploy/remote/README.md#create-only-mode)).
 
 ### TOCTOU race prevention
 

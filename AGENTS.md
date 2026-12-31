@@ -154,8 +154,10 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. Each
     group registers through its gated `registerTool`, which skips disabled
     names and injects the annotations. A new gating axis is one new predicate,
-    never new branching in group modules. Only a tool that stays served with
-    fewer inputs reads the setting there, for its schema and its text.
+    never new branching in group modules. The one exception is a setting that
+    keeps a tool served with fewer inputs, as create-only mode does: that tool's
+    group module reads the setting (`config.createOnlyMode`) to build its schema
+    and its text.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
@@ -1197,9 +1199,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead
-  for a setting that changes one tool's words, not just a number, or whose
-  text is the same whatever else is set.
+  snapshot combos cover it. A setting gets a single combo in `SURFACE_COMBOS`
+  instead when it changes one tool's words, not just a number, or when its own
+  text reads the same under every other setting, as `CREATE_ONLY_MODE`'s does.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 

@@ -843,8 +843,11 @@ Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
 without touching what is already there, then re-create the container as
 **Changed `.env`?** under [Restart](#restart) says. The agent can still read and
 search the whole vault, and create notes and files. It can't change, replace,
-move or delete one that exists, not even one it has just created, so you correct
-or delete those in Obsidian. The mode holds for every client you connect.
+move or delete one that exists, not even one it has just created. To correct or
+delete a note the agent made, use Obsidian.
+
+The mode holds for every client you connect. To limit only one agent, connect it
+to a second install, as [Read-only mode](#read-only-mode) describes.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
 because each changes an existing note, and so is `memory-review`, the prompt that
@@ -861,8 +864,8 @@ and then to replace its text. The note appears, and its text stays the same.
 
 **What the mode does not stop:**
 
-- The server doesn't know a note from your phone that hasn't synced yet. If the
-  agent creates one at the same path, Obsidian Sync can keep only the agent's. To
+- A note you wrote on your phone isn't on the server until it syncs. If the agent
+  creates one at the same path first, Obsidian Sync can keep only the agent's. To
   get yours back, look under **File recovery** in Obsidian on the phone.
   [`CONFLICT_STRATEGY`](#configuration) says how to keep both.
 - A new note or file can hold a script, and a script in Obsidian can change any

@@ -562,8 +562,11 @@ Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
 without touching what is already there, then re-create the container as
 **Changed `.env`?** under [Restart](#restart) says. The agent can still read and
 search the whole vault, and create notes and files. It can't change, replace,
-move or delete one that exists, not even one it has just created, so you correct
-or delete those in Obsidian. The mode holds for every client you connect.
+move or delete one that exists, not even one it has just created. To correct or
+delete a note the agent made, use Obsidian.
+
+The mode holds for every client you connect. To limit only one agent, connect it
+to a second install, as [Read-only mode](#read-only-mode) describes.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
 because each changes an existing note, and so is `memory-review`, the prompt that
@@ -572,8 +575,8 @@ create a new note with tasks or a new memory file.
 
 **Trash:** the server stops removing the notes and files it moved to
 [`.trash`](#deleting-notes-and-files). When you turn the mode off, it removes at
-once every one that has been there longer than `TRASH_RETENTION_DAYS`. To keep
-them, set that to `none` first.
+once everything it moved there more than `TRASH_RETENTION_DAYS` days ago. To keep
+it all, set `TRASH_RETENTION_DAYS=none` first.
 
 **Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
 and then to replace its text. The note appears, and its text stays the same.
