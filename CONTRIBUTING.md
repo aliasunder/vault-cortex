@@ -71,6 +71,10 @@ each config combination serves the correct tool surface, that auth
 rejects invalid tokens, that write operations actually mutate the vault
 (read-back verified), and that misconfiguration fails fast at boot.
 
+`npm test` prints a test's console output, `src/logger.ts`'s lines included,
+only when the test fails. To see it for a passing test, run
+`npm test -- <file> --silent=false`.
+
 Some tests deny access to a file and expect the access to fail. Root
 ignores file permissions, so those tests skip when you run the suite as
 root (inside a container, for example). To run them from a root shell,
@@ -267,10 +271,12 @@ parameter, a change to what a tool does) starts as a
 [feature request](https://github.com/aliasunder/vault-cortex/issues/new?template=feature_request.yml),
 so the design is agreed with the maintainer before you write code. A bug fix
 can go straight to a PR. A feature PR ships with the tests
-[AGENTS.md](./AGENTS.md) asks for and walks the checklist under
-[Files that track feature surface](./AGENTS.md#files-that-track-feature-surface),
-updating each doc or generated file the change affects. A new, changed or
-removed setting also walks [Environment variables](#environment-variables).
+[AGENTS.md](./AGENTS.md) asks for.
+
+**Before you finish any PR,** walk the checklist under
+[Files that track feature surface](#files-that-track-feature-surface) and
+update each doc or generated file the change affects. For a new, changed or
+removed setting, also walk [Environment variables](#environment-variables).
 
 1. **Branch from `main`** — use a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `refactor/`, `chore/`)
@@ -653,6 +659,37 @@ the pinned version:
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
    table the guard counts, lists the synced files.
+
+## Files that track feature surface
+
+Each file in this list describes part of the project or is generated from it,
+so a change elsewhere can leave it out of date. Before you finish a PR, walk
+the list and update each file whose entry names your change.
+[AGENTS.md](./AGENTS.md#files-that-track-feature-surface) names the files for
+the most common changes and holds more rules for editing them.
+
+- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
+- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
+- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
+- `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
+- `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
+- `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
+- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules and tools — never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names).
+- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — run `npm run snapshot:update` and commit the result in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
+- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
+- `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. A PR that edits a table under [Railway template](#railway-template) follows the steps there
+- `.env.example` (root): New env var or changed default for the Lightsail reference deployment
+- `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
+- `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
+- `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
+- `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
+- `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
+- `GOVERNANCE.md`: Access to a sensitive resource changes — a registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. The Access list and Continuity paragraph name concrete credentials, so they must track the workflows' secrets
+- `SECURITY.md`: The attack surface or its protections change — a new endpoint, auth layer, guard, scanner, or credential kind. The scope, hardening, setup-mode, and Secrets Management sections state what the code and CI actually do, and a stale claim here misleads vulnerability reporters
+- `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed.
+- `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` whenever README.md changes. Do not edit manually.
+- `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
 
 ## Environment variables
 
