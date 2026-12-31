@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
@@ -448,7 +448,8 @@ describe("deploy workflows", () => {
   })
 
   /** Runs the whole step as Actions does, with one setting set, and returns the
-   *  exit code, what it printed and the setting's lines in the instance .env. */
+   *  exit code, what it printed and the setting's lines in the instance .env,
+   *  which a refusal never writes. */
   const runWriteStep = ({ setting, value }: { setting: string; value: string }) => {
     const releaseStep = findDeployStep({
       workflowFile: "deploy.yml",
@@ -460,33 +461,55 @@ describe("deploy workflows", () => {
       env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, [setting]: value },
       encoding: "utf8",
     })
-    const settingLines = readFileSync(join(runnerTemp, "lightsail.env"), "utf8")
-      .split("\n")
-      .filter((line) => line.startsWith(`${setting}=`))
+    const envFilePath = join(runnerTemp, "lightsail.env")
+    const envContent = existsSync(envFilePath) ? readFileSync(envFilePath, "utf8") : ""
+    const settingLines = envContent.split("\n").filter((line) => line.startsWith(`${setting}=`))
     return { status, stdout, stderr, settingLines }
   }
 
-  // Each would lose a protection without a sign, except MEMBER_SECRETS, whose
-  // later people could not sign in.
-  it.each([
-    { setting: "MEMBER_ACCESS", value: "kid:read-only\nimporter:create-only" },
-    { setting: "MEMBER_SECRETS", value: "kid:first-secret\nimporter:second=secret" },
-    { setting: "DISABLED_TOOLS", value: "vault_delete_note\nvault_move_note" },
-    { setting: "PROTECTED_PATHS", value: "Journal,\nPeople and places" },
-  ])("refuse a $setting with one entry per line", ({ setting, value }) => {
-    const { status, stdout, stderr } = runWriteStep({ setting, value })
+  // One bash process for each of about 50 settings can pass Vitest's 5 seconds on
+  // a busy machine.
+  it("refuse every setting with one entry per line", { timeout: 30_000 }, () => {
+    const { env = {} } = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+    const settings = Object.keys(env)
+    expect(settings).toContain("MEMBER_ACCESS")
 
-    expect({ status, stdout, stderr }).toEqual({
+    const outcomes = settings.map((setting) => {
+      return runWriteStep({ setting, value: "first entry,\nsecond entry" })
+    })
+
+    expect(outcomes).toEqual(
+      settings.map((setting) => {
+        return {
+          status: 1,
+          stdout: `::error::${setting} must be one line\n`,
+          stderr: "",
+          settingLines: [],
+        }
+      }),
+    )
+  })
+
+  // The logs of a public repository are public, so the refusal prints no part of
+  // the value.
+  it("refuse a second line that looks like a setting, and name only the real one", () => {
+    const value = "kid:first-secret\nLOG=LEVEL:second-secret\nimporter:third-secret"
+
+    expect(runWriteStep({ setting: "MEMBER_SECRETS", value })).toEqual({
       status: 1,
-      stdout: `::error::${setting} must be one line\n`,
+      stdout: "::error::MEMBER_SECRETS must be one line\n",
       stderr: "",
+      settingLines: [],
     })
   })
 
-  it("write a setting on one line, also when its Secret ends in a line break", () => {
+  it("write a setting whose Secret ends in lines without text", () => {
     const oneLine = "kid:read-only,importer:create-only"
 
-    expect(runWriteStep({ setting: "MEMBER_ACCESS", value: `${oneLine}\n` })).toEqual({
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value: `${oneLine}\n  \n` })).toEqual({
       status: 0,
       stdout: "",
       stderr: "",

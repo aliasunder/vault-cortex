@@ -375,6 +375,17 @@ jobs:
           SIGN_INS_PAGE_ENABLED: ${{ vars.SIGN_INS_PAGE_ENABLED }}
           UPLOAD_LINKS_ENABLED: ${{ vars.UPLOAD_LINKS_ENABLED }}
         run: |
+          # Compose reads the second line of a value as another variable. A setting over
+          # several lines would lose all but its first one, and nothing would say so: a
+          # tool stays on, a folder unprotected or a member unlimited. compgen -e lists
+          # the exported variables, and so every setting above.
+          for setting in $(compgen -e); do
+            if [[ "${!setting}" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
+              echo "::error::$setting must be one line"
+              exit 1
+            fi
+          done
+
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
           MCP_AUTH_TOKEN=$MCP_AUTH_TOKEN
@@ -432,10 +443,6 @@ jobs:
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$SIGN_INS_PAGE_ENABLED" ]; then echo "SIGN_INS_PAGE_ENABLED=$SIGN_INS_PAGE_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$UPLOAD_LINKS_ENABLED" ]; then echo "UPLOAD_LINKS_ENABLED=$UPLOAD_LINKS_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
-          # Compose reads a stray line as another variable. A setting over several lines
-          # would lose all but its first line, and nothing would say so: a tool stays on,
-          # a folder unprotected or a member unlimited.
-          awk -F= '/^[A-Z][A-Z0-9_]*=/ { setting = $1; next } NF { print "::error::" setting " must be one line"; exit 1 }' "$RUNNER_TEMP/lightsail.env"
 
       - name: Ship compose + .env to instance
         if: ${{ !inputs.skip_instance }}
