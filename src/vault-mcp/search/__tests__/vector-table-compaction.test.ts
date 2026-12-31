@@ -438,4 +438,63 @@ describe("compactVectorTables", () => {
       { key: addedKey, vector: vectorForKey(addedKey) },
     ])
   })
+
+  it("goes on past a listed block that a deletion emptied while it ran", async () => {
+    const table = createVectorTable({ blocks: 6 })
+    table.deleteKeys(keysToDelete({ blocks: 6, keepEvery: 32 }))
+    const secondBlockKeys = Array.from({ length: 32 }, (_, index) => {
+      return VECTORS_PER_BLOCK + (index + 1) * 32
+    })
+    const waitForForegroundWork = vi
+      .fn(async () => {})
+      .mockImplementationOnce(async () => table.deleteKeys(secondBlockKeys))
+    const infoSpy = vi.spyOn(logger, "info")
+
+    await createCompaction(table.db, { waitForForegroundWork }).compactVectorTables(logger)
+
+    const deletedKeys = new Set(secondBlockKeys)
+    expect(table.storedVectors()).toEqual(
+      keptVectors({ blocks: 6, keepEvery: 32 }).filter(({ key }) => !deletedKeys.has(key)),
+    )
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith("vector table compacted", {
+      table: "note_vectors",
+      blocksBefore: 6,
+      blocksAfter: 2,
+      // The first, third and fourth block
+      vectorsMoved: 3 * 32,
+      durationMs: expect.any(Number),
+    })
+  })
+
+  it("a listed block that became the newest while it ran keeps its vectors", async () => {
+    const table = createVectorTable({ blocks: 6 })
+    const isInFifthBlock = (key: number): boolean => {
+      return key > 4 * VECTORS_PER_BLOCK && key <= 5 * VECTORS_PER_BLOCK
+    }
+    // The fifth block keeps the fewest vectors, four, so it is the first one listed
+    const isKept = (key: number): boolean => key % (isInFifthBlock(key) ? 256 : 32) === 0
+    const allKeys = Array.from({ length: 6 * VECTORS_PER_BLOCK }, (_, index) => index + 1)
+    table.deleteKeys(allKeys.filter((key) => !isKept(key)))
+    const newestBlockKeys = allKeys.filter((key) => isKept(key) && key > 5 * VECTORS_PER_BLOCK)
+    const waitForForegroundWork = vi
+      .fn(async () => {})
+      .mockImplementationOnce(async () => table.deleteKeys(newestBlockKeys))
+    const infoSpy = vi.spyOn(logger, "info")
+
+    await createCompaction(table.db, { waitForForegroundWork }).compactVectorTables(logger)
+
+    expect(table.storedVectors()).toEqual(
+      allKeys
+        .filter((key) => isKept(key) && key <= 5 * VECTORS_PER_BLOCK)
+        .map((key) => ({ key, vector: vectorForKey(key) })),
+    )
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith("vector table compacted", {
+      table: "note_vectors",
+      blocksBefore: 6,
+      blocksAfter: 2,
+      // The four of the fifth block, back into that block, and the first three blocks
+      vectorsMoved: 4 + 3 * 32,
+      durationMs: expect.any(Number),
+    })
+  })
 })
