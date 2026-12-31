@@ -1634,10 +1634,9 @@ Docker hardening, and durability seatbelts above.
   - **A failed write leaves the tag renamed in the other notes.** The error
     names the notes that still have the old tag and says how to finish.
 - **Names that are the same on some device** (`utils/case-fold-path.ts`,
-  `letter-case-renamer.ts`): a Mac holds `Spec.md` and `spec.md` as one file, and
-  Obsidian Sync reads a no-break space as a plain one. When a synced vault has two
-  such names, even for an instant, Sync can delete the note on every device or
-  replace its text.
+  `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
+  as one file. When a synced vault has both, even for an instant, Obsidian Sync
+  can delete the note on every device or replace its text.
   - **The server refuses to create a second spelling** of a note, file or
     folder. One comparison, which the per-file lock shares, leaves out letter
     case, the form of an accent, the kind of space, invisible characters, and
