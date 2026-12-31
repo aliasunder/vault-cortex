@@ -844,6 +844,29 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("CREATE_ONLY_MODE", () => {
+    it.each([
+      { label: "off when unset", env: {}, createOnlyMode: false },
+      { label: "off when blank", env: { CREATE_ONLY_MODE: "" }, createOnlyMode: false },
+      { label: "off when only spaces", env: { CREATE_ONLY_MODE: "  " }, createOnlyMode: false },
+      { label: "off when false", env: { CREATE_ONLY_MODE: "false" }, createOnlyMode: false },
+      { label: "on when true", env: { CREATE_ONLY_MODE: "true" }, createOnlyMode: true },
+    ])("is $label", ({ env, createOnlyMode }) => {
+      expect(loadConfig(env).createOnlyMode).toBe(createOnlyMode)
+    })
+
+    it("rejects a non-boolean value", () => {
+      expect(() => loadConfig({ CREATE_ONLY_MODE: "yes" })).toThrow(
+        new EnvVarError(`"CREATE_ONLY_MODE" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+
+    it("starts together with READONLY_MODE and keeps both values", () => {
+      const config = loadConfig({ CREATE_ONLY_MODE: "true", READONLY_MODE: "true" })
+      expect(config).toMatchObject({ createOnlyMode: true, readOnlyMode: true })
+    })
+  })
+
   describe("DISABLED_TOOLS (comma-separated)", () => {
     it("defaults to an empty set when unset", () => {
       const config = loadConfig(EMPTY_ENV)

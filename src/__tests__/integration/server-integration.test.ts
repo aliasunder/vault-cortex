@@ -4083,6 +4083,7 @@ describe("trash retention sweep gating", () => {
 
   it.each([
     { label: "READONLY_MODE=true", envOverrides: { READONLY_MODE: "true" } },
+    { label: "CREATE_ONLY_MODE=true", envOverrides: { CREATE_ONLY_MODE: "true" } },
     { label: "OBSIDIAN_SYNC=true", envOverrides: { OBSIDIAN_SYNC: "true" } },
     { label: "TRASH_RETENTION_DAYS=none", envOverrides: { TRASH_RETENTION_DAYS: "none" } },
   ])(

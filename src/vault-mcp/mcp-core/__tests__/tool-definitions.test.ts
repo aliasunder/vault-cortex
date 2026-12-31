@@ -2444,6 +2444,115 @@ describe("READONLY_MODE=true", () => {
   })
 })
 
+describe("CREATE_ONLY_MODE=true", () => {
+  const CREATE_TOOLS = [
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    TOOL_NAMES.VAULT_WRITE_FILE,
+    TOOL_NAMES.VAULT_WRITE_NOTE,
+  ]
+
+  const registerCreateOnly = (extraEnv: Record<string, string> = {}): RegisterToolCall[] => {
+    return registerWithConfig({ CREATE_ONLY_MODE: "true", ...extraEnv })
+  }
+
+  /** Everything a client reads about a tool: its description, and its input
+   *  schema with every .describe() text. */
+  const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
+    const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
+    return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
+  }
+
+  const findToolsNamingOverwrite = (registeredCalls: RegisterToolCall[]): string[] => {
+    return registeredCalls
+      .filter((registeredCall) => /overwrit/i.test(collectServedText(registeredCall)))
+      .map(([toolName]) => toolName)
+  }
+
+  it("registers the read tools and the three tools that create", () => {
+    const registeredNames = registerCreateOnly().map(([toolName]) => toolName)
+    expect(registeredNames.toSorted()).toEqual([...READ_ONLY_TOOLS, ...CREATE_TOOLS].toSorted())
+  })
+
+  it("registers no write tool together with READONLY_MODE", () => {
+    const registeredNames = registerCreateOnly({ READONLY_MODE: "true" }).map(
+      ([toolName]) => toolName,
+    )
+    expect(registeredNames.toSorted()).toEqual(READ_ONLY_TOOLS.toSorted())
+  })
+
+  it("no served text names overwriting, which three of the same tools do with the mode off", () => {
+    expect(findToolsNamingOverwrite(registerCreateOnly())).toEqual([])
+
+    const namingToolsWithModeOff = findToolsNamingOverwrite(calls)
+    expect(CREATE_TOOLS.filter((toolName) => namingToolsWithModeOff.includes(toolName))).toEqual(
+      CREATE_TOOLS,
+    )
+  })
+
+  // "Replacing a whole note's body" offers an overwrite without the word, so
+  // the lines that say what a tool is for are compared whole.
+  it.each([
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      purpose: "Create a markdown note.",
+      whenToUse: "When to use: Creating a new note.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+      purpose: "Create a non-markdown file.",
+      whenToUse:
+        "When to use: Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools. For .md notes use vault_write_note.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      purpose:
+        "Get a one-time link that uploads a file's bytes straight to the vault, so a large image, PDF or other file never passes through the conversation.",
+      whenToUse:
+        "When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64 to vault_write_file. For .md notes use vault_write_note.",
+    },
+  ])("$toolName is offered for creating alone", ({ toolName, purpose, whenToUse }) => {
+    const registeredCalls = registerCreateOnly()
+    const description = registeredCalls.find(([name]) => name === toolName)?.[1].description
+
+    expect(description?.split("\n")[0]).toBe(purpose)
+    expect(findDescriptionLine({ registeredCalls, toolName, linePrefix: "When to use:" })).toBe(
+      whenToUse,
+    )
+  })
+
+  it.each(CREATE_TOOLS)("%s takes overwrite only with the mode off", (toolName) => {
+    const readInputNames = (registeredCalls: RegisterToolCall[]): string[] => {
+      const toolCall = registeredCalls.find(([name]) => name === toolName)
+      return Object.keys(toolCall?.[1].inputSchema.shape ?? {})
+    }
+    const inputsWithModeOff = readInputNames(calls)
+
+    expect(inputsWithModeOff).toContain("overwrite")
+    expect(readInputNames(registerCreateOnly())).toEqual(
+      inputsWithModeOff.filter((inputName) => inputName !== "overwrite"),
+    )
+  })
+
+  it.each(CREATE_TOOLS)("%s is marked destructive only with the mode off", (toolName) => {
+    const readAnnotations = (registeredCalls: RegisterToolCall[]) => {
+      return registeredCalls.find(([name]) => name === toolName)?.[1].annotations
+    }
+
+    expect(readAnnotations(calls)).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
+    expect(readAnnotations(registerCreateOnly())).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
+  })
+})
+
 describe("vault_memory_recall handler", () => {
   const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
@@ -4049,7 +4158,7 @@ describe("file tool handlers", () => {
           path: "Inbox.md",
           body: "# Inbox\n",
           properties: undefined,
-          overwrite: undefined,
+          overwrite: false,
           windowsBindMount,
         },
         // The handler builds its request logger inside the call, so the test

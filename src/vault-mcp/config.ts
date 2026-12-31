@@ -451,9 +451,16 @@ export type VaultConfig = Readonly<{
    *  OAuth SQLite writes are unaffected — infrastructure, not vault writes.
    *  Set via READONLY_MODE, and always true when syncMode is one-way. */
   readOnlyMode: boolean
+  /** When true, clients create notes and files and change nothing that exists:
+   *  - every tool that changes an existing note or file is hidden;
+   *  - the tools that create lose their `overwrite` input;
+   *  - the server deletes nothing from `.trash/`.
+   *  It adds nothing to readOnlyMode, which also hides the tools that create.
+   *  Set via CREATE_ONLY_MODE. */
+  createOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
    *  Purely subtractive: it cannot re-enable a tool MEMORY_ENABLED,
-   *  FILE_TOOLS_ENABLED, or READONLY_MODE already hides, and it has no
+   *  FILE_TOOLS_ENABLED, READONLY_MODE or CREATE_ONLY_MODE already hides, and it has no
    *  effect on indexing, memory bootstrap, or the file watcher. Set via
    *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
    *  boot). */
@@ -628,6 +635,9 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
   const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
+  // A hosted deploy form can send the setting blank when the user leaves it out.
+  const createOnlyMode = readBlankAsUnset(env, "CREATE_ONLY_MODE").default("false").asBool()
+
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
 
   const signInsPageEnabled = envVar.from(env).get("SIGN_INS_PAGE_ENABLED").default("true").asBool()
@@ -736,6 +746,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     memoryEnabled,
     fileToolsEnabled,
     readOnlyMode,
+    createOnlyMode,
     disabledTools,
     uploadLinksEnabled,
     cimdEnabled,

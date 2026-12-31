@@ -65,6 +65,17 @@ export const createStrictInputObject = <Shape extends z.ZodRawShape>(
   })
 }
 
+/** The `overwrite` input of a tool that creates, to spread into its input shape;
+ *  nothing when the server never replaces what exists. The handler then gets
+ *  `overwrite` as unknown, and `overwrite === true` makes a missing one false. */
+export const buildOverwriteInput = (params: {
+  overwriteAllowed: boolean
+  description: string
+}): { overwrite?: z.ZodDefault<z.ZodOptional<z.ZodBoolean>> } => {
+  if (!params.overwriteAllowed) return {}
+  return { overwrite: z.boolean().optional().default(false).describe(params.description) }
+}
+
 export type ToolRegistrationContext = ToolAvailability &
   SafeHandlers & {
     registerTool: RegisterGatedTool
@@ -74,6 +85,9 @@ export type ToolRegistrationContext = ToolAvailability &
     bodyTagParser: Pick<BodyTagParser, "parse">
     uploadLinks: UploadLinks
     config: VaultConfig
+    /** False in create-only mode. A tool that creates then leaves out its
+     *  `overwrite` input and all text about replacing what exists. */
+    overwriteAllowed: boolean
     /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
     approvedBy: string | undefined

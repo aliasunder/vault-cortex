@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "../tool-registry.js"
+import type { RegistryEntry } from "../tool-registry.js"
 
 const wikiConfigSchema = z.object({
   pages: z.array(z.object({ title: z.string(), purpose: z.string() })),
@@ -36,6 +37,46 @@ describe("TOOL_REGISTRY", () => {
     for (const entry of TOOL_REGISTRY) {
       expect(TOOL_REGISTRY_BY_NAME.get(entry.name)).toBe(entry)
     }
+  })
+
+  // Written out, so a wrong mark cannot pass tests that read it from the
+  // registry. Every other write tool changes something that exists.
+  it("exactly the three tools that create change what exists only with overwrite", () => {
+    const createTools = TOOL_REGISTRY.filter((entry) => {
+      return entry.changesExisting === "only-with-overwrite"
+    }).map((entry) => entry.name)
+
+    expect(createTools.toSorted()).toEqual([
+      "vault_get_upload_link",
+      "vault_write_file",
+      "vault_write_note",
+    ])
+  })
+
+  it("does not compile a write entry without changesExisting, or a read entry with it", () => {
+    const hints = { destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    const writeAnnotations = { ...hints, readOnlyHint: false } as const
+    const readAnnotations = { ...hints, readOnlyHint: true } as const
+
+    // The build typechecks this file, and an unused @ts-expect-error fails it.
+    // @ts-expect-error -- a write tool has to say when it changes what exists
+    const unmarkedWriteEntry: RegistryEntry = {
+      name: "vault_patch_note",
+      group: "vault-crud",
+      annotations: writeAnnotations,
+    }
+    // @ts-expect-error -- a read tool changes nothing, so it has no such field
+    const markedReadEntry: RegistryEntry = {
+      name: "vault_read_note",
+      group: "vault-crud",
+      changesExisting: "always",
+      annotations: readAnnotations,
+    }
+
+    expect([unmarkedWriteEntry.name, markedReadEntry.name]).toEqual([
+      "vault_patch_note",
+      "vault_read_note",
+    ])
   })
 
   // Literal spot-checks so a registry typo cannot self-certify through

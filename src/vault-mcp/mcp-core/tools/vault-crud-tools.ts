@@ -20,6 +20,7 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
+  buildOverwriteInput,
   formatDeleteResult,
   formatTextWindow,
   MAX_GLOB_LENGTH,
@@ -150,6 +151,33 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   return `\n- When this session's sign-in was approved with a member secret, a new note's ${quotedProperty} property is set to that member's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
+/** The parts of vault_write_note's description that say what happens to an
+ *  existing note. The example and the two entries start with a line break,
+ *  because they join a list mid-way, and are "" when left out. */
+const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
+  if (!overwriteAllowed) {
+    return {
+      opener: "Create a markdown note.",
+      overwriteExample: "",
+      purpose: "Creating a new note.",
+      mergeBehaviorEntry: "",
+      noteExistsRemedy: "pass another path",
+      brokenBlockErrorEntry: "",
+    }
+  }
+  return {
+    opener: "Create a markdown note, or with overwrite: true replace an existing note's body.",
+    overwriteExample: `\nExample: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })`,
+    purpose: "Creating a new note, or replacing a whole note's body.",
+    mergeBehaviorEntry:
+      "\n- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
+    noteExistsRemedy:
+      "set overwrite: true to replace it; with template, add to the existing note instead",
+    brokenBlockErrorEntry:
+      "\n- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it",
+  }
+}
+
 export const registerVaultCrudTools = ({
   registerTool,
   isToolEnabled,
@@ -161,6 +189,7 @@ export const registerVaultCrudTools = ({
   search,
   bodyTagParser,
   config,
+  overwriteAllowed,
   approvedBy,
 }: ToolRegistrationContext): void => {
   // The not-found remedies name vault_list_notes or vault_read_note only while
@@ -546,26 +575,25 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     authorProperty: config.authorProperty,
     approvedBy,
   })
+  const existingNoteText = describeExistingNoteHandling(overwriteAllowed)
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
     {
       title: "Write Note",
-      description: `Create a markdown note, or with overwrite: true replace an existing note's body.
+      description: `${existingNoteText.opener}
 
-Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })
-Example: vault_write_note({ path: "Projects/notes.md", body: "Updated content.", overwrite: true })
+Example: vault_write_note({ path: "Projects/notes.md", body: "# Notes\\n\\nProject notes here.", properties: { tags: ["project"], type: "project" } })${existingNoteText.overwriteExample}
 Example: vault_write_note({ path: "Meetings/Kickoff.md", template: "Templates/Meeting.md", body: "" })
 
-When to use: Creating a new note, or replacing a whole note's body.${writeNoteAlternativeLines}
+When to use: ${existingNoteText.purpose}${writeNoteAlternativeLines}
 
-Behavior:
-- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
+Behavior:${existingNoteText.mergeBehaviorEntry}
 - A new note leaves out keys set to null.
 - With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
 
 Errors:
-- note already exists — set overwrite: true to replace it; with template, add to the existing note instead
+- note already exists — ${existingNoteText.noteExistsRemedy}
 - template not found — ${templateNotFoundRemedy}
 - template cannot start a note — write the note with body and properties instead
 - path must end in .md — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
@@ -573,8 +601,7 @@ Errors:
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - body or template contains a control character — remove the character the message names
-${FILESYSTEM_ERROR_ENTRY}
-- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it
+${FILESYSTEM_ERROR_ENTRY}${existingNoteText.brokenBlockErrorEntry}
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
@@ -596,11 +623,10 @@ Returns: "Wrote <path>".`,
           .record(z.string().min(1), z.unknown())
           .optional()
           .describe("The note's properties."),
-        overwrite: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Allow overwriting an existing note (default: false)."),
+        ...buildOverwriteInput({
+          overwriteAllowed,
+          description: "Allow overwriting an existing note (default: false).",
+        }),
         template: z
           .string()
           .min(1)
@@ -637,7 +663,7 @@ Returns: "Wrote <path>".`,
               reqLogger,
             )
           }
-          return vaultFs.writeNote({ ...writeParams, overwrite }, reqLogger)
+          return vaultFs.writeNote({ ...writeParams, overwrite: overwrite === true }, reqLogger)
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })

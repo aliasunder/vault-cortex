@@ -654,6 +654,78 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       )
     })
 
+    it("says that writes only create when CREATE_ONLY_MODE is true", async () => {
+      const harness = await setupHarness({ config: loadConfig({ CREATE_ONLY_MODE: "true" }) })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(
+        {
+          ...SERVER_INFO,
+          description:
+            "Read, search, and add to an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
+        },
+        {
+          ...SERVER_OPTIONS,
+          instructions: `Read, search, and add to an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note for writes. Writes only create: an existing note or file cannot be changed, replaced, moved or deleted.
+
+Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
+        },
+      )
+    })
+
+    it("describes a read-only server when READONLY_MODE and CREATE_ONLY_MODE are both true", async () => {
+      const harness = await setupHarness({
+        config: loadConfig({ READONLY_MODE: "true", CREATE_ONLY_MODE: "true" }),
+      })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(
+        {
+          ...SERVER_INFO,
+          description:
+            "Read and search an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
+        },
+        {
+          ...SERVER_OPTIONS,
+          instructions: `Read and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files.
+
+Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available.`,
+        },
+      )
+    })
+
+    // vault_write_note still takes overwrite here, so a client told that
+    // existing notes are safe would be told something false.
+    it("does not say that writes only create when DISABLED_TOOLS hides the editing tools", async () => {
+      const editingTools = TOOL_REGISTRY.filter((entry) => entry.changesExisting === "always").map(
+        (entry) => entry.name,
+      )
+      const harness = await setupHarness({
+        config: loadConfig({ DISABLED_TOOLS: editingTools.join(",") }),
+      })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
+        instructions: SERVER_OPTIONS.instructions.replace(
+          "Use vault_write_note and vault_update_memory for writes.",
+          "Use vault_write_note for writes.",
+        ),
+      })
+    })
+
     // Advertised capability tracks the enabled set, not READONLY_MODE: an
     // operator who names every mutating tool in DISABLED_TOOLS has built the
     // same read-only server by another route, and must be described as one.

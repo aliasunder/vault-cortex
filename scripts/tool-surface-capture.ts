@@ -27,8 +27,11 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that adds, drops or rewords one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
+ *  - A setting that adds, drops or rewords one tool's text gets a single combo
+ *    in SURFACE_COMBOS instead, and so does one that hides tools and otherwise
+ *    changes the same text whatever else is set: crossing it with the axes would
+ *    double the baseline and pin no new text.
+ *  - A unit test covers a setting that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -76,8 +79,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Three more combos change one setting
- *  each:
+ *  several settings are flipped together. The other combos stand alone:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
@@ -87,12 +89,16 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason. */
+ *    vault_write_note and changes no other text, for the same reason.
+ *  - create-only: CREATE_ONLY_MODE hides the tools that change what exists and
+ *    takes `overwrite` and its text out of the tools that create. Upload links
+ *    are on, so that vault_get_upload_link's text is pinned too. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
+  { name: "create-only", env: { CREATE_ONLY_MODE: "true", UPLOAD_LINKS_ENABLED: "true" } },
 ]
 
 const noop = (): void => {}

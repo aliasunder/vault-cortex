@@ -43,6 +43,22 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
   },
 ]
 
+/** Bans direct use of `config.createOnlyMode` in tool/prompt modules. The mode
+ *  hides tools and takes away the `overwrite` input, and tool-definitions.ts
+ *  decides both, so one client's server can get another answer than the next. */
+const CREATE_ONLY_FLAG_RESTRICTIONS = [
+  {
+    selector: 'MemberExpression[property.name="createOnlyMode"]',
+    message:
+      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader (AGENTS.md → Module layering)",
+  },
+  {
+    selector: 'ObjectPattern > Property[key.name="createOnlyMode"]',
+    message:
+      "Key text on isToolEnabled or overwriteAllowed from the registration context, not on config.createOnlyMode — tool-definitions.ts is the only reader (AGENTS.md → Module layering)",
+  },
+]
+
 /** utils/ and obsidian-markdown/ never import these src/ modules outside
  *  vault-mcp/ at runtime. A new top-level src/ module goes here, so both
  *  layer blocks ban it. */
@@ -609,7 +625,7 @@ export default defineConfig(
   // set — not re-decided downstream.
   // mcp-core outside the group modules: the server factory and prompt
   // orchestrator consume the enabled set. tool-definitions.ts is the sanctioned
-  // home of the READONLY_MODE predicate, so it is exempt.
+  // home of the READONLY_MODE and CREATE_ONLY_MODE predicates, so it is exempt.
   ...restrictedSyntaxBlocks({
     files: ["src/vault-mcp/mcp-core/**/*.ts"],
     ignores: [
@@ -617,7 +633,11 @@ export default defineConfig(
       "src/vault-mcp/mcp-core/tools/**",
       "src/vault-mcp/mcp-core/prompts/**",
     ],
-    restrictions: [...LUXON_OVER_DATE_RESTRICTIONS, ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS],
+    restrictions: [
+      ...LUXON_OVER_DATE_RESTRICTIONS,
+      ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS,
+      ...CREATE_ONLY_FLAG_RESTRICTIONS,
+    ],
   }),
   // The tool and prompt group modules. Same enabled-set rule, plus: tool
   // names live in the registry alone. Per-group name constants were a real
@@ -628,6 +648,7 @@ export default defineConfig(
     restrictions: [
       ...LUXON_OVER_DATE_RESTRICTIONS,
       ...ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS,
+      ...CREATE_ONLY_FLAG_RESTRICTIONS,
       {
         selector: 'VariableDeclarator[id.name="TOOL_NAMES"]',
         message:

@@ -30,17 +30,25 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
 /** One AND-chain of independent predicates over the registry decides the
  *  tool surface. Each axis contributes one predicate: the flag-gated groups
  *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
- *  per-tool list. Subtractive only: no predicate can re-enable a tool
- *  another predicate removed. */
+ *  `readOnlyHint` annotation says they don't write — create-only mode, which
+ *  hides the write tools that always change something that exists, and the
+ *  DISABLED_TOOLS per-tool list. Subtractive only: no predicate can re-enable
+ *  a tool another predicate removed. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
+  if (config.createOnlyMode && entry.changesExisting === "always") return false
   if (config.disabledTools.has(entry.name)) return false
   return true
 }
+
+/** Whether the tools that create may also replace an existing note or file. In
+ *  create-only mode they are served without their `overwrite` input. The set of
+ *  served tools cannot answer this, because DISABLED_TOOLS can leave
+ *  vault_write_note alone with `overwrite` working. */
+export const isOverwriteAllowed = (config: VaultConfig): boolean => !config.createOnlyMode
 
 /** The set of tool names this config serves — shared by registration, the
  *  server's metadata, and prompt gating so they cannot disagree. */
@@ -49,15 +57,28 @@ export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolNa
   return new Set(enabledEntries.map((entry) => entry.name))
 }
 
+/** The annotations a client gets. A tool that changes what exists only through
+ *  `overwrite` destroys nothing once it is served without that input. */
+const buildServedAnnotations = (params: {
+  entry: RegistryEntry
+  overwriteAllowed: boolean
+}): RegistryEntry["annotations"] => {
+  const { entry, overwriteAllowed } = params
+
+  if (overwriteAllowed || entry.changesExisting !== "only-with-overwrite") return entry.annotations
+  return { ...entry.annotations, destructiveHint: false }
+}
+
 /** Binds the SDK server and the enabled set into the gate every group module
  *  registers through. See RegisterGatedTool for the contract. */
 const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
+  overwriteAllowed: boolean
   search: Pick<SearchIndex, "trackForegroundWork">
   parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, parentLogger } = params
+  const { server, enabledToolNames, overwriteAllowed, search, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -82,7 +103,7 @@ const createGatedRegisterTool = (params: {
       {
         ...toolConfig,
         inputSchema,
-        annotations: entry.annotations,
+        annotations: buildServedAnnotations({ entry, overwriteAllowed }),
       },
       trackedHandler,
     )
@@ -114,6 +135,7 @@ export const registerTools = (params: {
   approvedBy: string | undefined
 }): void => {
   const enabledToolNames = computeEnabledToolNames(params.config)
+  const overwriteAllowed = isOverwriteAllowed(params.config)
   const availability = createToolAvailability(enabledToolNames)
   const context: ToolRegistrationContext = {
     ...availability,
@@ -124,6 +146,7 @@ export const registerTools = (params: {
     registerTool: createGatedRegisterTool({
       server: params.server,
       enabledToolNames,
+      overwriteAllowed,
       search: params.search,
       parentLogger: params.logger,
     }),
@@ -133,6 +156,7 @@ export const registerTools = (params: {
     bodyTagParser: params.bodyTagParser,
     uploadLinks: params.uploadLinks,
     config: params.config,
+    overwriteAllowed,
     approvedBy: params.approvedBy,
   }
 
