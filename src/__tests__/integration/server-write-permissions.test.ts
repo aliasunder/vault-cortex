@@ -471,7 +471,7 @@ describe("CREATE_ONLY_MODE=true", () => {
       tool: "vault_write_note",
       args: { path: "Inbox/scripted.md", body: "", template: "Templates/Scripted.md" },
       answer:
-        "Wrote Inbox/scripted.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Ask the vault's owner to replace them.",
+        "Wrote Inbox/scripted.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. They still have to be replaced in the new note.",
       fileText: "<% tp.date.now() %>\n",
     },
     {

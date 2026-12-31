@@ -3951,7 +3951,7 @@ describe("notes from the vault's templates", () => {
     })
 
     expect(textContent(written)).toBe(
-      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. They still have to be replaced in the new note.",
     )
     expect(await readFile(join(server.vaultPath, "Work/Kickoff.md"), "utf8")).toBe(
       "# Kickoff\n<% tp.date.now() %>\n",

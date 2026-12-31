@@ -66,9 +66,9 @@ type ToolAnnotations<ReadOnlyHint extends boolean> = {
 
 /** When a write tool changes a note or file that is already there, which decides
  *  whether the server offers it while CREATE_ONLY_MODE is on:
- *  - "only-with-overwrite": only a call with `overwrite: true` does, so the
- *    tool is served without that input and creates new notes and files.
- *  - "always": every call does, also one that only adds a line to a note. */
+ *  - "only-with-overwrite": only a call with `overwrite: true` can, so the tool
+ *    is served without that input and creates new notes and files.
+ *  - "always": any call can, also one that only adds a line to a note. */
 type ChangesExisting = "only-with-overwrite" | "always"
 
 /** A write tool has to say when it changes what exists, so an entry without

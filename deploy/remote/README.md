@@ -868,8 +868,9 @@ and then to replace its text. The note appears, and its text stays the same.
   [keep it off the server](#keep-folders-off-the-server).
 - The server knows only the notes that have reached it. When a note from your
   phone hasn't synced yet, the agent can create one at the same path. Obsidian
-  Sync then merges the two, or keeps a separate conflict file with
-  [`CONFLICT_STRATEGY=conflict`](#configuration).
+  Sync can then keep only one of the two, which may be the agent's. With
+  [`CONFLICT_STRATEGY=conflict`](#configuration), the server keeps your note and
+  saves the agent's beside it as a conflict file.
 - A new note can hold a script, and a script in Obsidian can change any note. If
   you use one of these plugins, keep its setting off:
   - **Dataview** runs one when you open the note, if **Enable JavaScript

@@ -9,7 +9,7 @@ import {
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
 import { mover } from "../../vault-operations/mover.js"
-import { noteTemplates, TEMPLATER_ADVISORY } from "../../vault-operations/note-templates.js"
+import { noteTemplates } from "../../vault-operations/note-templates.js"
 import { tagRenamer } from "../../vault-operations/tag-renamer.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
@@ -152,9 +152,9 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
 }
 
 /** The parts of vault_write_note's description that say what happens to an
- *  existing note, and the sentence its result adds after Templater commands. The
- *  example, the Behavior entry and the Errors entry start with a line break,
- *  because they join a list mid-way, and are "" when left out. */
+ *  existing note. The example, the Behavior entry and the Errors entry start
+ *  with a line break, because they join a list mid-way, and are "" when left
+ *  out. */
 const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
   if (!overwriteAllowed) {
     return {
@@ -164,7 +164,6 @@ const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
       mergeBehaviorEntry: "",
       noteExistsRemedy: "pass another path",
       brokenBlockErrorEntry: "",
-      templaterCommandsStep: "Ask the vault's owner to replace them.",
     }
   }
   return {
@@ -177,7 +176,6 @@ const describeExistingNoteHandling = (overwriteAllowed: boolean) => {
       "set overwrite: true to replace it; with template, add to the existing note instead",
     brokenBlockErrorEntry:
       "\n- properties block is not valid YAML, holds a list or a single value, spells the tags or aliases key in more than one way, or uses a YAML tag the write would drop — with overwrite: true and properties; the error says how to repair it",
-    templaterCommandsStep: "Replace them in the new note.",
   }
 }
 
@@ -670,10 +668,7 @@ Returns: "Wrote <path>".`,
         },
         ({ advisories }) => {
           reqLogger.info("tool_result", { outcome: "written" })
-          const nextSteps = advisories.includes(TEMPLATER_ADVISORY)
-            ? [existingNoteText.templaterCommandsStep]
-            : []
-          return appendSentences(`Wrote ${path}`, [...advisories, ...nextSteps])
+          return appendSentences(`Wrote ${path}`, advisories)
         },
       )
     },

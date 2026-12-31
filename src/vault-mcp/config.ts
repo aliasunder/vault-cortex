@@ -635,8 +635,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlySetting = envVar.from(env).get("READONLY_MODE").default("false").asBool()
   const readOnlyMode = readOnlySetting || isOneWaySync(syncMode)
 
-  // A hosted deploy form sends a setting that it does not pre-fill, as it does
-  // READONLY_MODE, as a blank when the user leaves it out.
+  // A hosted deploy form pre-fills READONLY_MODE but not this setting, so it
+  // sends a blank when the user leaves the field empty.
   const createOnlyMode = readBlankAsUnset(env, "CREATE_ONLY_MODE").default("false").asBool()
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()

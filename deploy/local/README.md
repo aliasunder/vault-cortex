@@ -572,7 +572,8 @@ Obsidian. The mode holds for every client you connect.
   file.
 - **Trash:** the server stops removing the files it moved to
   [`.trash`](#deleting-notes-and-files). When you turn the mode off, it removes
-  at once every one that has been there longer than `TRASH_RETENTION_DAYS`.
+  at once every one that has been there longer than `TRASH_RETENTION_DAYS`. To
+  keep them, set that to `none` first.
 - **Read-only mode:** it wins when both are on.
 
 **Check that the mode is on:** ask the agent to use Vault Cortex to create a note,

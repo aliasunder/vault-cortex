@@ -255,8 +255,8 @@ These are by design:
   [Templater](https://community.obsidian.md/plugins/templater-obsidian) commands
   as soon as the note appears, with "Trigger Templater on new file creation" on.
 - Under Obsidian Sync the server knows only the files that have reached it. A
-  client can create a note at the path of one that has not, and Sync then
-  settles the two as `CONFLICT_STRATEGY` says.
+  client can create a file at the path of one that has not, and Sync can then
+  keep the client's in its place.
 
 ### TOCTOU race prevention
 
