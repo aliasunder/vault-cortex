@@ -4,14 +4,16 @@ import { readdir, readFile, readlink } from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import { join, relative } from "node:path"
 
-/** What stands at each path below a folder: a file's text, a link's target, or
- *  that the path is a folder. */
+/** What stands at each path below a folder: a file's bytes, a link's target, or
+ *  that the path is a folder. The bytes are written as latin1, one character for
+ *  each byte, because utf8 turns every invalid byte into the same character and
+ *  two different images could then compare as equal. */
 export type FolderTree = Readonly<Record<string, string>>
 
 const describeEntry = async (entry: Dirent, fullPath: string): Promise<string> => {
   if (entry.isSymbolicLink()) return `link to ${await readlink(fullPath)}`
   if (entry.isDirectory()) return "folder"
-  return `file: ${await readFile(fullPath, "utf8")}`
+  return `file: ${await readFile(fullPath, "latin1")}`
 }
 
 /** Reads every entry below the folder, hidden ones included. A link is not

@@ -482,7 +482,7 @@ describe("CREATE_ONLY_MODE=true", () => {
       tool: "vault_write_file",
       args: { path: "Inbox/added.png", content: ONE_PIXEL_PNG_BASE64 },
       answer: ONE_PIXEL_PNG_ANSWER,
-      fileText: PNG_BYTES.toString("utf8"),
+      fileText: PNG_BYTES.toString("latin1"),
     },
     {
       label: "an uploaded file",

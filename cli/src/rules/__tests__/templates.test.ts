@@ -17,6 +17,9 @@ const readRepoFile = (repoRelativePath: string): string => {
   )
 }
 
+/** The parts of a workflow step these tests read. */
+type WorkflowStep = { name?: string; env?: Record<string, string>; run?: string }
+
 // --- Env var consistency helpers ---
 
 /** Matches compose variable interpolations: `${VAR:-...}`, `${VAR:?...}` and `${VAR:+...}`. */
@@ -255,6 +258,55 @@ describe("the create-only mode switch in the root compose files", () => {
     ({ composePath }) => {
       expect(readComposeService(composePath).environment.CREATE_ONLY_MODE).toBe(
         "${CREATE_ONLY_MODE:-false}",
+      )
+    },
+  )
+})
+
+/** Runs the step of a deploy workflow that writes the instance's settings file,
+ *  with a sample value for each variable the step is given, and returns the
+ *  file's lines, sorted. The step only writes into RUNNER_TEMP. */
+const runSettingsFileStep = (workflowPath: string): string[] => {
+  const workflow: { jobs: Record<string, { steps?: WorkflowStep[] }> } = parseYaml(
+    readRepoFile(workflowPath),
+  )
+  const settingsStep = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .find((step) => step.name === "Write Lightsail .env from secrets")
+
+  if (!settingsStep?.run || !settingsStep.env)
+    throw new Error(`no settings step in ${workflowPath}`)
+
+  const runnerTemp = mkdtempSync(join(tmpdir(), "vault-cortex-deploy-settings-"))
+  onTestFinished(() => {
+    rmSync(runnerTemp, { recursive: true, force: true })
+  })
+  const sampleValues = Object.fromEntries(
+    Object.keys(settingsStep.env).map((name) => [name, `sample ${name}`]),
+  )
+  // Actions runs a step's script under bash -e.
+  execFileSync("bash", ["-e", "-c", settingsStep.run], {
+    env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, ...sampleValues },
+  })
+  return readFileSync(join(runnerTemp, "lightsail.env"), "utf8").trimEnd().split("\n").toSorted()
+}
+
+// The instance gets only the settings these steps write, so a setting one of them
+// leaves out keeps its default there. For CREATE_ONLY_MODE that means off.
+describe("the settings the deploy workflows write for the instance", () => {
+  it.each([
+    // The Compose file's own default picks the released image.
+    { workflowPath: ".github/workflows/deploy.yml", imageTagLines: [] },
+    { workflowPath: ".github/workflows/test_deploy.yml", imageTagLines: ["VAULT_CORTEX_TAG=test"] },
+  ])(
+    "$workflowPath passes on every setting docker-compose.yml reads",
+    ({ workflowPath, imageTagLines }) => {
+      const composeSettings = interpolatedVars(readRepoFile("docker-compose.yml")).filter(
+        (name) => name !== "VAULT_CORTEX_TAG",
+      )
+
+      expect(runSettingsFileStep(workflowPath)).toEqual(
+        [...composeSettings.map((name) => `${name}=sample ${name}`), ...imageTagLines].toSorted(),
       )
     },
   )
