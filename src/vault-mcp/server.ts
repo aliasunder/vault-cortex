@@ -135,11 +135,12 @@ const GLOB_CHARS = /[*?[]/
 /**
  * Refuses a VAULT_PATH that is missing or names a file, before anything
  * writes to the vault. Without this check, a run outside Docker with a wrong
- * path has the folder created by the memory templates' mkdir, and serves an
- * empty vault.
+ * path creates the folder when it writes the memory templates
+ * (`bootstrapMemoryIfEnabled`), and serves an empty vault.
  *
- * An empty folder passes, because a new vault and the `:remote` image's first
- * sync both start empty.
+ * An empty folder passes here, because a new vault and the `:remote` image's
+ * first sync both start empty. `guardImageVaultFolder` refuses the one empty
+ * folder whose notes would be lost.
  */
 const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   const vaultStats = await statOrNull(vaultPath)
@@ -178,6 +179,7 @@ export const startServer = async (): Promise<void> => {
   }
   await assertVaultFolder(vaultPath)
   await guardImageVaultFolder(
+    // Only the Dockerfile's `local` target sets IMAGE_VAULT_FOLDER. It is not a user setting.
     { vaultPath, imageVaultFolder: env.get("IMAGE_VAULT_FOLDER").asString() },
     logger,
   )

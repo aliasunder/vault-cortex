@@ -1,17 +1,18 @@
 import { defineConfig } from "vitest/config"
 
-// The remote-boot tier boots the built `:remote` Docker image with a stubbed
-// Sync client, and the built `:latest` image, so it is excluded from `npm test` (it
-// needs Docker). The global setup builds both images for each run unless
-// REMOTE_IMAGE and LOCAL_IMAGE name them (arch_smoke.yml builds via buildx and
-// sets both), and removes what the run created.
+// The remote-boot tier boots both built Docker images, `:remote` with a stubbed
+// Sync client and `:latest` unchanged. `npm test` excludes it because it needs
+// Docker. The global setup builds each image for the run unless REMOTE_IMAGE or
+// LOCAL_IMAGE names one (arch_smoke.yml builds both via buildx and sets both
+// variables), and removes what the run created.
 export default defineConfig({
   test: {
     globals: false,
     environment: "node",
     globalSetup: ["src/__tests__/docker/helpers/remote-boot-global-setup.ts"],
     testTimeout: 30_000,
-    // Container boots (and the restart) live in beforeAll hooks.
+    // The `:remote` scenarios boot or restart their shared container in a beforeAll
+    // hook. local-image-boot.test.ts boots inside its tests, which set their own timeout.
     hookTimeout: 180_000,
     // Vitest runs the global teardown while it closes, and ends the process
     // when closing takes longer than this limit (10 seconds by default). The

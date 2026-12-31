@@ -59,8 +59,8 @@ const refusalOf = (vaultPath: string): Error => {
   )
 }
 
-const TOP_LEVEL_NOT_KEPT =
-  "only folders below the vault folder are mounted, so its top level is not kept"
+const TOP_LEVEL_READ_ONLY =
+  "only folders below the vault folder are mounted, so its top level is made read-only"
 
 describe("guardImageVaultFolder", () => {
   it("refuses the image's empty folder with nothing mounted at it", async () => {
@@ -127,7 +127,7 @@ describe("guardImageVaultFolder", () => {
 
     expect(await readMode(imageVaultFolder)).toBe(0o555)
     expect(await readMode(join(imageVaultFolder, "Work"))).toBe(0o755)
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(TOP_LEVEL_NOT_KEPT, {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(TOP_LEVEL_READ_ONLY, {
       vaultPath: imageVaultFolder,
     })
   })
@@ -142,7 +142,7 @@ describe("guardImageVaultFolder", () => {
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
     expect(warnSpy).toHaveBeenCalledTimes(2)
-    expect(warnSpy).toHaveBeenNthCalledWith(1, TOP_LEVEL_NOT_KEPT, {
+    expect(warnSpy).toHaveBeenNthCalledWith(1, TOP_LEVEL_READ_ONLY, {
       vaultPath: imageVaultFolder,
     })
     expect(warnSpy).toHaveBeenNthCalledWith(2, "could not make the vault folder read-only", {

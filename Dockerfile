@@ -199,6 +199,9 @@ ENTRYPOINT ["/init"]
 FROM base AS local
 # Docker gives a new, empty volume the owner of the image's folder at that path,
 # so /vault has to exist here for the `node` user to write to such a volume.
+# NEVER declare /vault as a VOLUME in this stage. When the user mounts nothing,
+# Docker would mount an unnamed volume, the server would take it for the user's
+# mount, and the next `docker run` would start without its notes.
 RUN mkdir -p /vault && chown node:node /vault
 # IMAGE_VAULT_FOLDER names the folder created above. The server refuses to start
 # on it while it is empty and nothing is mounted there, because its notes would be

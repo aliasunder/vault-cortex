@@ -1,5 +1,6 @@
-/** Remote-boot global setup: one test run owns its images and every Docker
- *  object it labels.
+/** Global setup of `npm run test:remote-boot`, which boots both images. One test
+ *  run owns its images and every Docker object it labels. The upgrade tests'
+ *  setup shares the functions exported here.
  *  1. Picks a run ID.
  *  2. Builds the `:remote` and `:latest` images under tags of its own. When
  *     REMOTE_IMAGE or LOCAL_IMAGE names an image the caller built (CI, or a
@@ -195,39 +196,57 @@ const prepareImage = async ({
   return { image, builtByRun: true }
 }
 
+type PreparedImage = Awaited<ReturnType<typeof prepareImage>>
+
+const listImagesBuiltByRun = (preparedImages: ReadonlyArray<PreparedImage>): string[] => {
+  return preparedImages.filter(({ builtByRun }) => builtByRun).map(({ image }) => image)
+}
+
+/** Prepares both images, one after the other, so the second build reuses the
+ *  stages the first one made. */
+const prepareImages = async (params: {
+  runId: string
+  repositoryRoot: string
+}): Promise<{ remote: PreparedImage; local: PreparedImage }> => {
+  const remote = await prepareImage({
+    ...params,
+    target: "remote",
+    suppliedImage: process.env.REMOTE_IMAGE,
+    variableName: "REMOTE_IMAGE",
+    buildCommand: "npm run build:remote-image",
+  })
+
+  try {
+    const local = await prepareImage({
+      ...params,
+      target: "local",
+      suppliedImage: process.env.LOCAL_IMAGE,
+      variableName: "LOCAL_IMAGE",
+      buildCommand: "docker build --target local -t vault-cortex:local-ci .",
+    })
+    return { remote, local }
+  } catch (error) {
+    // Vitest gets the teardown only from a setup that finished, so the first
+    // image is removed here.
+    await removeRunObjects({ runId: params.runId, ownedImages: listImagesBuiltByRun([remote]) })
+    throw error
+  }
+}
+
 const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const runId = randomUUID()
-  const repositoryRoot = project.config.root
 
   printLine(
     `container test run ${runId}: containers and volumes carry the label ${runLabel(runId)} (see CONTRIBUTING.md to remove them after a killed run)`,
   )
 
-  // One after the other, so the second build reuses the stages the first one made.
-  const remote = await prepareImage({
-    target: "remote",
-    suppliedImage: process.env.REMOTE_IMAGE,
-    variableName: "REMOTE_IMAGE",
-    buildCommand: "npm run build:remote-image",
-    runId,
-    repositoryRoot,
-  })
-  const local = await prepareImage({
-    target: "local",
-    suppliedImage: process.env.LOCAL_IMAGE,
-    variableName: "LOCAL_IMAGE",
-    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
-    runId,
-    repositoryRoot,
-  })
+  const { remote, local } = await prepareImages({ runId, repositoryRoot: project.config.root })
 
   project.provide("remoteImage", remote.image)
   project.provide("localImage", local.image)
   project.provide("dockerRunId", runId)
 
-  const ownedImages = [remote, local]
-    .filter((prepared) => prepared.builtByRun)
-    .map((prepared) => prepared.image)
+  const ownedImages = listImagesBuiltByRun([remote, local])
 
   return () => removeRunObjects({ runId, ownedImages })
 }

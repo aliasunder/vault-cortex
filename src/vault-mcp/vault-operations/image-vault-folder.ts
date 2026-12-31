@@ -1,7 +1,8 @@
-/** Guards the vault folder that the `:latest` image creates.
+/** Guards the vault folder that the `:latest` image (the Dockerfile's `local`
+ *  target) creates.
  *  - The image creates it because Docker gives a new, empty volume the owner of
- *    the image's folder. Without it, the volume belongs to root and the server
- *    can't write there.
+ *    the image's folder. Without that folder, the volume belongs to root and the
+ *    server can't write there.
  *  - What a container writes to that folder with nothing mounted at it is lost
  *    when the container is replaced, as every upgrade does. */
 
@@ -13,9 +14,9 @@ import { readMountPoints } from "../../utils/read-mount-points.js"
 /** Lets everyone list and open the folder, and nobody but root add to it. */
 const READ_ONLY_FOLDER_MODE = 0o555
 
-/** A server that can't change the mode can't write to the folder either: it runs
- *  as a user other than the folder's owner, or on a read-only disk. So a failure
- *  is logged and the start goes on. */
+/** The image's server user owns the folder, so it can change the mode. A server
+ *  that can't runs as another user or on a read-only disk, and can't write to the
+ *  folder either. So a failure is logged and the start goes on. */
 const makeFolderReadOnly = async (folderPath: string, logger: Logger): Promise<void> => {
   try {
     await chmod(folderPath, READ_ONLY_FOLDER_MODE)
@@ -38,7 +39,8 @@ const makeFolderReadOnly = async (folderPath: string, logger: Logger): Promise<v
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
-    /** The real path of the folder the image creates. Undefined outside that image. */
+    /** The real path of the folder the image creates, without a space, which the
+     *  mount list would spell `\040`. Undefined outside that image. */
     imageVaultFolder: string | undefined
   },
   logger: Logger,
@@ -61,9 +63,12 @@ export const guardImageVaultFolder = async (
   })
 
   if (hasMountBelow) {
-    logger.warn("only folders below the vault folder are mounted, so its top level is not kept", {
-      vaultPath,
-    })
+    logger.warn(
+      "only folders below the vault folder are mounted, so its top level is made read-only",
+      {
+        vaultPath,
+      },
+    )
     await makeFolderReadOnly(imageVaultFolder, logger)
     return
   }
