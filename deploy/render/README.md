@@ -26,7 +26,7 @@ commands on your computer:
 Install Vault Cortex for me on Render. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Limit one agent](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -359,9 +359,9 @@ To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
 steps it shows.
 
-Each person has full access to the vault, unless you limit them: add
-`MEMBER_ACCESS` under **Environment** with their name from `MEMBER_SECRETS`, such
-as `alex:read-only`, then save and deploy. The remote guide says
+Each person or agent you add has full access to the vault, unless you limit them:
+add `MEMBER_ACCESS` under **Environment** with their name from `MEMBER_SECRETS`,
+such as `alex:read-only`, then save and deploy. The remote guide says
 [what each limit allows and how to check it](../remote/#limit-what-a-person-or-agent-can-do).
 
 To remove a person, delete their entry from `MEMBER_SECRETS` under

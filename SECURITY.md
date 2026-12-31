@@ -202,12 +202,12 @@ These effects are by design:
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
-- A client approved with a member secret has the same access as
-  one approved with `MCP_AUTH_TOKEN`, unless `MEMBER_ACCESS` limits that member
-  (see [Member limits](#member-limits)). A member secret approves the consent
-  page only and is never accepted as a bearer token. The member's name appears on the server's
-  log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
-  the agent can override, not verified authorship.
+- A client approved with a member secret has the same access as one approved
+  with `MCP_AUTH_TOKEN`, unless `MEMBER_ACCESS` limits that member (see
+  [Member limits](#member-limits)). A member secret approves the consent page
+  only and is never accepted as a bearer token. The member's name appears on
+  the server's log lines for that client's requests, and `AUTHOR_PROPERTY` is a
+  default the agent can override, not verified authorship.
 
 ### Read-only mode
 
@@ -267,7 +267,6 @@ can do:
 
 - The limit is read from the setting when the server starts, never from the token,
   so it also holds for clients that signed in before it was set.
-- A session answers only the sign-in that started it.
 - An access token is refused when the server no longer has its sign-in, as after
   the OAuth database is deleted, because the member behind it is then unknown.
 - The server refuses to start on an entry it can't apply, such as a name

@@ -1076,7 +1076,8 @@ cryptographic or binding checks. The binding claims
 
 `vault` is the only scope the server advertises. Every new sign-in is granted
 it at authorization time, whatever scope the client requests, so the access
-token and every refresh carry the same authority as the static token.
+token and every refresh carry the static token's scope. A member's
+[`MEMBER_ACCESS` limit](#mcp-tools) is not part of the token.
 
 **Registrations and sign-ins** are rows of the `clients` table in SQLite
 (`/data/oauth.db`), so active clients don't re-authenticate after a deploy:
@@ -1094,8 +1095,8 @@ token and every refresh carry the same authority as the static token.
   keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
   could present. Each works once, and only for the client that made its
   sign-in. A refresh may narrow the scope but never widen it.
-- **Access tokens** — JWTs, checked against the revoked tokens, the ended
-  sign-ins and the stored ones.
+- **Access tokens** — JWTs, refused once revoked, or when their sign-in has
+  ended or is not stored.
 - **Auth codes** — held in memory for 10 minutes and redeemable only by the
   client they were issued to. Only an approved consent creates one, so they
   cannot pile up from unauthenticated requests, and no sweep runs.
@@ -1259,11 +1260,8 @@ a member secret.
 - **Using the name:** the JWT carries no name. The server looks it up when a
   session starts, or on each request without one, and logs it as `approvedBy`.
   `AUTHOR_PROPERTY` defaults to it on a new note.
-- **Limiting a member (`MEMBER_ACCESS`):** their MCP server object is built from a
-  config with read-only or create-only mode turned on, under
-  [the same rules](#mcp-tools).
 - **A sign-in without a row:** its access token is refused, because no name means
-  full access.
+  no [`MEMBER_ACCESS` limit](#mcp-tools).
 
 ### Optional hardening + customization
 

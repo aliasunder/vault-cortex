@@ -1241,29 +1241,34 @@ vault until you limit them, and an agent can be one of them. There are two limit
 
 To limit an agent, for example `review-bot`:
 
-1. Make a secret for the agent, as you do for a person.
+1. [Add the agent](#sharing-a-vault-with-several-people) as you add a person, so
+   that `MEMBER_SECRETS` lists its name.
 2. Add its name to `MEMBER_ACCESS` in your `.env`, as
    `MEMBER_ACCESS=review-bot:read-only`. Put a comma between entries.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
    also holds for apps that were approved with that secret before.
-4. Connect the agent, and paste its own secret on the consent page. If it is
-   connected with `MCP_AUTH_TOKEN` already, sign it out on the
-   [Signed-in apps](#signed-in-apps) page first.
+4. If the agent is connected with `MCP_AUTH_TOKEN` already, sign it out on the
+   [Signed-in apps](#signed-in-apps) page.
+5. Connect the agent, and paste its own secret on the consent page.
 
 **Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
-app under **Approved by review-bot**, below a line that names the limit. An app under
-**Approved with your MCP token** has full access. If no limit is named, the server is
-older than this setting ([Updating](#updating)), or `.env` never reached it (see
-**Changed `.env`?** under [Restart](#restart)). With the page off, look for
-`memberAccess` in the [server logs](#verify).
+app under **Approved by review-bot**, below a line that names the limit.
+
+- If the app is under **Approved with your MCP token**, it has full access.
+- If no limit is named, the server is older than this setting
+  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)).
+- With the page off, look for the agent's name after `memberAccess` in the
+  [server logs](#verify).
 
 **What a limit does not cover:**
 
 - **A client that sends `MCP_AUTH_TOKEN` as a bearer token:** it needs a second
   install ([Read-only mode](#read-only-mode)), with `READONLY_MODE` or
   `CREATE_ONLY_MODE` on.
-- **Apps that share one sign-in,** as Claude's web, desktop and mobile connectors on
-  one account do. A limited secret on one limits them all.
+- **Apps that share one sign-in:** Claude's web, desktop and mobile connectors on
+  one account can't be limited separately. The secret or token used last sets the
+  access for all of them.
 - **A `create-only` agent's new notes:** they can hold instructions that an agent
   with full access follows.
 - **The server's files:** an agent that can log in to the server or read your
@@ -1277,8 +1282,8 @@ older than this setting ([Updating](#updating)), or `.env` never reached it (see
 with a setting it can't use, such as a `MEMBER_ACCESS` entry for someone you
 removed from `MEMBER_SECRETS`:
 
-1. Find `failed to start` near the end of the [server logs](#verify). That
-   line says what is wrong, and usually names the setting.
+1. Near the end of the [server logs](#verify), find `failed to start` or `ERROR:`.
+   That line says what is wrong, and usually names the setting.
 2. Correct the setting in your `.env`. For someone you removed, delete their entry
    in `MEMBER_ACCESS` too.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
