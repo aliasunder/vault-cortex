@@ -159,7 +159,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
     metadata all build on it, so a cross-reference disappears whenever its
-    target does.
+    target does. Text that suggests a write to a known folder also checks
+    `isFolderWritable` (`writable-folders.ts`), because `WRITABLE_FOLDERS`
+    leaves the note tools served.
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.

@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createUploadLinks, type ClaimedUpload, type UploadLinks } from "../upload-links.js"
@@ -22,11 +25,16 @@ const LINK_TTL_MS = 3 * 60 * 1000
 const MAX_OPEN_LINKS = 10
 
 const createTestLinks = ({
+  vaultPath = "/test-vault",
   maxFileBytes = TEST_MAX_FILE_BYTES,
   proxyMaxBodyBytes,
-}: { maxFileBytes?: number; proxyMaxBodyBytes?: number } = {}): UploadLinks => {
+}: {
+  vaultPath?: string
+  maxFileBytes?: number
+  proxyMaxBodyBytes?: number
+} = {}): UploadLinks => {
   return createUploadLinks({
-    vaultPath: "/test-vault",
+    vaultPath,
     uploadUrl: UPLOAD_URL,
     maxFileBytes,
     proxyMaxBodyBytes,
@@ -207,6 +215,28 @@ describe("createLink", () => {
 
     await expect(createTestLink(uploadLinks, ".obsidian/plugin.json")).rejects.toThrow(
       new Error('hidden path blocked: ".obsidian/plugin.json" targets a hidden file or folder'),
+    )
+  })
+
+  it("refuses a path that follows a link to the server's own files, as the save would", async () => {
+    const root = await mkdtemp(join(tmpdir(), "upload-links-test-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const vaultPath = join(root, "vault")
+    const dataDir = join(root, "data")
+    await mkdir(vaultPath)
+    await mkdir(dataDir)
+    await symlink(dataDir, join(vaultPath, "linked"))
+    vi.stubEnv("VAULT_PATH", vaultPath)
+    vi.stubEnv("INDEX_DB_PATH", join(dataDir, "index.db"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const uploadLinks = createTestLinks({ vaultPath })
+
+    await expect(createTestLink(uploadLinks, "linked/rows.csv")).rejects.toThrow(
+      new Error(
+        'path traversal blocked: "linked/rows.csv" follows a link to the server\'s own files',
+      ),
     )
   })
 

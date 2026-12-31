@@ -145,6 +145,7 @@ export const registerTools = (params: {
     ...createSafeHandlers({
       isToolEnabled: availability.isToolEnabled,
       vaultPath: params.vaultPath,
+      hasWriteLimit: params.config.writableFolders !== null,
     }),
     registerTool: createGatedRegisterTool({
       server: params.server,

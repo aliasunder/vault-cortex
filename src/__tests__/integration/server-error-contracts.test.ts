@@ -3850,25 +3850,6 @@ describe("write blocked", () => {
     }
     await expect(readFile(target, "utf8")).resolves.toBe(memoryText)
   }, 30_000)
-
-  it("both memory write tools in a hidden memory folder below a listed one", async () => {
-    const server = await startServer(await freePort(), {
-      WRITABLE_FOLDERS: "Projects",
-      MEMORY_DIR: "Projects/.memory",
-    })
-    onTestFinished(() => server.cleanup())
-    const limitedClient = await createTestClient(server.port)
-    onTestFinished(() => limitedClient.close())
-
-    for (const call of MEMORY_WRITE_CALLS) {
-      expect(await callTool({ client: limitedClient, ...call })).toEqual(
-        toolErrorResult(
-          '[Error]: hidden path blocked: "Projects/.memory/Facts.md" targets a hidden file or folder',
-        ),
-      )
-    }
-    await expect(readdir(join(server.vaultPath, "Projects"))).resolves.not.toContain(".memory")
-  }, 30_000)
 })
 
 // ── Trash collisions ─────────────────────────────────────────

@@ -32,8 +32,8 @@ const failWithCause = async (): Promise<string> => {
 const everyToolServed = (): boolean => true
 
 /** The safe handlers of a server serving the given tools from VAULT_PATH. */
-const createHandlersFor = (isToolEnabled: (name: ToolName) => boolean) => {
-  return createSafeHandlers({ isToolEnabled, vaultPath: VAULT_PATH })
+const createHandlersFor = (isToolEnabled: (name: ToolName) => boolean, hasWriteLimit = false) => {
+  return createSafeHandlers({ isToolEnabled, vaultPath: VAULT_PATH, hasWriteLimit })
 }
 
 const CARRY_TEXT_REPAIR_STEPS =
@@ -75,12 +75,13 @@ const failWithUnreadableBlock = (
 /** The text a single-text-block handler returns for a failing call. */
 const runFailingCall = async (params: {
   isToolEnabled: (name: ToolName) => boolean
+  hasWriteLimit?: boolean
   fail: () => Promise<string>
 }): Promise<unknown> => {
   const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
   onTestFinished(() => warnSpy.mockRestore())
 
-  const { safeHandler } = createHandlersFor(params.isToolEnabled)
+  const { safeHandler } = createHandlersFor(params.isToolEnabled, params.hasWriteLimit)
   return safeHandler(logger, params.fail, (text) => text)
 }
 
@@ -276,6 +277,21 @@ describe("safeHandler", () => {
 
     expect(result).toEqual({ content: [{ type: "text", text }], isError: true })
   })
+
+  // A read can fail on a note the limit keeps from being repaired
+  it.each([{ kind: "invalid-yaml" as const }, { kind: "not-key-value" as const }])(
+    "says with a write limit where a note with a $kind block has to be fixed",
+    async ({ kind }) => {
+      const result = await runFailingCall({
+        isToolEnabled: everyToolServed,
+        hasWriteLimit: true,
+        fail: failWithUnreadableBlock(kind, "broken"),
+      })
+
+      const text = `[Error]: broken. ${CARRY_TEXT_REPAIR_STEPS} A note outside the folders that can be written has to be fixed in Obsidian.`
+      expect(result).toEqual({ content: [{ type: "text", text }], isError: true })
+    },
+  )
 
   it("adds nothing to a plain error", async () => {
     const result = await runFailingCall({
@@ -539,7 +555,11 @@ describe("safeHandler", () => {
     const vaultPath = join(tempRoot, "v".repeat(140))
     await mkdir(vaultPath)
     const requestLogger = { ...logger, warn: vi.fn() }
-    const { safeHandler } = createSafeHandlers({ vaultPath, isToolEnabled: everyToolServed })
+    const { safeHandler } = createSafeHandlers({
+      vaultPath,
+      isToolEnabled: everyToolServed,
+      hasWriteLimit: false,
+    })
 
     const result = await safeHandler(
       requestLogger,

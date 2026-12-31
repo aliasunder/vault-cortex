@@ -178,7 +178,8 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
       writableFolders: config.writableFolders,
     }),
-    // No embedder and no reranker: the capture lists tools and never searches.
+    // The two undefined arguments are the embedder and the reranker. A capture
+    // runs no search, so it needs neither.
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),

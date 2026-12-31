@@ -1311,6 +1311,10 @@ describe("daily-review with DISABLED_TOOLS", () => {
     const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewLeadLine(text)).toBe("No daily note found at `Daily Notes/2020-01-01.md`.")
+    // Nothing can be added to a note that no tool can create
+    expect(reviewSection(text, "How to review")).toBe(
+      expectedSteps([STEP.reconcile, STEP.followUpsInConversation, STEP.memoryWithTool]),
+    )
   })
 })
 
@@ -1381,6 +1385,42 @@ describe("daily-review with WRITABLE_FOLDERS", () => {
     expect(reviewLeadLine(text)).toBe("No daily note found at `2020-01-01.md`.")
   })
 
+  it("judges the folder a write would reach when the format holds a doubled slash", async () => {
+    const { calls } = await setupVault({
+      config: loadConfig({
+        WRITABLE_FOLDERS: "Daily Notes/2020",
+        DAILY_NOTES_FOLDER: "Daily Notes",
+        DAILY_NOTES_FORMAT: "YYYY//YYYY-MM-DD",
+      }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewLeadLine(text)).toBe(
+      "No daily note found at `Daily Notes/2020//2020-01-01.md`. If you'd like one, create it at that path with vault_write_note.",
+    )
+  })
+
+  it("judges the dated folder a daily note lies in, not the daily notes folder", async () => {
+    const { calls } = await setupVault({
+      config: loadConfig({
+        WRITABLE_FOLDERS: "Daily Notes/2026",
+        DAILY_NOTES_FOLDER: "Daily Notes",
+        DAILY_NOTES_FORMAT: "YYYY/YYYY-MM-DD",
+      }),
+    })
+    const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
+    const listedYearText = textOf(await handler({ date: "2026-06-17" }, fakeRequestContext))
+    const otherYearText = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
+
+    expect(reviewLeadLine(listedYearText)).toBe(
+      "No daily note found at `Daily Notes/2026/2026-06-17.md`. If you'd like one, create it at that path with vault_write_note.",
+    )
+    expect(reviewLeadLine(otherYearText)).toBe(
+      "No daily note found at `Daily Notes/2020/2020-01-01.md`.",
+    )
+  })
+
   it.each([
     {
       label: "vault_update_task",
@@ -1406,7 +1446,7 @@ describe("daily-review with WRITABLE_FOLDERS", () => {
         STEP.reconcile,
         STEP.followUpsInConversation,
         STEP.memoryInConversation,
-        `**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? ${directive} Only tasks in the folders you may write to can be changed; flag the others so I can change them in Obsidian.`,
+        `**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? ${directive} You can change only the tasks in folders where writes are allowed; flag the others so I can change them in Obsidian.`,
         STEP.followLinks,
         STEP.patterns,
       ]),

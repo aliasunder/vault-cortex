@@ -59,12 +59,11 @@ export const registerMemoryTools = ({
   })
 
   // Both write tools are served only when the settings list the memory folder or
-  // a folder above it. A write is still refused for a link, for a hidden name,
-  // or for a folder stored under another spelling than the settings', and the
-  // caller can change none of them. The entry starts with a line break because
-  // it joins a list mid-way.
+  // a folder above it. A write is still refused for a link, or for a folder
+  // stored under another spelling than the settings', and the caller can change
+  // neither. The entry starts with a line break because it joins a list mid-way.
   const writeLimitErrorEntry = config.writableFolders
-    ? "\n- write, path traversal or hidden path blocked — the memory file is outside the folders that can be written, hidden, or behind a symbolic link; ask the vault's owner to change that"
+    ? "\n- write or path traversal blocked — the memory file is outside the folders that can be written, or behind a symbolic link; ask the vault's owner to change that"
     : ""
 
   // A wrong file name's remedy names vault_list_memory_files only while it is
@@ -83,14 +82,15 @@ export const registerMemoryTools = ({
 
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served. With the memory folder left
-  // out of WRITABLE_FOLDERS, no tool can fix it.
+  // out of WRITABLE_FOLDERS no tool can fix it, but a read of the whole file
+  // still returns the section.
   const memoryFolderWritable = isFolderWritable({
     folder: config.memoryDir,
     writableFolders: config.writableFolders,
   })
   const addMissingSuffixRemedy = memoryFolderWritable
     ? `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
-    : `ask the vault's owner to add the H2's "(newest first)"`
+    : `for one without "(newest first)", omit section, or ask the vault's owner to add it`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —

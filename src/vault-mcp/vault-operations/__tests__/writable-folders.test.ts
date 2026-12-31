@@ -350,6 +350,12 @@ describe("isFolderWritable", () => {
       writable: true,
     },
     {
+      label: "a hidden folder inside a listed one",
+      folder: "Agent/.memory",
+      writableFolders: ["Agent"],
+      writable: false,
+    },
+    {
       label: "a folder that is not listed",
       folder: "About Me",
       writableFolders: ["Inbox"],

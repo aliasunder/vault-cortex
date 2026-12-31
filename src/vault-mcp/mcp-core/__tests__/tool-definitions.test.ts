@@ -2506,6 +2506,11 @@ describe("WRITABLE_FOLDERS", () => {
         "vault_delete_memory",
       ],
     },
+    {
+      label: "no memory write tools for a hidden folder",
+      env: { WRITABLE_FOLDERS: "Agent", MEMORY_DIR: "Agent/.memory" },
+      writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH,
+    },
   ])("serves $label", ({ env, writeTools }) => {
     expect(listRegisteredNames(env)).toEqual([...READ_ONLY_TOOLS, ...writeTools].toSorted())
   })
@@ -2528,9 +2533,9 @@ describe("WRITABLE_FOLDERS", () => {
 
   it.each([
     {
-      label: "the owner when the memory folder is not listed",
+      label: "a read of the whole file when the memory folder is not listed",
       writableFolders: "Inbox",
-      remedy: `ask the vault's owner to add the H2's "(newest first)"`,
+      remedy: `for one without "(newest first)", omit section, or ask the vault's owner to add it`,
     },
     {
       label: "the note editor when the memory folder is listed",

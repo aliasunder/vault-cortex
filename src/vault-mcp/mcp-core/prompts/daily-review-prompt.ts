@@ -17,6 +17,7 @@ import {
 } from "../../vault-operations/daily-notes.js"
 import type { DailyNoteResult } from "../../vault-operations/daily-notes.js"
 import { isFolderWritable } from "../../vault-operations/writable-folders.js"
+import { toCanonicalVaultPath } from "../../obsidian-markdown/vault-paths.js"
 import { describeErrorForLog } from "../../../utils/describe-error.js"
 import type { OutgoingLinkEntry, TaskEntry } from "../../search/search-index.js"
 import {
@@ -35,6 +36,12 @@ const PROMPT_NAMES = {
 } as const
 export { PROMPT_NAMES as DAILY_REVIEW_PROMPT_NAMES }
 
+/** What decides which writes a review step may suggest. */
+type WriteSuggestionContext = Pick<
+  PromptRegistrationContext,
+  "config" | "isToolEnabled" | "formatEnabledToolList"
+>
+
 const DAILY_RECENT_LIMIT = 10
 const DAILY_TASK_LIMIT = 20
 
@@ -51,6 +58,29 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
 
   const titleSuffix = link.title ? ` — ${link.title}` : ""
   return `- ${link.path}${titleSuffix}`
+}
+
+/** Which writes to the day's note can succeed.
+ *  - WRITABLE_FOLDERS leaves both tools served, so a served tool can still
+ *    refuse the note.
+ *  - A missing note has to be created before anything can be added to it. */
+const getDailyNoteWriteAccess = (params: {
+  dailyNote: DailyNoteResult
+  context: WriteSuggestionContext
+}): { canCreateDailyNote: boolean; canPatchDailyNote: boolean } => {
+  const { dailyNote, context } = params
+  const { config, isToolEnabled } = context
+  const folderWritable = isFolderWritable({
+    // A daily note format can hold "//" or "..", which a write resolves first
+    folder: dirname(toCanonicalVaultPath(dailyNote.path)),
+    writableFolders: config.writableFolders,
+  })
+  const canCreateDailyNote = folderWritable && isToolEnabled("vault_write_note")
+  const noteCanExist = dailyNote.exists || canCreateDailyNote
+  return {
+    canCreateDailyNote,
+    canPatchDailyNote: folderWritable && noteCanExist && isToolEnabled("vault_patch_note"),
+  }
 }
 
 /** The review's first line: the note under review, or how to create the
@@ -71,14 +101,8 @@ const formatDailyNoteLine = (params: {
   return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
 }
 
-/** What decides which writes a review step may suggest. */
-type WriteSuggestionContext = Pick<
-  PromptRegistrationContext,
-  "config" | "isToolEnabled" | "formatEnabledToolList"
->
-
-/** The step on follow-ups: they go into the daily note when the agent can edit
- *  it, and otherwise to the user. */
+/** Follow-ups go into the daily note when the agent can edit it, and otherwise to
+ *  the user. */
 const formatFollowUpsStep = (canPatchDailyNote: boolean): string => {
   if (canPatchDailyNote) {
     return "**Capture follow-ups** as concrete next actions; with my OK, append them to the daily note with vault_patch_note."
@@ -103,7 +127,7 @@ const formatTaskUpdateDirective = ({
 }: WriteSuggestionContext): string => {
   const rescheduleTools = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
   const taskWriteLimitSentence = config.writableFolders
-    ? " Only tasks in the folders you may write to can be changed; flag the others so I can change them in Obsidian."
+    ? " You can change only the tasks in folders where writes are allowed; flag the others so I can change them in Obsidian."
     : ""
 
   if (isToolEnabled("vault_update_task")) {
@@ -240,22 +264,6 @@ export const registerDailyReviewPrompt = ({
   whenToolEnabledText,
   formatEnabledToolList,
 }: PromptRegistrationContext): void => {
-  /** WRITABLE_FOLDERS leaves the note tools served, so a tool can be there and
-   *  still refuse the daily note. */
-  const canChangeDailyNote = (params: {
-    toolName: "vault_write_note" | "vault_patch_note"
-    dailyNotePath: string
-  }): boolean => {
-    const { toolName, dailyNotePath } = params
-    return (
-      isToolEnabled(toolName) &&
-      isFolderWritable({
-        folder: dirname(dailyNotePath),
-        writableFolders: config.writableFolders,
-      })
-    )
-  }
-
   server.registerPrompt(
     PROMPT_NAMES.DAILY_REVIEW,
     {
@@ -440,26 +448,22 @@ export const registerDailyReviewPrompt = ({
           dueOrOverdue.tasks.length > 0 ||
           scheduledToday.tasks.length > 0 ||
           dailyNoteTasks.tasks.length > 0
+        const writeSuggestionContext = { config, isToolEnabled, formatEnabledToolList }
+        const { canCreateDailyNote, canPatchDailyNote } = getDailyNoteWriteAccess({
+          dailyNote,
+          context: writeSuggestionContext,
+        })
         const reviewSection = describeReviewSteps({
           dailyNoteExists: dailyNote.exists,
-          canPatchDailyNote: canChangeDailyNote({
-            toolName: "vault_patch_note",
-            dailyNotePath: dailyNote.path,
-          }),
+          canPatchDailyNote,
           hasTaskData,
-          context: { config, isToolEnabled, formatEnabledToolList },
+          context: writeSuggestionContext,
         })
 
         const dailyReview = [
           "# Daily review",
           "",
-          formatDailyNoteLine({
-            dailyNote,
-            canCreateDailyNote: canChangeDailyNote({
-              toolName: "vault_write_note",
-              dailyNotePath: dailyNote.path,
-            }),
-          }),
+          formatDailyNoteLine({ dailyNote, canCreateDailyNote }),
           "",
           "## Daily note",
           "",

@@ -852,8 +852,8 @@ folders and the ones below them. The limit holds for every client you connect.
   no warning, and writes to the folder you meant are refused.
 - **`#` or `$` in a name:** with Compose, put the value in single quotes
   (`WRITABLE_FOLDERS='Work/$Clients,Drafts'`). Unquoted, the name is cut there,
-  which can open a wider folder to writes. A comma always splits a name, so list
-  the folder above it.
+  which can open a wider folder, or the whole vault, to writes. A comma always
+  splits a name, so list the folder above it.
 - **Moves and tag renames:** the agent can't move or rename a note or file, or
   rename a tag, even inside a listed folder, because that also changes notes in
   other folders.
@@ -866,8 +866,8 @@ The first is created. The second is refused with `write blocked`, or the agent
 says beforehand that it can't write there.
 
 - **Both are created:** the server is older than this setting
-  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
-  under [Restart](#restart)).
+  ([Updating](#updating)), `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)), or an unquoted `$` left the value blank.
 - **Both are refused:** the listed folder is misspelled, or its name was cut at a
   `#`, a `$` or a comma.
 

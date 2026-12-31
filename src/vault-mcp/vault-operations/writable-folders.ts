@@ -12,7 +12,7 @@
  *    call. */
 import { relative, resolve } from "node:path"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
-import { isInsideFolderNames } from "../obsidian-markdown/vault-paths.js"
+import { hasHiddenPathSegment, isInsideFolderNames } from "../obsidian-markdown/vault-paths.js"
 import { readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 
@@ -41,14 +41,16 @@ export const findWritableFolderDepth = (params: {
   return Math.max(0, ...holdingFolderDepths)
 }
 
-/** True when notes can be written in the folder: no limit is set, or the folder
- *  is listed or lies inside a listed one. It compares the folder's spelling and
- *  reads no disk, so it decides which tools to serve and which writes a text may
- *  suggest, never whether one write may go ahead. */
+/** True when the limit lets notes be written in the folder: none is set, or the
+ *  folder is listed or lies inside a listed one, and is not hidden. It compares
+ *  the folder's spelling and reads no disk, so it decides which tools to serve
+ *  and which writes a text may suggest, never whether one write may go ahead. */
 export const isFolderWritable = (params: { folder: string } & WriteLimit): boolean => {
   const { folder, writableFolders } = params
 
   if (!writableFolders) return true
+  // The check of each write refuses a hidden path, below a listed folder too
+  if (hasHiddenPathSegment(folder)) return false
 
   const anyNoteNames = [...folder.split("/"), "note.md"]
   return findWritableFolderDepth({ pathNames: anyNoteNames, writableFolders }) > 0
