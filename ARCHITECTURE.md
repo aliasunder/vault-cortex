@@ -637,7 +637,7 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 - **By age** (`VERSION_HISTORY_RETENTION_DAYS`), at the start and once a day.
 - **By the space the versions take** (`VERSION_HISTORY_MAX_BYTES`), at the same times and after any change. The newest operation stays, whatever its size.
 
-Both limits pass over a call that is still running and an operation that is being undone, so neither loses a part.
+Expiry skips a call that is still running and an operation that is being undone, so neither loses a part.
 
 **When something fails.**
 

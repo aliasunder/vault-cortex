@@ -228,7 +228,7 @@ These effects are by design:
   index, OAuth database, the expiry of old versions) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- `DISABLED_TOOLS` limits the version tools as well:
+- `DISABLED_TOOLS` reaches the version tools only in part:
   - Disabling `vault_write_note` hides `vault_restore_version` and
     `vault_undo_operation` too.
   - With `vault_write_file` disabled, both put back the text of notes only.

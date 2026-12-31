@@ -611,11 +611,10 @@ Before your agent changes or deletes a note, the server keeps its text for 30
 days. Ask the agent to list a note's versions, show you one, or put one back,
 even with Obsidian closed. Putting one back can itself be undone.
 
-The agent can also undo everything one of its changes did, such as a tag merged
-across many notes, or a moved note with every link to it. Ask for a preview
-first. The text of a note edited since is not rolled back, and the agent names
-the note: after a tag merge, that note still has the merged tag. An undo can be
-undone.
+The agent can also undo everything one change did, such as a tag merged across
+many notes, or a moved note with every link to it. Ask for a preview first. The
+text of a note edited since is not rolled back, and the agent names the note:
+undo a tag merge, and that note still has the merged tag. An undo can be undone.
 
 Canvases, Bases and other UTF-8 text files up to 5 MiB are kept the same way.
 Images and PDFs are not, and neither is a change you make in Obsidian, which its
@@ -625,9 +624,9 @@ The versions are in `history.db` on the data volume (`mcp_data`), never in your
 vault. Once they take 500 MiB, the oldest are deleted sooner. Change the time or
 the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
 
-**Some tools disabled?** An undo takes only the steps whose own tool is on: with
-`vault_move_note` in `DISABLED_TOOLS`, no note is moved back. Disabling
-`vault_write_note` turns off the undo and putting versions back.
+**Some tools disabled?** An undo skips any step whose tool is off: with
+`vault_move_note` in `DISABLED_TOOLS`, no note is moved back. With
+`vault_write_note` disabled, the agent can't undo or put a version back.
 
 **Want it off?** Set `VERSION_HISTORY_ENABLED=false` in `.env` and apply it as
 the **Changed `.env`?** note under [Restart](#restart) says. Versions already
