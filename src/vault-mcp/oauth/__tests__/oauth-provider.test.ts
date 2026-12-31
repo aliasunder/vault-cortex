@@ -668,7 +668,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("returns correct auth info for a valid JWT", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-123")
     const expiresAt = DateTime.now().plus({ hours: 1 }).toUnixInteger()
     const token = signJwt(
       {
@@ -690,7 +691,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("parses multiple scopes from JWT scope claim", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-456")
     const token = signJwt(
       {
         sub: "client-456",
@@ -707,7 +709,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("returns empty scopes when JWT scope claim is empty", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-789")
     const token = signJwt(
       {
         sub: "client-789",
@@ -1077,6 +1080,36 @@ describe("OAuth audit logging", () => {
       message: "oauth_token_rejected",
       data: { component: "oauth", reason: "revoked" },
     })
+  })
+
+  it("logs oauth_token_rejected when a token's sign-in is not stored", async () => {
+    const { logs, oauth } = await setupAuditTest()
+    const validJwt = signJwt(
+      {
+        sub: "sign-in-of-a-deleted-database",
+        scope: "vault",
+        exp: DateTime.now().plus({ hours: 1 }).toUnixInteger(),
+        iss: TEST_ISSUER,
+        aud: TEST_AUDIENCE,
+      },
+      AUTH_TOKEN,
+    )
+
+    await expect(oauth.verifyAccessToken(validJwt)).rejects.toStrictEqual(
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
+    )
+
+    expect(logs.filter(({ message }) => message === "oauth_token_rejected")).toEqual([
+      {
+        level: "warn",
+        message: "oauth_token_rejected",
+        data: {
+          component: "oauth",
+          reason: "sign_in_not_stored",
+          signInId: "sign-in-of-a-deleted-database",
+        },
+      },
+    ])
   })
 
   it("logs oauth_consent_approved on consent approval", async () => {
@@ -3313,6 +3346,34 @@ describe("OAuth member secrets", () => {
       staticBearer: oauth.resolveApprovedBy("static"),
     }).toEqual({ alice: "alice", owner: undefined, staticBearer: undefined })
   })
+
+  // The row of an app that MCP_AUTH_TOKEN approved holds no name, so a check for a
+  // name in place of the row would sign the owner's own apps out.
+  it.each([
+    { label: "a member", submittedToken: ALICE.secret },
+    { label: "MCP_AUTH_TOKEN", submittedToken: AUTH_TOKEN },
+  ])(
+    "accepts an access token $label approved until its sign-in is gone from the database",
+    async ({ submittedToken }) => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+      const db = openDb(dbPath)
+      const { access_token: accessToken } = signInForTokens({
+        oauth,
+        client: seedClient(db),
+        submittedToken,
+      })
+      const signInId = decodeSignInId(accessToken)
+
+      const acceptedAuthInfo = await oauth.verifyAccessToken(accessToken)
+      db.prepare("DELETE FROM clients WHERE client_id = ?").run(signInId)
+
+      expect(acceptedAuthInfo.clientId).toBe(signInId)
+      await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+        new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
+      )
+    },
+  )
 
   /** Signs in three clients (alice's, bob's and the owner's) on a first boot
    *  that lists both names. */

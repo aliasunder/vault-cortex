@@ -114,6 +114,7 @@ export type SignInsStore = {
     serverTokenFingerprint: string | undefined
   }) => ReadonlyArray<RenewableSignIn>
   stampSignedInIfStored: (ownerId: string) => boolean
+  isStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
   listMemberApprovals: () => ReadonlyArray<{ ownerId: string } & MemberApproval>
   clearApproval: (ownerId: string) => void
@@ -259,6 +260,10 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
     stampSignedInIfStored: (ownerId) => {
       return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
     },
+
+    /** Whether the row a token names is there. A row without a member counts,
+     *  because MCP_AUTH_TOKEN approved it. */
+    isStored: (ownerId) => selectRowStmt.get(ownerId) !== undefined,
 
     /** The name of the member who approved the sign-in, or undefined when
      *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips

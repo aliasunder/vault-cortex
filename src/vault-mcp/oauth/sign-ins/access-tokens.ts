@@ -10,6 +10,7 @@ import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../..
 import { signJwt, verifyJwt, type JwtPayload } from "../../../jwt.js"
 import type { Logger } from "../../../logger.js"
 import type { RevocationsStore } from "../db/revocations-store.js"
+import type { SignInsStore } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 
 // 6 hours
@@ -23,7 +24,8 @@ export type AccessTokens = {
   assertResourceIsThisServer: (resource: URL | undefined, appId: string) => void
   issueAccessToken: (signInId: string, scopes: string[]) => string
   /** Checks the signature, expiry, issuer and audience, but not whether the token
-   *  was revoked or its sign-in ended. verifyAccessToken checks those too. */
+   *  was revoked, or its sign-in ended or is not stored. verifyAccessToken checks
+   *  those too. */
   verifyAccessJwt: (token: string) => JwtPayload | null
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   purgeExpiredRevocations: () => void
@@ -34,11 +36,13 @@ export type AccessTokens = {
 export const createAccessTokens = ({
   authToken,
   serverUrl,
+  signIns,
   revocations,
   oauthLogger,
 }: {
   authToken: string
   serverUrl: URL
+  signIns: Pick<SignInsStore, "isStored">
   revocations: RevocationsStore
   oauthLogger: Logger
 }): AccessTokens => {
@@ -98,6 +102,7 @@ export const createAccessTokens = ({
    *  2. the list of revoked tokens
    *  3. the JWT
    *  4. whether the JWT was minted before its sign-in ended
+   *  5. whether its sign-in is stored
    *
    *  Throws the SDK's OAuthError with the code invalid_token, the only error
    *  its requireBearerAuth answers with a 401. */
@@ -147,6 +152,17 @@ export const createAccessTokens = ({
         signInId: payload.sub,
       })
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
+    }
+
+    // The row is gone after the database was deleted or an older backup was
+    // restored. The server could no longer tell which member approved the
+    // sign-in, so a member that MEMBER_ACCESS limits would have full access.
+    if (!signIns.isStored(payload.sub)) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "sign_in_not_stored",
+        signInId: payload.sub,
+      })
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
     oauthLogger.debug("oauth_token_verified", {
       method: "jwt",
