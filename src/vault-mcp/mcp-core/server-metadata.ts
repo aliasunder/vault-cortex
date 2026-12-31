@@ -24,8 +24,9 @@ export const buildServerMetadata = (
   const { isToolEnabled, whenToolEnabledText } = createToolAvailability(enabledToolNames)
 
   const searchDescription = config.embeddingEnabled ? "hybrid search" : "full-text search"
-  // Keyed on the enabled set, not config.readOnlyMode — the lint rule
-  // enforces this; see utils/tool-availability.ts.
+  // Keyed on the enabled set, not config.readOnlyMode, which lint bans here
+  // (ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS in eslint.config.ts); see
+  // utils/tool-availability.ts.
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )

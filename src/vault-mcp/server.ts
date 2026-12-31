@@ -243,7 +243,8 @@ export const startServer = async (): Promise<void> => {
     },
   })
 
-  // Before the watcher starts, so its template writes are not held and re-read.
+  // Runs before the watcher starts, because the watcher would record the new
+  // template files as changes and read them a second time.
   await bootstrapMemoryIfEnabled(config, vaultPath)
 
   // Both live until SIGTERM, when the shutdown handler closes them
@@ -397,8 +398,7 @@ export const startServer = async (): Promise<void> => {
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 
-    // Mounted only when the link tool is served, so with links off, in
-    // read-only mode or with vault_write_file disabled, PUT /upload is a 404
+    // Mounted only when the link tool is served; otherwise PUT /upload is a 404
     // like any unknown address.
     if (computeEnabledToolNames(config).has(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)) {
       app.use(

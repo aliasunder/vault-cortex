@@ -541,7 +541,9 @@ up to that size, and the agent is told that size before it sends.
 
 Set `READONLY_MODE=true` in your `.env` to hide every tool that edits,
 creates, moves, or deletes notes or files. The memory folder is not auto-created.
-Connected clients can read and search but never edit.
+Connected clients can read and search but never edit. The server also stops
+cleaning up `.trash`, as **Trash** under [Create-only mode](#create-only-mode)
+describes.
 
 **Want one agent to only read while others write?** Set up a second install of
 the same vault, as [Run more than one vault](#run-more-than-one-vault)
