@@ -3,17 +3,14 @@
  *  of one note or canvas is in ../obsidian-markdown/link-rewriter.ts, and the
  *  checks every move runs are in move-guards.ts.
  *
- *  A move rewrites a link inside a Templater expression, which the indexer
- *  skips, and its own scan (step 1 below) finds a note whose only link to the
- *  moved path is in one. Outside the moved note, it does not look for two such
- *  links, so a move rewrites them only when it rewrites their file for another
- *  link:
- *  - one that would reach another file after the move, because the index
- *    supplies those links (MoveParams.linksNamingDestination);
- *  - one in a Canvas text card, where Templater does not run.
+ *  The index supplies the files to rewrite, and a scan of the vault (step 1
+ *  below) adds the ones it missed: a file saved moments ago, or one whose only
+ *  link is inside a Templater expression, which the indexer skips. So a move
+ *  finds the links in every file it can read, however far behind the index is.
+ *  The index is still asked first, because the scan repeats when it adds files.
  *
  *  How a move runs (moveNoteOrFile, wrapped by moveNote and moveFile):
- *    1. Verify backlinks via a filesystem scan.
+ *    1. Verify the files to rewrite via a filesystem scan.
  *    2. Preflight all rewrites.
  *    3. Commit the writes and delete the original.
  *  Each attempt runs under a multi-file lock; the lock releases and reacquires
@@ -55,8 +52,11 @@ import {
   runMoveUnlessConflicting,
 } from "./move-guards.js"
 import {
+  splitNoteKeepingBlock,
+  UnkeepableOpeningBlockError,
+} from "../obsidian-markdown/frontmatter.js"
+import {
   listPathsBeforeAndAfterMove,
-  extractLinks,
   rewriteLinksForMove,
 } from "../obsidian-markdown/link-rewriter.js"
 import type { PathsBeforeAndAfterMove } from "../obsidian-markdown/link-rewriter.js"
@@ -485,91 +485,126 @@ const rawOrDecodedTextHolds = (params: {
   return isNewView && holdsSpelling(decodedView)
 }
 
-/** The names a link to the moved path can write, before the pre-filter
- *  folds them: a note's stem; a file's full name and its stem, since
- *  `![[photo.png]]` and `[[photo]]` both reach `photo.png`. */
-const listLinkableNames = (params: { targetPath: string; movedKind: MovedKind }): string[] => {
-  const fileName = posix.basename(params.targetPath)
+/** Matches a wikilink whose YAML spelling can hide its name: a doubled apostrophe
+ *  in single quotes (`'[[Don''t]]'`), a `\` escape in double quotes
+ *  (`"[[Caf\xE9]]"`), or a line break where a long value folds. It stops at the
+ *  next `[[`, so a block of unclosed brackets is read once. */
+const LINK_IN_YAML_SPELLING = /\[\[(?:[^[\]\\\n']|'(?!')|\[(?!\[)|\](?!\]))*(?:''|\\|\n)/
 
-  if (params.movedKind === "note") return [posix.basename(params.targetPath, ".md")]
+const propertiesCouldHideLinkName = (params: { path: string; content: string }): boolean => {
+  if (isCanvasPath(params.path)) return false
+  const propertiesText = splitNoteKeepingBlock(params.content).textBeforeBody
+
+  // A YAML escape can hide the opening brackets too, so those values need a
+  // parse even when no literal wikilink opener is visible.
+  return propertiesText.includes("\\") || LINK_IN_YAML_SPELLING.test(propertiesText)
+}
+
+/** The names a link that reaches a note or file at `path` can write, before the
+ *  pre-filter folds them: a note's stem; a file's full name and its stem, since
+ *  `![[photo.png]]` and `[[photo]]` both reach `photo.png`. */
+const listLinkableNames = (params: { path: string; movedKind: MovedKind }): string[] => {
+  const fileName = posix.basename(params.path)
+
+  if (params.movedKind === "note") return [posix.basename(params.path, ".md")]
   const stem = links.stripExtension(fileName)
   return stem === fileName ? [fileName] : [fileName, stem]
 }
 
-/** Scans vault notes and Canvas files for links to targetPath, returning the
- *  paths the caller didn't already know about, such as a note or Canvas saved
- *  since the index last read it. A link counts when it resolves to
- *  targetPath as the moved kind, and a Canvas file card or group background only
- *  when it holds targetPath exactly. Pre-filters by name substring before
- *  parsing. Read failures on individual files are logged and skipped. */
+/** Scans the vault's notes and Canvas files for ones the move has to rewrite and
+ *  the caller did not already know about: the ones rewriteLinksForMove changes.
+ *  - A name substring pre-filter runs before the parse. It looks for the old
+ *    name and the new one, because a link the move redirects writes the new one.
+ *    A note whose properties can hide a name passes it.
+ *  - An unreadable file or malformed Canvas is logged and skipped. Other
+ *    rewrite failures stop the move before anything is written. */
 const discoverBacklinksFromFilesystem = async (
   params: {
     vaultPath: string
-    targetPath: string
+    paths: MovePaths
     movedKind: MovedKind
-    allNotePaths: readonly string[]
-    allAssetPaths: readonly string[]
+    pathsBeforeAndAfter: PathsBeforeAndAfterMove
     knownPaths: ReadonlySet<string>
   },
   logger: Logger,
 ): Promise<string[]> => {
-  const foldedNameSpellings = listLinkableNames(params).flatMap(listFoldedNameSpellings)
+  const { vaultPath, paths, movedKind, pathsBeforeAndAfter, knownPaths } = params
+  const linkableNames = [paths.oldPath, paths.newPath].flatMap((path) => {
+    return listLinkableNames({ path, movedKind })
+  })
+  // Each spelling is searched for once. A move to another folder keeps the name,
+  // and the three spellings of a plain ASCII name are the same text.
+  const foldedSpellings = linkableNames.flatMap(listFoldedNameSpellings)
+  const foldedNameSpellings = [...new Set(foldedSpellings)]
   const holdsNameSpelling = (view: string): boolean => {
     const foldedView = links.foldLinkText(view)
     return foldedNameSpellings.some((spelling) => foldedView.includes(spelling))
   }
 
-  const candidatePaths = [...params.allNotePaths, ...params.allAssetPaths.filter(isCanvasPath)]
+  const candidatePaths = [
+    ...pathsBeforeAndAfter.allNotePaths,
+    ...pathsBeforeAndAfter.allAssetPaths.filter(isCanvasPath),
+  ]
   // The moved path is never its own backlink source: a moved note's own links
   // are rewritten separately, and a moved file's content is never edited.
   const isUnknownSource = (candidatePath: string): boolean => {
-    return candidatePath !== params.targetPath && !params.knownPaths.has(candidatePath)
+    return candidatePath !== paths.oldPath && !knownPaths.has(candidatePath)
   }
   const pathsToScan = candidatePaths.filter(isUnknownSource)
+  const readSourceForScan = async (candidatePath: string): Promise<string | null> => {
+    try {
+      return await readFile(resolveStoredPath(vaultPath, candidatePath), "utf8")
+    } catch (error) {
+      logger.warn("backlink scan: skipping a file that could not be read or parsed", {
+        path: candidatePath,
+        error: describeError(error),
+      })
+      return null
+    }
+  }
+  const findSourceToRewrite = async (candidatePath: string): Promise<string | null> => {
+    const rawContent = await readSourceForScan(candidatePath)
 
-  const scanResults = await mapWithConcurrency({
-    items: pathsToScan,
-    concurrency: FILE_CONCURRENCY,
-    mapper: async (candidatePath): Promise<string | null> => {
-      try {
-        const fullPath = resolveStoredPath(params.vaultPath, candidatePath)
-        const content = await readFile(fullPath, "utf8")
-        // Skip files whose text can't contain a link — a cheap substring
-        // pre-filter before the full parse below.
-        const couldContainLink = rawOrDecodedTextHolds({
-          path: candidatePath,
-          content,
-          holdsSpelling: holdsNameSpelling,
-        })
+    if (rawContent === null) return null
+    const candidate = { path: candidatePath, content: rawContent }
+    const couldNeedRewrite =
+      rawOrDecodedTextHolds({ ...candidate, holdsSpelling: holdsNameSpelling }) ||
+      propertiesCouldHideLinkName(candidate)
 
-        if (!couldContainLink) return null
+    if (!couldNeedRewrite) return null
+    try {
+      const rewrite = rewriteLinksForMove(
+        { sourcePath: candidatePath, rawContent },
+        pathsBeforeAndAfter,
+      )
+      return rewrite && candidatePath
+    } catch (error) {
+      // Preflight names a source whose rewritten properties cannot be saved.
+      if (error instanceof UnkeepableOpeningBlockError) return candidatePath
+      const canvasCannotParse =
+        isCanvasPath(candidatePath) && error instanceof Error && error.cause instanceof SyntaxError
 
-        // Parse and resolve in full to confirm the candidate actually links
-        // to the target.
-        const { linkTargets, exactPaths } = extractLinks({ path: candidatePath, content })
-        const resolvesToMovedTarget = (linkTarget: string): boolean => {
-          const resolved = links.resolveNoteOrAsset({
-            target: linkTarget,
-            allPaths: params.allNotePaths,
-            allAssetPaths: params.allAssetPaths,
-            sourcePath: candidatePath,
-          })
-          return resolved?.path === params.targetPath
-        }
-        // Obsidian opens a file card, and draws a group background, by its exact
-        // path, so one that names the moved path any other way does not reach it.
-        const holdsTargetPath = exactPaths.includes(params.targetPath)
-        const linksToTarget = holdsTargetPath || linkTargets.some(resolvesToMovedTarget)
-        return linksToTarget ? candidatePath : null
-      } catch (error) {
-        // Skipped rather than aborting the whole scan
-        logger.warn("backlink scan: skipping a file that could not be read or parsed", {
+      if (!canvasCannotParse) {
+        logger.error("backlink scan: could not rewrite a file", {
           path: candidatePath,
           error: describeError(error),
         })
-        return null
+        throw new Error(
+          `move aborted: could not rewrite backlink source "${candidatePath}". Nothing was written.`,
+          { cause: error },
+        )
       }
-    },
+      logger.warn("backlink scan: skipping a file that could not be read or parsed", {
+        path: candidatePath,
+        error: describeError(error),
+      })
+      return null
+    }
+  }
+  const scanResults = await mapWithConcurrency({
+    items: pathsToScan,
+    concurrency: FILE_CONCURRENCY,
+    mapper: findSourceToRewrite,
   })
 
   return scanResults.filter((sourcePath) => sourcePath !== null)
@@ -1011,7 +1046,7 @@ const attemptMove = (
   logger: Logger,
 ): Promise<AttemptOutcome> => {
   const { operation } = params
-  const { vaultPath, movedKind, allNotePaths, allAssetPaths, paths } = operation
+  const { vaultPath, movedKind, pathsBeforeAndAfter, paths } = operation
   const { canonicalOldPath, oldPath, newPath, oldFullPath, newFullPath } = paths
   const backlinkSources = resolveBacklinkSources(params, logger)
   const lockPaths = [
@@ -1034,7 +1069,7 @@ const attemptMove = (
     await operation.checkSourceEntry?.({ oldStoredPath: storedPaths.oldStoredPath, oldFullPath })
     assertPathsAreSpelledAsStored({ oldPath, canonicalOldPath, newPath, ...storedPaths })
 
-    // Filesystem verification: catch backlinks the index missed.
+    // Filesystem verification: catch the sources the index missed.
     // The destination is never scanned: a file already there makes the
     // move refuse below, and scanning it first would only add a retry.
     const knownPaths = new Set([
@@ -1042,7 +1077,7 @@ const attemptMove = (
       ...backlinkSources.map((backlinkSource) => backlinkSource.source),
     ])
     const additionalSources = await discoverBacklinksFromFilesystem(
-      { vaultPath, targetPath: oldPath, movedKind, allNotePaths, allAssetPaths, knownPaths },
+      { vaultPath, paths, movedKind, pathsBeforeAndAfter, knownPaths },
       logger,
     )
 
@@ -1098,13 +1133,11 @@ const moveNoteOrFile = async (
   })
   const operation: MoveOperation = { ...params, paths, pathsBeforeAndAfter }
 
-  // The backlink set from the index can miss a note: one written moments ago,
-  // or one whose only link is inside a Templater expression, which the index
-  // skips. From here on, a note whose link the move would
-  // redirect counts as a backlink source. Each attempt scans the filesystem
-  // under its lock to verify completeness. If it finds new sources, the lock
-  // releases, the set expands, and the lock reacquires — capped at
-  // MAX_BACKLINK_VERIFY_RETRIES.
+  // From here on, a note whose link the move would redirect counts as a backlink
+  // source. The index can miss a source (see the top of this file), so each
+  // attempt scans the filesystem under its lock to verify completeness. If it
+  // finds new sources, the lock releases, the set expands, and the lock
+  // reacquires — capped at MAX_BACKLINK_VERIFY_RETRIES.
   const backlinkSourcePaths = [
     ...params.backlinkSources,
     ...listRedirectedSources(params.linksNamingDestination, pathsBeforeAndAfter),

@@ -43,7 +43,7 @@ export const indexNote = async (
     }),
     logger,
   )
-  await index.embedNote({ notePath: path, rawContent: content, sourceVersion }, logger)
+  await index.embedNote({ notePath: path, sourceVersion }, logger)
 }
 
 /** Indexes a non-markdown file and embeds it. */

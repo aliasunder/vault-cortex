@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { listPathsBeforeAndAfterMove, extractLinks, rewriteLinksForMove } from "../link-rewriter.js"
+import { listPathsBeforeAndAfterMove, rewriteLinksForMove } from "../link-rewriter.js"
 import type { PathsBeforeAndAfterMove } from "../link-rewriter.js"
 import { formatCanvas } from "./helpers/canvas-text.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 // One moved path at a time, and every form a link can take, are covered through
 // the note and file moves in vault-operations/__tests__/mover.test.ts.
@@ -253,23 +254,31 @@ describe("a folder whose name no link can write", () => {
   })
 })
 
-describe("extractLinks", () => {
-  it("lists a note's links, the ones inside Templater expressions included", () => {
-    expect(extractLinks({ path: "Note.md", content: "[[A]] <% [[B]] %> [c](C.md)\n" })).toEqual({
-      linkTargets: ["A", "B", "C.md"],
-      exactPaths: [],
+describe("rewriteLinksForMove over a whole vault", () => {
+  it("takes time linear in the vault's size when every note links the name the moved note gets", () => {
+    const sizes = [500, 1_000, 2_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (noteCount) => {
+        const linkingPaths = Array.from({ length: noteCount }, (_, index) => `p/s${index}.md`)
+        return () => {
+          // New lists per run, because the link lookups are cached for them
+          const pathsBeforeAndAfter = listPathsBeforeAndAfterMove({
+            allNotePaths: ["m/real.md", "z/draft.md", ...linkingPaths],
+            allAssetPaths: [],
+            newPathsByOldPath: new Map([["z/draft.md", "p/x/real.md"]]),
+          })
+          const rewrites = linkingPaths.map((sourcePath) => {
+            return rewriteLinksForMove(
+              { sourcePath, rawContent: "See [[real]].\n" },
+              pathsBeforeAndAfter,
+            )
+          })
+          expect(rewrites.every((rewrite) => rewrite?.content === "See [[m/real]].\n")).toBe(true)
+        }
+      },
     })
-  })
 
-  it("lists a canvas's card links apart from the exact paths it names", () => {
-    const content = formatCanvas([
-      '"type":"text","text":"[[A]]"',
-      '"type":"file","file":"Folder/B.md"',
-    ])
-
-    expect(extractLinks({ path: "Board.canvas", content })).toEqual({
-      linkTargets: ["A"],
-      exactPaths: ["Folder/B.md"],
-    })
-  })
+    assertLinearGrowth({ label: "redirected links", sizes, medians, floorMs: TIMING_FLOOR_MS })
+  }, 60_000)
 })

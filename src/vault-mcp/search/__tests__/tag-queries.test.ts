@@ -19,7 +19,7 @@ const createTagIndex = async (
       }),
       logger,
     )
-    await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+    await index.embedNote({ sourceVersion, notePath }, logger)
   }
   return index
 }

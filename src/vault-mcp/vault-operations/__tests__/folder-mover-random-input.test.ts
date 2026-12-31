@@ -7,7 +7,6 @@ import {
   DISK_PROPERTY_TIMEOUT_MS,
   fixedRuns,
 } from "../../obsidian-markdown/__tests__/helpers/property-test-settings.js"
-import { extractLinks } from "../../obsidian-markdown/link-rewriter.js"
 import { links } from "../../obsidian-markdown/links.js"
 import { folderMover } from "../folder-mover.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
@@ -80,7 +79,9 @@ const resolveAllLinks = (files: Record<string, string>): Map<string, (string | u
   const allAssetPaths = Object.keys(files).filter((path) => !path.endsWith(".md"))
   return new Map(
     allPaths.map((sourcePath) => {
-      const { linkTargets } = extractLinks({ path: sourcePath, content: files[sourcePath] ?? "" })
+      // Line by line, because extractFromBody lists a target written twice once
+      const lines = (files[sourcePath] ?? "").split("\n")
+      const linkTargets = lines.flatMap((line) => links.extractFromBody(line))
       const reachedPaths = linkTargets.map((target) => {
         return links.resolveNoteOrAsset({ target, allPaths, allAssetPaths, sourcePath })?.path
       })

@@ -1572,8 +1572,7 @@ const resolveNoteOrAsset = (params: {
 }
 
 /** A note's complete link set — body links unioned with frontmatter wikilinks,
- *  deduplicated. Single source of truth for "what does this note link to",
- *  shared by incremental upsert and full rebuild — must not diverge. */
+ *  deduplicated. Single source of truth for "what does this note link to". */
 const extractAll = (content: string, data: Record<string, unknown>): string[] => [
   ...new Set([...extractFromBody(content), ...extractFromFrontmatter(data)]),
 ]

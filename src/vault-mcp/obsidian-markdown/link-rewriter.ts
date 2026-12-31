@@ -1,6 +1,6 @@
-/** Rewrites the links of one note or canvas for a move, and lists the links it
- *  holds. It reads no file and writes none: a move hands it the text and the
- *  vault's paths before and after the move.
+/** Rewrites the links of one note or canvas for a move. It reads no file and
+ *  writes none: a move hands it the text and the vault's paths before and after
+ *  the move.
  *
  *  Reuses the link grammar, parsing, destination encoding and resolution from
  *  links.ts, so the rewriter and the indexer read links alike, except inside the
@@ -26,7 +26,7 @@ import { joinNoteKeepingBlock, splitNoteKeepingBlock } from "./frontmatter.js"
 import { rewritePropertyTexts } from "./properties-block-edits.js"
 import { links } from "./links.js"
 import { classifyLines } from "./lines.js"
-import { extractCanvasLinks, rewriteCanvasLinks } from "./canvas.js"
+import { rewriteCanvasLinks } from "./canvas.js"
 import { isCanvasPath } from "./file-kinds.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { toComposedUnicode } from "../../utils/to-composed-unicode.js"
@@ -99,9 +99,8 @@ type LinkToRewrite = {
   readsBack: (candidate: string) => boolean
 }
 
-/** Returns a link's replacement target, or null to leave the link unchanged. A
- *  move binds chooseNewTarget to its paths, and extractLinks passes a function
- *  that records each target and changes nothing. */
+/** Returns a link's replacement target, or null to leave the link unchanged.
+ *  rewriteLinksForMove binds chooseNewTarget to the move's paths. */
 type ChooseNewTarget = (link: LinkToRewrite) => string | null
 
 // ── Target classification + construction ────────────────────────
@@ -661,8 +660,7 @@ const rewriteCanvasContent = (params: {
       return { text: body, linksRewritten }
     },
     // Obsidian opens a file card, and draws a group background, by its exact
-    // vault path, so only one holding an old path reaches a moved note or
-    // file; the backlink scan matches them the same way.
+    // vault path, so only one holding an old path reaches a moved note or file.
     rewriteExactPath: (exactPath) => params.newPathsByOldPath.get(exactPath) ?? null,
   })
 }
@@ -695,29 +693,4 @@ export const rewriteLinksForMove = (
     return rewriteCanvasContent({ rawContent, chooseTarget, newPathsByOldPath })
   }
   return rewriteNoteContent(rawContent, chooseTarget)
-}
-
-/** The links a file holds:
- *  - linkTargets: a note's body and frontmatter links, or the links typed in
- *    a Canvas's text cards, each resolved like a link;
- *  - exactPaths: the exact vault paths of a Canvas's file cards and group
- *    backgrounds. */
-export const extractLinks = (params: {
-  path: string
-  content: string
-}): { linkTargets: string[]; exactPaths: string[] } => {
-  if (isCanvasPath(params.path)) {
-    const { exactPaths, textCardLinks } = extractCanvasLinks(params.content)
-    return { linkTargets: textCardLinks, exactPaths }
-  }
-
-  // The rewriter reads the note, so the scan finds every link a move can
-  // rewrite, the ones inside Templater expressions included. The index leaves
-  // those out, so no other step finds their note.
-  const linkTargets: string[] = []
-  rewriteNoteContent(params.content, ({ rawTarget }) => {
-    linkTargets.push(rawTarget)
-    return null
-  })
-  return { linkTargets, exactPaths: [] }
 }

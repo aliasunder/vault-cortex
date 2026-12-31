@@ -394,10 +394,10 @@ search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on
 | `debug` | Verbose tracing (file watcher, dev only)      | No            |
 
 **info vs debug boundary:** `info` is for **per-request summaries** —
-one log per tool call or lifecycle event (startup, shutdown, rebuild).
+one log per tool call or lifecycle event (startup, shutdown, an indexing pass).
 `debug` is for **per-file background events** — fired by the file
 watcher or during bulk indexing, with no user-initiated action. If the
-log would produce N lines during a vault rebuild (one per note), it's
+log would produce N lines while a start indexes the vault (one per note), it's
 `debug`; if it produces one summary line, it's `info`.
 
 **Log content and security:**
@@ -726,6 +726,11 @@ The rest are the author's responsibility at write time.
   "Module layering" above; genericize to decouple
   (`assertPathHasExtension(path, ".md")`) rather than moving domain
   policy into `src/utils/`.
+- A migration that drops a table filled from the vault, or changes what a
+  stored column holds, calls `markEveryFileUnread` (`vault-comparison.ts`). Give
+  a new column a default that means "not known yet", because old rows hold it
+  until the re-read pass. A parser change needs nothing: that pass reaches
+  every file ([Indexing](./ARCHITECTURE.md#indexing)).
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.
 - SQL with branching logic (CASE, EXISTS subqueries) gets a comment

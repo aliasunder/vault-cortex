@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.13.0] — 2026-12-30
+
+### Features
+
+- **tools:** Vault-wide rename of a tag and its nested tags (#1015)
+- **cli:** Help command, and an error that names a mistyped command (#1041)
+
+### Bug Fixes
+
+- **docker:** Program files owned by root, and no setuid programs from Debian (#1046)
+- **deploy:** Compose files that pass new settings to the container (#1042)
+
+### Documentation
+
+- **roadmap:** Limits on what an agent may write, and a way back for changed notes (#1044)
+- Agent install guide on the CLI's own token commands (#1040)
+
+### CI / Infrastructure
+
+- Upgrade check that every release leaves a vault unchanged (#1045)
+
 ## [1.12.0] — 2026-12-29
 
 ### Features

@@ -10,7 +10,7 @@ import {
 } from "../server.js"
 import { createBodyTagParser } from "../search/body-tag-parser.js"
 import { createPdfExtractor } from "../vault-operations/pdf-extractor.js"
-import { watchVaultAndBuildIndex } from "../search/file-watcher.js"
+import { watchVaultAndUpdateIndex } from "../search/file-watcher.js"
 import { createSearchModels } from "../search/search-models.js"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
@@ -42,7 +42,7 @@ describe("startServer", () => {
     return vaultPath
   }
 
-  it("installs the SIGTERM handler before the index rebuild, and a SIGTERM then closes the child and exits 0", async () => {
+  it("installs the SIGTERM handler before the index is updated, and a SIGTERM then closes the child and exits 0", async () => {
     await stubStartupEnvironment()
     const pdfClose = vi.fn(async () => undefined)
     const parserClose = vi.fn(async () => undefined)
@@ -55,8 +55,8 @@ describe("startServer", () => {
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
-    // The rebuild never finishes, so the signal arrives before any HTTP server exists.
-    vi.mocked(watchVaultAndBuildIndex).mockReturnValue(new Promise(() => undefined))
+    // The startup update never finishes, so the signal arrives before any HTTP server exists.
+    vi.mocked(watchVaultAndUpdateIndex).mockReturnValue(new Promise(() => undefined))
     const sigtermHandler = Promise.withResolvers<() => void>()
     const onceSpy = vi.spyOn(process, "once").mockImplementation((event, handler) => {
       if (event === "SIGTERM") sigtermHandler.resolve(() => handler())
@@ -66,10 +66,10 @@ describe("startServer", () => {
     vi.spyOn(logger, "info").mockImplementation(() => {})
 
     void startServer()
-    await vi.waitFor(() => expect(watchVaultAndBuildIndex).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(watchVaultAndUpdateIndex).toHaveBeenCalledTimes(1))
 
     expect(onceSpy).toHaveBeenCalledExactlyOnceWith("SIGTERM", expect.any(Function))
-    expect(onceSpy).toHaveBeenCalledBefore(vi.mocked(watchVaultAndBuildIndex))
+    expect(onceSpy).toHaveBeenCalledBefore(vi.mocked(watchVaultAndUpdateIndex))
     const handleSigterm = await sigtermHandler.promise
     // The handler arms a 10 s force-exit timer that a live process never reaches; here the
     // real process.exit comes back after the test, so the timer is dropped with the fake clock.
@@ -102,13 +102,13 @@ describe("startServer", () => {
       startIndexing: vi.fn(),
     })
     vi.mocked(createBodyTagParser).mockReturnValue({ close: parserClose, parse: vi.fn() })
-    vi.mocked(watchVaultAndBuildIndex).mockRejectedValue(startupError)
+    vi.mocked(watchVaultAndUpdateIndex).mockRejectedValue(startupError)
     vi.spyOn(process, "once").mockReturnValue(process)
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
 
     await expect(startServer()).rejects.toBe(startupError)
 
-    expect(watchVaultAndBuildIndex).toHaveBeenCalledTimes(1)
+    expect(watchVaultAndUpdateIndex).toHaveBeenCalledTimes(1)
     expect(pdfClose).toHaveBeenCalledExactlyOnceWith()
     expect(parserClose).toHaveBeenCalledExactlyOnceWith()
     expect(errorSpy).toHaveBeenCalledTimes(2)
