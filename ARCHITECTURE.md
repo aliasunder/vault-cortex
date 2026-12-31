@@ -196,6 +196,7 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
+5. **Restoring versions** — `vault_restore_version` is served only while `vault_write_note` is served, since a restore writes a whole note as that tool does. It restores other files only while `vault_write_file` is served.
 
 Two more rules hold around the predicate chain:
 
@@ -640,9 +641,9 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 - **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
 - **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit.
 
-**Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file changed outside the server since its last recorded change, in Obsidian for example, is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
+**Restoring.** `vault_restore_version` replaces the whole file with the version's exact bytes, or creates a deleted file again. A file that somebody changed outside the server, in Obsidian for example, since its last recorded change is replaced only when the call sets `overwrite`. A restore is recorded like any other change, so it can be taken back.
 
-**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes. `vault_restore_version` is served only while `vault_write_note` is, and restores other files only while `vault_write_file` is.
+**Opt-out:** `VERSION_HISTORY_ENABLED=false` removes the version tools (**Tool gating** under [MCP Tools](#mcp-tools)) and records nothing new. Versions kept before still expire. With `FILE_TOOLS_ENABLED=false` the version tools serve only notes.
 
 ## MCP Prompts
 
