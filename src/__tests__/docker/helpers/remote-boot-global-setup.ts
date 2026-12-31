@@ -1,6 +1,6 @@
 /** Global setup of `npm run test:remote-boot`, which boots both images. One test
  *  run owns its images and every Docker object it labels. The upgrade tests'
- *  setup shares the functions exported here.
+ *  setup shares the functions exported here, except `prepareImages`.
  *  1. Picks a run ID.
  *  2. Builds the `:remote` and `:latest` images under tags of its own. When
  *     REMOTE_IMAGE or LOCAL_IMAGE names an image the caller built (CI, or a
@@ -204,7 +204,7 @@ const listImagesBuiltByRun = (preparedImages: ReadonlyArray<PreparedImage>): str
 
 /** Prepares both images, one after the other, so the second build reuses the
  *  stages the first one made. */
-const prepareImages = async (params: {
+export const prepareImages = async (params: {
   runId: string
   repositoryRoot: string
 }): Promise<{ remote: PreparedImage; local: PreparedImage }> => {

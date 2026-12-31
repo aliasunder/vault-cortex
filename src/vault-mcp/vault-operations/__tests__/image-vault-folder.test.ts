@@ -72,7 +72,7 @@ describe("guardImageVaultFolder", () => {
     expect(await readdir(imageVaultFolder)).toEqual([])
   })
 
-  it("does not take a mount at a folder whose name only starts the same for a mount", async () => {
+  it("refuses the image's empty folder when the only mount is at a folder whose longer name starts the same", async () => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [`${folder}-backup`])
 
     await expect(

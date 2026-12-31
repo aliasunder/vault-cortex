@@ -76,6 +76,8 @@ const createHostVaultFolder = async (): Promise<string> => {
   onTestFinished(async () => {
     // Back to the person running the tests, who could not delete the server's files.
     await changeOwner(hostFolder, `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`)
+    // A folder that a broken guard made read-only can't be emptied.
+    await chmod(hostFolder, 0o755)
     await rm(hostFolder, { recursive: true, force: true })
   })
   // mkdtemp shuts out every other user, and the test reads the folder after its owner changed.
@@ -216,7 +218,9 @@ describe("local image boot", () => {
       expect(topLevel).toEqual({
         isError: true,
         // The write goes to a temporary file with a random name first.
-        text: expect.stringMatching(/^\[Error\]: EACCES: permission denied, open '\.[\w-]+\.tmp'/),
+        text: expect.stringMatching(
+          /^\[Error\]: EACCES: permission denied, open '\.[\w-]+\.tmp'\. Ask the vault's owner to fix the file's or folder's permissions\.$/,
+        ),
       })
     },
     TEST_TIMEOUT_MS,
