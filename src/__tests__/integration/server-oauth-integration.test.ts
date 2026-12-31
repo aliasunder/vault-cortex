@@ -39,6 +39,7 @@ import {
   createTestClient,
   callTool,
   textContent,
+  toolNames,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
@@ -1395,6 +1396,38 @@ describe("the sign-ins page", () => {
 
 // ── Member secrets ──────────────────────────────────────
 
+describe("a deleted sign-in database", () => {
+  // The server could no longer tell which member approved the app, so the token of a
+  // limited member would give full access.
+  it("ends the access of an app that signed in, and leaves MCP_AUTH_TOKEN working", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-deleted-db-"))
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+    const port = await freePort()
+    const env = { MCP_AUTH_TOKEN: TOKEN_A, INDEX_DB_PATH: join(dataDir, "search.db") }
+    const before = await startServer(port, env)
+    onTestFinished(before.cleanup)
+    const { access_token: accessToken } = await authorize({
+      port,
+      client: await registerClient(port),
+      authToken: TOKEN_A,
+    })
+    const statusBefore = await mcpStatusWithBearer(port, accessToken)
+    await before.cleanup()
+    await rm(join(dataDir, "oauth.db"))
+
+    const rebootedPort = await freePort()
+    const after = await startServer(rebootedPort, {
+      ...env,
+      PUBLIC_URL: `http://127.0.0.1:${port}`,
+    })
+    onTestFinished(after.cleanup)
+
+    expect(statusBefore).toBe(200)
+    expect(await mcpStatusWithBearer(rebootedPort, accessToken)).toBe(401)
+    expect(await mcpStatusWithBearer(rebootedPort, TOKEN_A)).toBe(200)
+  }, 60_000)
+})
+
 describe("member secrets", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE_SECRET = "alice".repeat(8)
@@ -1476,6 +1509,47 @@ describe("member secrets", () => {
       ],
     )
   }, 60_000)
+
+  it("applies a changed MEMBER_ACCESS to a member's app at the next start, with no new approval", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-access-"))
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+    // Kept over every start, so the access token's audience still matches
+    const publicPort = await freePort()
+    const startWithAccess = async (memberAccess: string) => {
+      const server = await startServer(await freePort(), {
+        MCP_AUTH_TOKEN: TOKEN_A,
+        MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+        MEMBER_ACCESS: memberAccess,
+        INDEX_DB_PATH: join(dataDir, "search.db"),
+        PUBLIC_URL: `http://127.0.0.1:${publicPort}`,
+      })
+      onTestFinished(server.cleanup)
+      return server
+    }
+    /** Whether the token's app is offered a tool that writes, and then stops the server. */
+    const readCanWrite = async (
+      server: Awaited<ReturnType<typeof startServer>>,
+      bearer: string,
+    ): Promise<boolean> => {
+      const client = await createTestClient(server.port, { bearer })
+      const names = await toolNames(client)
+      await client.close()
+      await server.cleanup()
+      return names.includes("vault_write_note")
+    }
+
+    const unlimitedServer = await startWithAccess("")
+    const { access_token: bearer } = await authorize({
+      port: unlimitedServer.port,
+      client: await registerClient(unlimitedServer.port),
+      authToken: ALICE_SECRET,
+    })
+    const canWriteAtFirst = await readCanWrite(unlimitedServer, bearer)
+    const canWriteWhenLimited = await readCanWrite(await startWithAccess("alice:read-only"), bearer)
+    const canWriteAfterwards = await readCanWrite(await startWithAccess(""), bearer)
+
+    expect([canWriteAtFirst, canWriteWhenLimited, canWriteAfterwards]).toEqual([true, false, true])
+  }, 90_000)
 
   it("refuses a listed secret as a bearer token on /mcp", async () => {
     const port = await freePort()
