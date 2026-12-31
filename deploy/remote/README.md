@@ -1174,7 +1174,8 @@ its sign-in (an app in use does so about every 6 hours).
   [Restart](#restart).
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
-  then shows that name, and removing the entry signs out only that device.
+  then shows that name, and removing the entry signs out only that device. Claude's
+  three connectors count as one device, because they share one sign-in.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.

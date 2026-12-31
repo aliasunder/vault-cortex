@@ -369,14 +369,21 @@ To remove a person, delete their entry from `MEMBER_SECRETS` under
 **Environment**, and from `MEMBER_ACCESS` if you limited them, then save and
 deploy. Signing their apps out isn't enough, because their secret still works.
 
-If the server doesn't start after such a change, open **Logs** and find
-`failed to start`. That line says what to correct.
+If the server doesn't start after such a change, see
+[Troubleshooting](#troubleshooting).
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what
 to send each person and what their names do.
 
 ## Troubleshooting
+
+**The server doesn't start after you changed a setting.** It can't start with a
+setting it can't use, such as a `MEMBER_ACCESS` entry for someone you removed from
+`MEMBER_SECRETS`. Open **Logs** and find `failed to start` or `ERROR:`. That line
+says what is wrong, and usually names the setting. If another entry below quotes
+it, follow that one instead. Otherwise correct the setting under **Environment**
+and save — saving redeploys the service.
 
 **The setup page shows an error after signing in.** The page tells you
 what went wrong:
