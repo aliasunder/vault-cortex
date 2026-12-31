@@ -1285,7 +1285,8 @@ with a setting it can't use, such as a `MEMBER_ACCESS` entry for someone you
 removed from `MEMBER_SECRETS`:
 
 1. Near the end of the [server logs](#verify), find `failed to start` or `ERROR:`.
-   That line says what is wrong, and usually names the setting.
+   That line says what is wrong, and usually names the setting. If another entry
+   below quotes it, follow that one instead.
 2. Correct the setting in your `.env`. For someone you removed, delete their entry
    in `MEMBER_ACCESS` too.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).

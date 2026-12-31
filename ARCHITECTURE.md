@@ -1259,10 +1259,11 @@ a member secret.
   HMAC of the secret with the sign-in.
 - **Revoking:** at boot, every sign-in whose approval matches no entry ends.
 - **Using the name:** the JWT carries no name. The server looks it up when a
-  session starts, or on each request without one, and logs it as `approvedBy`.
-  `AUTHOR_PROPERTY` defaults to it on a new note.
+  session starts, or on each request without one, logs it as `approvedBy` and
+  applies the member's [`MEMBER_ACCESS` limit](#mcp-tools). `AUTHOR_PROPERTY`
+  defaults to it on a new note.
 - **A sign-in without a row:** its access token is refused, because the server
-  can't tell whether a [`MEMBER_ACCESS` limit](#mcp-tools) applies to it.
+  can't tell whether a limit applies to it.
 
 ### Optional hardening + customization
 
