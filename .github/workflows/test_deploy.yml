@@ -344,6 +344,9 @@ jobs:
           if [ -n "$RERANKER_MODEL" ]; then echo "RERANKER_MODEL=$RERANKER_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$RERANKER_DTYPE" ]; then echo "RERANKER_DTYPE=$RERANKER_DTYPE" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MEMBER_SECRETS" ]; then echo "MEMBER_SECRETS=$MEMBER_SECRETS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          # Compose would read a second line as another variable, and the people on it
+          # would have full access without a sign.
+          case "$MEMBER_ACCESS" in *$'\n'?*) echo "::error::MEMBER_ACCESS must be one line, with a comma between entries"; exit 1 ;; esac
           if [ -n "$MEMBER_ACCESS" ]; then echo "MEMBER_ACCESS=$MEMBER_ACCESS" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$AUTHOR_PROPERTY" ]; then echo "AUTHOR_PROPERTY=$AUTHOR_PROPERTY" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi

@@ -899,7 +899,8 @@ To limit an agent, for example `review-bot`:
 1. [Add the agent](#sharing-a-vault-with-several-people) as you add a person, so
    that `MEMBER_SECRETS` lists its name.
 2. Add its name to `MEMBER_ACCESS` in your `.env`, as
-   `MEMBER_ACCESS=review-bot:read-only`. Put a comma between entries.
+   `MEMBER_ACCESS=review-bot:read-only`. Keep all entries on one line, with a comma
+   between them.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
    also holds for apps that were approved with that secret before.
 4. If the agent is connected with `MCP_AUTH_TOKEN` already, sign it out on the

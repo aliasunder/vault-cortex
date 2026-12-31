@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs"
-import { describe, it, expect, vi } from "vitest"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { parse as parseYaml } from "yaml"
 import {
   closesPublicPortWithoutOrigin,
@@ -442,5 +445,43 @@ describe("deploy workflows", () => {
     expect(releaseStep.run?.split("\n")).toContain(
       'if [ -n "$MEMBER_ACCESS" ]; then echo "MEMBER_ACCESS=$MEMBER_ACCESS" >> "$RUNNER_TEMP/lightsail.env"; fi',
     )
+  })
+
+  /** Runs the step's own lines about MEMBER_ACCESS as Actions does, and returns
+   *  the exit code, what they printed and the instance .env they wrote. */
+  const runMemberAccessLines = (memberAccess: string) => {
+    const releaseStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+    const script = (releaseStep.run ?? "")
+      .split("\n")
+      .filter((line) => line.includes('"$MEMBER_ACCESS"'))
+      .join("\n")
+    const runnerTemp = mkdtempSync(join(tmpdir(), "member-access-lines-"))
+    onTestFinished(() => rmSync(runnerTemp, { recursive: true, force: true }))
+    const envPath = join(runnerTemp, "lightsail.env")
+    writeFileSync(envPath, "")
+    const { status, stdout } = spawnSync("bash", ["-e", "-c", script], {
+      env: { ...process.env, RUNNER_TEMP: runnerTemp, MEMBER_ACCESS: memberAccess },
+      encoding: "utf8",
+    })
+    return { status, stdout, envContent: readFileSync(envPath, "utf8") }
+  }
+
+  it("refuse a MEMBER_ACCESS with one entry per line, which would leave out all but the first", () => {
+    expect(runMemberAccessLines("kid:read-only\nimporter:create-only")).toEqual({
+      status: 1,
+      stdout: "::error::MEMBER_ACCESS must be one line, with a comma between entries\n",
+      envContent: "",
+    })
+  })
+
+  it("write a MEMBER_ACCESS on one line, also when the Secret ends in a line break", () => {
+    expect(runMemberAccessLines("kid:read-only,importer:create-only\n")).toEqual({
+      status: 0,
+      stdout: "",
+      envContent: "MEMBER_ACCESS=kid:read-only,importer:create-only\n\n",
+    })
   })
 })
