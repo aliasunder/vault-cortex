@@ -3746,6 +3746,56 @@ describe("new-name error contracts", () => {
   }, 30_000)
 })
 
+// ── Write limit ──────────────────────────────────────────────
+
+// server-write-permissions.test.ts makes these calls with every write tool and
+// compares the vault before and after.
+describe("write blocked", () => {
+  it("names the folders that can be written, and a link on the way", async () => {
+    const server = await startServer(await freePort(), {
+      WRITABLE_FOLDERS: "Projects,About Me",
+    })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+    await symlink(join(server.vaultPath, "Boards"), join(server.vaultPath, "Projects/shared"))
+    await symlink(
+      join(server.vaultPath, "Orphan Note.md"),
+      join(server.vaultPath, "About Me/Linked.md"),
+    )
+
+    const outsideResult = await callTool({
+      client: limitedClient,
+      name: "vault_write_note",
+      args: { path: "Boards/new.md", body: "text" },
+    })
+    const linkedFolderResult = await callTool({
+      client: limitedClient,
+      name: "vault_write_note",
+      args: { path: "Projects/shared/new.md", body: "text" },
+    })
+    const linkedMemoryResult = await callTool({
+      client: limitedClient,
+      name: "vault_update_memory",
+      args: { file: "Linked", section: "Facts (newest first)", entry: "text" },
+    })
+
+    expect(outsideResult).toEqual(
+      toolErrorResult(
+        '[Error]: write blocked: "Boards/new.md" is outside the folders that can be written ("Projects", "About Me")',
+      ),
+    )
+    expect(linkedFolderResult).toEqual(
+      toolErrorResult(
+        '[Error]: write blocked: "Projects/shared/new.md" goes through a symbolic link',
+      ),
+    )
+    expect(linkedMemoryResult).toEqual(
+      toolErrorResult('[Error]: write blocked: "About Me/Linked.md" goes through a symbolic link'),
+    )
+  }, 30_000)
+})
+
 // ── Trash collisions ─────────────────────────────────────────
 
 describe("trash collisions", () => {
