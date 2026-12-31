@@ -1,29 +1,12 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
 import { unrecordedChanges } from "../change-recorder.js"
 import { createVersionHistory } from "../version-history.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
-import type { TestHistory } from "./helpers/create-test-history.js"
-
-/** Moves a note through a recorder of its own, as vault_move_note does. */
-const moveNote = async (
-  { startCall, vaultPath }: TestHistory,
-  { from, to }: { from: string; to: string },
-): Promise<void> => {
-  const fullPath = join(vaultPath, from)
-  const newFullPath = join(vaultPath, to)
-  await startCall("vault_move_note").recordChange(
-    {
-      change: { kind: "moved", fullPath, newFullPath },
-      applyChange: () => rename(fullPath, newFullPath),
-    },
-    logger,
-  )
-}
 
 describe("version history", () => {
   it("lists a note's versions newest first, each with the text from before it", async () => {
@@ -38,11 +21,10 @@ describe("version history", () => {
   })
 
   it("keeps a moved note's history, and shows the move at the old path", async () => {
-    const testHistory = await createTestHistory()
-    const { history, readEarlierTexts, save, writeOutside } = testHistory
+    const { history, moveFile, readEarlierTexts, save, writeOutside } = await createTestHistory()
     await writeOutside("Draft.md", "one")
     await save("Draft.md", "two")
-    await moveNote(testHistory, { from: "Draft.md", to: "Final.md" })
+    await moveFile({ oldPath: "Draft.md", newPath: "Final.md" })
     await save("Final.md", "three")
     // Another note takes the old path, and is no part of the moved note's history
     await save("Draft.md", "unrelated")
@@ -56,46 +38,48 @@ describe("version history", () => {
   })
 
   it("ends for a note that was moved in a circle", async () => {
-    const testHistory = await createTestHistory()
-    const { history, writeOutside } = testHistory
+    const { history, moveFile, writeOutside } = await createTestHistory()
     await writeOutside("A.md", "text")
-    await moveNote(testHistory, { from: "A.md", to: "B.md" })
-    await moveNote(testHistory, { from: "B.md", to: "A.md" })
-    await moveNote(testHistory, { from: "A.md", to: "B.md" })
+    await moveFile({ oldPath: "A.md", newPath: "B.md" })
+    await moveFile({ oldPath: "B.md", newPath: "A.md" })
+    await moveFile({ oldPath: "A.md", newPath: "B.md" })
 
     const paths = history.listVersions("B.md", logger).map(({ path }) => path)
 
     expect(paths).toEqual(["A.md", "B.md", "A.md"])
   })
 
-  it("shows one version for an operation that changed a note twice, with the first text", async () => {
-    const { readEarlierTexts, startCall, vaultPath, writeOutside, save } = await createTestHistory()
+  it("shows an operation that changed a note twice as one change, with the first text", async () => {
+    const { history, moveFile, readEarlierTexts, save, startCall, writeOutside } =
+      await createTestHistory()
     await writeOutside("plan.md", "[[plan]]")
     const recorder = startCall("vault_move_note")
-    const fullPath = join(vaultPath, "plan.md")
-    const newFullPath = join(vaultPath, "Plan.md")
-    await recorder.recordChange(
-      {
-        change: { kind: "moved", fullPath, newFullPath },
-        applyChange: () => rename(fullPath, newFullPath),
-      },
-      logger,
-    )
+
+    // A letter-case rename: the note's name changes, then its link to itself
+    await moveFile({ oldPath: "plan.md", newPath: "Plan.md" }, recorder)
     await save("Plan.md", "[[Plan]]", recorder)
 
     expect(readEarlierTexts("Plan.md")).toEqual(["[[plan]]"])
+    const { operations } = history.listOperations({ limit: 20, notesOnly: false }, logger)
+    expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
+      { fileCount: 1, firstPaths: ["Plan.md"] },
+    ])
+    const files = history.listOperationFiles(operations[0]?.operationId ?? "", logger)
+    expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
+      { change: "moved", path: "plan.md" },
+    ])
   })
 
   it("prefers the path's own change when one operation changed two notes that shared it later", async () => {
-    const testHistory = await createTestHistory()
-    const { deleteFile, readEarlierTexts, save, startCall, writeOutside } = testHistory
+    const { deleteFile, moveFile, readEarlierTexts, save, startCall, writeOutside } =
+      await createTestHistory()
     await writeOutside("P.md", "P before")
     await writeOutside("Q.md", "Q before")
     const tagRename = startCall("vault_rename_tag")
     await save("P.md", "P after", tagRename)
     await save("Q.md", "Q after", tagRename)
     await deleteFile("Q.md")
-    await moveNote(testHistory, { from: "P.md", to: "Q.md" })
+    await moveFile({ oldPath: "P.md", newPath: "Q.md" })
 
     expect(readEarlierTexts("Q.md")).toEqual(["P after", "Q after", "Q before"])
   })
@@ -141,45 +125,37 @@ describe("version history", () => {
   })
 
   describe("isAsLastRecorded", () => {
-    const isAsLastRecorded = ({ history, vaultPath }: TestHistory, path: string) => {
-      return history.isAsLastRecorded({ path, fullPath: join(vaultPath, path) }, logger)
-    }
-
     it("is true after a save, and false once another program has changed the file", async () => {
-      const testHistory = await createTestHistory()
-      const { save, writeOutside } = testHistory
+      const { isAsLastRecorded, save, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "one")
       await save("Plan.md", "two")
 
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(true)
+      expect(await isAsLastRecorded("Plan.md")).toBe(true)
       await writeOutside("Plan.md", "typed in Obsidian")
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(false)
+      expect(await isAsLastRecorded("Plan.md")).toBe(false)
     })
 
     it("is true for a deleted note that is still gone, and false once it is back", async () => {
-      const testHistory = await createTestHistory()
-      const { deleteFile, writeOutside } = testHistory
+      const { deleteFile, isAsLastRecorded, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "one")
       await deleteFile("Plan.md")
 
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(true)
+      expect(await isAsLastRecorded("Plan.md")).toBe(true)
       await writeOutside("Plan.md", "a new note")
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(false)
+      expect(await isAsLastRecorded("Plan.md")).toBe(false)
     })
 
     it("is true for a note the server created again after a delete", async () => {
-      const testHistory = await createTestHistory()
-      const { deleteFile, save, writeOutside } = testHistory
+      const { deleteFile, isAsLastRecorded, save, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "one")
       await deleteFile("Plan.md")
       await save("Plan.md", "again")
 
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(true)
+      expect(await isAsLastRecorded("Plan.md")).toBe(true)
     })
 
     it("is true when the server stopped between the record and the change", async () => {
-      const testHistory = await createTestHistory()
-      const { startCall, vaultPath, writeOutside } = testHistory
+      const { isAsLastRecorded, startCall, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("Plan.md", "one")
       // The change is reported as made, and the file stays as it was
       await startCall().recordChange(
@@ -190,12 +166,11 @@ describe("version history", () => {
         logger,
       )
 
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(true)
+      expect(await isAsLastRecorded("Plan.md")).toBe(true)
     })
 
     it("is true at the old path of a move that stopped before it removed the old file", async () => {
-      const testHistory = await createTestHistory()
-      const { startCall, vaultPath, writeOutside } = testHistory
+      const { isAsLastRecorded, startCall, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("Old.md", "text")
       const newFullPath = join(vaultPath, "New.md")
       await startCall("vault_move_note").recordChange(
@@ -206,15 +181,15 @@ describe("version history", () => {
         logger,
       )
 
-      expect(await isAsLastRecorded(testHistory, "Old.md")).toBe(true)
-      expect(await isAsLastRecorded(testHistory, "New.md")).toBe(true)
+      expect(await isAsLastRecorded("Old.md")).toBe(true)
+      expect(await isAsLastRecorded("New.md")).toBe(true)
     })
 
     it("is false for a path without a record", async () => {
-      const testHistory = await createTestHistory()
-      await testHistory.writeOutside("Plan.md", "one")
+      const { isAsLastRecorded, writeOutside } = await createTestHistory()
+      await writeOutside("Plan.md", "one")
 
-      expect(await isAsLastRecorded(testHistory, "Plan.md")).toBe(false)
+      expect(await isAsLastRecorded("Plan.md")).toBe(false)
     })
   })
 

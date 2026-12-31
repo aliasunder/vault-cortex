@@ -8795,6 +8795,28 @@ describe("version history", () => {
     ])
   })
 
+  it("says why a renamed note keeps its old links when its text cannot be kept", async () => {
+    const { vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Foo.md", "Self [[Foo]].\n")
+    stubRenameWait()
+    stubLstatAliases(new Map([[join(vaultPath, "foo.md"), join(vaultPath, "Foo.md")]]))
+
+    await expect(
+      moveRecorded({
+        vaultPath,
+        kind: "note",
+        oldPath: "Foo.md",
+        newPath: "foo.md",
+        backlinkSources: [],
+        changeRecorder: createRefusingRecorder(({ kind }) => kind === "saved"),
+      }),
+    ).rejects.toMatchObject({
+      message: `move incomplete: renamed to "foo.md" but its own links still use the old casing. ${textNotKeptMessage("foo.md")}. Edit the note to update them.`,
+    })
+
+    expect(await readFile(join(vaultPath, "foo.md"), "utf8")).toBe("Self [[Foo]].\n")
+  })
+
   it("keeps a text that reaches the old path while the move runs", async () => {
     const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
     await writeOutside("Plan.md", "first\n")

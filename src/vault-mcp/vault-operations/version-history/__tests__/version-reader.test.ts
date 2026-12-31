@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { join } from "node:path"
+
+// Pass-through spies, so a test can stand in for a disk that opens one entry
+// under two spellings (stub-entry-identity.ts)
+vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
+import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
 import { versionReader } from "../version-reader.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 import type { TestHistory } from "./helpers/create-test-history.js"
 
-const scopeOf = ({ history, vaultPath }: TestHistory, notesOnly = false) => {
+const createScope = ({ history, vaultPath }: TestHistory, notesOnly = false) => {
   return { versionHistory: history, vaultPath, notesOnly }
 }
 
@@ -23,7 +29,7 @@ describe("listFileVersions", () => {
     await testHistory.save("Plan.md", "3")
 
     const { path, versions, total } = await versionReader.listFileVersions(
-      { ...scopeOf(testHistory), path: "./Plan.md", limit: 2 },
+      { ...createScope(testHistory), path: "./Plan.md", limit: 2 },
       logger,
     )
 
@@ -41,7 +47,7 @@ describe("listFileVersions", () => {
     await testHistory.save("Plan.md", "2")
 
     const { versions, total } = await versionReader.listFileVersions(
-      { ...scopeOf(testHistory), path: "Plan.md", operationId, limit: 20 },
+      { ...createScope(testHistory), path: "Plan.md", operationId, limit: 20 },
       logger,
     )
 
@@ -54,7 +60,7 @@ describe("listFileVersions", () => {
 
     expect(
       await versionReader.listFileVersions(
-        { ...scopeOf(testHistory), path: "Missing.md", limit: 20 },
+        { ...createScope(testHistory), path: "Missing.md", limit: 20 },
         logger,
       ),
     ).toEqual({ path: "Missing.md", versions: [], total: 0 })
@@ -65,10 +71,26 @@ describe("listFileVersions", () => {
 
     await expect(
       versionReader.listFileVersions(
-        { ...scopeOf(testHistory, true), path: "Map.canvas", limit: 20 },
+        { ...createScope(testHistory, true), path: "Map.canvas", limit: 20 },
         logger,
       ),
     ).rejects.toThrow(new Error('path must end in ".md" (received "Map.canvas")'))
+  })
+
+  it("refuses an alias of a hidden folder", async () => {
+    const testHistory = await createTestHistory()
+    const { vaultPath, writeOutside } = testHistory
+    await writeOutside(".trash/Plan.md", "first")
+    stubLstatAliases(new Map([[join(vaultPath, "Work"), join(vaultPath, ".trash")]]))
+
+    await expect(
+      versionReader.listFileVersions(
+        { ...createScope(testHistory), path: "Work/Plan.md", limit: 20 },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "Work/Plan.md" targets a hidden file or folder'),
+    )
   })
 })
 
@@ -82,7 +104,7 @@ describe("listOperationFiles", () => {
     const operationId = newestOperationId(testHistory, "Plan.md")
     const listPaths = async (notesOnly: boolean, limit: number) => {
       const result = await versionReader.listOperationFiles(
-        { ...scopeOf(testHistory, notesOnly), operationId, limit },
+        { ...createScope(testHistory, notesOnly), operationId, limit },
         logger,
       )
       return {
@@ -109,7 +131,7 @@ describe("listOperationFiles", () => {
 
     expect(
       await versionReader.listOperationFiles(
-        { ...scopeOf(testHistory), operationId: "unknown", limit: 20 },
+        { ...createScope(testHistory), operationId: "unknown", limit: 20 },
         logger,
       ),
     ).toEqual({ operation: null, files: [], total: 0 })
@@ -125,7 +147,7 @@ describe("listOperations", () => {
     }
 
     const { operations, total } = await versionReader.listOperations(
-      { ...scopeOf(testHistory), limit: 20 },
+      { ...createScope(testHistory), limit: 20 },
       logger,
     )
 
@@ -133,6 +155,23 @@ describe("listOperations", () => {
       { fileCount: 6, firstPaths: ["a.md", "b.md", "c.md", "d.md", "e.md"] },
     ])
     expect(total).toBe(1)
+  })
+
+  it("counts and names only the notes of an operation while only notes are served", async () => {
+    const testHistory = await createTestHistory()
+    const recorder = testHistory.startCall("vault_move_note")
+    await testHistory.save("Map.canvas", "{}", recorder)
+    await testHistory.save("Plan.md", "text", recorder)
+    await testHistory.save("Home.md", "text", recorder)
+
+    const { operations } = await versionReader.listOperations(
+      { ...createScope(testHistory, true), limit: 20 },
+      logger,
+    )
+
+    expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
+      { fileCount: 2, firstPaths: ["Plan.md", "Home.md"] },
+    ])
   })
 })
 
@@ -142,7 +181,7 @@ describe("readVersion", () => {
     await testHistory.writeOutside("Plan.md", "one\ntwo\nthree\n")
     await testHistory.save("Plan.md", "new")
     const operationId = newestOperationId(testHistory, "Plan.md")
-    const version = { ...scopeOf(testHistory), path: "Plan.md", operationId }
+    const version = { ...createScope(testHistory), path: "Plan.md", operationId }
 
     expect(await versionReader.readVersion(version, logger)).toEqual({
       kind: "text",
@@ -164,7 +203,7 @@ describe("readVersion", () => {
     await testHistory.writeOutside("Plan.md", `${"a".repeat(99)}\n`.repeat(1_100))
     await testHistory.save("Plan.md", "new")
     const operationId = newestOperationId(testHistory, "Plan.md")
-    const version = { ...scopeOf(testHistory), path: "Plan.md", operationId }
+    const version = { ...createScope(testHistory), path: "Plan.md", operationId }
 
     await expect(versionReader.readVersion(version, logger)).rejects.toThrow(
       new Error('text output too large: "Plan.md" renders to 110000 bytes (cap 102400 bytes)'),

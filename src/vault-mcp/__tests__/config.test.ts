@@ -1107,28 +1107,33 @@ describe("loadConfig", () => {
 
     it.each([
       {
+        label: "VERSION_HISTORY_ENABLED=none",
         env: { VERSION_HISTORY_ENABLED: "none" },
         error: new EnvVarError(
           '"VERSION_HISTORY_ENABLED" should be either "true", "false", "TRUE", "FALSE", 1, or 0',
         ),
       },
       {
+        label: "VERSION_HISTORY_RETENTION_DAYS=0",
         env: { VERSION_HISTORY_RETENTION_DAYS: "0" },
         error: new Error('env-var: "VERSION_HISTORY_RETENTION_DAYS" must be greater than 0'),
       },
       {
+        label: "VERSION_HISTORY_RETENTION_DAYS=none",
         env: { VERSION_HISTORY_RETENTION_DAYS: "none" },
         error: new EnvVarError('"VERSION_HISTORY_RETENTION_DAYS" should be a valid integer'),
       },
       {
+        label: "VERSION_HISTORY_MAX_BYTES=0",
         env: { VERSION_HISTORY_MAX_BYTES: "0" },
         error: new Error('env-var: "VERSION_HISTORY_MAX_BYTES" must be greater than 0'),
       },
       {
+        label: "VERSION_HISTORY_MAX_BYTES=500MB",
         env: { VERSION_HISTORY_MAX_BYTES: "500MB" },
         error: new EnvVarError('"VERSION_HISTORY_MAX_BYTES" should be a valid integer'),
       },
-    ])("refuses $env", ({ env, error }) => {
+    ])("refuses $label", ({ env, error }) => {
       expect(() => loadConfig(env)).toThrow(error)
     })
   })

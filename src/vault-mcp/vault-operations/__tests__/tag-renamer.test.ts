@@ -978,7 +978,7 @@ describe("renameTag", () => {
 
 describe("version history", () => {
   it("keeps every note's earlier text under one operation", async () => {
-    const { history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
       await createTestHistory()
     await writeOutside("a.md", "#project\n")
     await writeOutside("b.md", "---\ntags: [project]\n---\n")
@@ -986,6 +986,11 @@ describe("version history", () => {
 
     await renameTag({ vaultPath, changeRecorder: startCall("vault_rename_tag") })
 
+    const edit = { change: "edited", tool: "vault_rename_tag" }
+    expect(describeHistory("a.md")).toEqual([{ ...edit, path: "a.md", earlierText: "#project\n" }])
+    expect(describeHistory("b.md")).toEqual([
+      { ...edit, path: "b.md", earlierText: "---\ntags: [project]\n---\n" },
+    ])
     const { operations } = history.listOperations({ limit: 20, notesOnly: false }, createLogger())
     expect(
       operations.map(({ tool, firstPaths }) => ({ tool, paths: firstPaths.toSorted() })),

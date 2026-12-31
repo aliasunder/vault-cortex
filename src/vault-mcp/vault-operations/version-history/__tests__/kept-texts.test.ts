@@ -116,7 +116,7 @@ describe("kept texts", () => {
     )
   })
 
-  it("says that a text is no longer kept", async () => {
+  it("says why a text cannot be read when it, or the text it differs from, is gone", async () => {
     const folderPath = await mkdtemp(join(tmpdir(), "kept-texts-"))
     onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
     const store = createVersionsStore(join(folderPath, "history.db"))
@@ -130,6 +130,15 @@ describe("kept texts", () => {
     expect(keptTexts.readText(store, textId).toString()).toBe("text")
     expect(() => keptTexts.readText(store, textId + 1)).toThrow(
       new Error("the earlier text is no longer kept"),
+    )
+    const orphanedTextId = store.addText({
+      baseId: textId + 100,
+      keptAt: 0,
+      byteLength: 4,
+      data: Buffer.from("text"),
+    })
+    expect(() => keptTexts.readText(store, orphanedTextId)).toThrow(
+      new Error("the earlier text cannot be read, because the text it differs from is missing"),
     )
   })
 })

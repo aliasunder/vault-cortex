@@ -1,13 +1,14 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../logger.js"
 import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
+import { damageFile } from "./helpers/damage-file.js"
 
 const createDbPath = async (): Promise<string> => {
   const folderPath = await mkdtemp(join(tmpdir(), "history-file-"))
@@ -33,15 +34,6 @@ const addOperation = (historyFile: HistoryFile, operationId: string): void => {
   }, logger)
 }
 
-/** Overwrites an open database. The second connection empties the write-ahead log
- *  first, so the next statement reads the damaged pages. */
-const damageFile = (dbPath: string): void => {
-  const db = new Database(dbPath)
-  db.pragma("wal_checkpoint(TRUNCATE)")
-  db.close()
-  writeFileSync(dbPath, Buffer.alloc(4096 * 8, 0x5a))
-}
-
 describe("history file", () => {
   it("creates the file so that removed rows give their room back", async () => {
     const dbPath = await createDbPath()
@@ -60,12 +52,13 @@ describe("history file", () => {
   it("sets a file aside that is no database, and starts a new one", async () => {
     const dbPath = await createDbPath()
     const copyPath = dbPath.replace(".db", ".damaged.db")
-    writeFileSync(dbPath, "not a database, and long enough to be read as one".repeat(100))
+    const damagedText = "not a database, and long enough to be read as one".repeat(100)
+    writeFileSync(dbPath, damagedText)
 
     const historyFile = openHistoryFile(dbPath, logger)
 
     expect(countOperations(historyFile)).toBe(0)
-    expect(readFileSync(copyPath, "utf8")).toContain("not a database")
+    expect(readFileSync(copyPath, "utf8")).toBe(damagedText)
   })
 
   it("sets a file aside that another version laid out, and keeps only the newest copy", async () => {
@@ -94,11 +87,14 @@ describe("history file", () => {
     expect(readLayoutOfCopy()).toBe(8)
   })
 
-  it("repeats the work on a new file when the open one turns out to be damaged", async () => {
+  it.each([
+    { label: "is no database any more", firstDamagedPage: 1 },
+    { label: "has damaged tables", firstDamagedPage: 2 },
+  ])("repeats the work on a new file when the open one $label", async ({ firstDamagedPage }) => {
     const dbPath = await createDbPath()
     const historyFile = openHistoryFile(dbPath, logger)
     addOperation(historyFile, "before the damage")
-    damageFile(dbPath)
+    damageFile(dbPath, firstDamagedPage)
 
     addOperation(historyFile, "after the damage")
 
@@ -126,6 +122,7 @@ describe("history file", () => {
 
     const copyPath = dbPath.replace(".db", ".damaged.db")
     expect(existsSync(`${copyPath}-wal`)).toBe(true)
+    expect(existsSync(`${copyPath}-shm`)).toBe(true)
     expect(countOperations(historyFile)).toBe(1)
   })
 
@@ -155,6 +152,23 @@ describe("history file", () => {
 
     expect(countOperations(historyFile)).toBe(1)
     expect(existsSync(copyPath)).toBe(true)
+  })
+
+  it("removes the file, its two companions and a damaged copy", async () => {
+    const dbPath = await createDbPath()
+    writeFileSync(dbPath, "damaged")
+    const historyFile = openHistoryFile(dbPath, logger)
+    addOperation(historyFile, "last one")
+    expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
+      "history.damaged.db",
+      "history.db",
+      "history.db-shm",
+      "history.db-wal",
+    ])
+
+    historyFile.remove()
+
+    expect(await readdir(dirname(dbPath))).toEqual([])
   })
 
   it("throws an error that is no damage, and keeps the file", async () => {

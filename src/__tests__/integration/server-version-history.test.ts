@@ -2,12 +2,16 @@
  *  record that brings the earlier bytes back. */
 
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import Database from "better-sqlite3"
+import { DateTime } from "luxon"
 import { z } from "zod"
 import type { Client } from "@modelcontextprotocol/client"
 import { TOOL_REGISTRY } from "../../vault-mcp/mcp-core/tool-registry.js"
+import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { authorize, registerClient } from "./helpers/sign-in.js"
@@ -274,13 +278,11 @@ const WRITE_CASES: readonly WriteCase[] = [
 
 describe("every tool that writes to the vault", () => {
   let client: Client
-  let port: number
   let vaultPath: string
   let cleanup: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
     const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
-    port = server.port
     vaultPath = server.vaultPath
     cleanup = server.cleanup
     client = await createTestClient(server.port)
@@ -305,38 +307,52 @@ describe("every tool that writes to the vault", () => {
     ).toEqual(writeTools.toSorted())
   })
 
-  it.each(WRITE_CASES)(
+  it.each(WRITE_CASES.filter(({ change }) => change !== "created"))(
     "$tool $label and leaves a version to go back to",
     async ({ tool, files, args, path, change }) => {
       await writeVaultFiles(vaultPath, files)
-      const earlierContent = files[path]
-      const earlierBytes =
-        earlierContent === undefined ? undefined : Buffer.byteLength(earlierContent)
+      const earlierContent = files[path] ?? "no file at the path"
 
       await callOrThrow(client, tool, args)
 
-      const versions = await listVersions(client, path)
-      expect(versions).toEqual([
+      expect(await listVersions(client, path)).toEqual([
         {
           operation_id: expect.stringMatching(UUID_PATTERN),
-          changed_at: expect.any(String),
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
           tool,
           app: APP_NAME,
           change,
           ...(change === "moved" && { path, new_path: args.new_path }),
-          ...(earlierBytes !== undefined && { earlier_bytes: earlierBytes }),
+          earlier_bytes: Buffer.byteLength(earlierContent),
         },
       ])
-
-      if (earlierContent === undefined) return
       const { operation_id: operationId } = await requireNewestVersion(client, path)
       expect(
         await callOrThrow(client, "vault_read_version", { path, operation_id: operationId }),
       ).toBe(earlierContent)
       expect(
         await callOrThrow(client, "vault_restore_version", { path, operation_id: operationId }),
-      ).toBe(`Restored ${path} (${earlierBytes} bytes)`)
+      ).toBe(`Restored ${path} (${Buffer.byteLength(earlierContent)} bytes)`)
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(earlierContent)
+    },
+  )
+
+  it.each(WRITE_CASES.filter(({ change }) => change === "created"))(
+    "$tool $label and lists it as created, with no earlier text",
+    async ({ tool, files, args, path }) => {
+      await writeVaultFiles(vaultPath, files)
+
+      await callOrThrow(client, tool, args)
+
+      expect(await listVersions(client, path)).toEqual([
+        {
+          operation_id: expect.stringMatching(UUID_PATTERN),
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
+          tool,
+          app: APP_NAME,
+          change: "created",
+        },
+      ])
     },
   )
 
@@ -371,7 +387,7 @@ describe("every tool that writes to the vault", () => {
     expect(answer.status).toBe(200)
     expect(await requireNewestVersion(client, "upload/data.csv")).toEqual({
       operation_id: expect.stringMatching(UUID_PATTERN),
-      changed_at: expect.any(String),
+      changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       tool: "vault_get_upload_link",
       app: APP_NAME,
       change: "edited",
@@ -502,17 +518,6 @@ describe("every tool that writes to the vault", () => {
     expect(files).not.toContain("history")
     expect(vaultPaths.filter((path) => path.includes("history"))).toEqual([])
   })
-
-  it("serves the version tools beside every other", async () => {
-    const secondClient = await createTestClient(port)
-    onTestFinished(() => secondClient.close())
-
-    expect((await toolNames(secondClient)).filter((name) => /version/.test(name))).toEqual([
-      "vault_list_versions",
-      "vault_read_version",
-      "vault_restore_version",
-    ])
-  })
 })
 
 it.each<{ protocolVersion: TestProtocolVersion }>([
@@ -539,7 +544,7 @@ it.each<{ protocolVersion: TestProtocolVersion }>([
 
     expect(await requireNewestVersion(client, "Plan.md")).toEqual({
       operation_id: expect.stringMatching(UUID_PATTERN),
-      changed_at: expect.any(String),
+      changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
       tool: "vault_write_note",
       member: "alice",
       app: APP_NAME,
@@ -636,6 +641,24 @@ describe("across restarts", () => {
     expect(text).toBe("first\n")
   }, 60_000)
 
+  it("expires old versions at the start, with the setting off too", async () => {
+    const folders = await createLastingFolders()
+    const historyPath = join(folders.dataDir, "history.db")
+    await withServer(folders, {}, (client) => {
+      return callOrThrow(client, "vault_write_note", { path: "Plan.md", body: "first\n" })
+    })
+    const db = new Database(historyPath)
+    db.prepare("UPDATE operations SET started_at = ?").run(
+      DateTime.now().minus({ days: 31 }).toMillis(),
+    )
+    db.close()
+
+    await withServer(folders, { VERSION_HISTORY_ENABLED: "false" }, async () => {
+      // Once its last version has expired, the file of a history that is off goes
+      await vi.waitFor(() => expect(existsSync(historyPath)).toBe(false), { timeout: 15_000 })
+    })
+  }, 60_000)
+
   it("starts a new history when the file is damaged, and keeps the old one beside it", async () => {
     const folders = await createLastingFolders()
     await writeVaultFiles(folders.vaultPath, { "Plan.md": "first\n" })
@@ -677,7 +700,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
       operations: [
         {
           operation_id: expect.stringMatching(UUID_PATTERN),
-          changed_at: expect.any(String),
+          changed_at: expect.stringMatching(ISO_TIMESTAMP_PATTERN),
           tool: "vault_delete_note",
           app: APP_NAME,
           file_count: 1,

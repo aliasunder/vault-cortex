@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rename, rm, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { onTestFinished } from "vitest"
@@ -18,6 +18,11 @@ export type TestHistory = {
   /** Saves a file through a recorder. */
   save: (path: string, content: string | Uint8Array, recorder?: ChangeRecorder) => Promise<void>
   deleteFile: (path: string, recorder?: ChangeRecorder) => Promise<void>
+  /** Moves a file through a recorder, with one rename. */
+  moveFile: (
+    paths: { oldPath: string; newPath: string },
+    recorder?: ChangeRecorder,
+  ) => Promise<void>
   /** The earlier texts of a path as strings, newest first; null where none is
    *  kept. */
   readEarlierTexts: (path: string) => (string | null)[]
@@ -89,6 +94,18 @@ export const createTestHistory = async (
       const fullPath = join(vaultPath, path)
       await recorder.recordChange(
         { change: { kind: "deleted", fullPath }, applyChange: () => unlink(fullPath) },
+        logger,
+      )
+    },
+    moveFile: async ({ oldPath, newPath }, recorder = startCall("vault_move_note")) => {
+      const fullPath = join(vaultPath, oldPath)
+      const newFullPath = join(vaultPath, newPath)
+      await mkdir(dirname(newFullPath), { recursive: true })
+      await recorder.recordChange(
+        {
+          change: { kind: "moved", fullPath, newFullPath },
+          applyChange: () => rename(fullPath, newFullPath),
+        },
         logger,
       )
     },

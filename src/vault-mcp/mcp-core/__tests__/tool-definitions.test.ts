@@ -5,6 +5,8 @@ import {
 import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
 import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
 import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
+import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
+import type { TestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
 import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
@@ -131,7 +133,6 @@ const registerToolsCaptured = (
   > & {
     uploadLinks?: UploadLinks
     versionHistory?: VersionHistory
-    clientName?: string
   },
 ): RegisterToolCall[] => {
   const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
@@ -149,7 +150,7 @@ const registerToolsCaptured = (
     ...params,
     uploadLinks,
     versionHistory: params.versionHistory ?? unusedVersionHistory,
-    clientName: params.clientName,
+    clientName: undefined,
     server,
   })
 
@@ -193,6 +194,7 @@ const registerWithConfig = (
     search?: SearchIndex
     logger?: Logger
     approvedBy?: string | undefined
+    versionHistory?: VersionHistory
   } = {},
 ): RegisterToolCall[] =>
   registerToolsCaptured({
@@ -203,6 +205,7 @@ const registerWithConfig = (
     logger: context.logger ?? logger,
     config: loadConfig({ ...EVERY_TOOL_ENV, ...env }),
     approvedBy: context.approvedBy,
+    ...(context.versionHistory && { versionHistory: context.versionHistory }),
   })
 
 const findCall = (name: string): RegisterToolCall | undefined => {
@@ -4760,23 +4763,24 @@ describe("version history settings", () => {
     { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
     { label: "the restore tool is disabled", env: { DISABLED_TOOLS: "vault_restore_version" } },
   ])("calls a delete and an overwrite final while $label", ({ env }) => {
-    const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
-    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls: registerWithConfig(env), toolName, linePrefix })
+    }
 
-    expect(deleteNoteOpener).toBe(
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
       "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
     )
-    expect(deleteFileOpener).toBe(
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
       "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
     )
-    expect(describeTool(env, "vault_delete_note")).toContain(
-      '\n  - "Permanently delete" removes the note for good.\n',
+    expect(findLine("vault_delete_note", '  - "Permanently delete"')).toBe(
+      '  - "Permanently delete" removes the note for good.',
     )
-    expect(describeTool(env, "vault_delete_file")).toContain(
-      '\n  - "Permanently delete" removes the file for good.\n',
+    expect(findLine("vault_delete_file", '  - "Permanently delete"')).toBe(
+      '  - "Permanently delete" removes the file for good.',
     )
-    expect(describeTool(env, "vault_write_file")).toContain(
-      " An overwrite keeps no copy of the replaced file.\n",
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. An overwrite keeps no copy of the replaced file.",
     )
   })
 
@@ -4794,14 +4798,180 @@ describe("version history settings", () => {
   })
 
   it("names the days of VERSION_HISTORY_RETENTION_DAYS wherever a text says how long a version is kept", () => {
-    const env = { VERSION_HISTORY_RETENTION_DAYS: "7" }
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7" })
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
+    }
 
-    expect(describeTool(env, "vault_delete_note")).toContain("put its text back for up to 7 days.")
-    expect(describeTool(env, "vault_delete_file")).toContain("a text file back for up to 7 days,")
-    expect(describeTool(env, "vault_write_file")).toContain(
-      "vault_restore_version for up to 7 days;",
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days.",
     )
-    expect(describeTool(env, "vault_list_versions")).toContain("Versions are kept for 7 days,")
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a text file back for up to 7 days, but not an image or a PDF.",
+    )
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced text file can be put back with vault_restore_version for up to 7 days; a replaced image or PDF cannot.",
+    )
+    expect(findLine("vault_list_versions", "- Versions are kept")).toBe(
+      "- Versions are kept for 7 days, and the oldest leave sooner when the history reaches its size limit. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. An image, a PDF or another file is listed without earlier_bytes, and no version of it can be read or restored.",
+    )
+  })
+})
+
+describe("version tool handlers", () => {
+  /** Registers the tools over a vault with a history of its own, and returns the
+   *  text a version tool answers with. */
+  const setupVersionTools = async () => {
+    const testHistory = await createTestHistory()
+    const { history, vaultPath } = testHistory
+    const registeredCalls = registerWithConfig({}, { vaultPath, versionHistory: history })
+    const callVersionTool = async (
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<string> => {
+      const toolCall = registeredCalls.find(([toolName]) => toolName === name)
+
+      if (!toolCall) throw new Error(`tool not registered: ${name}`)
+      const context = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
+      const result = toToolResult(await toolCall[2](args, context))
+
+      if (result.isError) throw new Error(requireTextContent(result))
+      return requireTextContent(result)
+    }
+    return { ...testHistory, callVersionTool }
+  }
+
+  /** Edits and then moves a note, each at a set time, and returns the ID of each
+   *  operation. */
+  const editAndMoveNote = async ({
+    history,
+    moveFile,
+    save,
+    writeOutside,
+  }: TestHistory): Promise<{ editId: string; moveId: string }> => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T12:00:00.000Z") })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    await writeOutside("Draft.md", "first")
+    const editRecorder = history.startRecorder({
+      tool: "vault_write_note",
+      member: "Robin",
+      app: "Test App",
+    })
+    await save("Draft.md", "second", editRecorder)
+    vi.setSystemTime(new Date("2026-01-10T13:00:00.000Z"))
+    await moveFile({ oldPath: "Draft.md", newPath: "Work/Plan.md" })
+
+    const [move, edit] = history.listVersions("Work/Plan.md", logger)
+    return {
+      editId: edit?.operation.operationId ?? "no edit",
+      moveId: move?.operation.operationId ?? "no move",
+    }
+  }
+
+  const EDITED_AT = DateTime.fromISO("2026-01-10T12:00:00.000Z").toISO()
+  const MOVED_AT = DateTime.fromISO("2026-01-10T13:00:00.000Z").toISO()
+
+  it("vault_list_versions names the path a moved note had before each change", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId, moveId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      path: "Work/Plan.md",
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      versions: [
+        {
+          operation_id: moveId,
+          changed_at: MOVED_AT,
+          tool: "vault_move_note",
+          path: "Draft.md",
+          change: "moved",
+          new_path: "Work/Plan.md",
+          earlier_bytes: 6,
+        },
+        {
+          operation_id: editId,
+          changed_at: EDITED_AT,
+          tool: "vault_write_note",
+          member: "Robin",
+          app: "Test App",
+          path: "Draft.md",
+          change: "edited",
+          earlier_bytes: 5,
+        },
+      ],
+      total: 2,
+    })
+  })
+
+  it("vault_list_versions with an operation alone gives the operation once, beside its files", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      operation_id: editId,
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      operation: {
+        operation_id: editId,
+        changed_at: EDITED_AT,
+        tool: "vault_write_note",
+        member: "Robin",
+        app: "Test App",
+      },
+      files: [{ path: "Draft.md", change: "edited", earlier_bytes: 5 }],
+      total: 1,
+    })
+  })
+
+  it("vault_list_versions with a path and an operation gives that one change", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      path: "Work/Plan.md",
+      operation_id: editId,
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      versions: [
+        {
+          operation_id: editId,
+          changed_at: EDITED_AT,
+          tool: "vault_write_note",
+          member: "Robin",
+          app: "Test App",
+          path: "Draft.md",
+          change: "edited",
+          earlier_bytes: 5,
+        },
+      ],
+      total: 1,
+    })
+  })
+
+  it("vault_restore_version names the path a text comes from, and says when nothing changed", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+    const restoreEdit = (): Promise<string> => {
+      return versionTools.callVersionTool("vault_restore_version", {
+        path: "Work/Plan.md",
+        operation_id: editId,
+        overwrite: false,
+      })
+    }
+
+    expect(await restoreEdit()).toBe(
+      'Restored Work/Plan.md (5 bytes). The text is from when the file was at "Draft.md", so a relative link in it can lead elsewhere now.',
+    )
+    expect(await restoreEdit()).toBe("Work/Plan.md has that text already, so nothing was changed")
   })
 })
 

@@ -2399,6 +2399,9 @@ describe("guards on the entry a path opens", () => {
 })
 
 describe("version history", () => {
+  /** What both writes take besides the content. */
+  type FileWrite = Omit<Parameters<typeof recordedAssetOperations.writeAssetContent>[0], "content">
+
   it.each([
     {
       label: "writeAssetContent",
@@ -2444,7 +2447,4 @@ describe("version history", () => {
     expect(await isAsLastRecorded("Old.canvas")).toBe(true)
     expect(await isAsLastRecorded("New.canvas")).toBe(true)
   })
-
-  /** What both writes take besides the content. */
-  type FileWrite = Omit<Parameters<typeof recordedAssetOperations.writeAssetContent>[0], "content">
 })
