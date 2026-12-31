@@ -15,6 +15,13 @@ import {
   recordingLogger,
   type LogCall,
 } from "../../mcp-core/prompts/__tests__/prompt-test-harness.js"
+import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
+import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
+import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
+import {
+  createRefusingRecorder,
+  textNotKeptMessage,
+} from "../../vault-operations/version-history/__tests__/helpers/create-refusing-recorder.js"
 import { logger } from "../../../logger.js"
 import { deviceAdvisory } from "../../../__tests__/helpers/new-name-messages.js"
 
@@ -42,6 +49,7 @@ const claimedUploadFor = (params: {
   maxBytes: TEST_MAX_FILE_BYTES,
   overwrite: params.overwrite ?? false,
   approvedBy: undefined,
+  clientName: undefined,
 })
 
 type UploadServer = {
@@ -52,9 +60,21 @@ type UploadServer = {
   createLink: (path: string, overwrite?: boolean) => string
 }
 
-const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<UploadServer> => {
+const createUploadVault = async (): Promise<string> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "upload-routes-"))
   onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+  return vaultPath
+}
+
+const startUploadServer = async (
+  options: {
+    maxFileBytes?: number
+    vaultPath?: string
+    versionHistory?: Pick<VersionHistory, "startRecorder">
+  } = {},
+): Promise<UploadServer> => {
+  const { maxFileBytes = TEST_MAX_FILE_BYTES, versionHistory = unusedVersionHistory } = options
+  const vaultPath = options.vaultPath ?? (await createUploadVault())
   const logs: LogCall[] = []
   const uploadLinks = createUploadLinks({
     vaultPath,
@@ -70,6 +90,7 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
       vaultPath,
       windowsBindMount: false,
       uploadLinks,
+      versionHistory,
       resolveClientIp: () => "203.0.113.7",
       logger: recordingLogger(logs),
     }),
@@ -87,7 +108,10 @@ const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<Up
   if (!address || typeof address === "string") throw new Error("server has no port")
 
   const createLink = (path: string, overwrite = false): string => {
-    return uploadLinks.createLink({ path, overwrite, approvedBy: undefined }, logger).code
+    return uploadLinks.createLink(
+      { path, overwrite, approvedBy: undefined, clientName: undefined },
+      logger,
+    ).code
   }
   return { vaultPath, uploadLinks, logs, port: address.port, createLink }
 }
@@ -401,7 +425,7 @@ describe("PUT /upload", () => {
   })
 
   it("holds a text upload to 5 MiB while an image link reads past it", async () => {
-    const server = await startUploadServer(6 * 1024 * 1024)
+    const server = await startUploadServer({ maxFileBytes: 6 * 1024 * 1024 })
     const overTextLimit = Buffer.alloc(5 * 1024 * 1024 + 1, "a")
 
     // Only the headers are sent. The server refuses a declared size without
@@ -724,7 +748,12 @@ describe("PUT /upload", () => {
   it("logs an upload under its link ID, path, approver and client IP", async () => {
     const server = await startUploadServer()
     const { code } = server.uploadLinks.createLink(
-      { path: "attachments/dot.png", overwrite: false, approvedBy: "Robin" },
+      {
+        path: "attachments/dot.png",
+        overwrite: false,
+        approvedBy: "Robin",
+        clientName: "Test App",
+      },
       logger,
     )
 
@@ -788,5 +817,57 @@ describe("PUT /upload", () => {
 
     expect(uploadOutcomes).toEqual(["written", "too_large", "aborted", "failed"])
     expect(codes.filter((code) => code && loggedText.includes(code))).toEqual([])
+  })
+})
+
+describe("version history", () => {
+  it("records an upload under the link's tool, member and app, with the text it replaces", async () => {
+    const { describeHistory, history, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Map.canvas", '{"nodes":[]}')
+    const server = await startUploadServer({ vaultPath, versionHistory: history })
+    const { code } = server.uploadLinks.createLink(
+      { path: "Map.canvas", overwrite: true, approvedBy: "Robin", clientName: "Test App" },
+      logger,
+    )
+
+    const answer = await upload({ port: server.port, code, body: Buffer.from("{}") })
+
+    expect(answer.status).toBe(200)
+    expect(describeHistory("Map.canvas")).toEqual([
+      {
+        change: "edited",
+        path: "Map.canvas",
+        tool: "vault_get_upload_link",
+        earlierText: '{"nodes":[]}',
+      },
+    ])
+    expect(history.listVersions("Map.canvas", logger)[0]?.operation).toMatchObject({
+      member: "Robin",
+      app: "Test App",
+    })
+  })
+
+  it("keeps a link's attempts when the earlier text cannot be kept", async () => {
+    const { vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Map.canvas", '{"nodes":[]}')
+    const server = await startUploadServer({
+      vaultPath,
+      versionHistory: { startRecorder: () => createRefusingRecorder() },
+    })
+    const code = server.createLink("Map.canvas", true)
+    const answers: UploadAnswer[] = []
+
+    // One more than the refusals that end a link
+    for (const _attempt of Array.from({ length: 4 })) {
+      answers.push(await upload({ port: server.port, code, body: Buffer.from("{}") }))
+    }
+
+    expect(answers.map(({ status, text }) => ({ status, text }))).toEqual(
+      Array.from({ length: 4 }, () => ({
+        status: 500,
+        text: `[Error]: ${textNotKeptMessage("Map.canvas")}\n`,
+      })),
+    )
+    expect(await readFile(join(vaultPath, "Map.canvas"), "utf8")).toBe('{"nodes":[]}')
   })
 })

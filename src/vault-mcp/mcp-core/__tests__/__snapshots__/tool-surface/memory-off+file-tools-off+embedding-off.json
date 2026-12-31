@@ -5,7 +5,7 @@
     "EMBEDDING_ENABLED": "false"
   },
   "description": "Read, write, and search an Obsidian vault. Provides full-text search, tag queries, and property-based filtering.",
-  "instructions": "Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes.\n\nVault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.",
+  "instructions": "Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.\n\nVault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.",
   "tools": [
     {
       "name": "vault_create_task",
@@ -150,7 +150,7 @@
     {
       "name": "vault_delete_note",
       "title": "Delete Note",
-      "description": "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.\n\nExample: vault_delete_note({ path: \"Scratch/temp.md\" })\nExample: vault_delete_note({ path: \"Archive/2024/old.md\", prune_empty_folders: true }) — also remove \"Archive/2024\" (and \"Archive\") if deleting the note empties them.\n\nWhen to use: Removing a note you no longer need.\nTo relocate a note, use vault_move_note instead.\nTo replace a note's content, use vault_write_note with overwrite: true instead.\n\nBehavior:\n- The \"Deleted files\" setting decides the outcome, which the caller can't choose or see in advance:\n  - \"Move to system trash\" moves the note to `.trash/`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).\n  - \"Move to Obsidian trash\" moves the note to `.trash/` and keeps it forever.\n  - \"Permanently delete\" removes the note for good.\n- Links to the note from other notes become broken; list them first with vault_get_backlinks. Protected paths are refused: About Me/ and the daily notes folder (Daily Notes/ by default; vault_get_daily_note's path shows the folder in use; not protected when Obsidian's Daily Notes folder setting is the vault root or blank).\n\nParameters:\n- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.\n\nErrors:\n- cannot delete protected path — ask the vault's owner to delete the note in Obsidian\n- path must end in .md — add the extension\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- concurrent write in progress — retry\n- note not found — verify path with vault_list_notes\n- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry\n- cannot move to trash (other than 100 collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry\n- cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry\n- filesystem error code, such as ENAMETOOLONG — the message says what to do; the note stays put\n- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry\n- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry\n\nReturns: Confirmation message naming the outcome — \"Deleted <path>\" for permanent removal, \"Moved <path> to trash (<.trash/ path>)\" when the note landed in .trash/. Notes how many empty folders were pruned when any were.",
+      "description": "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 30 days.\n\nExample: vault_delete_note({ path: \"Scratch/temp.md\" })\nExample: vault_delete_note({ path: \"Archive/2024/old.md\", prune_empty_folders: true }) — also remove \"Archive/2024\" (and \"Archive\") if deleting the note empties them.\n\nWhen to use: Removing a note you no longer need.\nTo relocate a note, use vault_move_note instead.\nTo replace a note's content, use vault_write_note with overwrite: true instead.\n\nBehavior:\n- The \"Deleted files\" setting decides the outcome, which the caller can't choose or see in advance:\n  - \"Move to system trash\" moves the note to `.trash/`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).\n  - \"Move to Obsidian trash\" moves the note to `.trash/` and keeps it forever.\n  - \"Permanently delete\" removes the note.\n- Links to the note from other notes become broken; list them first with vault_get_backlinks. Protected paths are refused: About Me/ and the daily notes folder (Daily Notes/ by default; vault_get_daily_note's path shows the folder in use; not protected when Obsidian's Daily Notes folder setting is the vault root or blank).\n\nParameters:\n- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. Pruning is best-effort: a folder that can't be removed never fails the call.\n\nErrors:\n- cannot delete protected path — ask the vault's owner to delete the note in Obsidian\n- path must end in .md — add the extension\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- concurrent write in progress — retry\n- note not found — verify path with vault_list_notes\n- cannot move to trash, 100 collisions in .trash/ — it holds this name and 100 numbered copies; ask the vault's owner to clear old copies, then retry\n- cannot move to trash (other than 100 collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry\n- cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry\n- filesystem error code, such as ENAMETOOLONG — the message says what to do; the note stays put\n- cannot read trash config — ask the vault's owner to repair .obsidian/app.json, then retry\n- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry\n\nReturns: Confirmation message naming the outcome — \"Deleted <path>\" for permanent removal, \"Moved <path> to trash (<.trash/ path>)\" when the note landed in .trash/. Notes how many empty folders were pruned when any were.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -761,6 +761,41 @@
       }
     },
     {
+      "name": "vault_list_versions",
+      "title": "List Versions",
+      "description": "List the changes this server made to a note, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.\n\nExample: vault_list_versions({ path: \"Projects/plan.md\" })\nExample: vault_list_versions({ operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\" }) — the files one tag rename changed\nExample: vault_list_versions({ limit: 5 }) — the newest operations in the vault\n\nWhen to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed. Read a version with vault_read_version. Put one back with vault_restore_version.\n\nParameters:\n- path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.\n- path and operation_id together: what that operation did to that file.\n\nBehavior:\n- Versions are kept for up to 30 days. Every note's text is kept.\n- A change made in Obsidian has no entry. The text it left is the version of the first entry made after it.\n- A path or an operation with nothing recorded returns an empty list, not an error.\n\nErrors:\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- path must end in .md — add the extension; only notes are served\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n\nReturns: JSON, always with total (the full count before limit).\n- With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.\n- With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.\n- With no path or operation_id: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Vault-relative path of the note, deleted or not, including \".md\" (e.g. \"Projects/plan.md\"). Use the exact letter case.",
+            "type": "string",
+            "minLength": 1
+          },
+          "operation_id": {
+            "description": "Only this operation, by the ID an entry shows.",
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "default": 20,
+            "description": "Max entries returned (default 20).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "vault_move_note",
       "title": "Move Note",
       "description": "Move or rename a note and rewrite every link across the vault that points to it, like Obsidian's built-in rename. Incoming links in other notes — [[wikilinks]], [[wikilink|aliases]], [[wikilink#headings]], ![[embeds]], [markdown](links.md), and links in properties (e.g. related:) — and Canvas text-card links and file cards showing the note are updated to the new path; the moved note's own relative links are fixed so they still resolve from the new folder, including relative links to attachments (e.g. ![[../assets/photo.png]]).\n\nExample: vault_move_note({ old_path: \"Inbox/Draft.md\", new_path: \"Inbox/Spec.md\" }) — pure rename.\nExample: vault_move_note({ old_path: \"Inbox/spec.md\", new_path: \"Inbox/Spec.md\" }) — case-only rename of the file name.\nExample: vault_move_note({ old_path: \"Inbox/Spec.md\", new_path: \"Projects/Spec.md\" }) — move to another folder.\nExample: vault_move_note({ old_path: \"Inbox/Spec.md\", new_path: \"Projects/Spec.md\", prune_empty_folders: true }) — also remove \"Inbox\" if the move empties it.\n\nWhen to use: Renaming a note or relocating it to a different folder while keeping the link graph intact.\nPrefer this over vault_write_note + vault_delete_note, which would orphan every backlink. To only change a note's body or properties, use vault_patch_note or vault_update_properties.\n\nParameters:\n- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. An in-place rename or a move into a subfolder of the source prunes nothing. Pruning is best-effort: a folder that can't be removed never fails the call.\n\nBehavior:\n- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a short [[Note]] that stays unambiguous after a folder move is left alone.\n- Protected paths can be neither moved nor moved into: About Me/ and the daily notes folder (Daily Notes/ by default; vault_get_daily_note's path shows the folder in use; not protected when Obsidian's Daily Notes folder setting is the vault root or blank).\n\nErrors:\n- destination exists — this tool never overwrites; pick a free new_path or delete the existing note first.\n- note not found at old_path — verify path with vault_list_notes.\n- source and destination are the same path — pass a different new_path.\n- cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.\n- cannot read daily notes config — ask the vault's owner to repair .obsidian/daily-notes.json, or the server's operator to set DAILY_NOTES_FOLDER or PROTECTED_PATHS, then retry.\n- cannot change only the letter case of the folder — the message says what to do.\n- path must end in .md — add the extension.\n- absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.\n- concurrent write in progress — retry.\n- backlink set did not stabilize — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.\n- move aborted: could not read — the message names the note, or a note linking to it; nothing was written. Fix that note, then retry.\n- move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.\n- move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.\n- move incomplete — no data is lost; the message names what failed, the state it left, and the next step.\n- filesystem error code, such as ENAMETOOLONG — the message says what to do; nothing was written.\n- SqliteError — the search index failed and nothing was written; the message says what to do.\n\nObsidian syntax: Link rewrites preserve each link's existing form — embed marker (!), heading anchor (#…), and alias (|…) are kept; a markdown link keeps its original extension and link text.\n\nReturns: JSON with moved_to (the new path), links_updated (count of link occurrences rewritten, including the moved note's own relative links), updated_notes (sorted paths of the other notes and Canvas files that were edited; the moved note is implied by moved_to), and pruned_empty_folders (count of empty parent folders removed).",
@@ -912,6 +947,50 @@
         },
         "required": [
           "path"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vault_read_version",
+      "title": "Read Version",
+      "description": "Read the text a note had just before one operation changed, moved or deleted it.\n\nExample: vault_read_version({ path: \"Projects/plan.md\", operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\" })\nExample: vault_read_version({ path: \"Projects/plan.md\", operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\", start_line: 1, limit: 50 }) — its first 50 lines\n\nWhen to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text. Find operation_id with vault_list_versions. To put the whole version back, use vault_restore_version, which needs no read first.\n\nErrors:\n- no such version — copy operation_id from vault_list_versions with the same path; the version can also have expired\n- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes\n- text output too large, over 100 KiB — page it with start_line and limit, or reduce limit when a single window overflows\n- start line past the end — the message states the line count; resend a start_line within it\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- path must end in .md — add the extension; only notes are served\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n\nReturns: The whole text, a note's properties block included. When start_line or limit is given, the lines come after a line that states the window (\"Projects/plan.md — lines 1–50 of 250 (continue with start_line: 51)\").",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Vault-relative path of the note, deleted or not, including \".md\" (e.g. \"Projects/plan.md\"). Use the exact letter case."
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The operation whose earlier text to use, from the list of versions."
+          },
+          "start_line": {
+            "description": "First line to return, 1-based (default 1).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Maximum lines returned (default: all remaining).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "path",
+          "operation_id"
         ],
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false
@@ -1086,6 +1165,43 @@
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vault_restore_version",
+      "title": "Restore Version",
+      "description": "Put back the text a note had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.\n\nExample: vault_restore_version({ path: \"Projects/plan.md\", operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\" })\n\nWhen to use: Taking back an edit, an overwrite or a delete. Find operation_id with vault_list_versions. When later edits should stay, read the version with vault_read_version and add only the lost passage to the current text.\n\nBehavior:\n- The text it replaces is kept as a version too.\n- It changes one file. At the old path of a moved file it makes a copy; to move the file back, use vault_move_note.\n\nErrors:\n- no such version — copy operation_id from vault_list_versions with the same path; the version can also have expired\n- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes\n- changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true\n- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than 5 MiB — no version of it could be kept, so ask the user to move it away first\n- not a file — a broken link has this name; ask the user to move it away\n- concurrent write in progress — retry\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- path must end in .md — add the extension; only notes are served\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n\nReturns: Confirmation message — \"Restored <path> (<bytes> bytes)\", or that the file has that text already. When the text comes from another path, a sentence names that path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Vault-relative path of the note, deleted or not, including \".md\" (e.g. \"Projects/plan.md\"). Use the exact letter case."
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The operation whose earlier text to use, from the list of versions."
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace a file that was changed outside this server (default: false).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "operation_id"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
         "openWorldHint": false
       }
     },

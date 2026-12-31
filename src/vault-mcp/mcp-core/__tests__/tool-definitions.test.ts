@@ -2,6 +2,11 @@ import {
   createTestPdfExtractor,
   unusedPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
+import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
+import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
+import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
+import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
+import type { TestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
 import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
@@ -119,10 +124,15 @@ const toToolResult = (handlerResult: unknown): ToolResult => {
 
 /** Registers every tool on a real SDK server and returns the registerTool
  *  calls it received, so a test reads each tool's config and handler. A test
- *  that names no upload link store gets a fresh one. */
+ *  that names no upload link store gets a fresh one, and a test that names no
+ *  version history gets one that records nothing. */
 const registerToolsCaptured = (
-  params: Omit<Parameters<typeof registerTools>[0], "server" | "uploadLinks"> & {
+  params: Omit<
+    Parameters<typeof registerTools>[0],
+    "server" | "uploadLinks" | "versionHistory" | "clientName"
+  > & {
     uploadLinks?: UploadLinks
+    versionHistory?: VersionHistory
   },
 ): RegisterToolCall[] => {
   const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
@@ -136,7 +146,13 @@ const registerToolsCaptured = (
       proxyMaxBodyBytes: params.config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: 5_242_880,
     })
-  registerTools({ ...params, uploadLinks, server })
+  registerTools({
+    ...params,
+    uploadLinks,
+    versionHistory: params.versionHistory ?? unusedVersionHistory,
+    clientName: undefined,
+    server,
+  })
 
   return registerToolSpy.mock.calls.map((call) => {
     if (!isRegistrationCall(call)) {
@@ -178,6 +194,7 @@ const registerWithConfig = (
     search?: SearchIndex
     logger?: Logger
     approvedBy?: string | undefined
+    versionHistory?: VersionHistory
   } = {},
 ): RegisterToolCall[] =>
   registerToolsCaptured({
@@ -188,6 +205,7 @@ const registerWithConfig = (
     logger: context.logger ?? logger,
     config: loadConfig({ ...EVERY_TOOL_ENV, ...env }),
     approvedBy: context.approvedBy,
+    ...(context.versionHistory && { versionHistory: context.versionHistory }),
   })
 
 const findCall = (name: string): RegisterToolCall | undefined => {
@@ -1917,7 +1935,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes when the server does not sync", () => {
     expect(deleteNoteOpener({})).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 30 days.",
     )
     expect(deleteNoteBehavior({})).toBe(
       [
@@ -1925,7 +1943,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
         '- The "Deleted files" setting decides the outcome, which the caller can\'t choose or see in advance:',
         '  - "Move to system trash" moves the note to `.trash/`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).',
         '  - "Move to Obsidian trash" moves the note to `.trash/` and keeps it forever.',
-        '  - "Permanently delete" removes the note for good.',
+        '  - "Permanently delete" removes the note.',
         LINKS_AND_PROTECTED_PATHS_ENTRY,
       ].join("\n"),
     )
@@ -1933,7 +1951,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes permanent deletion and Sync recovery under OBSIDIAN_SYNC=true", () => {
     expect(deleteNoteOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a markdown note for good. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+      "Delete a markdown note. vault_restore_version can put its text back for up to 30 days. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
     )
     expect(deleteNoteBehavior({ OBSIDIAN_SYNC: "true" })).toBe(
       `Behavior:\n${LINKS_AND_PROTECTED_PATHS_ENTRY}`,
@@ -2156,7 +2174,8 @@ describe("UPLOAD_LINKS_ENABLED", () => {
     }
     const sharedStart =
       "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first."
-    const sharedEnd = " An overwrite keeps no copy of the replaced file."
+    const sharedEnd =
+      " A replaced text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days; a replaced image or PDF cannot."
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
     expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
@@ -3969,6 +3988,7 @@ describe("file tool handlers", () => {
           content: "{}",
           overwrite: true,
           windowsBindMount,
+          changeRecorder: unrecordedChanges,
         },
         // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
@@ -4051,6 +4071,7 @@ describe("file tool handlers", () => {
           properties: undefined,
           overwrite: undefined,
           windowsBindMount,
+          changeRecorder: unrecordedChanges,
         },
         // The handler builds its request logger inside the call, so the test
         // cannot hold that object to compare
@@ -4102,6 +4123,7 @@ describe("file tool handlers", () => {
         properties: { status: "new" },
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
         templatePath: "Templates/Meeting.md",
         dailyNotesFolder: "Journal",
       },
@@ -4161,6 +4183,7 @@ describe("file tool handlers", () => {
           pruneEmptyFolders: true,
           protectedPaths: ["About Me", "Daily Notes"],
           trashOption,
+          changeRecorder: unrecordedChanges,
           recordTrashEntry: recordsTrashEntry ? recordTrashEntry : undefined,
           clearStaleTrashEntry: deleteTrashEntry,
         },
@@ -4233,6 +4256,7 @@ describe("vault_move_note handler", () => {
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
@@ -4272,6 +4296,7 @@ describe("vault_rename_tag handler", () => {
         merge: true,
         dryRun: true,
         bodyTagParser: inProcessBodyTagParser,
+        changeRecorder: unrecordedChanges,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
@@ -4405,6 +4430,7 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
         // registerWithConfig serves upload links, so the move gets the text-write
         // limit: min(MAX_FILE_BYTES, the 5 MiB JSON body limit) with the defaults
@@ -4458,6 +4484,7 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["scan.pdf"],
         pruneEmptyFolders: false,
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
         syncClient: { kind: "unknown" },
       },
       // The request logger is a child the handler builds, which the test cannot construct.
@@ -4682,7 +4709,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a text file of up to 5 MiB back for up to 30 days, but not an image or a PDF.",
     )
     expect(deleteFileErrors({})).toBe(
       [
@@ -4699,7 +4726,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("names the two-week attachment history, not the note history, under OBSIDIAN_SYNC=true", () => {
     expect(deleteFileOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a non-markdown file for good. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+      "Delete a non-markdown file. vault_restore_version can put a text file of up to 5 MiB back for up to 30 days, but not an image or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
     )
     expect(deleteFileErrors({ OBSIDIAN_SYNC: "true" })).toBe(
       [
@@ -4712,14 +4739,353 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
   })
 })
 
+describe("version history settings", () => {
+  const describeTool = (env: Record<string, string>, toolName: string): string => {
+    const toolCall = registerWithConfig(env).find(([registeredName]) => registeredName === toolName)
+
+    if (!toolCall) throw new Error(`tool not registered: ${toolName}`)
+    return requireDescription(toolCall[1], toolName)
+  }
+
+  it("VERSION_HISTORY_ENABLED=false hides exactly the version tools", () => {
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_ENABLED: "false" })
+    const registeredNames = registeredCalls.map(([toolName]) => toolName)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
+      return !["vault_list_versions", "vault_read_version", "vault_restore_version"].includes(
+        toolName,
+      )
+    })
+
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
+  })
+
+  it.each([
+    { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
+    { label: "the restore tool is disabled", env: { DISABLED_TOOLS: "vault_restore_version" } },
+  ])("calls a delete and an overwrite final while $label", ({ env }) => {
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls: registerWithConfig(env), toolName, linePrefix })
+    }
+
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_delete_note", '  - "Permanently delete"')).toBe(
+      '  - "Permanently delete" removes the note for good.',
+    )
+    expect(findLine("vault_delete_file", '  - "Permanently delete"')).toBe(
+      '  - "Permanently delete" removes the file for good.',
+    )
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. An overwrite keeps no copy of the replaced file.",
+    )
+  })
+
+  it("offers a restore for notes only while vault_write_file is disabled", () => {
+    const env = { DISABLED_TOOLS: "vault_write_file" }
+    const [restoreOpener] = describeTool(env, "vault_restore_version").split("\n")
+    const [readOpener] = describeTool(env, "vault_read_version").split("\n")
+    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+
+    expect(restoreOpener).toBe(
+      "Put back the text a note had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.",
+    )
+    expect(describeTool(env, "vault_restore_version")).toContain(
+      "- path must end in .md — add the extension; only notes are served",
+    )
+    expect(readOpener).toBe(
+      "Read the text a note or text file had just before one operation changed, moved or deleted it.",
+    )
+    expect(deleteFileOpener).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+  })
+
+  it.each([
+    {
+      toolName: "vault_restore_version",
+      pathDescription:
+        'Vault-relative path of the note, deleted or not, including ".md" (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+    {
+      toolName: "vault_read_version",
+      pathDescription:
+        'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+    {
+      toolName: "vault_list_versions",
+      pathDescription:
+        'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
+    },
+  ])(
+    "$toolName says which paths it takes while vault_write_file is disabled",
+    ({ toolName, pathDescription }) => {
+      const toolCall = registerWithConfig({ DISABLED_TOOLS: "vault_write_file" }).find(
+        ([registeredName]) => registeredName === toolName,
+      )
+
+      expect(toolCall?.[1].inputSchema.shape.path?.description).toBe(pathDescription)
+    },
+  )
+
+  it("vault_restore_version names no move tool while both are disabled", () => {
+    const registeredCalls = registerWithConfig({
+      DISABLED_TOOLS: "vault_move_note,vault_move_file",
+    })
+
+    expect(
+      findDescriptionLine({
+        registeredCalls,
+        toolName: "vault_restore_version",
+        linePrefix: "- It changes one file.",
+      }),
+    ).toBe("- It changes one file. At the old path of a moved file it makes a copy.")
+  })
+
+  it("calls a delete final under Obsidian Sync too, apart from Sync's own history, while version history is off", () => {
+    const env = { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" }
+    const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
+    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+
+    expect(deleteNoteOpener).toBe(
+      "Delete a markdown note for good. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+    )
+    expect(deleteFileOpener).toBe(
+      "Delete a non-markdown file for good. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+    )
+  })
+
+  it("names the days of VERSION_HISTORY_RETENTION_DAYS wherever a text says how long a version is kept", () => {
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7" })
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
+    }
+
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days.",
+    )
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a text file of up to 5 MiB back for up to 7 days, but not an image or a PDF.",
+    )
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced text file of up to 5 MiB can be put back with vault_restore_version for up to 7 days; a replaced image or PDF cannot.",
+    )
+    expect(findLine("vault_list_versions", "- Versions are kept")).toBe(
+      "- Versions are kept for up to 7 days. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.",
+    )
+  })
+})
+
+describe("version tool handlers", () => {
+  /** Registers the tools over a vault with a history of its own, and returns the
+   *  text a version tool answers with. */
+  const setupVersionTools = async (env: Record<string, string> = {}) => {
+    const testHistory = await createTestHistory()
+    const { history, vaultPath } = testHistory
+    const registeredCalls = registerWithConfig(env, { vaultPath, versionHistory: history })
+    const callVersionTool = async (
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<string> => {
+      const toolCall = registeredCalls.find(([toolName]) => toolName === name)
+
+      if (!toolCall) throw new Error(`tool not registered: ${name}`)
+      const context = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
+      const result = toToolResult(await toolCall[2](args, context))
+
+      if (result.isError) throw new Error(requireTextContent(result))
+      return requireTextContent(result)
+    }
+    return { ...testHistory, callVersionTool }
+  }
+
+  /** Edits and then moves a note, each at a set time, and returns the ID of each
+   *  operation. */
+  const editAndMoveNote = async ({
+    history,
+    moveFile,
+    save,
+    writeOutside,
+  }: TestHistory): Promise<{ editId: string; moveId: string }> => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T12:00:00.000Z") })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    await writeOutside("Draft.md", "first")
+    const editRecorder = history.startRecorder({
+      tool: "vault_write_note",
+      member: "Robin",
+      app: "Test App",
+    })
+    await save("Draft.md", "second", editRecorder)
+    vi.setSystemTime(new Date("2026-01-10T13:00:00.000Z"))
+    await moveFile({ oldPath: "Draft.md", newPath: "Work/Plan.md" })
+
+    const [move, edit] = history.listVersions("Work/Plan.md", logger)
+    return {
+      editId: edit?.operation.operationId ?? "no edit",
+      moveId: move?.operation.operationId ?? "no move",
+    }
+  }
+
+  const EDITED_AT = DateTime.fromISO("2026-01-10T12:00:00.000Z").toISO()
+  const MOVED_AT = DateTime.fromISO("2026-01-10T13:00:00.000Z").toISO()
+
+  it("vault_list_versions names the path a moved note had before each change", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId, moveId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      path: "Work/Plan.md",
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      versions: [
+        {
+          operation_id: moveId,
+          changed_at: MOVED_AT,
+          tool: "vault_move_note",
+          path: "Draft.md",
+          change: "moved",
+          new_path: "Work/Plan.md",
+          earlier_bytes: 6,
+        },
+        {
+          operation_id: editId,
+          changed_at: EDITED_AT,
+          tool: "vault_write_note",
+          member: "Robin",
+          app: "Test App",
+          path: "Draft.md",
+          change: "edited",
+          earlier_bytes: 5,
+        },
+      ],
+      total: 2,
+    })
+  })
+
+  it("vault_list_versions with an operation alone gives the operation once, beside its files", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      operation_id: editId,
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      operation: {
+        operation_id: editId,
+        changed_at: EDITED_AT,
+        tool: "vault_write_note",
+        member: "Robin",
+        app: "Test App",
+      },
+      files: [{ path: "Draft.md", change: "edited", earlier_bytes: 5 }],
+      total: 1,
+    })
+  })
+
+  it("vault_list_versions with a path and an operation gives that one change", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+
+    const text = await versionTools.callVersionTool("vault_list_versions", {
+      path: "Work/Plan.md",
+      operation_id: editId,
+      limit: 20,
+    })
+
+    expect(JSON.parse(text)).toEqual({
+      versions: [
+        {
+          operation_id: editId,
+          changed_at: EDITED_AT,
+          tool: "vault_write_note",
+          member: "Robin",
+          app: "Test App",
+          path: "Draft.md",
+          change: "edited",
+          earlier_bytes: 5,
+        },
+      ],
+      total: 1,
+    })
+  })
+
+  it("vault_restore_version names the path a text comes from, and says when nothing changed", async () => {
+    const versionTools = await setupVersionTools()
+    const { editId } = await editAndMoveNote(versionTools)
+    const restoreEdit = (): Promise<string> => {
+      return versionTools.callVersionTool("vault_restore_version", {
+        path: "Work/Plan.md",
+        operation_id: editId,
+        overwrite: false,
+      })
+    }
+
+    expect(await restoreEdit()).toBe(
+      'Restored Work/Plan.md (5 bytes). The text is from when the file was at "Draft.md", so a relative link in it can lead elsewhere now.',
+    )
+    expect(await restoreEdit()).toBe("Work/Plan.md has that text already, so nothing was changed")
+  })
+
+  it("vault_restore_version puts back notes only while vault_write_file is disabled", async () => {
+    const { callVersionTool, history, save, vaultPath, writeOutside } = await setupVersionTools({
+      DISABLED_TOOLS: "vault_write_file",
+    })
+    await writeOutside("Data.csv", "a,b")
+    await writeOutside("Plan.md", "first")
+    await save("Data.csv", "c,d")
+    await save("Plan.md", "second")
+    const restoreNewest = (path: string): Promise<string> => {
+      const operationId = history.listVersions(path, logger).at(0)?.operation.operationId
+      return callVersionTool("vault_restore_version", {
+        path,
+        operation_id: operationId,
+        overwrite: false,
+      })
+    }
+
+    await expect(restoreNewest("Data.csv")).rejects.toThrow(
+      new Error('[Error]: path must end in ".md" (received "Data.csv")'),
+    )
+    expect(await restoreNewest("Plan.md")).toBe("Restored Plan.md (5 bytes)")
+    expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("c,d")
+    const [dataVersion] = history.listVersions("Data.csv", logger)
+    expect(
+      await callVersionTool("vault_read_version", {
+        path: "Data.csv",
+        operation_id: dataVersion?.operation.operationId,
+      }),
+    ).toBe("a,b")
+    const listedText = await callVersionTool("vault_list_versions", { path: "Data.csv", limit: 20 })
+    expect(JSON.parse(listedText)).toMatchObject({ total: 1 })
+  })
+})
+
 describe("DISABLED_TOOLS", () => {
   it("hides exactly the named tools and keeps every other tool", () => {
     const registeredCalls = registerWithConfig({
-      DISABLED_TOOLS: "vault_write_note,vault_find_orphans",
+      DISABLED_TOOLS: "vault_patch_note,vault_find_orphans",
     })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
-      return toolName !== TOOL_NAMES.VAULT_WRITE_NOTE && toolName !== TOOL_NAMES.VAULT_FIND_ORPHANS
+      return toolName !== TOOL_NAMES.VAULT_PATCH_NOTE && toolName !== TOOL_NAMES.VAULT_FIND_ORPHANS
+    })
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
+  })
+
+  it("hides vault_restore_version together with vault_write_note", () => {
+    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_write_note" })
+    const registeredNames = registeredCalls.map(([toolName]) => toolName)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
+      return !["vault_write_note", "vault_restore_version"].includes(toolName)
     })
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })
@@ -6223,6 +6589,7 @@ describe("vault_write_note author property", () => {
         newNoteProperties,
         overwrite: false,
         windowsBindMount: false,
+        changeRecorder: unrecordedChanges,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),

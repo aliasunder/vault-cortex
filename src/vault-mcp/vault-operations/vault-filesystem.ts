@@ -31,7 +31,7 @@ import {
 } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
-import { mtimeToIso } from "../../utils/mtime-to-iso.js"
+import { epochMsToIso } from "../../utils/epoch-ms-to-iso.js"
 import { withExclusiveFileLock, withFileLock } from "../../utils/file-write-lock.js"
 import {
   findBodyStartLine,
@@ -78,6 +78,7 @@ import {
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -526,24 +527,34 @@ export const carriedMode = (sourceMode: number): number => {
  * truncated — readers (notably the obsidian-sync container) see either the old
  * content or the new content, never a 0-byte or partial write.
  *
- * Overwrites an existing target; use `atomicWriteFileExclusive` when the file
+ * Overwrites an existing target; use `atomicCreateFile` when the file
  * must not already exist. Text content is saved as UTF-8, bytes as given.
+ *
+ * The recorder keeps the target's text right before the rename, so an edit that
+ * another program saved after the caller read the file is kept too.
  */
 export const atomicWriteFile = async (
-  params: { filePath: string; content: string | Uint8Array },
+  params: { filePath: string; content: string | Uint8Array } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
-  const tmpPath = tempSavePath(params.filePath)
+  const { filePath, content, changeRecorder } = params
+  const tmpPath = tempSavePath(filePath)
 
   // The temp file takes the target's permission bits, so an edit keeps a
   // private file private and an executable script runnable; the process umask
   // still removes its own bits.
-  const targetStats = await statOrNull(params.filePath)
+  const targetStats = await statOrNull(filePath)
   const modeOption = targetStats ? { mode: targetStats.mode & PERMISSION_BITS } : {}
 
   try {
-    await writeFile(tmpPath, params.content, { encoding: "utf8", ...modeOption })
-    await rename(tmpPath, params.filePath)
+    await writeFile(tmpPath, content, { encoding: "utf8", ...modeOption })
+    await changeRecorder.recordChange(
+      {
+        change: { kind: "saved", fullPath: filePath, content },
+        applyChange: () => rename(tmpPath, filePath),
+      },
+      logger,
+    )
   } catch (err) {
     // A failed write never strands its temp file
     await removeTempFile(tmpPath, logger)
@@ -562,6 +573,9 @@ export const atomicWriteFile = async (
  *   bind mount, or the disk refuses the link), renameToReservedName reserves
  *   the name first, and a writer outside the server that replaces the
  *   reservation before the rename is overwritten.
+ *
+ * It records nothing in version history. Save a new file with
+ * {@link atomicCreateFile}; a move records itself.
  */
 export const atomicWriteFileExclusive = async (
   params: {
@@ -580,6 +594,24 @@ export const atomicWriteFileExclusive = async (
       stage: async (tmpPath, createOption) => {
         await writeFile(tmpPath, params.content, { encoding: "utf8", ...createOption })
       },
+    },
+    logger,
+  )
+}
+
+/** Saves a file that must be new, and records its creation in version history.
+ *  Fails with `EEXIST` when the file exists, as {@link atomicWriteFileExclusive}
+ *  does. */
+export const atomicCreateFile = async (
+  params: Parameters<typeof atomicWriteFileExclusive>[0] & ChangeRecording,
+  logger: Logger,
+): Promise<void> => {
+  const { changeRecorder, ...saveParams } = params
+  const { filePath, content } = saveParams
+  await changeRecorder.recordChange(
+    {
+      change: { kind: "saved", fullPath: filePath, content },
+      applyChange: () => atomicWriteFileExclusive(saveParams, logger),
     },
     logger,
   )
@@ -883,7 +915,7 @@ const readNoteOutline = async (
   // Each optional key is omitted when it has nothing to say, rather than sent as null or 0.
   return {
     bytes: fileStats.size,
-    modified: mtimeToIso(fileStats.mtimeMs),
+    modified: epochMsToIso(fileStats.mtimeMs),
     ...(calloutSpan ? { leading_callout: calloutSpan.callout } : {}),
     ...(leadingContent ? { leading_content: leadingContent } : {}),
     ...(maxHeadingLevel ? { max_heading_level: maxHeadingLevel } : {}),
@@ -988,9 +1020,10 @@ const writeNote = async (
     newNoteProperties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
     windowsBindMount: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<{ advisories: string[] }> => {
+  const { changeRecorder } = params
   assertPathHasExtension(params.path, ".md")
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
@@ -1031,11 +1064,12 @@ const writeNote = async (
 
     if (existing === null) {
       try {
-        await atomicWriteFileExclusive(
+        await atomicCreateFile(
           {
             filePath: fullPath,
             content: serialized,
             hardLinksSupported: !params.windowsBindMount,
+            changeRecorder,
           },
           logger,
         )
@@ -1049,7 +1083,7 @@ const writeNote = async (
         throw error
       }
     } else {
-      await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+      await atomicWriteFile({ filePath: fullPath, content: serialized, changeRecorder }, logger)
     }
     logger.info("wrote note", {
       path: params.path,
@@ -1069,7 +1103,7 @@ const updateProperties = async (
     vaultPath: string
     path: string
     properties: Record<string, unknown>
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
   assertPathHasExtension(params.path, ".md")
@@ -1085,7 +1119,8 @@ const updateProperties = async (
       textBeforeBody: mergePropertiesIntoBlock({ textBeforeBody, updates: params.properties }),
       body,
     })
-    await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+    const { changeRecorder } = params
+    await atomicWriteFile({ filePath: fullPath, content: serialized, changeRecorder }, logger)
     logger.info("updated properties", {
       path: params.path,
       beforeBytes: Buffer.byteLength(existing, "utf8"),
@@ -1103,7 +1138,7 @@ const replaceProperties = async (
     vaultPath: string
     path: string
     properties: Record<string, unknown>
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
   assertPathHasExtension(params.path, ".md")
@@ -1115,7 +1150,8 @@ const replaceProperties = async (
       path: params.path,
     })
     const serialized = replacePropertiesBlock(existing, params.properties)
-    await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+    const { changeRecorder } = params
+    await atomicWriteFile({ filePath: fullPath, content: serialized, changeRecorder }, logger)
     logger.info("replaced properties", {
       path: params.path,
       beforeBytes: Buffer.byteLength(existing, "utf8"),
@@ -1353,7 +1389,7 @@ type DeleteOptions = {
   /** Drops an earlier occupant's row at the landed trash path when the move
    *  is not recorded. Forwarded to moveToTrash, which says why. */
   clearStaleTrashEntry?: ((trashRelativePath: string) => void) | undefined
-}
+} & ChangeRecording
 
 /** Deletes or trashes an entry at its canonical path (resolveVaultRelativePath)
  *  depending on the vault's Deleted files setting; deleteNote and deleteAsset
@@ -1405,15 +1441,17 @@ const deleteCanonicalPath = async (
     // .trash/. Only "none" means permanent delete.
     const movesToTrash = params.trashOption !== "none"
 
-    // Assigned inside the try, read after it — pruning and the completion
-    // log below need the value, so const can't span the catch boundary
-    let trashLocation: string | undefined
-    try {
-      if (movesToTrash) {
+    /** Returns the path in .trash/, or undefined when the file is gone for good. */
+    const trashOrDelete = async (): Promise<string | undefined> => {
+      try {
+        if (!movesToTrash) {
+          await unlink(fullPath)
+          return undefined
+        }
         // The trash path bypasses resolveSafePath because .trash/ is a hidden
         // path the guard rejects. Safe: `canonicalPath` was already validated
         // above.
-        trashLocation = await moveToTrash(
+        return await moveToTrash(
           {
             vaultPath: params.vaultPath,
             relativePath: canonicalPath,
@@ -1423,26 +1461,27 @@ const deleteCanonicalPath = async (
           },
           logger,
         )
-      } else {
-        await unlink(fullPath)
-      }
-    } catch (error) {
-      // Collision-exhaustion errors from moveToTrash are already vault-relative
-      const isTrashCollisionError =
-        error instanceof Error && error.message.startsWith(TRASH_COLLISION_ERROR_PREFIX)
+      } catch (error) {
+        // Collision-exhaustion errors from moveToTrash are already vault-relative
+        const isTrashCollisionError =
+          error instanceof Error && error.message.startsWith(TRASH_COLLISION_ERROR_PREFIX)
 
-      if (isTrashCollisionError) {
-        throw error
+        if (isTrashCollisionError) throw error
+
+        // Log the raw fs detail (errno, absolute path) for the operator;
+        // surface only a vault-relative message to the client.
+        const action = movesToTrash ? "move to trash" : "delete"
+        logger.warn(`failed to ${action}`, {
+          path: canonicalPath,
+          error: describeError(error),
+        })
+        throw new Error(`cannot ${action} "${canonicalPath}"`, { cause: error })
       }
-      // Log the raw fs detail (errno, absolute path) for the operator;
-      // surface only a vault-relative message to the client.
-      const action = movesToTrash ? "move to trash" : "delete"
-      logger.warn(`failed to ${action}`, {
-        path: canonicalPath,
-        error: describeError(error),
-      })
-      throw new Error(`cannot ${action} "${canonicalPath}"`, { cause: error })
     }
+    const trashLocation = await params.changeRecorder.recordChange(
+      { change: { kind: "deleted", fullPath }, applyChange: trashOrDelete },
+      logger,
+    )
 
     const prunedFolderCount = params.pruneEmptyFolders
       ? await pruneEmptyParents({ vaultPath: params.vaultPath, path: canonicalPath }, logger)

@@ -42,6 +42,8 @@ import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { atomicWriteFile, resolveStoredPath, vaultFs } from "./vault-filesystem.js"
+import { EarlierTextNotKeptError } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 
 /** The notes read or written at once. It bounds the open files, and the notes of
  *  one rename that wait for the body-tag parser, which the file watcher also
@@ -118,7 +120,7 @@ type RenameContext = {
   tagsToFind: ReadonlyArray<string>
   tagPrecheck: TagPrecheck
   bodyTagParser: Pick<BodyTagParser, "parse">
-}
+} & ChangeRecording
 
 // ── Reading one note ───────────────────────────────────────────
 
@@ -479,7 +481,7 @@ const writeNote = async (
   logger: Logger,
 ): Promise<WrittenNote | null> => {
   const { path } = noteToWrite
-  const { vaultPath } = context
+  const { vaultPath, changeRecorder } = context
   const noteFile = await readNoteFile({ path, vaultPath }, logger)
 
   if (!noteFile) return null
@@ -489,8 +491,9 @@ const writeNote = async (
 
   try {
     const filePath = resolveStoredPath(vaultPath, path)
-    await atomicWriteFile({ filePath, content: change.newText }, logger)
+    await atomicWriteFile({ filePath, content: change.newText, changeRecorder }, logger)
   } catch (error) {
+    if (error instanceof EarlierTextNotKeptError) throw new TagRenameError(error.message)
     logger.error("tag rename could not write a note", { path, error: describeError(error) })
     throw new TagRenameError(`it could not be written${formatErrorCode(error)}`)
   }
@@ -554,10 +557,10 @@ const renameTag = async (
     merge: boolean
     dryRun: boolean
     bodyTagParser: Pick<BodyTagParser, "parse">
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<TagRenameResult> => {
-  const { vaultPath, merge, dryRun, bodyTagParser } = params
+  const { vaultPath, merge, dryRun, bodyTagParser, changeRecorder } = params
   // Only `to` is checked: Obsidian reads a tag that holds a control character, so
   // such a tag has to stay renamable
   assertNoControlCharacters(params.to, "to")
@@ -572,6 +575,7 @@ const renameTag = async (
     tagsToFind,
     tagPrecheck: createTagPrecheck(tagsToFind),
     bodyTagParser,
+    changeRecorder,
   }
   const plan = await planRename(context, logger)
   const { notesToWrite, renamedTags, tagsUsingNewName } = plan

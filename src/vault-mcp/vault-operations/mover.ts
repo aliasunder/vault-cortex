@@ -55,6 +55,8 @@ import {
   checkNewNamesAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
+import { EarlierTextNotKeptError } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import { assetOperations } from "./asset-operations.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
 import type { SyncClient } from "./letter-case-renamer.js"
@@ -987,14 +989,21 @@ const placeFileBytes = async (
   )
 }
 
+/** What a move's error adds when a file was left alone because its earlier text
+ *  could not be kept: why that was, which the owner has to fix first. */
+const describeTextNotKept = (error: unknown): string => {
+  return error instanceof EarlierTextNotKeptError ? ` ${error.message}.` : ""
+}
+
 /** What both commits take. */
 type CommitParams = {
+  oldFullPath: string
   newFullPath: string
   oldPath: string
   newPath: string
   moved: MovedContent
   hardLinksSupported: boolean
-}
+} & ChangeRecording
 
 /** Puts the moved note or file at a destination that is not a letter-case
  *  rename of its source.
@@ -1007,51 +1016,62 @@ type CommitParams = {
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. No note
  *  or file is written when it throws. */
-const commitDestination = async (
-  params: CommitParams & { oldFullPath: string },
-  logger: Logger,
-): Promise<number> => {
+const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
   const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
-  try {
-    if (moved.kind === "file") {
-      await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
-      return 0
-    }
+  const placeAtDestination = async (): Promise<number> => {
+    try {
+      if (moved.kind === "file") {
+        await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
+        return 0
+      }
 
-    // The note is written as new content rather than linked, so its mode has to
-    // be carried over.
-    const sourceStats = await stat(oldFullPath)
-    await atomicWriteFileExclusive(
-      {
-        filePath: newFullPath,
-        content: moved.content,
-        hardLinksSupported,
-        ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
-      },
-      logger,
-    )
-    return moved.linksRewritten
-  } catch (error) {
-    if (isErrnoException(error, "EEXIST")) {
-      throw new Error(`destination exists: "${newPath}"`, {
+      // The note is written as new content rather than linked, so its mode has to
+      // be carried over.
+      const sourceStats = await stat(oldFullPath)
+      await atomicWriteFileExclusive(
+        {
+          filePath: newFullPath,
+          content: moved.content,
+          hardLinksSupported,
+          ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
+        },
+        logger,
+      )
+      return moved.linksRewritten
+    } catch (error) {
+      if (isErrnoException(error, "EEXIST")) {
+        throw new Error(`destination exists: "${newPath}"`, {
+          cause: error,
+        })
+      }
+      logger.error(
+        `${moved.kind} move aborted: could not write the ${moved.kind} to its new path`,
+        {
+          from: oldPath,
+          to: newPath,
+          error: describeError(error),
+        },
+      )
+      throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
         cause: error,
       })
     }
-    logger.error(`${moved.kind} move aborted: could not write the ${moved.kind} to its new path`, {
-      from: oldPath,
-      to: newPath,
-      error: describeError(error),
-    })
-    throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
-      cause: error,
-    })
   }
+
+  const change = {
+    kind: "moved" as const,
+    fullPath: oldFullPath,
+    newFullPath,
+    ...(moved.kind === "note" && { newContent: moved.content }),
+  }
+  return params.changeRecorder.recordChange({ change, applyChange: placeAtDestination }, logger)
 }
 
 /** Gives the moved note or file its new letter case, then saves a note's own
- *  rewritten links over it. The old name is gone when this returns. Returns how
- *  many of the note's own links it rewrote. */
+ *  rewritten links over it. The old name is gone when this returns. Version
+ *  history records the rename and the save as two changes and lists them as one
+ *  (version-history.ts). Returns how many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
     Pick<MoveParams, "vaultPath" | "syncClient"> & {
@@ -1059,16 +1079,25 @@ const commitLetterCaseRename = async (
     },
   logger: Logger,
 ): Promise<number> => {
-  const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
+  const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, changeRecorder } = params
 
-  await letterCaseRenamer.renameLetterCase(
+  const renameLetterCase = (): Promise<void> => {
+    return letterCaseRenamer.renameLetterCase(
+      {
+        vaultPath,
+        oldPath,
+        newPath,
+        kind: moved.kind,
+        hardLinksSupported: params.hardLinksSupported,
+        syncClient: params.syncClient,
+      },
+      logger,
+    )
+  }
+  await changeRecorder.recordChange(
     {
-      vaultPath,
-      oldPath,
-      newPath,
-      kind: moved.kind,
-      hardLinksSupported,
-      syncClient: params.syncClient,
+      change: { kind: "moved", fullPath: oldFullPath, newFullPath },
+      applyChange: renameLetterCase,
     },
     logger,
   )
@@ -1084,7 +1113,10 @@ const commitLetterCaseRename = async (
     const rewrite = params.rewriteMovedNote(await readFile(newFullPath, "utf8"))
 
     if (!rewrite) return 0
-    await atomicWriteFile({ filePath: newFullPath, content: rewrite.content }, logger)
+    await atomicWriteFile(
+      { filePath: newFullPath, content: rewrite.content, changeRecorder },
+      logger,
+    )
     return rewrite.linksRewritten
   } catch (error) {
     logger.error("note move failed while rewriting the renamed note's links", {
@@ -1093,7 +1125,7 @@ const commitLetterCaseRename = async (
       error: describeError(error),
     })
     throw new Error(
-      `move incomplete: renamed to "${newPath}" but its own links still use the old casing. Edit the note to update them.`,
+      `move incomplete: renamed to "${newPath}" but its own links still use the old casing.${describeTextNotKept(error)} Edit the note to update them.`,
       { cause: error },
     )
   }
@@ -1362,7 +1394,7 @@ export type MoveParams = {
   windowsBindMount: boolean
   /** How a letter-case rename learns that Obsidian Sync saw the old name leave. */
   syncClient: SyncClient
-}
+} & ChangeRecording
 
 /** Moves a note or a file and rewrites every link across the vault that
  *  resolves to it or that it would take from another file.
@@ -1695,12 +1727,15 @@ const moveNoteOrFile = async (
           ignoredSiblingName: isLetterCaseRename ? posix.basename(listedOldPath) : undefined,
         })
 
+        const { changeRecorder } = params
         const commitParams: CommitParams = {
+          oldFullPath,
           newFullPath,
           oldPath: listedOldPath,
           newPath,
           moved,
           hardLinksSupported: !params.windowsBindMount,
+          changeRecorder,
         }
 
         const movedLinksRewritten = isLetterCaseRename
@@ -1708,7 +1743,7 @@ const moveNoteOrFile = async (
               { ...commitParams, vaultPath, syncClient: params.syncClient, rewriteMovedNote },
               logger,
             )
-          : await commitDestination({ ...commitParams, oldFullPath }, logger)
+          : await commitDestination(commitParams, logger)
 
         /** The rewrite of a source's text as it is now. A letter-case rename
          *  waits for seconds, and Obsidian or its Sync client can save the
@@ -1738,7 +1773,7 @@ const moveNoteOrFile = async (
 
               if (!rewrite) return null
               await atomicWriteFile(
-                { filePath: rewrite.fullPath, content: rewrite.content },
+                { filePath: rewrite.fullPath, content: rewrite.content, changeRecorder },
                 logger,
               )
               sourcesWritten += 1
@@ -1761,7 +1796,7 @@ const moveNoteOrFile = async (
                 ? `The ${movedKind} was already renamed to "${newPath}"; update the remaining links directly.`
                 : `Original not deleted — delete "${newPath}", then re-run to finish.`
               throw new Error(
-                `move incomplete: failed updating "${planned.source}" (${sourcesWritten}/${plannedRewrites.length} sources written). ${partialStateRemediation}`,
+                `move incomplete: failed updating "${planned.source}" (${sourcesWritten}/${plannedRewrites.length} sources written).${describeTextNotKept(error)} ${partialStateRemediation}`,
                 { cause: error },
               )
             }
@@ -1779,7 +1814,15 @@ const moveNoteOrFile = async (
         // renamed entry.
         if (!isLetterCaseRename) {
           try {
-            await unlink(oldFullPath)
+            // The move's own record holds the old file's text, so the recorder
+            // records this delete only when an edit has reached the old path since.
+            await changeRecorder.recordChange(
+              {
+                change: { kind: "deleted", fullPath: oldFullPath },
+                applyChange: () => unlink(oldFullPath),
+              },
+              logger,
+            )
           } catch (error) {
             logger.error(`${movedKind} move failed while deleting the original ${movedKind}`, {
               from: listedOldPath,
@@ -1789,7 +1832,7 @@ const moveNoteOrFile = async (
               error: describeError(error),
             })
             throw new Error(
-              `move incomplete: "${newPath}" written but could not delete "${listedOldPath}". Delete "${listedOldPath}" manually to finish.`,
+              `move incomplete: "${newPath}" written but could not delete "${listedOldPath}".${describeTextNotKept(error)} Delete "${listedOldPath}" manually to finish.`,
               { cause: error },
             )
           }

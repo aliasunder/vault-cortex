@@ -7,7 +7,7 @@ import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
-import { assetOperations } from "../asset-operations.js"
+import { assetOperations, vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
@@ -31,7 +31,10 @@ vi.mock("node:fs/promises", { spy: true })
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
-import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
+import { atomicCreateFile } from "../vault-filesystem.js"
+import { assetOperations as recordedAssetOperations } from "../asset-operations.js"
+import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import {
@@ -1238,7 +1241,7 @@ describe("buildAssetListing", () => {
 
 const actualVaultFilesystem =
   await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
-const mockedAtomicWriteFileExclusive = vi.mocked(atomicWriteFileExclusive)
+const mockedAtomicCreateFile = vi.mocked(atomicCreateFile)
 const actualFs =
   await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
 const mockedReadFileBytePrefixOrNull = vi.mocked(readFileBytePrefixOrNull)
@@ -1348,9 +1351,9 @@ describe("writeAssetContent — creating", () => {
       const vaultPath = await makeTempVault()
       const filePath = join(vaultPath, "plan.canvas")
       // Stands in for Obsidian Sync writing the same path between the check and the save
-      mockedAtomicWriteFileExclusive.mockImplementationOnce(async (params, saveLogger) => {
+      mockedAtomicCreateFile.mockImplementationOnce(async (params, saveLogger) => {
         await writeFile(filePath, "from sync", "utf8")
-        return actualVaultFilesystem.atomicWriteFileExclusive(params, saveLogger)
+        return actualVaultFilesystem.atomicCreateFile(params, saveLogger)
       })
 
       await expect(
@@ -1362,9 +1365,9 @@ describe("writeAssetContent — creating", () => {
       expect(await readFile(filePath, "utf8")).toBe("from sync")
       expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
       // The save turns hard links off exactly on a Windows bind mount
-      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledTimes(1)
-      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledWith(
-        { filePath, content: "{}", hardLinksSupported },
+      expect(mockedAtomicCreateFile).toHaveBeenCalledTimes(1)
+      expect(mockedAtomicCreateFile).toHaveBeenCalledWith(
+        { filePath, content: "{}", hardLinksSupported, changeRecorder: unrecordedChanges },
         logger,
       )
     },
@@ -2393,5 +2396,56 @@ describe("guards on the entry a path opens", () => {
     )
 
     expect(await readFile(join(vaultPath, "x.md."), "utf8")).toBe("new")
+  })
+})
+
+describe("version history", () => {
+  /** What both writes take besides the content. */
+  type FileWrite = Omit<Parameters<typeof recordedAssetOperations.writeAssetContent>[0], "content">
+
+  it.each([
+    {
+      label: "writeAssetContent",
+      write: (params: FileWrite) => {
+        return recordedAssetOperations.writeAssetContent(
+          { ...params, content: '{"nodes":[],"edges":[]}' },
+          logger,
+        )
+      },
+    },
+    {
+      label: "writeAssetBytes",
+      write: (params: FileWrite) => {
+        return recordedAssetOperations.writeAssetBytes(
+          { ...params, bytes: Buffer.from('{"nodes":[],"edges":[]}') },
+          logger,
+        )
+      },
+    },
+  ])("$label records a new file, and keeps the text of one it replaces", async ({ write }) => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Old.canvas", '{"nodes":[]}')
+    const writeFileAt = (path: string): Promise<unknown> => {
+      const changeRecorder = startCall("the_write_tool")
+      return write({ vaultPath, path, overwrite: true, windowsBindMount: false, changeRecorder })
+    }
+
+    await writeFileAt("Old.canvas")
+    await writeFileAt("New.canvas")
+
+    expect(describeHistory("Old.canvas")).toEqual([
+      {
+        change: "edited",
+        path: "Old.canvas",
+        tool: "the_write_tool",
+        earlierText: '{"nodes":[]}',
+      },
+    ])
+    expect(describeHistory("New.canvas")).toEqual([
+      { change: "created", path: "New.canvas", tool: "the_write_tool", earlierText: null },
+    ])
+    expect(await isAsLastRecorded("Old.canvas")).toBe(true)
+    expect(await isAsLastRecorded("New.canvas")).toBe(true)
   })
 })

@@ -14,6 +14,12 @@ import { locateBodyTags } from "../../obsidian-markdown/body-tags.js"
 import { isSameOrNestedTag } from "../../obsidian-markdown/tag-rename-rules.js"
 import { inProcessBodyTagParser } from "../../search/__tests__/body-tag-test-helpers.js"
 import { tagRenamer } from "../tag-renamer.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import {
+  createRefusingRecorder,
+  textNotKeptMessage,
+} from "../version-history/__tests__/helpers/create-refusing-recorder.js"
+import { unrecordedChanges } from "../version-history/change-recorder.js"
 import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
@@ -80,6 +86,7 @@ const renameTag = (
       merge: false,
       dryRun: false,
       bodyTagParser: inProcessBodyTagParser,
+      changeRecorder: unrecordedChanges,
       ...params,
     },
     logger,
@@ -966,5 +973,42 @@ describe("renameTag", () => {
       notes: ["deep.md"],
     })
     expect(await readVault(vaultPath)).toEqual({ "deep.md": `${block}#work\n` })
+  })
+})
+
+describe("version history", () => {
+  it("keeps every note's earlier text under one operation", async () => {
+    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("a.md", "#project\n")
+    await writeOutside("b.md", "---\ntags: [project]\n---\n")
+    await writeOutside("c.md", "No tag\n")
+
+    await renameTag({ vaultPath, changeRecorder: startCall("vault_rename_tag") })
+
+    const edit = { change: "edited", tool: "vault_rename_tag" }
+    expect(describeHistory("a.md")).toEqual([{ ...edit, path: "a.md", earlierText: "#project\n" }])
+    expect(describeHistory("b.md")).toEqual([
+      { ...edit, path: "b.md", earlierText: "---\ntags: [project]\n---\n" },
+    ])
+    const { operations } = history.listOperations({ limit: 20, notesOnly: false }, createLogger())
+    expect(
+      operations.map(({ tool, firstPaths }) => ({ tool, paths: firstPaths.toSorted() })),
+    ).toEqual([{ tool: "vault_rename_tag", paths: ["a.md", "b.md"] }])
+    expect(await isAsLastRecorded("a.md")).toBe(true)
+    expect(await isAsLastRecorded("b.md")).toBe(true)
+  })
+
+  it("says why a note was left alone when its earlier text cannot be kept", async () => {
+    const vaultPath = await createVault({ "a.md": "#project\n", "b.md": "#project\n" })
+    const changeRecorder = createRefusingRecorder(({ fullPath }) => fullPath.endsWith("a.md"))
+
+    await expect(renameTag({ vaultPath, changeRecorder })).rejects.toThrow(
+      new Error(
+        `tag rename incomplete: 1 of 2 notes were written. To finish, make the same call again with merge set to true. Notes that still have the old tag: "a.md": ${textNotKeptMessage("a.md")}`,
+      ),
+    )
+
+    expect(await readVault(vaultPath)).toEqual({ "a.md": "#project\n", "b.md": "#work\n" })
   })
 })

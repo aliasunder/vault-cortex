@@ -14,8 +14,10 @@ import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
+import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
+import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
@@ -145,6 +147,47 @@ const formatUploadLink = (link: UploadLink): string => {
   )
 }
 
+/** The parts of vault_delete_file's description that say what becomes of the
+ *  file. describeNoteDeletion (vault-crud-tools.ts) states the same outcomes for
+ *  a note, by the same rules. The recovery sentences differ, because Sync keeps
+ *  attachment versions for two weeks and this server's version history keeps only
+ *  text. */
+const describeFileDeletion = ({
+  config,
+  canRestoreTextFiles,
+}: {
+  config: VaultConfig
+  canRestoreTextFiles: boolean
+}) => {
+  const removedForGoodText = canRestoreTextFiles ? "" : " for good"
+  const restoreDeletedFileSentence = canRestoreTextFiles
+    ? ` vault_restore_version can put a text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
+    : ""
+
+  if (config.obsidianSyncEnabled) {
+    return {
+      opener: `Delete a non-markdown file${removedForGoodText}.${restoreDeletedFileSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      trashOutcomeEntries: "",
+      trashMoveErrorEntries: "",
+      trashConfigErrorEntry: "",
+      returns: `Confirmation message — "Deleted <path>".`,
+    }
+  }
+  return {
+    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedFileSentence}`,
+    trashOutcomeEntries: `
+- The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
+  - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
+  - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
+  - "Permanently delete" removes the file${removedForGoodText}.`,
+    trashMoveErrorEntries: `
+${TRASH_COLLISION_ERROR_ENTRY}
+- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
+    trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
+    returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
+  }
+}
+
 export const registerAssetTools = ({
   registerTool,
   safeHandler,
@@ -157,6 +200,7 @@ export const registerAssetTools = ({
   pdfExtractor,
   uploadLinks,
   approvedBy,
+  clientName,
 }: ToolRegistrationContext): void => {
   // The contrast with the note tools names three of them, so it is kept only
   // while all three are served; otherwise the plain purpose stands.
@@ -169,6 +213,16 @@ export const registerAssetTools = ({
   const listFilesContrastSentence = noteDiscoveryToolsServed
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
+
+  // The texts call an overwrite or a delete final where vault_restore_version
+  // cannot put the file back: for an image or a PDF, and for every file while that
+  // tool is not served, or puts back notes only because vault_write_file is not
+  // served (version-tools.ts).
+  const canRestoreTextFiles =
+    isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
+  const replacedFileSentence = canRestoreTextFiles
+    ? `A replaced text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
+    : "An overwrite keeps no copy of the replaced file."
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.
@@ -322,7 +376,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} ${replacedFileSentence}
 
 Errors:
 - file already exists — set overwrite: true to replace it
@@ -359,13 +413,20 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
           .describe("Allow replacing an existing file (default: false)."),
       },
     },
-    async ({ path, content, overwrite }, reqLogger) => {
+    async ({ path, content, overwrite }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { path, overwrite })
       return safeHandler(
         reqLogger,
         () => {
           return assetOperations.writeAssetContent(
-            { vaultPath, path, content, overwrite, windowsBindMount: config.windowsBindMount },
+            {
+              vaultPath,
+              path,
+              content,
+              overwrite,
+              windowsBindMount: config.windowsBindMount,
+              changeRecorder,
+            },
             reqLogger,
           )
         },
@@ -415,7 +476,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
       reqLogger.info("tool_call", { path, overwrite })
       return safeHandler(
         reqLogger,
-        async () => uploadLinks.createLink({ path, overwrite, approvedBy }, reqLogger),
+        async () => uploadLinks.createLink({ path, overwrite, approvedBy, clientName }, reqLogger),
         (link) => {
           reqLogger.info("tool_result", { outcome: "link_created" })
           return formatUploadLink(link)
@@ -424,33 +485,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  // Under Obsidian Sync a delete never reads the "Deleted files" setting or
-  // touches .trash/, so the text about that setting, the trash outcomes, and
-  // the errors they produce is left out. Each entry text starts with a line
-  // break because it joins a list mid-way, and is "" when left out.
-  // vault_delete_note states the same outcomes for a note; the recovery
-  // sentence differs because Sync keeps attachment versions for two weeks.
-  const deleteFileText = config.obsidianSyncEnabled
-    ? {
-        opener: `Delete a non-markdown file for good. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
-        trashOutcomeEntries: "",
-        trashMoveErrorEntries: "",
-        trashConfigErrorEntry: "",
-        returns: `Confirmation message — "Deleted <path>".`,
-      }
-    : {
-        opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian "Deleted files" setting directs.`,
-        trashOutcomeEntries: `
-- The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
-  - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
-  - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
-  - "Permanently delete" removes the file for good.`,
-        trashMoveErrorEntries: `
-${TRASH_COLLISION_ERROR_ENTRY}
-- cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-        returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
-      }
+  const fileDeletionText = describeFileDeletion({ config, canRestoreTextFiles })
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
@@ -460,14 +495,14 @@ ${TRASH_COLLISION_ERROR_ENTRY}
     TOOL_NAMES.VAULT_DELETE_FILE,
     {
       title: "Delete File",
-      description: `${deleteFileText.opener}
+      description: `${fileDeletionText.opener}
 
 Example: vault_delete_file({ path: "Scratch/draft.canvas" })
 Example: vault_delete_file({ path: "attachments/old-screenshot.png", prune_empty_folders: true }) — also remove "attachments" if deleting the file empties it.
 
 When to use: Removing a canvas, a Base, an image, a PDF or any other non-markdown file you no longer need.${whenToolEnabledText("vault_delete_note", "\nFor .md notes use vault_delete_note.")}${whenToolEnabledText("vault_write_file", "\nTo replace a text file's content, use vault_write_file with overwrite: true instead.")}
 
-Behavior:${deleteFileText.trashOutcomeEntries}
+Behavior:${fileDeletionText.trashOutcomeEntries}
 - Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -478,11 +513,11 @@ Errors:
 - path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-- file not found (a folder is not a file) — ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
+- file not found (a folder is not a file) — ${fileNotFoundRemedy}${fileDeletionText.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the file stays put${deleteFileText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
+${FILESYSTEM_ERROR_ENTRY}; the file stays put${fileDeletionText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
 
-Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${fileDeletionText.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()
@@ -499,7 +534,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           ),
       },
     },
-    async ({ path, prune_empty_folders: pruneEmptyFolders }, reqLogger) => {
+    async ({ path, prune_empty_folders: pruneEmptyFolders }, reqLogger, changeRecorder) => {
       reqLogger.info("tool_call", { path, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
@@ -507,7 +542,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           const deleteOptions = await resolveDeleteOptions({ config, vaultPath, search }, reqLogger)
 
           return vaultFs.deleteAsset(
-            { vaultPath, path, pruneEmptyFolders, ...deleteOptions },
+            { vaultPath, path, pruneEmptyFolders, ...deleteOptions, changeRecorder },
             reqLogger,
           )
         },
@@ -601,6 +636,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
     async (
       { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
       reqLogger,
+      changeRecorder,
     ) => {
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
       return safeHandler(
@@ -628,6 +664,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
                   newPath,
                   ...moveInputs,
                   pruneEmptyFolders,
+                  changeRecorder,
                   ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
                 },
                 reqLogger,

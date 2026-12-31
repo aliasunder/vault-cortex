@@ -52,8 +52,9 @@ notes below describe what the maintainer uses.
 - **Outbound download at sign-in** — a client can name an `https` address that
   the server downloads its details from, before anyone has signed in (see
   [Client metadata documents](#client-metadata-documents))
-- **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
-  search queries are parameterized, not interpolated
+- **SQLite** — FTS5 search index, OAuth token persistence and earlier versions
+  of notes and text files. User-supplied search queries are parameterized, not
+  interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
@@ -149,8 +150,8 @@ mechanism-level detail.
   under, before the first read or write, so a spelling that a filesystem
   opens as a hidden entry is refused even when the spelling itself looks
   visible. Memory file names get the same check.
-- The search index and OAuth databases live outside the vault (the
-  default `/data` volume), so the file tools can't reach them. The OAuth
+- The search index, OAuth and version history databases live outside the vault
+  (the default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
@@ -196,8 +197,13 @@ These effects are by design:
   format check; while [upload links](#upload-links) are on, a large image or
   PDF keeps an image or PDF extension.
 - A delete follows the vault's "Deleted files" setting, for notes and files
-  alike. Under Obsidian Sync it is permanent on the server, and Sync's
-  version history is the recovery path.
+  alike. Under Obsidian Sync it reaches every device, and version history,
+  the server's and Sync's, is the recovery path.
+- For 30 days by default, any signed-in client can read the text a note or text
+  file had before a tool changed or deleted it. So a secret removed from a note
+  stays readable that long, and in `history.db` up to two days longer, unless the
+  owner [deletes the versions](./deploy/remote/README.md#version-history).
+- A client that makes enough changes can push older versions out early.
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
@@ -206,7 +212,8 @@ These effects are by design:
   do not narrow them. A member secret approves the consent page only and is
   never accepted as a bearer token. The member's name appears on the server's
   log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
-  the agent can override, not verified authorship.
+  the agent can override, not verified authorship. The client name a kept
+  version records is not verified either.
 
 ### Read-only mode
 
@@ -216,9 +223,13 @@ These effects are by design:
   mode on too, whatever `READONLY_MODE` says.
 - The memory template bootstrap (the one server-initiated vault write)
   is also skipped; only infrastructure writes outside the vault (search
-  index, OAuth database) remain.
+  index, OAuth database, the expiry of old versions) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
+- Disabling `vault_write_note` hides `vault_restore_version` too, and disabling
+  `vault_write_file` limits it to notes. Disabling `vault_read_note` or
+  `vault_read_file` leaves `vault_list_versions` and `vault_read_version` on, so
+  `DISABLED_TOOLS` has to name them too.
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
   sent. Disabling a note tool therefore can't be bypassed through its file
@@ -325,7 +336,7 @@ These gaps are by design:
   file or folder name is refused. A case-only rename takes the new name once
   the remote image's Sync client has dropped the old one. The local image only
   pauses 5 seconds, so a slower Obsidian app can still delete the note or file
-  on every device; Sync's version history keeps it
+  on every device; version history, the server's and Sync's, keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so memory bootstrap can never race an
   incoming sync
@@ -352,6 +363,10 @@ These gaps are by design:
   Obsidian later trashed under a recorded name is kept. It cannot catch a
   note restored by hand and trashed again within a minute, or a file
   swapped in during the instant between the check and the delete
+- Earlier-version guard: while version history is on, a tool's change is refused
+  when the file's current text cannot be stored first, so no tool drops a text
+  without a way back. It does not cover images and PDFs, or other non-markdown
+  files that are over 5 MiB or not UTF-8 text
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

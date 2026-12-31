@@ -13,6 +13,7 @@ import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
 import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
+import { createVersionHistory } from "../src/vault-mcp/vault-operations/version-history/version-history.js"
 import { UPLOAD_ROUTE_PATH } from "../src/vault-mcp/uploads/upload-routes.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "../src/vault-mcp/mcp-core/mcp-routes.js"
 
@@ -27,8 +28,10 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that adds, drops or rewords one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
+ *  - A setting gets a single combo in SURFACE_COMBOS instead when it adds, drops or
+ *    rewords one tool's text, or when crossing it with the axes would show no text
+ *    that the single combo leaves out.
+ *  - A unit test covers a setting that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -76,7 +79,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Three more combos change one setting
+ *  several settings are flipped together. Four more combos change one setting
  *  each:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
@@ -87,12 +90,20 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason. */
+ *    vault_write_note and changes no other text, for the same reason.
+ *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
+ *    tools and restores the sentences that call a delete or an overwrite final.
+ *    Three other settings change these texts too. With file-tools-off the version
+ *    tools leave non-markdown files out, which the crossed combos show.
+ *    tool-definitions.test.ts checks the other two: under OBSIDIAN_SYNC the two
+ *    delete tools open differently, and while DISABLED_TOOLS names
+ *    vault_write_file a restore serves notes only. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
+  { name: "version-history-off", env: { VERSION_HISTORY_ENABLED: "false" } },
 ]
 
 const noop = (): void => {}
@@ -162,6 +173,15 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     }),
+    versionHistory: createVersionHistory(
+      {
+        vaultPath: "/vault",
+        dbPath: ":memory:",
+        retentionDays: config.versionHistoryRetentionDays,
+        maxBytes: config.versionHistoryMaxBytes,
+      },
+      silentLogger,
+    ),
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),
@@ -169,8 +189,10 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
   })
   const server = createMcpServer({
     logger: silentLogger,
-    // A member's name changes what a tool call does, never the text it lists.
+    // A member's or an app's name changes what a tool call does, never the text
+    // it lists.
     approvedBy: undefined,
+    clientName: undefined,
   })
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

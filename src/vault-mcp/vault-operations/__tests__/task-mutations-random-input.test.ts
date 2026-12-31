@@ -20,7 +20,7 @@ import {
 import { findBodyStartLine, splitPropertiesBlock } from "../../obsidian-markdown/frontmatter.js"
 import { findLineKinds, splitIntoLines, type LineKind } from "../../obsidian-markdown/lines.js"
 import { DEFAULT_STATUS_REGISTRY, tasks, type ParsedTask } from "../../obsidian-markdown/tasks.js"
-import { taskMutations } from "../task-mutations.js"
+import { taskMutations } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 

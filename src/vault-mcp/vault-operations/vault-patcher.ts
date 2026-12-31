@@ -7,6 +7,7 @@ import {
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
@@ -281,12 +282,16 @@ const readNoteForPatch = async (vaultPath: string, path: string): Promise<Patcha
 /** Writes the edited body back under the note's original properties block
  *  (atomically). Returns the serialized byte length for size logging. */
 const writePatchedNote = async (
-  params: { fullPath: string; textBeforeBody: string; lines: readonly string[] },
+  params: {
+    fullPath: string
+    textBeforeBody: string
+    lines: readonly string[]
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<number> => {
-  const { fullPath, textBeforeBody, lines } = params
+  const { fullPath, textBeforeBody, lines, changeRecorder } = params
   const serialized = joinNoteKeepingBlock({ textBeforeBody, body: lines.join("\n") })
-  await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+  await atomicWriteFile({ filePath: fullPath, content: serialized, changeRecorder }, logger)
   return Buffer.byteLength(serialized, "utf8")
 }
 
@@ -650,10 +655,11 @@ const patchNote = async (
     heading?: string | undefined
     headingLevel?: number | undefined
     includeChildren?: boolean | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<PatchNoteResult> => {
-  const { path, operation, content, heading, headingLevel, includeChildren } = params
+  const { path, operation, content, heading, headingLevel, includeChildren, changeRecorder } =
+    params
 
   if (content === "") {
     throw new Error("content cannot be empty")
@@ -700,7 +706,12 @@ const patchNote = async (
       })
 
     const afterBytes = await writePatchedNote(
-      { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
+      {
+        fullPath: note.fullPath,
+        textBeforeBody: note.textBeforeBody,
+        lines: updatedLines,
+        changeRecorder,
+      },
       logger,
     )
     logger.info("patched note", {
@@ -728,10 +739,10 @@ const replaceInNote = async (
     oldText: string
     newText: string
     replaceAllOccurrences?: boolean | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<{ message: string; count: number }> => {
-  const { path, oldText, newText, replaceAllOccurrences } = params
+  const { path, oldText, newText, replaceAllOccurrences, changeRecorder } = params
 
   if (oldText === "") {
     throw new Error("oldText cannot be empty")
@@ -785,7 +796,7 @@ const replaceInNote = async (
       : updatedLines
 
     const afterBytes = await writePatchedNote(
-      { fullPath, textBeforeBody, lines: writtenLines },
+      { fullPath, textBeforeBody, lines: writtenLines, changeRecorder },
       logger,
     )
     logger.info("replaced in note", { path, count, beforeBytes, afterBytes })
@@ -811,10 +822,10 @@ const deleteSpan = async (
     startAnchor: string
     endAnchor?: string | undefined
     firstMatch?: boolean | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<string> => {
-  const { path, startAnchor, endAnchor, firstMatch } = params
+  const { path, startAnchor, endAnchor, firstMatch, changeRecorder } = params
 
   if (startAnchor === "") {
     throw new Error("startAnchor cannot be empty")
@@ -855,7 +866,7 @@ const deleteSpan = async (
       ],
     })
     const afterBytes = await writePatchedNote(
-      { fullPath, textBeforeBody, lines: writtenLines },
+      { fullPath, textBeforeBody, lines: writtenLines, changeRecorder },
       logger,
     )
 
@@ -883,10 +894,10 @@ const replaceSpan = async (
     endAnchor?: string | undefined
     content: string
     firstMatch?: boolean | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<string> => {
-  const { path, startAnchor, endAnchor, content, firstMatch } = params
+  const { path, startAnchor, endAnchor, content, firstMatch, changeRecorder } = params
 
   if (startAnchor === "") {
     throw new Error("startAnchor cannot be empty")
@@ -940,7 +951,7 @@ const replaceSpan = async (
       ],
     })
     const afterBytes = await writePatchedNote(
-      { fullPath, textBeforeBody, lines: writtenLines },
+      { fullPath, textBeforeBody, lines: writtenLines, changeRecorder },
       logger,
     )
 
@@ -970,10 +981,10 @@ const insertAtAnchor = async (
     position: "before" | "after"
     content: string
     firstMatch?: boolean | undefined
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<string> => {
-  const { path, anchor, position, content, firstMatch } = params
+  const { path, anchor, position, content, firstMatch, changeRecorder } = params
 
   if (anchor === "") {
     throw new Error("anchor cannot be empty")
@@ -1007,7 +1018,7 @@ const insertAtAnchor = async (
     // two runs of the note's empty lines end up touching, and the content's
     // own empty lines are written as given.
     const afterBytes = await writePatchedNote(
-      { fullPath, textBeforeBody, lines: updatedLines },
+      { fullPath, textBeforeBody, lines: updatedLines, changeRecorder },
       logger,
     )
 

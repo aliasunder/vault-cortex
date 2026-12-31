@@ -541,6 +541,41 @@
       }
     },
     {
+      "name": "vault_list_versions",
+      "title": "List Versions",
+      "description": "List the changes this server made to a note or text file, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.\n\nExample: vault_list_versions({ path: \"Projects/plan.md\" })\nExample: vault_list_versions({ operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\" }) — the files one tag rename changed\nExample: vault_list_versions({ limit: 5 }) — the newest operations in the vault\n\nWhen to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed. Read a version with vault_read_version.\n\nParameters:\n- path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.\n- path and operation_id together: what that operation did to that file.\n\nBehavior:\n- Versions are kept for up to 30 days. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.\n- A change made in Obsidian has no entry. The text it left is the version of the first entry made after it.\n- A path or an operation with nothing recorded returns an empty list, not an error.\n\nErrors:\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n\nReturns: JSON, always with total (the full count before limit).\n- With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.\n- With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.\n- With no path or operation_id: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Vault-relative path of the file, deleted or not, including its extension (e.g. \"Projects/plan.md\"). Use the exact letter case.",
+            "type": "string",
+            "minLength": 1
+          },
+          "operation_id": {
+            "description": "Only this operation, by the ID an entry shows.",
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "default": 20,
+            "description": "Max entries returned (default 20).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "vault_read_file",
       "title": "Read File",
       "description": "Read a non-markdown vault file in its most useful form per type — the read-side companion to vault_read_note for everything that isn't a note.\n\nExample: vault_read_file({ path: \"attachments/diagram.png\" }) — the image itself, shrunk when too large\nExample: vault_read_file({ path: \"Boards/Roadmap.canvas\" }) — a readable outline of the canvas\nExample: vault_read_file({ path: \"exports/data.json\" }) — the file content as text\nExample: vault_read_file({ path: \"exports/big.csv\", limit: 500 }) — the first 500 lines\nExample: vault_read_file({ path: \"papers/research.pdf\" }) — structured text with title, headings, and links\n\nWhen to use: whenever a note references a file you need to actually see or read — an embedded diagram, a linked canvas, data file, or PDF. Find the files a note links to (with byte sizes) via vault_get_outgoing_links. Browse a folder's files via vault_list_files. vault_search finds files by name and also indexes the content of canvases, PDFs, HTML pages (.html/.htm, visible text), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files. For .md notes use vault_read_note. To check a large file's line count before reading it whole, request start_line: 1 with limit: 1 — one line plus the total.\n\nParameters:\n- raw: true switches a canvas or PDF to its other form. A canvas returns its exact JSON source (geometry, ids, colors) instead of the outline. A PDF returns each page rendered as an image instead of extracted text, showing layout, diagrams, tables, and formatting; at most the first 5 pages are rendered, and later pages are readable only as text, without raw.\n- start_line and limit page any text result as a line window. The text output cap (a fixed 100 KiB) applies to each window, so one very long line can still overflow it; paging never gets around the file-size cap.\n\nBehavior: A paged window comes back with \\n line endings and no trailing newline, preceded by a metadata line stating the window, the total line count, and where to continue (\"data.csv — lines 51–100 of 400 (continue with start_line: 101)\"); an unpaged read of a text file returns the file byte-exact.\n\nErrors:\n- path is a markdown note (.md) — read notes with vault_read_note\n- file not found (a folder is not a file) — verify the path with vault_list_files\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- file too large — over the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise\n- text output too large — page it with start_line and limit, or reduce limit when a single window overflows\n- start line past the end — the error states the total, so retry with a smaller start_line\n- line range is not available (start_line or limit on an image, or on a PDF read with raw: true), or raw source is not available for images — drop that input\n- not valid UTF-8 — ask for a UTF-8 copy\n- invalid .canvas JSON (an empty file included) — set raw: true to read its source as text\n- PDF has no extractable text (scanned or image-only) — the error states the page count. Set raw: true to render pages as images instead\n- PDF is password-protected — read an unprotected copy instead\n- PDF is damaged or not a PDF, or could not decode image (one over about 268 million pixels included) — replace or re-export the file, also when another PDF or image error comes back in the reading library's own words\n- PDF page rendering failed or stopped — retry later when the message says to; otherwise read without raw: true; if that finds no text, this tool can't read the PDF\n- image cannot be fitted into the output budget, even after shrinking — ask the server's operator to raise MAX_IMAGE_OUTPUT_BYTES\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n- file changed while reading — retry the read\n- PDF or image reader could not start, PDF text extraction stopped, or image decoding stopped — split or re-export the PDF, or provide a text copy or a smaller image, when the message says to; otherwise retry later, and when \"could not start\" repeats, ask the server's operator to check the server log\n- unsupported file type — the file holds binary data (audio, archives, UTF-16 text, …); ask for a UTF-8 copy of UTF-16 text\n\nReturns: by file type:\n- Images (.png/.jpg/.jpeg/.gif/.webp): an image content block plus a one-line metadata text block. The image is downscaled and recompressed when it exceeds the image output budget (49152 bytes) or has a longer side over 1568 pixels; an animated GIF is reduced to its first frame when recompressed.\n- Canvas (.canvas): one text block holding a readable markdown outline — groups, node content in reading order, and a connections list with edge labels.\n- PDFs (.pdf): one text block of structured text with document metadata — title, page count, heading hierarchy, code blocks and inline code, page separators, and a links footer; with raw: true, a metadata text block followed by alternating image and text blocks (one pair per page).\n- Any other UTF-8 text file (.svg, .json, .csv, .html, .py, no extension, …): one text block holding the file content.",
@@ -639,6 +674,50 @@
         },
         "required": [
           "path"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vault_read_version",
+      "title": "Read Version",
+      "description": "Read the text a note or text file had just before one operation changed, moved or deleted it.\n\nExample: vault_read_version({ path: \"Projects/plan.md\", operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\" })\nExample: vault_read_version({ path: \"Projects/plan.md\", operation_id: \"0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d\", start_line: 1, limit: 50 }) — its first 50 lines\n\nWhen to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text. Find operation_id with vault_list_versions.\n\nErrors:\n- no such version — copy operation_id from vault_list_versions with the same path; the version can also have expired\n- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes\n- text output too large, over 100 KiB — page it with start_line and limit, or reduce limit when a single window overflows\n- start line past the end — the message states the line count; resend a start_line within it\n- absolute, traversal or hidden path blocked — pass a vault-relative path with no dot-prefixed part\n- filesystem error code, such as ENAMETOOLONG — the message says what to do\n\nReturns: The whole text, a note's properties block included. When start_line or limit is given, the lines come after a line that states the window (\"Projects/plan.md — lines 1–50 of 250 (continue with start_line: 51)\").",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Vault-relative path of the file, deleted or not, including its extension (e.g. \"Projects/plan.md\"). Use the exact letter case."
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The operation whose earlier text to use, from the list of versions."
+          },
+          "start_line": {
+            "description": "First line to return, 1-based (default 1).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Maximum lines returned (default: all remaining).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "path",
+          "operation_id"
         ],
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false

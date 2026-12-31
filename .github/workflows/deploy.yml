@@ -370,6 +370,9 @@ jobs:
           CIMD_ENABLED: ${{ vars.CIMD_ENABLED }}
           SIGN_INS_PAGE_ENABLED: ${{ vars.SIGN_INS_PAGE_ENABLED }}
           UPLOAD_LINKS_ENABLED: ${{ vars.UPLOAD_LINKS_ENABLED }}
+          VERSION_HISTORY_ENABLED: ${{ vars.VERSION_HISTORY_ENABLED }}
+          VERSION_HISTORY_RETENTION_DAYS: ${{ vars.VERSION_HISTORY_RETENTION_DAYS }}
+          VERSION_HISTORY_MAX_BYTES: ${{ vars.VERSION_HISTORY_MAX_BYTES }}
         run: |
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
@@ -426,6 +429,9 @@ jobs:
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$SIGN_INS_PAGE_ENABLED" ]; then echo "SIGN_INS_PAGE_ENABLED=$SIGN_INS_PAGE_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$UPLOAD_LINKS_ENABLED" ]; then echo "UPLOAD_LINKS_ENABLED=$UPLOAD_LINKS_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$VERSION_HISTORY_ENABLED" ]; then echo "VERSION_HISTORY_ENABLED=$VERSION_HISTORY_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$VERSION_HISTORY_RETENTION_DAYS" ]; then echo "VERSION_HISTORY_RETENTION_DAYS=$VERSION_HISTORY_RETENTION_DAYS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$VERSION_HISTORY_MAX_BYTES" ]; then echo "VERSION_HISTORY_MAX_BYTES=$VERSION_HISTORY_MAX_BYTES" >> "$RUNNER_TEMP/lightsail.env"; fi
 
       - name: Ship compose + .env to instance
         if: ${{ !inputs.skip_instance }}

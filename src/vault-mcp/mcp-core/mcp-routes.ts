@@ -4,8 +4,10 @@
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
+import { MAX_CLIENT_TEXT_BYTES } from "../vault-operations/asset-text.js"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
+import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import {
   classifyInboundRequest,
@@ -30,6 +32,7 @@ type McpRoutesOptions = {
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
+  versionHistory: VersionHistory
   tokenVerifier: OAuthTokenVerifier
   /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
    *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
@@ -50,11 +53,9 @@ type McpRoutesOptions = {
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
-/** The largest JSON body POST /mcp parses, in bytes:
- *  - large note writes need room, and the parser runs only after a valid token;
- *  - search indexes a canvas up to the same size (MAX_INDEXED_CANVAS_BYTES in
- *    search/search-row-text.ts), so change the two together. */
-export const MCP_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024
+/** The largest JSON body POST /mcp parses, in bytes. Large note writes need room,
+ *  and the parser runs only after a valid token. */
+export const MCP_JSON_BODY_LIMIT_BYTES = MAX_CLIENT_TEXT_BYTES
 
 export const createMcpRoutes = ({
   vaultPath,
@@ -62,6 +63,7 @@ export const createMcpRoutes = ({
   pdfExtractor,
   bodyTagParser,
   uploadLinks,
+  versionHistory,
   tokenVerifier,
   resolveApprovedBy,
   config,
@@ -76,6 +78,7 @@ export const createMcpRoutes = ({
     pdfExtractor,
     bodyTagParser,
     uploadLinks,
+    versionHistory,
     config,
   })
 

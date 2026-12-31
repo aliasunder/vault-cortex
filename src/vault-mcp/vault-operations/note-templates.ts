@@ -18,9 +18,11 @@ import {
 import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
+import { MAX_CLIENT_TEXT_BYTES } from "./asset-text.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 
 /** Thrown when a template cannot start the new note. */
 export class UnusableTemplateError extends Error {
@@ -30,9 +32,8 @@ export class UnusableTemplateError extends Error {
   }
 }
 
-/** The most a template and the note made from it may hold, which is as much as a
- *  client can write in one request. */
-const MAX_TEXT_BYTES = 5 * 1024 * 1024
+/** MAX_CLIENT_TEXT_BYTES as the errors give it. */
+const MAX_CLIENT_TEXT_MB = MAX_CLIENT_TEXT_BYTES / (1024 * 1024)
 
 const TEMPLATER_ADVISORY =
   "The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note."
@@ -188,7 +189,7 @@ const createNote = async (
     /** The DAILY_NOTES_FOLDER setting, when it is set. */
     dailyNotesFolder: string | undefined
     windowsBindMount: boolean
-  },
+  } & ChangeRecording,
   logger: Logger,
 ): Promise<{ advisories: string[] }> => {
   const {
@@ -200,6 +201,7 @@ const createNote = async (
     newNoteProperties,
     dailyNotesFolder,
     windowsBindMount,
+    changeRecorder,
   } = params
   assertPathHasExtension(path, ".md")
   assertNoControlCharacters(body, "body")
@@ -217,10 +219,10 @@ const createNote = async (
 
   // Checked before any other work on the text, because filling it in and reading
   // its properties take many times its size in memory
-  if (Buffer.byteLength(templateText) > MAX_TEXT_BYTES) {
+  if (Buffer.byteLength(templateText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
-      reason: "it is over 5 MB",
+      reason: `it is over ${MAX_CLIENT_TEXT_MB} MB`,
     })
   }
 
@@ -248,15 +250,15 @@ const createNote = async (
 
   // Limits what one call can write. Titles, merged properties and the body can make
   // the note far larger than its template.
-  if (Buffer.byteLength(noteText) > MAX_TEXT_BYTES) {
+  if (Buffer.byteLength(noteText) > MAX_CLIENT_TEXT_BYTES) {
     throw new UnusableTemplateError({
       templatePath: canonicalTemplatePath,
-      reason: "the new note would be over 5 MB",
+      reason: `the new note would be over ${MAX_CLIENT_TEXT_MB} MB`,
     })
   }
 
   const { advisories } = await vaultFs.writeNote(
-    { vaultPath, path, body: noteText, overwrite: false, windowsBindMount },
+    { vaultPath, path, body: noteText, overwrite: false, windowsBindMount, changeRecorder },
     logger,
   )
 

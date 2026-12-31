@@ -1,4 +1,5 @@
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
 import { ISO_TIMESTAMP_PATTERN } from "../../../__tests__/helpers/iso-timestamp-pattern.js"
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest"
 import express from "express"
@@ -88,7 +89,7 @@ const SERVER_INFO = {
 }
 
 const SERVER_OPTIONS = {
-  instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
+  instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
   capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
@@ -240,6 +241,7 @@ const setupHarness = async (
       bodyTagParser: inProcessBodyTagParser,
       search,
       uploadLinks,
+      versionHistory: unusedVersionHistory,
       tokenVerifier,
       resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
@@ -596,7 +598,7 @@ describe("createMcpRoutes — POST /mcp", () => {
         },
         {
           ...SERVER_OPTIONS,
-          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes.
+          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
         },
@@ -713,10 +715,16 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: SERVER_OPTIONS.instructions.replace(
-          "vault_write_note and vault_update_memory for writes.",
-          "vault_update_memory for writes.",
-        ),
+        // A restore is served only while vault_write_note is, so its sentence goes too
+        instructions: SERVER_OPTIONS.instructions
+          .replace(
+            "vault_write_note and vault_update_memory for writes.",
+            "vault_update_memory for writes.",
+          )
+          .replace(
+            " To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
+            "",
+          ),
       })
     })
 
@@ -734,7 +742,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })
@@ -754,7 +762,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })
@@ -774,7 +782,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: `Read, write, and search an Obsidian vault. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
+        instructions: `Read, write, and search an Obsidian vault. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
       })
@@ -817,9 +825,11 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         pdfExtractor: unusedPdfExtractor,
         bodyTagParser: inProcessBodyTagParser,
         uploadLinks: harness.uploadLinks,
+        versionHistory: unusedVersionHistory,
         logger: sessionLoggerResult.value,
         config: DEFAULT_CONFIG,
         approvedBy: undefined,
+        clientName: "test-client",
       })
     })
 
