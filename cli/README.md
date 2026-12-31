@@ -203,7 +203,8 @@ apps page
 
 On a [Compose install](#compose-installs), `member add <name> --dir .` saves
 nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
-remove a person there, delete their entries by hand, as the guide shows.
+remove a person there, delete that entry, and their entry in `MEMBER_ACCESS` if
+you limited them, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

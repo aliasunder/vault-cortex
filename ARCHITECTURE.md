@@ -1262,8 +1262,8 @@ a member secret.
   session starts, or on each request without one, logs it as `approvedBy` and
   applies the member's [`MEMBER_ACCESS` limit](#mcp-tools). `AUTHOR_PROPERTY`
   defaults to it on a new note.
-- **A sign-in without a row:** its access token is refused, because the server
-  can't tell whether a limit applies to it.
+- **A token whose sign-in is not stored:** refused, because the server finds no
+  name for it, and a sign-in without a name has full access.
 
 ### Optional hardening + customization
 

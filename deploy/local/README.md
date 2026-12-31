@@ -546,10 +546,11 @@ removing the notes and files it moved to `.trash`. When you turn the mode off, i
 removes the old ones at once (see **Trash** under
 [Create-only mode](#create-only-mode)).
 
-**Want one agent to only read while others write?**
-[Limit that agent](#limit-what-a-person-or-agent-can-do) and leave this mode off.
-A client that sends `MCP_AUTH_TOKEN` as a bearer token can't be limited that way.
-Give it a second install of the same vault, as
+**Want one agent to only read while others write?** Leave this mode off and
+[limit that agent](#limit-what-a-person-or-agent-can-do).
+
+**The agent sends `MCP_AUTH_TOKEN` as a bearer token?** It can't be limited that
+way. Give it a second install of the same vault, as
 [Run more than one vault](#run-more-than-one-vault) describes, with the same
 `VAULT_PATH` and `READONLY_MODE=true` in its `.env`. If `init` asks what the
 install should do, choose **Give this install its own name**. Connect that agent
@@ -862,11 +863,11 @@ Adding or removing a person restarts a running server; see
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person without the CLI, delete their entry and apply the edit the
-same way. If you [limited them](#limit-what-a-person-or-agent-can-do), delete
-their entry in `MEMBER_ACCESS` too, or the server won't start. Signing their apps
-out on the [Signed-in apps](#signed-in-apps) page isn't enough, because their
-secret still works.
+To remove a person without the CLI, delete their entry, and their entry in
+`MEMBER_ACCESS` if you [limited them](#limit-what-a-person-or-agent-can-do), then
+apply the edit the same way. With the `MEMBER_ACCESS` entry left in, the server
+won't start. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. They
 connect as the remote guide's
@@ -908,15 +909,16 @@ To limit an agent, for example `review-bot`:
 5. Connect the agent, and paste its own secret on the consent page.
 
 **Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
-app under **Approved by review-bot**, below a line that names the limit.
+app under **Approved by review-bot**, below the line **Can only read and search
+(`read-only`)**.
 
 - If the app is under **Approved with your MCP token**, it has full access. Do
   steps 4 and 5.
-- If no limit is named, the server is older than this setting
-  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
-  under [Restart](#restart)).
-- With the page off, look for the agent's name after `memberAccess` in the
-  [server logs](#verify).
+- If that line is missing or says **Same access as your MCP token**, the server is
+  older than this setting ([Updating](#updating)), or `.env` never reached it (see
+  **Changed `.env`?** under [Restart](#restart)).
+- With the page off, find `config loaded` in the [server logs](#verify). Its
+  `memberAccess` shows `review-bot` with its limit.
 
 **What a limit does not cover:**
 
