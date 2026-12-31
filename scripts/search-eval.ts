@@ -267,7 +267,14 @@ const main = async (): Promise<void> => {
     try {
       const { count, embedding, bodyTags, pdfPass, rereadStoredFiles } =
         await search.updateFromVault(
-          { vaultPath: snapshotDir, bodyTagParser, pdfExtractor, maxFileBytes },
+          {
+            vaultPath: snapshotDir,
+            bodyTagParser,
+            pdfExtractor,
+            maxFileBytes,
+            // The evaluation measures the snapshot with its links followed as given.
+            leadsToServerFolder: () => false,
+          },
           logger,
         )
 

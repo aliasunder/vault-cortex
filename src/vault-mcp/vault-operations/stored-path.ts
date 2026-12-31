@@ -6,14 +6,16 @@
  *  - findNewNameCollision judges the name a path would create instead.
  *  - Some mounts open one entry under several spellings, and only the folder
  *    listing holds the stored one.
- *  - Identities come from lstat, so a symlink is judged as the link itself
- *    and never by what it points at. */
+ *  - Identities come from lstat, so hidden-name and protected-folder checks
+ *    judge a symlink by the link's own name. */
 import { lstat, readdir } from "node:fs/promises"
+import type { BigIntStats } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
+import { leadsToServerFolder } from "./server-folders.js"
 
 /** One entry's device and inode, read as bigints so no two compare equal by
  *  rounding. */
@@ -41,18 +43,22 @@ export const listNewNames = (storedPath: StoredPath): readonly string[] => {
  *  fails on the same path with its own error. */
 const NO_ENTRY_ERROR_CODES = ["ENOENT", "ENOTDIR", "ENAMETOOLONG"] as const
 
-/** The entry's identity, or null when no entry can be at the path. Any other
- *  error propagates. */
-export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
+const readEntryOrNull = async (path: string): Promise<BigIntStats | null> => {
   try {
-    const stats = await lstat(path, { bigint: true })
-    return { dev: stats.dev, ino: stats.ino }
+    return await lstat(path, { bigint: true })
   } catch (error) {
     const isNoEntryError = NO_ENTRY_ERROR_CODES.some((code) => isErrnoException(error, code))
 
     if (isNoEntryError) return null
     throw error
   }
+}
+
+/** The entry's identity, or null when no entry can be at the path. Any other
+ *  error propagates. */
+export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
+  const stats = await readEntryOrNull(path)
+  return stats ? { dev: stats.dev, ino: stats.ino } : null
 }
 
 /** True when both identities name one entry. Some mounts report inode 0 for
@@ -117,6 +123,21 @@ const toQuotedPath = (params: { rootPath: string; fullPath: string }): string =>
   return relative(resolve(params.rootPath), params.fullPath)
 }
 
+/** Whether a link leads to the server's own files. Throws when its target
+ *  cannot be checked. */
+const refusesLinkTarget = (params: { entryPath: string; quotedPath: string }): boolean => {
+  try {
+    return leadsToServerFolder(params.entryPath)
+  } catch (error) {
+    // A loop leads nowhere, and opening it fails with an error that names it.
+    if (isErrnoException(error, "ELOOP")) return false
+    // Node's message can hold the server's real path, so it stays in the cause.
+    throw new Error(`path traversal blocked: "${params.quotedPath}" cannot resolve a link target`, {
+      cause: error,
+    })
+  }
+}
+
 /** Walks a path from `rootPath`, one segment at a time, and returns each
  *  existing segment's stored name and identity.
  *  - `fullPath` lies below `rootPath`, never at it: resolveSafePath and
@@ -137,11 +158,19 @@ export const readStoredPath = async (params: {
   // segments are read in order.
   for (const [index, requestedName] of requestedNames.entries()) {
     const folderPath = join(walkRoot, ...storedNames)
-    const identity = await readIdentityOrNull(join(folderPath, requestedName))
+    const entryPath = join(folderPath, requestedName)
+    const entry = await readEntryOrNull(entryPath)
 
-    if (!identity) {
+    if (!entry) {
       return { names: [...storedNames, ...requestedNames.slice(index)], identities }
     }
+    if (entry.isSymbolicLink() && refusesLinkTarget({ entryPath, quotedPath })) {
+      throw new Error(
+        `path traversal blocked: "${quotedPath}" follows a link to the server's own files`,
+      )
+    }
+    const identity = { dev: entry.dev, ino: entry.ino }
+
     storedNames.push(await findStoredName({ folderPath, requestedName, identity, quotedPath }))
     identities.push(identity)
   }

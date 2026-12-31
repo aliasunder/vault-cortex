@@ -15,6 +15,7 @@ import {
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
+import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
@@ -218,6 +219,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     )
   }
 
+  /** Refuses a memory folder that a link leads into the server's own files. */
+  const assertMemoryFolderAllowed = (vaultPath: string): void => {
+    if (!leadsToServerFolder(join(vaultPath, memoryDir))) return
+    throw new Error(`memory folder "${memoryDir}" leads to the server's own files`)
+  }
+
   /** Reads the memory folder's direct entries.
    *  - Returns [] when the folder does not exist yet.
    *  - Throws with the folder's vault-relative path on any other failure,
@@ -225,6 +232,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *    the server's absolute path, so it goes to the log instead. */
   const readMemoryFolderEntries = async (vaultPath: string, logger: Logger): Promise<Dirent[]> => {
     try {
+      assertMemoryFolderAllowed(vaultPath)
       return await readdir(join(vaultPath, memoryDir), { withFileTypes: true })
     } catch (error) {
       if (isErrnoException(error, "ENOENT")) return []
@@ -252,6 +260,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const readableFolderEntries = await filterValidSymlinks({
       entries: namedFolderEntries,
       normalizedRoot: resolve(vaultPath),
+      refusesLink: leadsToServerFolder,
       logger,
     })
     return readableFolderEntries.map((folderEntry) => folderEntry.name).toSorted()
@@ -265,7 +274,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     logger: Logger,
   ): Promise<string> => {
     try {
-      return await readFile(join(params.vaultPath, memoryDir, params.filename), "utf8")
+      const filePath = join(params.vaultPath, memoryDir, params.filename)
+
+      if (leadsToServerFolder(filePath)) {
+        throw new Error("memory file leads to the server's own files")
+      }
+      return await readFile(filePath, "utf8")
     } catch (error) {
       logger.warn("cannot read memory file", { file: params.filename, error: describeError(error) })
       throw memoryReadError({ filename: params.filename, error })
@@ -525,6 +539,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const filename = `${params.file}.md`
     const readStoredFileName = async (): Promise<string | undefined> => {
       try {
+        assertMemoryFolderAllowed(params.vaultPath)
         // The caller sends only the file's name; MEMORY_DIR, the server's
         // setting, names the folders, so the walk starts at the memory folder
         // and lists no folder above it.
@@ -1178,6 +1193,13 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       return
     } catch (error) {
       if (!isErrnoException(error, "ENOENT")) throw error
+    }
+
+    if (leadsToServerFolder(dirPath)) {
+      logger.warn("memory templates not written: the folder leads to the server's own files", {
+        memoryDir,
+      })
+      return
     }
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)

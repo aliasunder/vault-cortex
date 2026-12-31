@@ -1,7 +1,8 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
+import { realpathSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
-import { basename, posix } from "node:path"
+import { basename, dirname, join, posix, resolve } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Logger } from "../../logger.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
@@ -29,6 +30,7 @@ import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { groupBySize } from "../../utils/group-by-size.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
+import { isMissingPathError } from "../../utils/fs.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { createActivityTracker } from "../../utils/activity-tracker.js"
@@ -75,6 +77,7 @@ import {
   markEveryFileUnread,
   readStoredTimesAndSizes,
   statVaultFile,
+  type RefusesLink,
   type VaultFile,
 } from "./vault-comparison.js"
 
@@ -764,6 +767,39 @@ const createOwnConnectionRetrieve = (
 
 // ── Factory ─────────────────────────────────────────────────────
 
+/** Indexing the index or its journals writes another change for the watcher to index. */
+const createDatabaseFileMatcher = (databasePath: string): ((path: string) => boolean) => {
+  if (!databasePath || databasePath === ":memory:") return () => false
+
+  const configuredDatabasePath = join(
+    realpathSync(dirname(resolve(databasePath))),
+    basename(databasePath),
+  )
+
+  // SQLite puts its journals beside the resolved file when its configured name is a link.
+  const resolvedDatabasePath = realpathSync(databasePath)
+  const databasePaths = new Set([
+    configuredDatabasePath,
+    resolvedDatabasePath,
+    `${resolvedDatabasePath}-wal`,
+    `${resolvedDatabasePath}-shm`,
+    `${resolvedDatabasePath}-journal`,
+  ])
+  const databaseNames = new Set([...databasePaths].map((path) => basename(path)))
+
+  return (path) => {
+    if (!databaseNames.has(basename(path))) return false
+
+    try {
+      const storedPath = join(realpathSync(dirname(resolve(path))), basename(path))
+      return databasePaths.has(storedPath)
+    } catch (error) {
+      if (isMissingPathError(error)) return false
+      throw error
+    }
+  }
+}
+
 /** All of the search index's tables live in one SQLite database file.
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
@@ -807,6 +843,7 @@ export const createSearchIndex = (
   const fileToolsEnabled = options?.fileToolsEnabled ?? false
   const statusRegistry = options?.statusRegistry ?? DEFAULT_STATUS_REGISTRY
   const db = new Database(dbPath)
+  const isDatabaseFile = createDatabaseFileMatcher(dbPath)
 
   registerSearchExtensions(db)
 
@@ -3029,13 +3066,33 @@ export const createSearchIndex = (
   }
 
   /** Reads one file for a start or the re-read pass. `maxTextFileBytes` limits a text file only: a
-   *  start reads its search row, and the re-read pass all the text search keeps. A failed read is
-   *  logged. */
+   *  start reads its search row, and the re-read pass all the text search keeps. A refused link and
+   *  a failed read are logged. */
   const readVaultFile = async (
-    params: { file: VaultFile; maxFileBytes: number; maxTextFileBytes: number },
+    params: {
+      file: VaultFile
+      maxFileBytes: number
+      maxTextFileBytes: number
+      refusesLink: RefusesLink
+    },
     logger: Logger,
   ): Promise<FileReading> => {
-    const { file, maxFileBytes, maxTextFileBytes } = params
+    const { file, maxFileBytes, maxTextFileBytes, refusesLink } = params
+
+    // The link is judged again, because a file can be read long after its stat. A path that cannot be
+    // checked is not read either.
+    try {
+      if (refusesLink(file.absolutePath)) {
+        logger.warn("skipped a link to the server's own files", { path: file.relativePath })
+        return { status: "unreadable", accessDenied: true }
+      }
+    } catch (error) {
+      logger.warn("skipped unreadable file", {
+        path: file.relativePath,
+        error: describeError(error),
+      })
+      return { status: "unreadable", accessDenied: isAccessDenied(error) }
+    }
 
     if (file.relativePath.endsWith(".md")) {
       try {
@@ -3275,7 +3332,7 @@ export const createSearchIndex = (
    *  a transaction. Call it while startupLinkPaths is set, so a link to a file of a later group
    *  resolves too. */
   const readAndIndexFiles = async (
-    params: { files: readonly VaultFile[]; maxFileBytes: number },
+    params: { files: readonly VaultFile[]; maxFileBytes: number; refusesLink: RefusesLink },
     logger: Logger,
   ): Promise<FilesIndexedAtStartup> => {
     const writes: FilesIndexedAtStartup = {
@@ -3302,6 +3359,7 @@ export const createSearchIndex = (
               maxFileBytes: params.maxFileBytes,
               // The re-read pass reads the rest once the server listens
               maxTextFileBytes: MAX_SEARCH_ROW_TEXT_BYTES,
+              refusesLink: params.refusesLink,
             },
             logger,
           )
@@ -3518,7 +3576,8 @@ export const createSearchIndex = (
     | { status: "text-written"; sourceVersion: symbol }
     | { status: "nothing-to-embed" }
     // The file changed or went, or a later write or removal replaced its version: the watcher's
-    // event for it decides what the index holds
+    // event for it decides what the index holds. The rows of a file that became a refused link can
+    // stay until the next start, because the watcher skips such a link.
     | { status: "left-to-watcher" }
     // Already logged; the stored rows stay, unless the server may no longer read the file
     | { status: "failed" }
@@ -3531,10 +3590,15 @@ export const createSearchIndex = (
    *  - `storedVersion` is the version the path had when the start ended. No await separates its last
    *    check from the write, so a later write or a removal always wins. */
   const rereadStoredFile = async (
-    params: { file: VaultFile; storedVersion: symbol; maxFileBytes: number },
+    params: {
+      file: VaultFile
+      storedVersion: symbol
+      maxFileBytes: number
+      refusesLink: RefusesLink
+    },
     logger: Logger,
   ): Promise<RereadResult> => {
-    const { file, storedVersion, maxFileBytes } = params
+    const { file, storedVersion, maxFileBytes, refusesLink } = params
     const filePath = file.relativePath
     const hasStoredVersion = (): boolean => {
       return isScheduledVersionCurrent({ sourcePath: filePath, scheduledVersion: storedVersion })
@@ -3542,14 +3606,14 @@ export const createSearchIndex = (
 
     if (!hasStoredVersion()) return { status: "left-to-watcher" }
 
-    const currentStat = await statVaultFile(file, logger)
+    const currentStat = await statVaultFile({ file, refusesLink }, logger)
     const isUnchanged =
       currentStat?.modifiedAtMs === file.modifiedAtMs && currentStat.sizeBytes === file.sizeBytes
 
     if (!isUnchanged) return { status: "left-to-watcher" }
 
     const reading = await readVaultFile(
-      { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES },
+      { file, maxFileBytes, maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, refusesLink },
       logger,
     )
     const fileStat = { mtimeMs: file.modifiedAtMs, size: file.sizeBytes }
@@ -3606,10 +3670,14 @@ export const createSearchIndex = (
    *    file with deep parts, whose one write is long, it waits while a tool call or prompt runs.
    *    Waiting before every file would let a busy server stretch the pass to hours. */
   const rereadFiles = async (
-    params: { fileVersions: ReadonlyMap<VaultFile, symbol>; maxFileBytes: number },
+    params: {
+      fileVersions: ReadonlyMap<VaultFile, symbol>
+      maxFileBytes: number
+      refusesLink: RefusesLink
+    },
     logger: Logger,
   ): Promise<RereadFiles> => {
-    const { fileVersions, maxFileBytes } = params
+    const { fileVersions, maxFileBytes, refusesLink } = params
     const passStart = performance.now()
     const reread: RereadFiles = { notes: [], textFileVersions: new Map() }
     // Counted across the loop for the summary line
@@ -3625,7 +3693,10 @@ export const createSearchIndex = (
         await waitForForegroundWork()
         workStart = performance.now()
       }
-      const result = await rereadStoredFile({ file, storedVersion, maxFileBytes }, logger)
+      const result = await rereadStoredFile(
+        { file, storedVersion, maxFileBytes, refusesLink },
+        logger,
+      )
 
       switch (result.status) {
         case "note-written":
@@ -3668,11 +3739,12 @@ export const createSearchIndex = (
       startupEmbedding: Promise<EmbeddingTotals>
       bodyTagParser: BodyTagParser
       maxFileBytes: number
+      refusesLink: RefusesLink
     },
     logger: Logger,
   ): Promise<void> => {
-    const { fileVersions, startupEmbedding, bodyTagParser, maxFileBytes } = params
-    const reread = await rereadFiles({ fileVersions, maxFileBytes }, logger)
+    const { fileVersions, startupEmbedding, bodyTagParser, maxFileBytes, refusesLink } = params
+    const reread = await rereadFiles({ fileVersions, maxFileBytes, refusesLink }, logger)
 
     const embedRereadFiles = async (): Promise<void> => {
       if (!embedder) return
@@ -3716,10 +3788,11 @@ export const createSearchIndex = (
       bodyTagParser: BodyTagParser
       pdfExtractor: PdfExtractor
       maxFileBytes: number
+      refusesLink: RefusesLink
     },
     logger: Logger,
   ): UpdateResult => {
-    const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes } = params
+    const { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes, refusesLink } = params
     // The start read only the search row of a large text file, so the re-read pass takes these first
     const largeTextFileVersions = [...writes.textFileVersions].filter(([file]) =>
       isPartlyReadAtStartup(file),
@@ -3782,6 +3855,7 @@ export const createSearchIndex = (
             startupEmbedding: embeddingPromise,
             bodyTagParser,
             maxFileBytes,
+            refusesLink,
           },
           logger,
         )
@@ -3811,13 +3885,19 @@ export const createSearchIndex = (
       bodyTagParser: BodyTagParser
       pdfExtractor: PdfExtractor
       maxFileBytes: number
+      leadsToServerFolder: RefusesLink
     },
     logger: Logger,
   ): Promise<UpdateResult> => {
     const { vaultPath, bodyTagParser, pdfExtractor, maxFileBytes } = params
+    const { leadsToServerFolder: refusesLink } = params
+
+    if (typeof refusesLink !== "function") {
+      throw new TypeError("leadsToServerFolder must be a function")
+    }
 
     // A failed listing throws here, before anything stored changes
-    const vaultFiles = await listVaultFiles(vaultPath, logger)
+    const vaultFiles = await listVaultFiles({ vaultPath, refusesLink, isDatabaseFile }, logger)
 
     // Embedding work that outlived its source can leave vectors whose chunk or
     // memory entry is gone. They would take nearest-neighbour slots from live
@@ -3870,7 +3950,7 @@ export const createSearchIndex = (
           )
           reResolveLinks(linksWithUnlistedTargets)
         })()
-        return await readAndIndexFiles({ files: filesToRead, maxFileBytes }, logger)
+        return await readAndIndexFiles({ files: filesToRead, maxFileBytes, refusesLink }, logger)
       } finally {
         startupLinkPaths = undefined
         clearPathListCaches()
@@ -3896,7 +3976,7 @@ export const createSearchIndex = (
     })
 
     return startBackgroundPasses(
-      { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes },
+      { writes, keptVersions, bodyTagParser, pdfExtractor, maxFileBytes, refusesLink },
       logger,
     )
   }
@@ -3996,6 +4076,7 @@ export const createSearchIndex = (
   }
 
   return {
+    isDatabaseFile,
     upsertNote,
     embedNote,
     removeNote,

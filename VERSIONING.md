@@ -44,6 +44,8 @@ breaking:
 - A new refusal of a property update on a note that spells that property in more
   than one way, such as `tags` on a note with `Tags` and `tags`, when the server
   can't tell which one the call means
+- A new refusal to follow a link into the server's runtime, data or Sync
+  configuration folders, or to a folder containing them
 - A change to anything listed under "Not covered" below
 
 ## Covered

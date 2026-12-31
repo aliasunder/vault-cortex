@@ -328,6 +328,7 @@ describe("task indexing lifecycle", () => {
 
     const { embedding } = await index.updateFromVault(
       {
+        leadsToServerFolder: () => false,
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
         pdfExtractor: unusedPdfExtractor,
