@@ -1771,8 +1771,10 @@ Docker hardening, and durability seatbelts above.
     `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem
       is refused too;
-    - no-break spaces, which read as plain spaces;
-    - whitespace at either end of each name, which is ignored.
+    - the other differences that make two names the same on some device (see
+      **Names that are the same on some device** under
+      [Data Integrity](#data-integrity));
+    - whitespace at either end of each name.
   - Inside their locks, delete and move also run
     `isInsideProtectedFolderEntry()`, so a spelling the fold keeps apart is
     refused too. It runs the name check on the stored path's names, and

@@ -2409,6 +2409,41 @@ describe("checkNewNamesAndCreateParents", () => {
     expect(await readdir(vault)).toEqual(["C#"])
   })
 
+  it.each([
+    { label: "in the same spelling", folder: "Plan.md" },
+    { label: "in another letter case", folder: "PLAN.md" },
+    { label: "with an invisible character", folder: "Pl\u200Ban.md" },
+  ])("refuses a new folder named $label as a note being written", async ({ folder }) => {
+    await mkdir(join(vault, "Notes"))
+    // The write has its lock and has not saved the note yet
+    const refusal = await withFileLock(join(vault, "Notes/Plan.md"), async () => {
+      const [outcome] = await Promise.allSettled([
+        checkNewNamesAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, `Notes/${folder}/a.md`),
+        }),
+      ])
+      return outcome
+    })
+
+    expect(refusal).toEqual({
+      status: "rejected",
+      reason: new Error("concurrent write in progress"),
+    })
+    expect(await readdir(vault, { recursive: true })).toEqual(["Notes"])
+  })
+
+  it("creates a folder while a note with another name is being written beside it", async () => {
+    await withFileLock(join(vault, "Plan.md"), async () => {
+      await checkNewNamesAndCreateParents({
+        vaultPath: vault,
+        fullPath: join(vault, "Plans/a.md"),
+      })
+    })
+
+    expect(await readdir(vault)).toEqual(["Plans"])
+  })
+
   it("leaves a path whose names all exist alone", async () => {
     await mkdir(join(vault, "Notes"))
     await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
@@ -2423,6 +2458,69 @@ describe("checkNewNamesAndCreateParents", () => {
 })
 
 const DEFAULT_PROTECTED = ["About Me", "Daily Notes"]
+
+describe("a note and a folder of the same name, created at once", () => {
+  const ROUNDS = 20
+
+  it("never both appear", async () => {
+    const createNote = (path: string): Promise<unknown> => {
+      return writeNote({ vaultPath: vault, path, body: "text\n", windowsBindMount: false }, logger)
+    }
+    const rounds = Array.from({ length: ROUNDS }, (_, round) => round)
+
+    for (const round of rounds) {
+      const outcomes = await Promise.allSettled([
+        createNote(`Plan ${round}.md`),
+        createNote(`plan ${round}.md/a.md`),
+      ])
+      const createdNames = (await readdir(vault)).filter((name) => {
+        return name.toLowerCase() === `plan ${round}.md`
+      })
+
+      expect(createdNames).toHaveLength(1)
+      expect(outcomes.map((outcome) => outcome.status).toSorted()).toEqual([
+        "fulfilled",
+        "rejected",
+      ])
+    }
+  })
+})
+
+describe("pruneEmptyParents", () => {
+  it("keeps an empty folder that a write is about to fill", async () => {
+    await mkdir(join(vault, "Projects"))
+
+    const pruned = await withFileLock(join(vault, "Projects/New.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(0)
+    expect(await readdir(vault)).toEqual(["Projects"])
+  })
+
+  it("removes an empty folder while its own deleted note is still locked", async () => {
+    await mkdir(join(vault, "Projects"))
+
+    const pruned = await withFileLock(join(vault, "Projects/Old.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(1)
+    expect(await readdir(vault)).toEqual([])
+  })
+
+  it("removes an empty folder while a write runs in a folder whose name starts the same", async () => {
+    await mkdir(join(vault, "Projects"))
+    await mkdir(join(vault, "Projects 2"))
+
+    const pruned = await withFileLock(join(vault, "Projects 2/New.md"), () => {
+      return pruneEmptyParents({ vaultPath: vault, path: "Projects/Old.md" }, logger)
+    })
+
+    expect(pruned).toBe(1)
+    expect(await readdir(vault)).toEqual(["Projects 2"])
+  })
+})
 
 describe("deleteNote", () => {
   it("deletes an existing file", async () => {
@@ -2902,6 +3000,22 @@ describe("isProtectedPath", () => {
     const protectedResults = paths.map((path) => isProtectedPath({ path, protectedPaths: [" "] }))
 
     expect(protectedResults).toEqual([true, false, false])
+  })
+
+  it.each([
+    ...LOOK_ALIKE_FOLDER_NAMES,
+    {
+      label: "an invisible character and a space at its start",
+      name: "Team Notes",
+      lookAlike: "\u200B Team Notes",
+    },
+  ])("protects a folder whose name differs only in $label", ({ name, lookAlike }) => {
+    const protectedResults = [
+      isProtectedPath({ path: `${lookAlike}/x.md`, protectedPaths: [name] }),
+      isProtectedPath({ path: `${name}/x.md`, protectedPaths: [lookAlike] }),
+    ]
+
+    expect(protectedResults).toEqual([true, true])
   })
 
   it("leaves a file named like a protected folder unprotected", () => {

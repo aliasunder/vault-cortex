@@ -3849,6 +3849,65 @@ describe("moveNote — guards", () => {
     expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Team plan.md"])
   })
 
+  it("refuses a folder named as a note while the note is renamed", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Work/Plan.md", "# Plan\n")
+    const createOutcomes: PromiseSettledResult<unknown>[] = []
+    stubRenameWait(async () => {
+      const createInFolder = vaultFs.writeNote(
+        {
+          vaultPath: vault,
+          path: "Work/PLAN.md/a.md",
+          body: "other\n",
+          windowsBindMount: false,
+        },
+        createLoggerMock(),
+      )
+      createOutcomes.push(...(await Promise.allSettled([createInFolder])))
+    })
+
+    const result = await moveNote({ oldPath: "Work/Plan.md", newPath: "Work/plan.md" })
+
+    expect(result).toEqual({
+      moved_to: "Work/plan.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(createOutcomes).toEqual([
+      { status: "rejected", reason: new Error("concurrent write in progress") },
+    ])
+    expect(await readdir(join(vault, "Work"))).toEqual(["plan.md"])
+    expect(await readNote("Work/plan.md")).toBe("# Plan\n")
+  })
+
+  it("keeps the folder of a note while the note is renamed", async () => {
+    const { vault, writeFixture, moveNote } = setupVault()
+    await writeFixture("Work/Plan.md", "# Plan\n")
+    await writeFixture("Work/Old.md", "# Old\n")
+    const deleteResults: unknown[] = []
+    stubRenameWait(async () => {
+      deleteResults.push(
+        await vaultFs.deleteNote(
+          {
+            vaultPath: vault,
+            path: "Work/Old.md",
+            protectedPaths: PROTECTED,
+            pruneEmptyFolders: true,
+            trashOption: "none",
+          },
+          createLoggerMock(),
+        ),
+      )
+    })
+
+    await moveNote({ oldPath: "Work/Plan.md", newPath: "Work/plan.md" })
+
+    // Without its folder, another call could create "work" before the note is back
+    expect(deleteResults).toEqual([{ prunedFolderCount: 0 }])
+    expect(await readdir(join(vault, "Work"))).toEqual(["plan.md"])
+  })
+
   it("moves a note whose name holds a no-break space to another folder", async () => {
     const { writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Team\u00A0plan.md", "# Plan\n")
@@ -8360,6 +8419,29 @@ describe("moveFile — refusals", () => {
       expect(await noteExists(newPath)).toBe(false)
     },
   )
+
+  it("refuses to add a dot to a file's name on a disk that drops it", async () => {
+    // FAT32 drops the dots at the end of a name, so "board.canvas." opens the
+    // file itself there; the stub plays that disk
+    const { vault, writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("board.canvas", "{}")
+    await writeFixture("Hub.md", "[[board.canvas]]\n")
+    stubLstatAliases(new Map([[join(vault, "board.canvas."), join(vault, "board.canvas")]]))
+
+    await expect(
+      moveFile({
+        oldPath: "board.canvas",
+        newPath: "board.canvas.",
+        backlinkSources: ["Hub.md"],
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "board.canvas." is stored as "board.canvas"; use the spelling a listing returns',
+      ),
+    )
+    expect((await readdir(vault)).toSorted()).toEqual(["Hub.md", "board.canvas"])
+    expect(await readNote("Hub.md")).toBe("[[board.canvas]]\n")
+  })
 
   it("refuses a destination name some device would store as a note", async () => {
     const { writeBytes, moveFile, noteExists } = setupVault()

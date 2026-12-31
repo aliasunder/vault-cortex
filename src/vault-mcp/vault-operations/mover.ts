@@ -841,14 +841,19 @@ const storedUnderAnotherNameMessage = (params: { path: string; storedPath: strin
   return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`
 }
 
+/** Matches a path whose last name ends in a dot or a space. */
+const ENDS_IN_DOT_OR_SPACE_RE = /[. ]$/
+
 /** Refuses a move whose existing source, or whose destination's existing
  *  parent folders, are stored under names other than the ones the move works
  *  with. The path lists, the backlink scan and every rewritten link carry the
  *  working spelling, so a source or a destination folder opened through an
  *  alias beyond the case fold would move the entry under its stored name
  *  while the links pointed at the alias. The destination's final name is the
- *  caller's to choose, so only its existing parents are compared. A source
- *  refusal quotes the canonical spelling the caller sent. */
+ *  caller's to choose, so only its existing parents are compared. The exception
+ *  is a disk that drops dots and spaces at the end of a name: it opens the source
+ *  under a name that adds one, and can't store that name. A source refusal
+ *  quotes the canonical spelling the caller sent. */
 const assertMoveWorksWithStoredSpellings = (params: {
   oldPath: string
   oldStoredPath: StoredPath
@@ -870,6 +875,14 @@ const assertMoveWorksWithStoredSpellings = (params: {
   }
 
   const { names, identities } = params.newStoredPath
+  const newPathOpensSource = names.join("/") === params.oldPath
+
+  if (newPathOpensSource && ENDS_IN_DOT_OR_SPACE_RE.test(params.newPath)) {
+    throw new Error(
+      storedUnderAnotherNameMessage({ path: params.newPath, storedPath: params.oldPath }),
+    )
+  }
+
   const existingSegmentCount = identities.length
   const parentCount = names.length - 1
   const existingParentCount = Math.min(existingSegmentCount, parentCount)

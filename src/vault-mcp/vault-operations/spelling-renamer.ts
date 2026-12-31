@@ -141,17 +141,23 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
 
 /** Whether the entry has left its old name and reached its parked name. The old
  *  name is looked for in its folder's listing, because a Docker Desktop mount
- *  keeps opening a spelling looked up before. */
-const isEntryParked = async (params: {
-  oldFullPath: string
-  parkedFullPath: string
-}): Promise<boolean> => {
+ *  keeps opening a spelling looked up before. When that listing fails, the entry
+ *  at the parked name decides, because placing it lists the folder again and
+ *  never puts it beside an old name that is still there. */
+const isEntryParked = async (
+  params: { oldFullPath: string; parkedFullPath: string },
+  logger: Logger,
+): Promise<boolean> => {
   const parkedStats = await lstatOrNull(params.parkedFullPath)
 
   if (!parkedStats) return false
-
-  const oldFolderNames = await readdir(dirname(params.oldFullPath))
-  return !oldFolderNames.includes(basename(params.oldFullPath))
+  try {
+    const oldFolderNames = await readdir(dirname(params.oldFullPath))
+    return !oldFolderNames.includes(basename(params.oldFullPath))
+  } catch (error) {
+    logger.warn("could not list the folder a parked entry left", { error: describeError(error) })
+    return true
+  }
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -172,7 +178,7 @@ const moveIntoParkingFolder = async (
     // Some disks report a failure for a rename they carried out. The entry is
     // then parked, so the rename goes on from there instead of reporting that
     // nothing was written.
-    if (await isEntryParked({ oldFullPath, parkedFullPath })) {
+    if (await isEntryParked({ oldFullPath, parkedFullPath }, logger)) {
       logger.warn("the disk reported a failure for a rename it carried out", {
         path: params.oldPath,
         error: describeError(error),
@@ -300,9 +306,9 @@ const placeParkedEntryAtTarget = async (
 ): Promise<{ parkedNameRemains: boolean }> => {
   const { targetFullPath } = params
 
-  // Another call can prune the folder while the entry is parked. The folder's
-  // own name is not checked for a second spelling, because a refusal here would
-  // leave the entry in PARKING_FOLDER.
+  // Another program can remove the folder while the entry is parked. The
+  // folder's own name is not checked for a second spelling, because a refusal
+  // here would leave the entry in PARKING_FOLDER.
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
   return linkOrRenameParkedEntry(params, logger)

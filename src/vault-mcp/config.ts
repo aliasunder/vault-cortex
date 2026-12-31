@@ -35,7 +35,9 @@ import type { HostingPlatform } from "./setup/pages/setup-page.js"
  *  - `\` reads as `/`, as Obsidian reads it.
  *  - Trailing slashes drop, and `./`, `//` and `/./` collapse.
  *  - No-break spaces become plain spaces, so a name pasted from formatted
- *    text names the folder Obsidian created. */
+ *    text names the folder Obsidian created.
+ *  - Accents keep the form they are typed in. A folder can be stored in either
+ *    form, and on Linux only that form opens it. */
 const vaultFolderName = z
   .string()
   .min(1, "folder name cannot be empty")

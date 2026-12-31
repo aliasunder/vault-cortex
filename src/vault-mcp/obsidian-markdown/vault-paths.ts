@@ -112,12 +112,11 @@ const NAME_END_DOTS_AND_SPACES_RE = /(?<![. ])[. ]+(?=\/|$)/g
  *    which FAT drives and many Windows programs drop.
  *
  *  Use it to refuse or classify a name, where joining too much would reject two
- *  names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits two
- *  other checks:
- *  - The protected-folder check. Joining "ı" and "i" as well is the safe side
- *    there, and a folder named only with dots must not fold to an empty name,
- *    which would protect nothing.
- *  - A search for candidates whose identity is checked next. */
+ *  names every device can hold ("Sınır" and "Sinir"). A name of dots or
+ *  invisible characters alone folds to nothing. caseFoldPath joins "ı" and "i"
+ *  as well, which suits a check where joining too much is the safe side, such as
+ *  the one for protected folders, and a search for candidates whose identity is
+ *  checked next. */
 export const foldPathAsAnyDevice = (path: string): string => {
   const visiblePath = toPlainSpaces(path).replace(INVISIBLE_CHARACTER_RE, "")
   const caseFoldedExceptDotlessI = visiblePath.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)

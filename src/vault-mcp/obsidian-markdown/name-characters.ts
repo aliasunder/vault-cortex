@@ -4,6 +4,7 @@
  *  is judged, so a name already in the vault keeps working. */
 
 import { posix } from "node:path"
+import { toPlainSpaces } from "./vault-paths.js"
 
 /** What a call would add to the vault. */
 type NewNames = Readonly<{
@@ -67,10 +68,11 @@ const MAX_SHORT_NAME_BASE_LENGTH = 8
  *  can follow. The dots and spaces after it are ones a device may drop. */
 const SHORT_NAME_RE = /^(?<base>[^. ]+~[1-9]\d*)(?:\.[^. ]{1,3})?[. ]*$/u
 
-/** The length is counted in composed characters, because Obsidian Sync composes
- *  a name's accents before a device stores it. */
+/** Judges the name as Obsidian Sync hands it to a device: with composed accents,
+ *  which the length counts, and with plain spaces for no-break ones. */
 const hasWindowsShortNameForm = (name: string): boolean => {
-  const base = SHORT_NAME_RE.exec(name.normalize("NFC"))?.groups?.base
+  const syncedName = toPlainSpaces(name).normalize("NFC")
+  const base = SHORT_NAME_RE.exec(syncedName)?.groups?.base
 
   if (!base) return false
   return [...base].length <= MAX_SHORT_NAME_BASE_LENGTH

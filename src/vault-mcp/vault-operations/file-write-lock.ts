@@ -50,6 +50,24 @@ const lockKeyForPath = (filePath: string): string => {
   return caseFoldPath(foldPathAsAnyDevice(resolve(filePath)))
 }
 
+/** Whether a write holds this path in any spelling. It has the path from before
+ *  its checks until its file is saved, so the path can still be missing from the
+ *  disk. */
+export const isPathBeingWritten = (filePath: string): boolean => {
+  return fileWriteLocks.has(lockKeyForPath(filePath))
+}
+
+/** Whether a write holds a path inside this folder, other than `ownFilePath`,
+ *  the one the caller itself holds. */
+export const isFolderInUse = (params: { folderPath: string; ownFilePath: string }): boolean => {
+  const folderKeyPrefix = `${lockKeyForPath(params.folderPath)}/`
+  const ownKey = lockKeyForPath(params.ownFilePath)
+
+  return [...fileWriteLocks.keys()].some((key) => {
+    return key !== ownKey && key.startsWith(folderKeyPrefix)
+  })
+}
+
 /** Removes the map entry once the write settles, but only if no later write
  *  has queued behind it — the settled write is still the tail. */
 const cleanupAfterWrite = (key: string, thisWrite: Promise<unknown>): void => {

@@ -32,7 +32,12 @@ import {
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
-import { withExclusiveFileLock, withFileLock } from "./file-write-lock.js"
+import {
+  isFolderInUse,
+  isPathBeingWritten,
+  withExclusiveFileLock,
+  withFileLock,
+} from "./file-write-lock.js"
 import {
   findBodyStartLine,
   joinNoteKeepingBlock,
@@ -216,9 +221,14 @@ export const assertNewNameNotSavedAsNote = (params: {
   )
 }
 
+/** Folds each name of a path for the protected-folder check. A name of dots or
+ *  invisible characters alone folds to nothing, which would match no folder, so
+ *  it keeps its spelling. */
 const foldNamesForProtectedCheck = (path: string): string[] => {
-  const names = toPlainSpaces(caseFoldPath(path)).split("/")
-  return names.map((name) => name.trim())
+  return path.split("/").map((name) => {
+    const foldedName = caseFoldPath(foldPathAsAnyDevice(name)).trim()
+    return foldedName || toPlainSpaces(caseFoldPath(name)).trim()
+  })
 }
 
 /** True when the path's names start with the folder's and go deeper. */
@@ -248,11 +258,12 @@ const namesRootOrAbove = (folder: string): boolean => {
  *  notes). Both sides are folded the same way, name by name:
  *  - Letter case is folded, so a case-aliased spelling can't slip past the
  *    guard on a case-insensitive filesystem (macOS/Windows bind mounts).
- *  - No-break spaces compare as plain spaces, and whitespace at either end of
- *    each name is ignored. The env readers trim their settings and every
- *    reader returns plain spaces, as Obsidian names folders, so a folder whose
- *    stored name holds either still matches its setting. A sibling whose name
- *    differs from a protected folder's only in that whitespace is protected too.
+ *  - Every other difference foldPathAsAnyDevice leaves out is ignored too, and
+ *    so is whitespace at either end of a name. The env readers trim their
+ *    settings and every reader returns plain spaces, as Obsidian names folders,
+ *    so a folder whose stored name holds either still matches its setting. A
+ *    sibling whose name differs from a protected folder's only in these ways is
+ *    protected too, because some device can hold both as one folder.
  *  - A setting can carry a whitespace-only name its folder on disk lacks: a
  *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
  *    folder's names are tried as written and again with the empty names
@@ -362,7 +373,10 @@ export const isInsideProtectedFolderEntry = async (params: {
  * Removes the note's now-empty parent folders, walking up from the note's
  * directory toward — but never including — the vault root. Only a directory
  * with zero entries is removed, so a folder still holding any file (including a
- * hidden one like .DS_Store) is left in place and stops the walk.
+ * hidden one like .DS_Store) is left in place and stops the walk. So is an empty
+ * folder that another write still needs: a new note about to be saved there, or
+ * a note a spelling rename has taken out for a moment. Without the folder,
+ * another call could create a second spelling of it before that note is back.
  *
  * The delete/move that triggered the prune has already succeeded, so a failure
  * to remove a folder (permissions, a race, a vanished dir) is logged and ends
@@ -378,7 +392,7 @@ export const pruneEmptyParents = async (
   logger: Logger,
 ): Promise<number> => {
   const vaultRoot = resolve(params.vaultPath)
-  const start = dirname(resolveStoredPath(params.vaultPath, params.path))
+  const removedFullPath = resolveStoredPath(params.vaultPath, params.path)
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
     // Stop at the vault root (never remove it) and defend against the
@@ -389,6 +403,7 @@ export const pruneEmptyParents = async (
 
       // A non-empty folder means no ancestor can be empty either — stop here.
       if (entries.length > 0) return removed
+      if (isFolderInUse({ folderPath: dir, ownFilePath: removedFullPath })) return removed
       await rmdir(dir)
     } catch (error) {
       logger.warn("could not remove empty folder", {
@@ -400,7 +415,7 @@ export const pruneEmptyParents = async (
     return pruneFrom(dirname(dir), removed + 1)
   }
 
-  return pruneFrom(start, 0)
+  return pruneFrom(dirname(removedFullPath), 0)
 }
 
 /** The serializing-lock key that every checkNewNamesAndCreateParents
@@ -424,6 +439,10 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *    - For the note or file itself, the caller must hold the file lock on
  *      `fullPath`. That lock's key is folded as the names are here, so the
  *      vault's lock can end before the file is created.
+ *  - A new folder can also share its name with a note or file that another call
+ *    is about to create, or that a spelling rename has taken out for a moment.
+ *    No listing shows that name, so the folder is refused while its own path is
+ *    being written.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - `sourcePath` is the vault path a move takes its note or file from, whose
  *    characters its new names may keep.
@@ -451,9 +470,22 @@ export const checkNewNamesAndCreateParents = async (params: {
       )
     }
 
-    const addedPath = listNewNames(storedPath).join("/")
+    const newNames = listNewNames(storedPath)
+    const addedPath = newNames.join("/")
     assertNewNameCharactersAllowed({ addedPath, sourcePath })
     assertNoWindowsShortName(addedPath)
+
+    const createsFolder = newNames.length > 1
+    // The folders below the first new one are new as well, so nothing can be on
+    // its way into them.
+    const firstNewFolderPath = join(
+      vaultPath,
+      ...storedPath.names.slice(0, storedPath.identities.length + 1),
+    )
+
+    if (createsFolder && isPathBeingWritten(firstNewFolderPath)) {
+      throw new Error("concurrent write in progress")
+    }
     await mkdir(dirname(fullPath), { recursive: true })
     return describeNewNameLimits({ addedPath, sourcePath })
   })

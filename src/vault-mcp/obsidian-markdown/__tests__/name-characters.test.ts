@@ -120,6 +120,8 @@ describe("assertNoWindowsShortName", () => {
     { label: "a number of two digits, eight characters in all", name: "NOTES~10.md" },
     { label: "a dot at the end", name: "DAILYN~1." },
     { label: "a space at the end", name: "DAILYN~1 " },
+    { label: "a no-break space at the end", name: "DAILYN~1\u00A0" },
+    { label: "a narrow no-break space after its extension", name: "BOARD~1.CAN\u202F" },
     { label: "letters outside ASCII", name: "会議録~1.md" },
     // Ten code points, and eight once Sync has composed the accents
     { label: "decomposed accents", name: "Re\u0301sume\u0301~1.md" },
@@ -134,6 +136,7 @@ describe("assertNoWindowsShortName", () => {
     { label: "a longer extension", name: "NOTES~1.canvas" },
     { label: "two extensions", name: "NOTES~1.tar.gz" },
     { label: "a space before the tilde", name: "Week 1~4.md" },
+    { label: "a no-break space before the tilde", name: "Week\u00A01~4.md" },
     { label: "a dot before the tilde", name: "v1.2~3.md" },
     { label: "a number that starts with 0", name: "NOTES~0.md" },
     { label: "a letter after the number", name: "NOTES~1a.md" },
