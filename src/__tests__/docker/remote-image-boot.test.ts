@@ -18,7 +18,7 @@
  *  restarts the one its parent booted (same name, same volumes) and
  *  re-reads the published port, which Docker may reassign. */
 
-import { createHash, randomBytes } from "node:crypto"
+import { createHash } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished } from "vitest"
 import { callTool, createTestClient, textContent } from "../integration/test-harness.js"
 import {
@@ -47,19 +47,13 @@ import {
   startFakeObsidianApiInContainer,
   waitForHealthz,
   waitForStopped,
+  uniqueRunName,
 } from "./docker-harness.js"
 import type { ContainerHandle } from "./docker-harness.js"
 
 // The global setup (helpers/remote-boot-global-setup.ts) builds this run's
 // image unless REMOTE_IMAGE names one, and gives every run an ID.
 const IMAGE = inject("remoteImage")
-
-// The run's part of each container name, which tells a reader of `docker ps`
-// or the CI dump which run left a container. Teardown matches the label, not
-// the name.
-// - The dashes are dropped so the run is one segment of the dash-separated name.
-// - Twelve hex characters keep names short and still tell runs apart.
-const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 /** Deliberately low-entropy fixtures so secret scanners never flag them. The
  *  Sync token only has to be non-empty (init-check-auth) — the stub ignores
@@ -202,9 +196,7 @@ const LOST_FILES_TEXT = "are missing from the vault folder"
 /** The random suffix gives every boot its own name, even a second boot of one
  *  scenario in the same run (`--retry`). Without it, the retry would collide
  *  with a container the failed attempt left, or reuse that attempt's volumes. */
-const uniqueName = (scenario: string): string => {
-  return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
-}
+const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
 
 const bootedStartedAt = async (name: string): Promise<string> => {
   const result = await docker(["inspect", "-f", "{{.State.StartedAt}}", name])

@@ -8,6 +8,7 @@ import type { TestProject } from "vitest/node"
 import { version } from "../../../../package.json"
 import { dockerOrThrow, runLabel } from "../../docker/docker-harness.js"
 import {
+  SUPPLIED_IMAGES,
   assertSuppliedImagePresent,
   printLine,
   removeRunObjects,
@@ -97,20 +98,10 @@ const printImage = async (image: string): Promise<void> => {
 
 const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const runId = randomUUID()
-  const localBuild = "docker build --target local -t vault-cortex:local-ci ."
-  const remoteBuild = "npm run build:remote-image"
-  const localImage = suppliedImage({ variableName: "LOCAL_IMAGE", buildCommand: localBuild })
-  const remoteImage = suppliedImage({ variableName: "REMOTE_IMAGE", buildCommand: remoteBuild })
-  await assertSuppliedImagePresent({
-    image: localImage,
-    variableName: "LOCAL_IMAGE",
-    buildCommand: localBuild,
-  })
-  await assertSuppliedImagePresent({
-    image: remoteImage,
-    variableName: "REMOTE_IMAGE",
-    buildCommand: remoteBuild,
-  })
+  const localImage = suppliedImage(SUPPLIED_IMAGES.local)
+  const remoteImage = suppliedImage(SUPPLIED_IMAGES.remote)
+  await assertSuppliedImagePresent({ image: localImage, ...SUPPLIED_IMAGES.local })
+  await assertSuppliedImagePresent({ image: remoteImage, ...SUPPLIED_IMAGES.remote })
   const releaseVersion = process.env.RELEASED_VERSION || version
   printLine(`upgrade run ${runId}: ${runLabel(runId)}; starting from release ${releaseVersion}`)
   // Pulled at the same time, so a registry that hangs on every attempt still

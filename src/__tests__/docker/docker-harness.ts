@@ -7,6 +7,7 @@
  *    (`RUN_LABEL_KEY`), which the run teardown uses to remove leftovers. */
 
 import { execFile } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -27,6 +28,16 @@ export const runLabel = (runId: string): string => `${RUN_LABEL_KEY}=${runId}`
 const currentRunId = (): string => inject("dockerRunId")
 
 export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
+
+/** A new container, volume or image name, which tells a reader of `docker ps` or
+ *  the CI dump which run and scenario left it. arch_smoke.yml finds containers by
+ *  the suite's prefix, and the run teardown by their label. */
+export const uniqueRunName = (suite: "remote-boot" | "local-boot", scenario: string): string => {
+  // The dashes go so that the run is one segment of the dash-separated name.
+  // Twelve hex characters keep names short and still tell runs apart.
+  const runNamePart = currentRunId().replaceAll("-", "").slice(0, 12)
+  return `${suite}-${runNamePart}-${scenario}-${randomBytes(4).toString("hex")}`
+}
 
 const runLabelFilterArgs = (): string[] => ["--filter", `label=${runLabel(currentRunId())}`]
 

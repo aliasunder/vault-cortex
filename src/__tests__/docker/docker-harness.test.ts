@@ -3,19 +3,19 @@
  *  container, and refusing a named volume this run did not create.
  *  Needs Docker, like the rest of the remote-boot tier. */
 
-import { randomBytes } from "node:crypto"
 import { describe, expect, inject, it, onTestFinished } from "vitest"
-import { docker, dockerOrThrow, outputLines, runContainer, runLabel } from "./docker-harness.js"
+import {
+  docker,
+  dockerOrThrow,
+  outputLines,
+  runContainer,
+  runLabel,
+  uniqueRunName,
+} from "./docker-harness.js"
 
 const IMAGE = inject("remoteImage")
 
-// Built like the boot scenarios' names, so a reader of `docker ps` can tell
-// which run left an object behind.
-const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
-
-const uniqueName = (scenario: string): string => {
-  return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
-}
+const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
 
 /** IDs of every container, in any state, named exactly `name`. */
 const containersNamed = async (name: string): Promise<string[]> => {

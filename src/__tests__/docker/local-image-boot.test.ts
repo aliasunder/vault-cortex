@@ -5,7 +5,6 @@
  *
  *  Needs Docker, like the rest of this folder. */
 
-import { randomBytes } from "node:crypto"
 import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,11 +20,10 @@ import {
   runLabelArgs,
   waitForHealthz,
   waitForStopped,
+  uniqueRunName,
 } from "./docker-harness.js"
 
 const IMAGE = inject("localImage")
-
-const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
 
 // Deliberately low-entropy, so secret scanners never flag it.
 const FAKE_MCP_TOKEN = "fake-mcp-token-for-ci"
@@ -44,9 +42,7 @@ const TEST_TIMEOUT_MS = 150_000
 /** The user the image's server runs as. */
 const SERVER_USER = "1000:1000"
 
-const uniqueName = (scenario: string): string => {
-  return `local-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
-}
+const uniqueName = (scenario: string): string => uniqueRunName("local-boot", scenario)
 
 /** Changes the owner of a volume or a host folder, contents included, from a
  *  container that runs as root. The person running the tests may be another

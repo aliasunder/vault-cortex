@@ -9,12 +9,12 @@
  *    if the run built it.
  *  Needs Docker, like the rest of the remote-boot tier. */
 
-import { randomBytes, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, inject, it, onTestFinished, vi } from "vitest"
-import { docker, dockerOrThrow, outputLines, runLabel } from "../docker-harness.js"
+import { docker, dockerOrThrow, outputLines, runLabel, uniqueRunName } from "../docker-harness.js"
 import {
   assertSuppliedImagePresent,
   prepareImages,
@@ -23,13 +23,7 @@ import {
 
 const IMAGE = inject("remoteImage")
 
-// Built like the boot scenarios' names, so a reader of `docker ps` can tell
-// which run left an object behind.
-const RUN_NAME_PREFIX = inject("dockerRunId").replaceAll("-", "").slice(0, 12)
-
-const uniqueName = (scenario: string): string => {
-  return `remote-boot-${RUN_NAME_PREFIX}-${scenario}-${randomBytes(4).toString("hex")}`
-}
+const uniqueName = (scenario: string): string => uniqueRunName("remote-boot", scenario)
 
 /** IDs of every container, in any state, named exactly `name`, as `docker ps`
  *  prints them. */

@@ -169,23 +169,32 @@ export const removeRunObjects = async ({
   }
 }
 
+/** The variable that names an image the caller built, and the command that
+ *  builds it, for each Dockerfile target. */
+export const SUPPLIED_IMAGES = {
+  remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
+  local: {
+    variableName: "LOCAL_IMAGE",
+    buildCommand: "docker build --target local -t vault-cortex:local-ci .",
+  },
+} as const
+
+type ImageTarget = keyof typeof SUPPLIED_IMAGES
+
 /** The image the caller named, once Docker can inspect it, or a new build of
  *  the target for this run. */
 const prepareImage = async ({
   target,
-  suppliedImage,
-  variableName,
-  buildCommand,
   runId,
   repositoryRoot,
 }: {
-  target: "remote" | "local"
-  suppliedImage: string | undefined
-  variableName: string
-  buildCommand: string
+  target: ImageTarget
   runId: string
   repositoryRoot: string
 }): Promise<{ image: string; builtByRun: boolean }> => {
+  const { variableName, buildCommand } = SUPPLIED_IMAGES[target]
+  const suppliedImage = process.env[variableName]
+
   if (suppliedImage) {
     await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildCommand })
     return { image: suppliedImage, builtByRun: false }
@@ -208,22 +217,10 @@ export const prepareImages = async (params: {
   runId: string
   repositoryRoot: string
 }): Promise<{ remote: PreparedImage; local: PreparedImage }> => {
-  const remote = await prepareImage({
-    ...params,
-    target: "remote",
-    suppliedImage: process.env.REMOTE_IMAGE,
-    variableName: "REMOTE_IMAGE",
-    buildCommand: "npm run build:remote-image",
-  })
+  const remote = await prepareImage({ ...params, target: "remote" })
 
   try {
-    const local = await prepareImage({
-      ...params,
-      target: "local",
-      suppliedImage: process.env.LOCAL_IMAGE,
-      variableName: "LOCAL_IMAGE",
-      buildCommand: "docker build --target local -t vault-cortex:local-ci .",
-    })
+    const local = await prepareImage({ ...params, target: "local" })
     return { remote, local }
   } catch (error) {
     // Vitest gets the teardown only from a setup that finished, so the first
