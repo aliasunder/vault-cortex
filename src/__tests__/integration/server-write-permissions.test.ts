@@ -211,20 +211,22 @@ const HUB_TEXT = "[[Inbox/moved]] ![[Inbox/moved.csv]] #topic\n"
  *  `Projects`, or in the memory folder. */
 const CHANGING_CALLS = [
   ...GIVEN_PATH_CALLS.filter((call) => call.existingText !== undefined).map((call) => {
-    const changedPath = `Projects/${call.fileName}`
-    return { label: call.label, tool: call.tool, args: call.args(changedPath), changedPath }
+    const { label, tool, args, fileName, effect } = call
+    const changedPath = `Projects/${fileName}`
+    return { label, tool, args: args(changedPath), changedPath, deletesFile: effect === "deletes" }
   }),
   {
     label: "vault_get_upload_link, an overwrite",
     tool: "vault_get_upload_link",
     args: { path: "Projects/rows.csv", overwrite: true },
     changedPath: "Projects/rows.csv",
+    deletesFile: false,
   },
   ...MEMORY_CALLS.map(({ tool, args, fileName }) => {
-    return { label: tool, tool, args, changedPath: `About Me/${fileName}` }
+    return { label: tool, tool, args, changedPath: `About Me/${fileName}`, deletesFile: false }
   }),
   ...OTHER_NOTES_CALLS.map(({ tool, args }) => {
-    return { label: tool, tool, args, changedPath: "Projects/Hub.md" }
+    return { label: tool, tool, args, changedPath: "Projects/Hub.md", deletesFile: false }
   }),
 ]
 
@@ -374,16 +376,20 @@ it("has a call that changes something for every write tool in the registry", () 
 describe("no permission setting", () => {
   const getServer = sharePermissionServer({ UPLOAD_LINKS_ENABLED: "true" })
 
-  it.each(CHANGING_CALLS)("$label changes what exists", async ({ tool, args, changedPath }) => {
-    const { client, readTrees } = getServer()
-    const { vault: vaultBefore } = await readTrees()
+  it.each(CHANGING_CALLS)(
+    "$label changes what exists",
+    async ({ tool, args, changedPath, deletesFile }) => {
+      const { client, readTrees } = getServer()
+      const { vault: vaultBefore } = await readTrees()
 
-    await write({ client, tool, args })
+      await write({ client, tool, args })
 
-    const { vault: vaultAfter } = await readTrees()
-    expect(vaultBefore[changedPath]).toMatch(/^file: /)
-    expect(vaultAfter[changedPath]).not.toBe(vaultBefore[changedPath])
-  })
+      const { vault: vaultAfter } = await readTrees()
+      expect(vaultBefore[changedPath]).toMatch(/^file: /)
+      expect(vaultAfter[changedPath]).not.toBe(vaultBefore[changedPath])
+      expect(vaultAfter[changedPath] === undefined).toBe(deletesFile)
+    },
+  )
 })
 
 describe("CREATE_ONLY_MODE=true", () => {
@@ -477,32 +483,37 @@ describe("CREATE_ONLY_MODE=true", () => {
       tool: "vault_write_note",
       args: { path: "Inbox/added.md", body: "text" },
       answer: "Wrote Inbox/added.md",
+      fileText: "text\n",
     },
     {
       label: "a note from a template",
       tool: "vault_write_note",
       args: { path: "Inbox/from-template.md", body: "", template: "Templates/Meeting.md" },
       answer: "Wrote Inbox/from-template.md",
+      fileText: "# from-template\n",
     },
     {
       label: "a text file",
       tool: "vault_write_file",
       args: { path: "Inbox/added.csv", content: ROWS_TEXT },
       answer: "Wrote Inbox/added.csv",
+      fileText: ROWS_TEXT,
     },
     {
       label: "an image",
       tool: "vault_write_file",
       args: { path: "Inbox/added.png", content: ONE_PIXEL_PNG_BASE64 },
       answer: ONE_PIXEL_PNG_ANSWER,
+      fileText: PNG_BYTES.toString("utf8"),
     },
     {
       label: "an uploaded file",
       tool: "vault_get_upload_link",
       args: { path: "Inbox/uploaded.csv" },
       answer: "200 Wrote Inbox/uploaded.csv\n",
+      fileText: UPLOADED_TEXT,
     },
-  ])("creates $label and changes nothing else", async ({ tool, args, answer }) => {
+  ])("creates $label and changes nothing else", async ({ tool, args, answer, fileText }) => {
     const { client, readTrees } = getServer()
     const treesBefore = await readTrees()
 
@@ -511,6 +522,7 @@ describe("CREATE_ONLY_MODE=true", () => {
     const treesAfter = await readTrees()
     expect(receivedAnswer).toBe(answer)
     expect(listChangedPaths(treesBefore.vault, treesAfter.vault)).toEqual([args.path])
+    expect(treesAfter.vault[args.path]).toBe(`file: ${fileText}`)
     expect(treesAfter.outside).toEqual(treesBefore.outside)
   })
 })

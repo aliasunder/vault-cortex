@@ -2520,18 +2520,34 @@ describe("CREATE_ONLY_MODE=true", () => {
     )
   })
 
-  it.each(CREATE_TOOLS)("%s takes overwrite only with the mode off", (toolName) => {
-    const readInputNames = (registeredCalls: RegisterToolCall[]): string[] => {
-      const toolCall = registeredCalls.find(([name]) => name === toolName)
-      return Object.keys(toolCall?.[1].inputSchema.shape ?? {})
-    }
-    const inputsWithModeOff = readInputNames(calls)
+  it.each([
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      inputsWithModeOff: ["path", "body", "properties", "overwrite", "template"],
+      inputsWithModeOn: ["path", "body", "properties", "template"],
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+      inputsWithModeOff: ["path", "content", "overwrite"],
+      inputsWithModeOn: ["path", "content"],
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      inputsWithModeOff: ["path", "overwrite"],
+      inputsWithModeOn: ["path"],
+    },
+  ])(
+    "$toolName takes overwrite only with the mode off",
+    ({ toolName, inputsWithModeOff, inputsWithModeOn }) => {
+      const readInputNames = (registeredCalls: RegisterToolCall[]): string[] => {
+        const toolCall = registeredCalls.find(([name]) => name === toolName)
+        return Object.keys(toolCall?.[1].inputSchema.shape ?? {})
+      }
 
-    expect(inputsWithModeOff).toContain("overwrite")
-    expect(readInputNames(registerCreateOnly())).toEqual(
-      inputsWithModeOff.filter((inputName) => inputName !== "overwrite"),
-    )
-  })
+      expect(readInputNames(calls)).toEqual(inputsWithModeOff)
+      expect(readInputNames(registerCreateOnly())).toEqual(inputsWithModeOn)
+    },
+  )
 
   it.each(CREATE_TOOLS)("%s is marked destructive only with the mode off", (toolName) => {
     const readAnnotations = (registeredCalls: RegisterToolCall[]) => {

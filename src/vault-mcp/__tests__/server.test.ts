@@ -506,10 +506,13 @@ describe("bootstrapMemoryIfEnabled", () => {
     return vault
   }
 
-  it("creates the memory folder with template files on a writable server", async () => {
+  it.each([
+    { label: "on a writable server", env: {} },
+    { label: "in create-only mode", env: { CREATE_ONLY_MODE: "true" } },
+  ])("creates the memory folder with template files $label", async ({ env }) => {
     const vault = await createTempVault()
 
-    await bootstrapMemoryIfEnabled(loadConfig({}), vault)
+    await bootstrapMemoryIfEnabled(loadConfig(env), vault)
 
     const memoryFiles = await readdir(join(vault, "About Me"))
     expect(memoryFiles.toSorted()).toEqual([
