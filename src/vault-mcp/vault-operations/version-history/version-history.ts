@@ -196,8 +196,8 @@ export const createVersionHistory = (
   }
 
   /** Follows a file through each later move until none is on record or it was
-   *  deleted. Each step looks only at later changes, so a file that was moved in a
-   *  circle ends too. */
+   *  deleted. Each step looks only at later changes, so the search also ends for a
+   *  file that was moved in a circle. */
   const findPathNow: VersionHistory["findPathNow"] = ({ path, afterChangeId }, readLogger) => {
     return readHistory((store) => {
       // A loop holds where the file is, because one call per move would overflow the

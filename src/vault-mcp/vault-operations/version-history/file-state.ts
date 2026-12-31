@@ -7,7 +7,7 @@ import type { BigIntStats } from "node:fs"
 import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { isMissingPathError } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
-import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
+import { getFileKind, isNotePath } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_CLIENT_TEXT_BYTES } from "../asset-text.js"
 
 /** The largest file, other than a note, whose text is kept. */
@@ -67,7 +67,7 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   if (!stats) return { kind: "absent" }
 
   const mode = Number(stats.mode) & PERMISSION_BITS
-  const isNote = fullPath.endsWith(".md")
+  const isNote = isNotePath(fullPath)
   // Never kept, so moving or deleting one does not depend on a read, which can
   // fail for a file that a cloud drive has not downloaded
   const isImageOrPdf = ["image", "pdf"].includes(getFileKind(fullPath))

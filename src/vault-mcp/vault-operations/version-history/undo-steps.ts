@@ -1,5 +1,5 @@
 /** The steps of an undo that move and delete files, made as the move and the delete
- *  tools make them: with the same links, protected folders and trash setting. */
+ *  tools make them: with the same link updates, protected folders and trash setting. */
 
 import type { VaultConfig } from "../../config.js"
 import { isNotePath } from "../../obsidian-markdown/file-kinds.js"
@@ -32,15 +32,20 @@ export const createUndoSteps = (
       if (isNotePath(fromPath)) return indexedMover.moveNote(moveParams, logger)
       return indexedMover.moveFile({ ...moveParams, maxTextBytes }, logger)
     },
-    deleteFile: async (target, logger) => {
+    deleteFile: async ({ path, checkBeforeDelete }, logger) => {
       const { vaultPath, pruneEmptyFolders, changeRecorder } = vaultParams
       const deleteOptions = await resolveDeleteOptions(vaultParams, logger)
-      const recordedDelete = { vaultPath, pruneEmptyFolders, changeRecorder, ...deleteOptions }
-
-      if (isNotePath(target.path)) {
-        return vaultFs.deleteNote({ ...recordedDelete, ...target }, logger)
+      const deleteParams = {
+        vaultPath,
+        path,
+        pruneEmptyFolders,
+        ...deleteOptions,
+        checkBeforeDelete,
+        changeRecorder,
       }
-      return vaultFs.deleteAsset({ ...recordedDelete, ...target }, logger)
+
+      if (isNotePath(path)) return vaultFs.deleteNote(deleteParams, logger)
+      return vaultFs.deleteAsset(deleteParams, logger)
     },
   }
 }

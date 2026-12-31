@@ -412,8 +412,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
   )
   const moveBackErrorEntry =
     moveToolNames &&
-    `
-- move aborted, move incomplete, or another error of ${moveToolNames} — the message says what stopped the move back, and that tool's Errors say what to do`
+    `\n- move aborted, move incomplete, or another error of ${moveToolNames} — the message says what stopped the move back, and that tool's Errors say what to do`
 
   registerTool(
     TOOL_NAMES.VAULT_UNDO_OPERATION,
@@ -443,7 +442,13 @@ Errors:
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with undone_operation with operation_id, changed_at, tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); files_undone, files_not_undone and files_unchanged (already as before the operation); not_undone, each with path and reason; undone, each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit. operation_id is this undo's own, absent from a dry run and when nothing changed. pruned_empty_folders (a count) and advisories (warnings about a name it created) appear only when there are any. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.`,
+Returns: JSON. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not_undone_not_listed and undone_not_listed count the rest.
+- undone_operation: operation_id, changed_at, tool, member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked).
+- files_undone, files_not_undone and files_unchanged (already as before the operation).
+- not_undone: each with path and reason.
+- undone: each with path and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
+- operation_id: this undo's own, absent from a dry run and when nothing changed.
+- pruned_empty_folders (a count) and advisories (warnings about a name it created): only when there are any.`,
       inputSchema: {
         operation_id: z
           .string()
@@ -472,6 +477,14 @@ Returns: JSON with undone_operation with operation_id, changed_at, tool, member 
       return safeHandler(
         reqLogger,
         () => {
+          const { moveFile, deleteFile } = createUndoSteps({
+            vaultPath,
+            config,
+            search,
+            pruneEmptyFolders,
+            maxTextBytes,
+            changeRecorder,
+          })
           return operationUndoer.undoOperation(
             {
               versionHistory,
@@ -484,14 +497,8 @@ Returns: JSON with undone_operation with operation_id, changed_at, tool, member 
                 const { note, otherFile } = STEP_TOOL_NAMES[step]
                 return isToolEnabled(isNotePath(path) ? note : otherFile)
               },
-              ...createUndoSteps({
-                vaultPath,
-                config,
-                search,
-                pruneEmptyFolders,
-                maxTextBytes,
-                changeRecorder,
-              }),
+              moveFile,
+              deleteFile,
             },
             reqLogger,
           )
