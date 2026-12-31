@@ -980,7 +980,7 @@ describe("the parts of the list page that depend on the install", () => {
       const html = renderLimited({ installMethod: "compose" })
 
       expect(readFoldWords(html, "How to remove sam")).toBe(
-        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too, and keep any other entries. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
+        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too. If it is the only entry, delete the whole setting. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get full access.`,
       )
     })
 
@@ -998,7 +998,7 @@ describe("the parts of the list page that depend on the install", () => {
       })
 
       expect(readFoldWords(html, "How to remove sam")).toContain(
-        "Delete sam:read-only from MEMBER_ACCESS there too, and keep the other entries (maya:read-only and importer:create-only).",
+        "Delete sam:read-only from MEMBER_ACCESS there too. Keep the other entries (maya:read-only, importer:create-only, and any you haven't applied yet).",
       )
     })
 
@@ -1387,11 +1387,15 @@ describe("the page with a new secret", () => {
   /** Matches a value to copy. */
   const COPY_PATTERN = /<div class="copy"><code>([^<]*)<\/code>/g
 
-  const renderFor = (
-    memberNames: ReadonlyArray<string> = [],
-    installMethod?: InstallMethod,
-    memberAccessByName: MemberAccessByName = new Map(),
-  ): string => {
+  const renderFor = ({
+    memberNames = [],
+    memberAccessByName = new Map(),
+    installMethod,
+  }: {
+    memberNames?: ReadonlyArray<string>
+    memberAccessByName?: MemberAccessByName
+    installMethod?: InstallMethod | undefined
+  } = {}): string => {
     return renderNewSecretPage({
       pageId: "page-1",
       name: "maya",
@@ -1467,7 +1471,7 @@ describe("the page with a new secret", () => {
         'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> another folder, add <code>--dir</code> with that folder.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
     },
   ])("gives the steps of $label", ({ installMethod, place, hint, apply }) => {
-    const html = renderFor([], installMethod)
+    const html = renderFor({ installMethod })
 
     const [, fromSteps = ""] = html.split("<ol>")
     const [settingSteps = ""] = fromSteps.split("<li>Send the person")
@@ -1485,13 +1489,13 @@ describe("the page with a new secret", () => {
   })
 
   it("names the entries the setting has to keep", () => {
-    expect(renderFor(["alex", "sam"])).toContain(
+    expect(renderFor({ memberNames: ["alex", "sam"] })).toContain(
       "Keep the entries already there (alex and sam, and any you haven't applied yet), so that it reads <code>alex:…,sam:…,maya:…</code>. Leaving one out signs that person out.",
     )
   })
 
   it("says to keep other entries when the server started with none", () => {
-    expect(renderFor([])).toContain(`<p class="hint">${OTHER_ENTRIES_HINT}</p>`)
+    expect(renderFor()).toContain(`<p class="hint">${OTHER_ENTRIES_HINT}</p>`)
   })
 
   it("says when the person can connect, and what to do with the address and the secret", () => {
@@ -1506,14 +1510,13 @@ describe("the page with a new secret", () => {
   })
 
   it("names the limits that other people have, which a hidden setting does not show", () => {
-    const html = renderFor(
-      ["sam", "importer"],
-      "aws",
-      new Map([
+    const html = renderFor({
+      memberNames: ["sam", "importer"],
+      memberAccessByName: new Map([
         ["sam", "read-only"],
         ["importer", "create-only"],
       ]),
-    )
+    })
 
     expect(html).toContain(
       "Keep the entries already there (<code>sam:read-only</code>, <code>importer:create-only</code>, and any you haven't applied yet), because anyone left out gets full access.",
@@ -1541,7 +1544,7 @@ describe("the page with a new secret", () => {
   })
 
   it("shows markup in a listed name as text", () => {
-    const html = renderFor(["<i>sam</i>"])
+    const html = renderFor({ memberNames: ["<i>sam</i>"] })
 
     expect(html).toContain("Keep the entries already there (&lt;i&gt;sam&lt;/i&gt;, and any")
     expect(html).not.toContain("<i>")

@@ -466,29 +466,32 @@ const renderLimitEntry = ([memberName, access]: readonly [string, MemberAccess])
   return `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
 }
 
-/** What removing a person adds when MEMBER_ACCESS limits them:
+/** What removing a person adds when MEMBER_ACCESS limits them, or undefined when
+ *  it does not:
  *  - a step that follows the MEMBER_SECRETS one, whose place "there" means. It
  *    names the other entries, because some installs hide a saved setting;
  *  - what to do when they are added again, as they are for a new secret. */
 const renderLimitRemoval = ({
   memberName,
-  access,
   memberAccessByName,
 }: {
   memberName: string
-  access: MemberAccess
   memberAccessByName: MemberAccessByName
-}): { stepHtml: string; addAgainHtml: string } => {
+}): { stepHtml: string; addAgainHtml: string } | undefined => {
+  const access = memberAccessByName.get(memberName)
+
+  if (!access) return undefined
+
   const entryHtml = renderLimitEntry([memberName, access])
   const otherEntriesHtml = [...memberAccessByName]
     .filter(([name]) => name !== memberName)
     .map(renderLimitEntry)
-  const keepHtml =
+  const otherEntriesNote =
     otherEntriesHtml.length > 0
-      ? `keep the other entries (${formatNames(otherEntriesHtml)})`
-      : "keep any other entries"
+      ? `Keep the other entries (${formatNames([...otherEntriesHtml, "any you haven't applied yet"])}).`
+      : "If it is the only entry, delete the whole setting."
   return {
-    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too, and ${keepHtml}. The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
+    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. ${otherEntriesNote} The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
     addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get full access.</p>`,
   }
 }
@@ -517,10 +520,7 @@ const renderRemoveMember = ({
   ]
     .filter(Boolean)
     .join(" ")
-  const access = memberAccessByName.get(memberName)
-  const limitRemoval = access
-    ? renderLimitRemoval({ memberName, access, memberAccessByName })
-    : undefined
+  const limitRemoval = renderLimitRemoval({ memberName, memberAccessByName })
   const settingSteps = renderSettingSteps({
     changesHtml: [deleteSecretStepHtml, ...(limitRemoval ? [limitRemoval.stepHtml] : [])],
     applyHtml,

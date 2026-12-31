@@ -114,6 +114,10 @@ const approvingMemberName = (approval: SignInApproval): string | undefined => {
   }
 }
 
+const isExpired = (held: PendingRequest | StoredAuthCode): boolean => {
+  return held.expiresAt < DateTime.now()
+}
+
 export const createPendingSignIns = ({
   accessTokens,
   memberApprovals,
@@ -131,10 +135,6 @@ export const createPendingSignIns = ({
   // with MCP_AUTH_TOKEN or a member secret adds a code, so this Map needs no
   // limit on its size.
   const authCodes = new Map<string, StoredAuthCode>()
-
-  const isExpired = (held: PendingRequest | StoredAuthCode): boolean => {
-    return held.expiresAt < DateTime.now()
-  }
 
   const purgeExpiredPendingRequests = (): void => {
     const pendingCountBefore = pendingRequests.size

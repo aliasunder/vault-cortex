@@ -467,6 +467,25 @@ describe("making a secret on the page", () => {
     expect(JSON.stringify(logs)).not.toContain(secret)
   })
 
+  it("names the limits that MEMBER_ACCESS holds, so that the owner keeps them", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "read-only"]]),
+    })
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const pageId = PAGE_ID_PATTERN.exec(await list.text())?.[1] ?? "(no page ID)"
+
+    const response = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
+
+    expect(await response.text()).toContain(
+      "Keep the entries already there (<code>alex:read-only</code> and any you haven't applied yet), because anyone left out gets full access.",
+    )
+  })
+
   it.each([
     {
       label: "an empty name",
