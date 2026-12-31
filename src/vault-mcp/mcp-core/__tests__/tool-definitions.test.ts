@@ -475,8 +475,14 @@ describe("registerTools", () => {
   })
 
   it("vault_write_note description documents null-deletes-key contract", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    expect(config.description).toContain("keys set to null removed")
+    const mergeRule = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      linePrefix: "- Properties merge",
+    })
+    expect(mergeRule).toBe(
+      "- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
+    )
   })
 
   it("vault_write_note description documents the already-exists error", () => {
@@ -2166,7 +2172,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
     expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
-      `${sharedStart} For a larger file, use vault_get_upload_link.${sharedEnd}`,
+      `${sharedStart} For a file of more than a few KB on a machine where you can run curl, use vault_get_upload_link instead.${sharedEnd}`,
     )
   })
 })

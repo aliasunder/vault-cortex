@@ -72,10 +72,15 @@ export const registerMemoryTools = ({
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served, and the vault's owner
   // otherwise.
-  const addMissingSuffixRemedy = isToolEnabled("vault_replace_in_note")
+  const replaceInNoteEnabled = isToolEnabled("vault_replace_in_note")
+  const addMissingSuffixRemedy = replaceInNoteEnabled
     ? `add the H2's "(newest first)" with vault_replace_in_note`
     : `ask the vault's owner to add "(newest first)" to an H2 that lacks it`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
+  // A read without section returns that heading's entries too, so it needs no edit.
+  const readSectionNotFoundErrorEntry = replaceInNoteEnabled
+    ? sectionNotFoundErrorEntry
+    : `- section not found — check the H2s the message lists; for an H2 that lacks "(newest first)", leave section out to read the whole file, or ask the vault's owner to add it.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -125,13 +130,13 @@ When to use: Reading user preferences, principles, opinions, or other persistent
 Behavior:
 - No args reads every file, joined by --- lines, which can be large.
 - Entries come back in the order the file holds them, which is newest first when entries were added at the top.
-- With no memory files yet, a read returns an empty string; with on_or_after, an empty match returns { entries: [], total: 0, on_or_after }.
+- With no memory files yet, a call without file returns an empty string; with on_or_after, an empty match returns { entries: [], total: 0, on_or_after }.
 
 Errors:
 - section or on_or_after requires a file — add file
 - memory file not found — ${memoryFileNotFoundRemedy}
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-${sectionNotFoundErrorEntry}
+${readSectionNotFoundErrorEntry}
 - date must be a real ISO calendar date — on_or_after must be a valid YYYY-MM-DD date
 - cannot read memory file, or cannot list memory folder (on a call without file) — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 

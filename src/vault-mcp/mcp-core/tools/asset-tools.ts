@@ -353,7 +353,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: ${existingFileText.whenToUse}${whenToolEnabledText("vault_read_file", existingFileText.readFirstSentence)}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${existingFileText.replacedFileSentence}
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a file of more than a few KB on a machine where you can run curl, use vault_get_upload_link instead.")}${existingFileText.replacedFileSentence}
 
 Errors:
 - file already exists — ${existingFileText.fileExistsRemedy}
