@@ -43,7 +43,7 @@ const createImageVaultFolder = async (
   return imageVaultFolder
 }
 
-const refusalOf = (vaultPath: string): Error => {
+const expectedRefusal = (vaultPath: string): Error => {
   return new Error(
     `VAULT_PATH must name a mounted folder, but nothing is mounted at ${vaultPath}. In Docker, mount your vault folder or a volume at that path.`,
   )
@@ -58,7 +58,7 @@ describe("guardImageVaultFolder", () => {
 
     await expect(
       guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
-    ).rejects.toThrow(refusalOf(imageVaultFolder))
+    ).rejects.toThrow(expectedRefusal(imageVaultFolder))
     expect(await readdir(imageVaultFolder)).toEqual([])
   })
 
@@ -67,7 +67,7 @@ describe("guardImageVaultFolder", () => {
 
     await expect(
       guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
-    ).rejects.toThrow(refusalOf(imageVaultFolder))
+    ).rejects.toThrow(expectedRefusal(imageVaultFolder))
   })
 
   it("recognises the image's folder when VAULT_PATH ends in a slash", async () => {
@@ -75,7 +75,7 @@ describe("guardImageVaultFolder", () => {
     const vaultPath = `${imageVaultFolder}/`
 
     await expect(guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)).rejects.toThrow(
-      refusalOf(vaultPath),
+      expectedRefusal(vaultPath),
     )
   })
 
@@ -85,7 +85,7 @@ describe("guardImageVaultFolder", () => {
     await symlink(imageVaultFolder, vaultPath)
 
     await expect(guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)).rejects.toThrow(
-      refusalOf(vaultPath),
+      expectedRefusal(vaultPath),
     )
   })
 
@@ -147,7 +147,7 @@ describe("guardImageVaultFolder", () => {
 
     await expect(
       guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
-    ).rejects.toThrow(refusalOf(imageVaultFolder))
+    ).rejects.toThrow(expectedRefusal(imageVaultFolder))
   })
 
   it.each([
