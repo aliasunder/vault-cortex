@@ -523,13 +523,13 @@ export const describeAdditionNotReady = (params: {
  */
 export const describeRemovedLimit = (params: {
   shownName: string
-  /** Undefined when the server refused the entry. */
+  /** Undefined when the entry set no valid limit. */
   access: MemberAccess | undefined
 }): string => {
   const { shownName, access } = params
 
   if (!access) {
-    return `Removed ${shownName}'s entry from MEMBER_ACCESS, which the server refused. If you add ${shownName} again, limit them there again too. Without a limit, they get the same access as your MCP token.`
+    return `Removed ${shownName}'s entry from MEMBER_ACCESS. It limited nothing, because the server does not accept it. If you add ${shownName} again, you can limit them with ${shownName}:read-only or ${shownName}:create-only there. Without a limit, they get the same access as your MCP token.`
   }
   const entry = `${shownName}:${access}`
   return `Removed ${entry} from MEMBER_ACCESS. If you add ${shownName} again, put ${entry} back there too. Without it, they get the same access as your MCP token.`

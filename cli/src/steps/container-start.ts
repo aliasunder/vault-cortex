@@ -21,6 +21,7 @@ import {
   stillWaitingLine,
   missingReasonLine,
 } from "../rules/health-wait.js"
+import { findUnreadLimitLine } from "../rules/member-access.js"
 import {
   buildContainerRemovalFailedMessage,
   buildDaemonUnavailableMessage,
@@ -38,7 +39,6 @@ import {
   vaultCortexCommand,
   type StartStatus,
 } from "../rules/messages.js"
-import { findUnreadLimitLine } from "../rules/member-access.js"
 import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
 import type { Deployment } from "./deployment.js"
 import { resolveInstallManager, type InstallManagerAnswer } from "./install-manager.js"
@@ -422,7 +422,8 @@ const resolveStartableManager = (
  * The start sequence every command shares, run after the caller has checked
  * that the CLI may re-create the container:
  * 1. refuses a taken host port, or one it can't check, before anything changes;
- * 2. refuses a .env with a line the server can't read, before anything is removed;
+ * 2. refuses a .env with a line the server can't read, or with limits it would not
+ *    get, before anything is removed;
  * 3. takes the quotes off the .env's values in place, refusing when it cannot,
  *    before anything is removed;
  * 4. removes the install's own container (the one the caller checked, by

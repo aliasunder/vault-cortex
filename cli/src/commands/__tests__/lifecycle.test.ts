@@ -813,7 +813,7 @@ describe("runRestart", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `The server would not get the limits on line 5 of ${targetDir}/.env, so the people and agents on it would have full access. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries.\n` +
+      `The server would not get the limits on line 5 of ${targetDir}/.env, so the people and agents on it could have full access. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS.\n` +
         "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
         "Fix the line, then start the server with:\n" +
         `  npx vault-cortex@latest restart --dir '${targetDir}'`,

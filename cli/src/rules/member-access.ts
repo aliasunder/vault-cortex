@@ -5,8 +5,11 @@
  * - This is a copy of parseMemberAccess in src/vault-mcp/config.ts. The parity
  *   tests in __tests__/member-access.test.ts run both over the same inputs, so
  *   a change to the server's rule fails them until this copy follows.
- * - The messages are the server's, with "MEMBER_ACCESS" where the server
- *   writes `env-var: "MEMBER_ACCESS"`.
+ * - describeMemberAccessProblem's messages are the server's, with "MEMBER_ACCESS"
+ *   where the server writes `env-var: "MEMBER_ACCESS"`.
+ * - findUnreadLimitLine and isAboutOnePerson are the CLI's own. They protect limits
+ *   that the server would never get, or that a removal would delete with somebody
+ *   else's entry.
  */
 
 /** What a limited member's apps can do. */
@@ -89,12 +92,12 @@ const MEMBER_ACCESS_LINE = /^[ \t]*MEMBER_ACCESS=/
 /** Matches a MEMBER_ACCESS line that holds text. */
 const FILLED_MEMBER_ACCESS_LINE = /^[ \t]*MEMBER_ACCESS=[ \t]*\S/
 
-/** Matches a line that ends as a list of limits does and sets nothing, because it has no "=". */
-const LIMITS_WITHOUT_SETTING = /^[^#=]*:[ \t]*(?:read-only|create-only)[ \t]*,?[ \t]*$/
+/** Matches a line that holds a limit, right or misspelled, and sets nothing, because it has no "=". */
+const LIMITS_WITHOUT_SETTING = /^[^#=]*:[^=]*(?:read|create)[-_ \t]*only[^=]*$/i
 
 /**
  * The number of the first .env line whose limits the server would never get, or
- * undefined. Whoever such a line names would have full access:
+ * undefined. Whoever such a line names could have full access:
  * - `docker run --env-file` reads a line without "=" as a variable's name, so it
  *   drops the rest of a list that was broken over two lines;
  * - it lets the last of two MEMBER_ACCESS lines win, even an empty one.
@@ -111,9 +114,14 @@ export const findUnreadLimitLine = (envContent: string): number | undefined => {
   return unreadIndex === -1 ? undefined : unreadIndex + 1
 }
 
-/** Why `member add` and `member remove` write nothing while .env holds such a line. */
+/** How to correct a line that findUnreadLimitLine finds, with no period at the end. */
+export const UNREAD_LIMIT_REMEDY =
+  "Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS"
+
+/** Why `member add` and `member remove` write nothing while .env holds a line that
+ *  findUnreadLimitLine finds. */
 export const describeUnreadLimitLine = (lineNumber: number): string => {
-  return `The server would not get the limits on line ${lineNumber}. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries`
+  return `The server would not get the limits on line ${lineNumber}. ${UNREAD_LIMIT_REMEDY}`
 }
 
 /** The MEMBER_ACCESS value for a list of entries, each as it was written. */

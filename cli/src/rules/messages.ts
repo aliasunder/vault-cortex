@@ -7,6 +7,7 @@ import { styleText } from "node:util"
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "./env-values.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
+import { UNREAD_LIMIT_REMEDY } from "./member-access.js"
 import { describeHiddenSecret, type HiddenSecretReason } from "./secret-visibility.js"
 
 /**
@@ -626,7 +627,7 @@ export const buildUnreadLimitMessage = (params: {
 }): string => {
   const { lineNumber, targetDir } = params
   return (
-    `The server would not get the limits on line ${lineNumber} of ${targetDir}/.env, so the people and agents on it would have full access. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries.\n` +
+    `The server would not get the limits on line ${lineNumber} of ${targetDir}/.env, so the people and agents on it could have full access. ${UNREAD_LIMIT_REMEDY}.\n` +
     "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
     "Fix the line, then start the server with:\n" +
     `  ${vaultCortexCommand("restart", targetDir)}`

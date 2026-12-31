@@ -24,7 +24,6 @@ import {
   formatMemberAccess,
   isAboutOnePerson,
   splitMemberAccessEntries,
-  type MemberAccess,
   type MemberAccessEntry,
 } from "./member-access.js"
 
@@ -240,10 +239,11 @@ export const findRepeatedName = (
 }
 
 /**
- * The .env text with a member added, or why not: the name is already listed,
- * the current or the new MEMBER_SECRETS is one the server would refuse, or
- * MEMBER_ACCESS is one it would refuse beside the new list. An entry of
- * MEMBER_ACCESS that already has the new name stays, and limits them.
+ * The .env text with a member added, or why not: a line holds limits the server
+ * would not get, the name is already listed, the current or the new MEMBER_SECRETS
+ * is one the server would refuse, or MEMBER_ACCESS is one it would refuse beside the
+ * new list. An entry of MEMBER_ACCESS that already has the new name stays, and
+ * limits them.
  * `memberName` is already trimmed and checked with describeInvalidMemberName.
  */
 export const addMemberToEnv = (params: {
@@ -252,10 +252,10 @@ export const addMemberToEnv = (params: {
   secret: string
 }): MemberAddition => {
   const { envContent, memberName, secret } = params
-  const unreadLimitLine = findUnreadLimitLine(envContent)
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
 
-  if (unreadLimitLine) {
-    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLine) }
+  if (unreadLimitLineNumber) {
+    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLineNumber) }
   }
   const envValues = parseEnvValues(envContent)
   const inputs = readMemberSecretInputs(envValues)
@@ -294,12 +294,12 @@ export const addMemberToEnv = (params: {
 }
 
 export type MemberRemoval =
-  /** `removedLimit` says that MEMBER_ACCESS had an entry for the member. Its access
-   *  is undefined when the server refused the entry. */
+  /** `removedAccessEntry` is the member's entry in MEMBER_ACCESS, or undefined when
+   *  they had none. Its access is undefined when the entry sets no valid limit. */
   | {
       kind: "ok"
       envContent: string
-      removedLimit: { access: MemberAccess | undefined } | undefined
+      removedAccessEntry: MemberAccessEntry | undefined
     }
   | { kind: "not-listed"; listedNames: ReadonlyArray<string> }
   | { kind: "invalid"; message: string }
@@ -335,9 +335,9 @@ const describeListedName = (entry: MemberSecret, index: number): string => {
 
 /**
  * The .env text with every entry under `memberName` removed from MEMBER_SECRETS
- * and MEMBER_ACCESS, or why not: no entry has the name, an entry of
- * MEMBER_SECRETS has no colon, or what is left would still be refused by the
- * server.
+ * and MEMBER_ACCESS, or why not: a line holds limits the server would not get, no
+ * entry has the name, an entry of MEMBER_SECRETS has no colon, or what is left
+ * would still be refused by the server.
  * - The current values are only split, not judged, so this can delete the bad
  *   entry that keeps a hand-edited server down.
  * - A name also matches as toShownMemberName prints it, the only form a user can
@@ -348,10 +348,10 @@ export const removeMemberFromEnv = (params: {
   memberName: string
 }): MemberRemoval => {
   const { envContent, memberName } = params
-  const unreadLimitLine = findUnreadLimitLine(envContent)
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
 
-  if (unreadLimitLine) {
-    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLine) }
+  if (unreadLimitLineNumber) {
+    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLineNumber) }
   }
   const envValues = parseEnvValues(envContent)
   const inputs = readMemberSecretInputs(envValues)
@@ -368,15 +368,17 @@ export const removeMemberFromEnv = (params: {
   const accessEntries = splitMemberAccessEntries(readEnvValue(envValues, MEMBER_ACCESS_SETTING))
   // An entry that may also hold somebody else's limit stays, and the check below
   // then refuses it.
-  const isOnlyTheirs = (entry: MemberAccessEntry): boolean => {
+  const limitsOnlyNamedMember = (entry: MemberAccessEntry): boolean => {
     return isNamedMember(entry.name) && isAboutOnePerson(entry)
   }
-  const removedAccessEntries = accessEntries.filter(isOnlyTheirs)
-  const keptAccessEntries = accessEntries.filter((entry) => !isOnlyTheirs(entry))
+  const removedAccessEntries = accessEntries.filter(limitsOnlyNamedMember)
+  const keptAccessEntries = accessEntries.filter((entry) => !limitsOnlyNamedMember(entry))
   const hasSecretEntry = keptEntries.length < currentSplit.memberSecrets.length
   const hasAccessEntry = removedAccessEntries.length > 0
 
-  if (!hasSecretEntry && !hasAccessEntry) {
+  const isNamedInAccess = accessEntries.some(({ name }) => isNamedMember(name))
+
+  if (!hasSecretEntry && !isNamedInAccess) {
     return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(describeListedName) }
   }
   // Each kept entry is checked under its position in .env, the file the refusal
@@ -408,9 +410,8 @@ export const removeMemberFromEnv = (params: {
       ...(hasSecretEntry ? { [MEMBER_SECRETS_SETTING]: newSetting } : {}),
       ...(hasAccessEntry ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
     }),
-    removedLimit: hasAccessEntry
-      ? { access: removedAccessEntries.find(({ access }) => access)?.access }
-      : undefined,
+    removedAccessEntry:
+      removedAccessEntries.find(({ access }) => access) ?? removedAccessEntries.at(0),
   }
 }
 

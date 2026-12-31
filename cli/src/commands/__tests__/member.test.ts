@@ -1157,7 +1157,7 @@ describe("runMemberAdd refusals", () => {
 
     expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
-      `The server would not get the limits on line 7. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries. Fix it in ${refused.targetDir}/.env.`,
+      `The server would not get the limits on line 7. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS. Fix it in ${refused.targetDir}/.env.`,
     ])
     expect(refused.envUnchanged).toBe(true)
   })
@@ -2064,15 +2064,19 @@ describe("runMemberRemove", () => {
       expect(refused.scripted.logs).toEqual([])
     })
 
-    it("deletes a bad entry of theirs, and says that it is gone", async () => {
+    it.each([
+      { label: "a misspelled access", entry: "sam:readonly" },
+      { label: "a misspelled access after a space", entry: "sam: readonly" },
+      { label: "no access", entry: "sam" },
+    ])("deletes an entry of theirs with $label, and says that it is gone", async ({ entry }) => {
       const removed = await runRemoveSam(
-        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:readonly`,
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=${entry}`,
       )
 
       expect(removed.exitCode).toBe(0)
       expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
       expect(removed.scripted.logs).toEqual([
-        "Removed sam's entry from MEMBER_ACCESS, which the server refused. If you add sam again, limit them there again too. Without a limit, they get the same access as your MCP token.",
+        "Removed sam's entry from MEMBER_ACCESS. It limited nothing, because the server does not accept it. If you add sam again, you can limit them with sam:read-only or sam:create-only there. Without a limit, they get the same access as your MCP token.",
         ...OUTCOME_LOGS,
       ])
     })
@@ -2094,6 +2098,18 @@ describe("runMemberRemove", () => {
       ])
     })
 
+    it("names the joined entry when only MEMBER_ACCESS still has them", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=sam:read-only alex:create-only`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 1 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+
     it("writes nothing while a second MEMBER_ACCESS line replaces the first", async () => {
       const memberLines = `MEMBER_ACCESS=alex:read-only\nMEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only`
 
@@ -2101,8 +2117,9 @@ describe("runMemberRemove", () => {
 
       expect(refused.exitCode).toBe(1)
       expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
       expect(refused.scripted.errors).toEqual([
-        `The server would not get the limits on line 5. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries. Fix it in ${refused.targetDir}/.env.`,
+        `The server would not get the limits on line 5. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS. Fix it in ${refused.targetDir}/.env.`,
       ])
     })
 

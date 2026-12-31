@@ -27,6 +27,7 @@ import { parseEnv } from "node:util"
 
 import { DateTime } from "luxon"
 
+import { describeUnreadLimitLine, findUnreadLimitLine } from "../cli/src/rules/member-access.js"
 import { DEPLOYMENT_ENV_PATH, loadDeploymentEnv } from "./deployment-env.js"
 import {
   closesPublicPortWithoutOrigin,
@@ -253,6 +254,17 @@ switch (subcommand) {
     if (closesPublicPortWithoutOrigin({ bindAddress, originUrl: env.ORIGIN_URL })) {
       console.error(
         `✕  BIND_ADDRESS=${bindAddress} takes port 8000 off the instance's public address, but ORIGIN_URL is empty, so API Gateway would call that address. Set ORIGIN_URL, or remove BIND_ADDRESS from ~/.config/vault-cortex/.env`,
+      )
+      process.exit(1)
+    }
+
+    // Compose drops such a line without a word, and whoever it names could have full
+    // access.
+    const unreadLimitLineNumber = findUnreadLimitLine(envFileContent)
+
+    if (unreadLimitLineNumber) {
+      console.error(
+        `✕  ${describeUnreadLimitLine(unreadLimitLineNumber)}, in ~/.config/vault-cortex/.env`,
       )
       process.exit(1)
     }

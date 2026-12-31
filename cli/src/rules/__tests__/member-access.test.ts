@@ -119,6 +119,17 @@ describe("findUnreadLimitLine", () => {
     expect(findUnreadLimitLine(envContent.replaceAll("\n", "\r\n"))).toBe(3)
   })
 
+  it.each([
+    "sam:readonly",
+    "sam:Read-Only",
+    "sam:create_only",
+    '"sam:create-only"',
+    "sam:create-only;",
+    "sam:create-only#tablet",
+  ])("finds the second line %j, which the server would refuse on the first", (secondLine) => {
+    expect(findUnreadLimitLine(`MEMBER_ACCESS=alex:read-only\n${secondLine}\n`)).toBe(2)
+  })
+
   it("finds a setting written with a colon", () => {
     expect(findUnreadLimitLine("TZ=UTC\nMEMBER_ACCESS:alex:read-only\n")).toBe(2)
   })
@@ -126,6 +137,7 @@ describe("findUnreadLimitLine", () => {
   it.each([
     { label: "another list", laterLine: "MEMBER_ACCESS=sam:create-only" },
     { label: "an empty value", laterLine: "MEMBER_ACCESS=" },
+    { label: "an indented list", laterLine: "  MEMBER_ACCESS=sam:create-only" },
   ])("finds a list that a later line replaces with $label", ({ laterLine }) => {
     expect(findUnreadLimitLine(`MEMBER_ACCESS=alex:read-only\nTZ=UTC\n${laterLine}\n`)).toBe(1)
   })
@@ -143,6 +155,10 @@ describe("findUnreadLimitLine", () => {
       label: "a commented example",
       envContent:
         "# MEMBER_ACCESS=alex:read-only\n# sam:create-only\nMEMBER_ACCESS=alex:read-only\n",
+    },
+    {
+      label: "an older list commented out below the list",
+      envContent: "MEMBER_ACCESS=alex:read-only\n# MEMBER_ACCESS=sam:create-only\n",
     },
     { label: "no limits", envContent: "MEMBER_SECRETS=alex:secret\nTZ=UTC\n" },
   ])("finds nothing in a file with $label", ({ envContent }) => {

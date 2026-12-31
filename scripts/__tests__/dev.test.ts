@@ -163,6 +163,23 @@ describe("dev deployment helper", () => {
     )
   })
 
+  it("rejects lightsail deployment with a member's limit on a line of its own", () => {
+    const directory = createTempDirectory()
+    const deploymentEnvDirectory = join(directory, ".config", "vault-cortex")
+    mkdirSync(deploymentEnvDirectory, { recursive: true })
+    writeFileSync(
+      join(deploymentEnvDirectory, ".env"),
+      "GHCR_USER=file-user\nPUBLIC_URL=https://mcp.example.com\nMEMBER_ACCESS=alex:read-only\nsam:create-only\n",
+    )
+
+    const result = runDev({ subcommand: "lightsail:up", homeDirectory: directory })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe(
+      "✕  The server would not get the limits on line 4. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS, in ~/.config/vault-cortex/.env\n",
+    )
+  })
+
   it("rejects lightsail deployment on the env file's BIND_ADDRESS even when the shell sets 0.0.0.0", () => {
     const directory = createTempDirectory()
     const deploymentEnvDirectory = join(directory, ".config", "vault-cortex")
