@@ -1131,24 +1131,37 @@ describe("the re-read pass", () => {
     })
   })
 
-  it("leaves the file vectors as they are with file tools off", async () => {
+  it.each([
+    {
+      label: "file vectors with file tools off",
+      tableName: "file_content_vectors",
+      keyColumn: "chunk_id",
+      features: { ...ALL_FEATURES, fileToolsEnabled: false },
+    },
+    {
+      label: "memory entry vectors with no memory folder",
+      tableName: "memory_entry_vectors",
+      keyColumn: "entry_id",
+      features: { ...ALL_FEATURES, memoryDir: undefined },
+    },
+  ])("leaves the $label as they are", async ({ tableName, keyColumn, features }) => {
     const vault = await createVault({ "one.md": "firstamber" })
     await startAndFinish(vault)
     const database = openDatabase(vault.dbPath)
     const countBlocks = (): unknown => {
-      return database.prepare("SELECT COUNT(*) FROM file_content_vectors_chunks").pluck().get()
+      return database.prepare(`SELECT COUNT(*) FROM ${tableName}_chunks`).pluck().get()
     }
     const insertVector = database.prepare(
-      "INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)",
+      `INSERT INTO ${tableName} (${keyColumn}, embedding) VALUES (?, ?)`,
     )
     const vector = Buffer.from(new Float32Array(DIMENSIONS).buffer)
     database.transaction(() => {
       for (let key = 1; key <= 4 * 1_024; key++) insertVector.run(BigInt(key), vector)
       // Leaves one vector in each block
-      database.exec("DELETE FROM file_content_vectors WHERE chunk_id % 1024 <> 0")
+      database.exec(`DELETE FROM ${tableName} WHERE ${keyColumn} % 1024 <> 0`)
     })()
 
-    await startAndFinish(vault, { features: { ...ALL_FEATURES, fileToolsEnabled: false } })
+    await startAndFinish(vault, { features })
     // A compaction would move its two blocks within a few turns of the event loop
     for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
 
