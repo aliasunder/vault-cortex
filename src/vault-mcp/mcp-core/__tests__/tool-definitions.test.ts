@@ -883,20 +883,18 @@ describe("sentences shared across sibling tools", () => {
   })
 
   it("no tool restates Obsidian's properties as frontmatter", () => {
-    // The schema's .describe() texts reach the client too, so they are scanned
-    // as JSON Schema alongside the description.
     const toolsSayingFrontmatter = calls
-      .filter(([toolName, config]) => {
-        const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
-        return servedText.toLowerCase().includes("frontmatter")
+      .filter((registeredCall) => {
+        return collectServedText(registeredCall).toLowerCase().includes("frontmatter")
       })
       .map(([toolName]) => toolName)
     expect(toolsSayingFrontmatter).toEqual([])
   })
 
   it("every tool names the two roles it sends a caller to the same way", () => {
-    const unexpectedRoleWordings = calls.flatMap(([toolName, config]) => {
-      const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
+    const unexpectedRoleWordings = calls.flatMap((registeredCall) => {
+      const [toolName] = registeredCall
+      const servedText = collectServedText(registeredCall)
       const wrongForms = [
         "vault owner",
         "vault operator",

@@ -3412,14 +3412,14 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
     }
   })
 
-  const limitedLinkSchema = uploadLinkSchema.extend({ max_bytes: z.number() })
+  const linkWithMaxBytesSchema = uploadLinkSchema.extend({ max_bytes: z.number() })
 
   it("gives an image link the proxy's limit and refuses a larger image", async () => {
     const path = "Scratch/too-large.png"
     onTestFinished(() => rm(join(vaultPath, path), { force: true }))
 
     const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })
-    const link = limitedLinkSchema.parse(JSON.parse(textContent(linkResult)))
+    const link = linkWithMaxBytesSchema.parse(JSON.parse(textContent(linkResult)))
     const uploaded = await fetch(link.url, {
       method: "PUT",
       headers: link.headers,
