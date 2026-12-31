@@ -24,7 +24,8 @@
  *  disk, Obsidian Sync or another device treats as one name mutually exclude. */
 
 import { resolve } from "node:path"
-import { caseFoldPath, foldPathAsAnyDevice } from "./case-fold-path.js"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 
 // The map holds one promise per file path — that file's most recent write.
 // An entry is removed once the file's writes settle and no later write is

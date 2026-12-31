@@ -221,7 +221,7 @@ fi
 ACTIVE_SYNC_STATE="$SYNC_STATE_ROOT/$SYNC_VAULT_ID/state.db"
 
 # The MCP server reads local_files in this store to see when the client has
-# noticed that a file left (letter-case-renamer.ts). s6-overlay hands every
+# noticed that a file left (spelling-renamer.ts). s6-overlay hands every
 # file in this directory to the services as an environment variable, and takes
 # the value as it is, so it ends without a newline. The directory is
 # overridable only so the script tests can run this file under plain `sh`.

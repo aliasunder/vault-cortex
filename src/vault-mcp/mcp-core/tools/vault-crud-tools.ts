@@ -36,7 +36,7 @@ import {
   LISTING_FILESYSTEM_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
   describeDailyNotesConfigErrorEntry,
-  describeLetterCaseSyncErrorEntry,
+  describeSpellingRenameSyncErrorEntry,
   describeProtectedPaths,
   TRASH_COLLISION_ERROR_ENTRY,
   MOVE_INDEX_ERROR_ENTRY,
@@ -1378,7 +1378,7 @@ ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - backlink set did not stabilize — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.
 - move aborted: could not read — the message names the note, or a note linking to it; nothing was written. Fix that note, then retry.
 - move aborted: could not rewrite — the message says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
-- move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
+- move aborted: could not write or rename to new_path — new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeSpellingRenameSyncErrorEntry(config)}
 - move incomplete — no data is lost; the message names what failed, the state it left, and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 ${MOVE_INDEX_ERROR_ENTRY}.
@@ -1429,7 +1429,7 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
             notePath: newPath,
           })
           const paths = { vaultPath, oldPath: normalizedOldPath, newPath: normalizedNewPath }
-          return mover.runUnlessLetterCaseRenameOverlaps(paths, async () => {
+          return mover.runUnlessSpellingRenameOverlaps(paths, async () => {
             const moveInputs = await readMoveInputs(
               {
                 vaultPath,

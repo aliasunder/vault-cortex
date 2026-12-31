@@ -36,7 +36,7 @@ import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identi
 
 import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "../file-write-lock.js"
 import {
   MALFORMED_GIF_BYTES,
   MINIMAL_PDF_TEXT,

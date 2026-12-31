@@ -33,7 +33,7 @@ import {
   decodeUtf8OrNull,
   NUL_SEARCH_WINDOW_BYTES,
 } from "../../utils/decode-text-buffer.js"
-import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "./file-write-lock.js"
 import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"

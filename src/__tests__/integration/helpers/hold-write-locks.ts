@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "../../../vault-mcp/vault-operations/file-write-lock.js"
 
 // server-error-contracts.test.ts preloads this file into a test server. These
 // locks are never released, so the server refuses every write to lockedPaths

@@ -879,7 +879,7 @@ the description and each parameter's Zod `.describe()` text.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
    several spellings, so before the first read or write, inside the write
-   lock (`utils/file-write-lock.ts`) for a write, check the names its
+   lock (`file-write-lock.ts`) for a write, check the names its
    entries are stored under:
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),

@@ -132,7 +132,7 @@ export const INDEX_ENGINE_ERROR_ENTRY =
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_SPELLING_ERROR_ENTRY =
-  "- cannot change only the spelling of the folder — the message says what to do"
+  "- cannot change only the spelling of the folder, such as its letter case — the message says what to do"
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.
@@ -159,10 +159,10 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
-/** The move tools' Errors entry for a letter-case rename that Obsidian Sync's own
+/** The move tools' Errors entry for a spelling rename that Obsidian Sync's own
  *  state stops, starting with a line break because it joins a list mid-way. It is
  *  "" on a server that runs no Sync client, which never raises these. */
-export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
+export const describeSpellingRenameSyncErrorEntry = (config: VaultConfig): string => {
   if (!config.obsidianSyncEnabled) return ""
   return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a rename to another spelling) — nothing was renamed; the message says what to do.`
 }

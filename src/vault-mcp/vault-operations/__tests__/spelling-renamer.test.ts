@@ -16,8 +16,8 @@ import {
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { letterCaseRenamer } from "../letter-case-renamer.js"
-import type { SyncClient } from "../letter-case-renamer.js"
+import { spellingRenamer } from "../spelling-renamer.js"
+import type { SyncClient } from "../spelling-renamer.js"
 import { logger } from "../../../logger.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
 import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
@@ -66,7 +66,7 @@ const setupVault = async () => {
   const renameSpec = (
     params: { syncClient?: SyncClient; hardLinksSupported?: boolean } = {},
   ): Promise<void> => {
-    return letterCaseRenamer.renameLetterCase(
+    return spellingRenamer.renameSpelling(
       {
         vaultPath: vault,
         oldPath: "Notes/Spec.md",
@@ -144,7 +144,7 @@ const refuseRenamesTo = (isRefused: (destinationFullPath: string) => boolean): v
   onTestFinished(() => vi.mocked(rename).mockRestore())
 }
 
-describe("renameLetterCase", () => {
+describe("renameSpelling", () => {
   it("takes the old name away before the wait and creates the new one after it", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     const filesDuringWait: Record<string, string>[] = []
@@ -295,7 +295,7 @@ describe("renameLetterCase", () => {
   })
 })
 
-describe("renameLetterCase when a step fails", () => {
+describe("renameSpelling when a step fails", () => {
   it("changes nothing when the old name cannot be taken away", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     refuseRenamesTo(isParkedSpecPath)
@@ -414,7 +414,7 @@ describe("renameLetterCase when a step fails", () => {
   })
 })
 
-describe("renameLetterCase with the container's own Sync client", () => {
+describe("renameSpelling with the container's own Sync client", () => {
   it("creates the new name as soon as the client's list drops the old one", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     const { syncClient, dropPath } = createSyncList(["Notes/Spec.md"])
@@ -446,7 +446,7 @@ describe("renameLetterCase with the container's own Sync client", () => {
       if (vi.mocked(sleep).mock.calls.length === 2) dropPath("Notes/Team plan.md")
     })
 
-    await letterCaseRenamer.renameLetterCase(
+    await spellingRenamer.renameSpelling(
       {
         vaultPath: vault,
         oldPath: "Notes/Team\u00A0plan.md",

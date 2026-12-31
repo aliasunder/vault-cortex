@@ -52,7 +52,7 @@ import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
-import { withFileLock } from "../../../utils/file-write-lock.js"
+import { withFileLock } from "../file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,

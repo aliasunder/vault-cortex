@@ -1558,7 +1558,7 @@ Docker hardening, and durability seatbelts above.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
-- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
+- **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
   append/delete must read inside the lock. `withExclusiveFileLock`
@@ -1633,10 +1633,11 @@ Docker hardening, and durability seatbelts above.
     the plan is kept and gets the rename too.
   - **A failed write leaves the tag renamed in the other notes.** The error
     names the notes that still have the old tag and says how to finish.
-- **Names that are the same on some device** (`utils/case-fold-path.ts`,
-  `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
-  as one file. When a synced vault has both, even for an instant, Obsidian Sync
-  can delete the note on every device or replace its text.
+- **Names that are the same on some device**
+  (`obsidian-markdown/vault-paths.ts`, `spelling-renamer.ts`): a Mac or a Windows
+  PC holds `Spec.md` and `spec.md` as one file. When a synced vault has both, even
+  for an instant, Obsidian Sync can delete the note on every device or replace its
+  text.
   - **The server refuses to create a second spelling** of a note, file or
     folder. One comparison, which the per-file lock shares, ignores letter case,
     the form of an accent, the kind of space, invisible characters, and dots and
@@ -1745,7 +1746,7 @@ Docker hardening, and durability seatbelts above.
   - It stores each folder in the spelling the protected-path check
     compares: `./`, `//` and `/./` collapse, and no-break spaces become
     plain spaces, as Obsidian names folders. These spelling rules live in
-    `obsidian-markdown/vault-paths.ts` and `utils/to-plain-spaces.ts`.
+    `obsidian-markdown/vault-paths.ts`.
 - **Memory file name rejection** (`memory-store.ts`): `memoryFilePath()`
   builds paths via `join`, bypassing `resolveSafePath`'s hidden-path guard,
   and rejects three kinds of name:

@@ -32,7 +32,7 @@ import {
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
-import { withExclusiveFileLock, withFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveFileLock, withFileLock } from "./file-write-lock.js"
 import {
   findBodyStartLine,
   joinNoteKeepingBlock,
@@ -60,12 +60,13 @@ import {
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
-import { caseFoldPath, foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
-import { toPlainSpaces } from "../../utils/to-plain-spaces.js"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
 import {
+  foldPathAsAnyDevice,
   hasHiddenPathSegment,
   toCanonicalVaultPath,
   toForwardSlashes,
+  toPlainSpaces,
 } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
 import {

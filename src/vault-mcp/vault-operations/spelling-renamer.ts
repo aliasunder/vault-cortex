@@ -1,7 +1,6 @@
-/** Renames a note or file whose new name differs from its old one only in letter
- *  case, without losing it on a synced device. The other differences that
- *  foldPathAsAnyDevice leaves out, such as an invisible character, take the same
- *  path, and "letter-case rename" means them as well.
+/** Renames a note or file to another spelling of its own name, without losing it
+ *  on a synced device. In a spelling rename, the two names differ only in what
+ *  foldPathAsAnyDevice leaves out, such as letter case or an invisible character.
  *
  *  Why a plain rename does not do:
  *  - Obsidian Sync uploads a new name at once and reports a removed one only
@@ -28,7 +27,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
-import { foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { lstatOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
@@ -43,7 +42,7 @@ import type { Logger } from "../../logger.js"
 export type SyncClient =
   { kind: "in-container"; stateDbPath: string | undefined } | { kind: "unknown" }
 
-type LetterCaseRename = {
+type SpellingRename = {
   vaultPath: string
   /** Both paths are vault-relative and have the same folder. */
   oldPath: string
@@ -106,7 +105,7 @@ const openSyncObservation = (params: {
  *  and it cannot be read, before anything moves, because the rename would then
  *  be as unsafe as a plain one. */
 const openSyncObservationOrNull = (
-  params: LetterCaseRename,
+  params: SpellingRename,
   logger: Logger,
 ): SyncObservation | null => {
   const { syncClient, oldPath } = params
@@ -115,7 +114,7 @@ const openSyncObservationOrNull = (
   try {
     return openSyncObservation({ stateDbPath: syncClient.stateDbPath, oldPath })
   } catch (error) {
-    logger.error("letter-case rename refused: the Sync client's record is unreadable", {
+    logger.error("spelling rename refused: the Sync client's record is unreadable", {
       path: oldPath,
       error: describeError(error),
     })
@@ -133,7 +132,7 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
   try {
     await rmdir(parkingFolder)
   } catch (error) {
-    logger.warn(`could not remove a letter-case rename's folder in ${PARKING_FOLDER}/`, {
+    logger.warn(`could not remove a spelling rename's folder in ${PARKING_FOLDER}/`, {
       path: parkingFolder,
       error: describeError(error),
     })
@@ -189,7 +188,7 @@ const moveIntoParkingFolder = async (
 /** Takes the old name away by parking the entry, and returns its vault-relative
  *  path in PARKING_FOLDER. Any failure is a "move aborted" error, because the
  *  entry is then still under its old name. */
-const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<string> => {
+const parkEntry = async (params: SpellingRename, logger: Logger): Promise<string> => {
   const { oldPath, newPath } = params
   try {
     return await moveIntoParkingFolder({ vaultPath: params.vaultPath, oldPath }, logger)
@@ -239,7 +238,7 @@ const waitForOldNameToLeave = async (
       await sleep(LIST_POLL_INTERVAL_MS)
     }
   } catch (error) {
-    logger.error("letter-case rename: the Sync client's record became unreadable", {
+    logger.error("spelling rename: the Sync client's record became unreadable", {
       path: oldPath,
       error: describeError(error),
     })
@@ -334,7 +333,7 @@ const cleanUpParkingFolder = async (
 }
 
 /** `parkedPath` is the entry's vault-relative path in PARKING_FOLDER. */
-type ParkedEntry = { rename: LetterCaseRename; parkedPath: string }
+type ParkedEntry = { rename: SpellingRename; parkedPath: string }
 
 /** Gives the parked entry `targetPath`, the new spelling or the old one, then
  *  removes what parking left. */
@@ -433,7 +432,7 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
  *  - "move incomplete": parked in PARKING_FOLDER. */
-const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
+const renameSpelling = async (params: SpellingRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)
   try {
@@ -454,4 +453,4 @@ const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promi
   }
 }
 
-export const letterCaseRenamer = { renameLetterCase }
+export const spellingRenamer = { renameSpelling }

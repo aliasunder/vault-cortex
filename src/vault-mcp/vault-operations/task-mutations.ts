@@ -13,7 +13,7 @@ import {
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
-import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "./file-write-lock.js"
 import {
   findEndBeforeTrailingComment,
   formatHeadingList,

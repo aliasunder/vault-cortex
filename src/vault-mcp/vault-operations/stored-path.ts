@@ -11,8 +11,8 @@
 import { lstat, readdir } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { join, relative, resolve } from "node:path"
-import { caseFoldPath, foldPathAsAnyDevice } from "../../utils/case-fold-path.js"
-import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { foldPathAsAnyDevice, isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { leadsToServerFolder } from "./server-folders.js"
@@ -123,9 +123,9 @@ const toQuotedPath = (params: { rootPath: string; fullPath: string }): string =>
   return relative(resolve(params.rootPath), params.fullPath)
 }
 
-/** Whether a link leads to the server's own files. Throws when its target
- *  cannot be checked. */
-const refusesLinkTarget = (params: { entryPath: string; quotedPath: string }): boolean => {
+/** Whether a link leads to one of the server's own folders. Throws when its
+ *  target cannot be checked. */
+const linkLeadsToServerFolder = (params: { entryPath: string; quotedPath: string }): boolean => {
   try {
     return leadsToServerFolder(params.entryPath)
   } catch (error) {
@@ -164,7 +164,7 @@ export const readStoredPath = async (params: {
     if (!entry) {
       return { names: [...storedNames, ...requestedNames.slice(index)], identities }
     }
-    if (entry.isSymbolicLink() && refusesLinkTarget({ entryPath, quotedPath })) {
+    if (entry.isSymbolicLink() && linkLeadsToServerFolder({ entryPath, quotedPath })) {
       throw new Error(
         `path traversal blocked: "${quotedPath}" follows a link to the server's own files`,
       )

@@ -30,7 +30,7 @@ import { links } from "../../obsidian-markdown/links.js"
 import { vaultFs, atomicCopyFileExclusive, atomicWriteFile } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "../file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
@@ -66,7 +66,7 @@ const PROTECTED = ["About Me", "Daily Notes"] as const
 
 /** What the tool layer hands the mover on the local image, where no Sync client
  *  shares the container. Only a letter-case rename reads it, and
- *  letter-case-renamer.test.ts covers the other image. */
+ *  spelling-renamer.test.ts covers the other image. */
 const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
   syncClient: { kind: "unknown" },
 }
@@ -8788,14 +8788,14 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
   })
 })
 
-describe("runUnlessLetterCaseRenameOverlaps", () => {
+describe("runUnlessSpellingRenameOverlaps", () => {
   const LETTER_CASE_RENAME = { vaultPath: "/vault", oldPath: "Beta.md", newPath: "beta.md" }
   const ORDINARY_MOVE = { vaultPath: "/vault", oldPath: "Solo.md", newPath: "Renamed.md" }
 
   /** Starts a move that stays running until `finish` is called. */
   const startMove = (paths: typeof ORDINARY_MOVE) => {
     const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
-    const move = mover.runUnlessLetterCaseRenameOverlaps(paths, () => moveResult)
+    const move = mover.runUnlessSpellingRenameOverlaps(paths, () => moveResult)
     const finish = (): void => resolveMove("moved")
     // The running moves are shared by the whole file, so a failed assertion must
     // not leave this one running
@@ -8835,14 +8835,14 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
     const { move, finish } = startMove(running)
     const laterMove = vi.fn(async () => "moved later")
 
-    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).rejects.toThrow(
+    await expect(mover.runUnlessSpellingRenameOverlaps(later, laterMove)).rejects.toThrow(
       new Error("concurrent write in progress"),
     )
     expect(laterMove).not.toHaveBeenCalled()
 
     finish()
     await expect(move).resolves.toBe("moved")
-    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).resolves.toBe(
+    await expect(mover.runUnlessSpellingRenameOverlaps(later, laterMove)).resolves.toBe(
       "moved later",
     )
   })
@@ -8862,7 +8862,7 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
     const { move, finish } = startMove(running)
 
     await expect(
-      mover.runUnlessLetterCaseRenameOverlaps(later, async () => "moved meanwhile"),
+      mover.runUnlessSpellingRenameOverlaps(later, async () => "moved meanwhile"),
     ).resolves.toBe("moved meanwhile")
 
     finish()
@@ -8870,13 +8870,13 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
   })
 
   it("lets other moves run after a letter-case rename fails", async () => {
-    const failedRename = mover.runUnlessLetterCaseRenameOverlaps(LETTER_CASE_RENAME, async () => {
+    const failedRename = mover.runUnlessSpellingRenameOverlaps(LETTER_CASE_RENAME, async () => {
       throw new Error("the rename failed")
     })
     await expect(failedRename).rejects.toThrow(new Error("the rename failed"))
 
     await expect(
-      mover.runUnlessLetterCaseRenameOverlaps(ORDINARY_MOVE, async () => "moved"),
+      mover.runUnlessSpellingRenameOverlaps(ORDINARY_MOVE, async () => "moved"),
     ).resolves.toBe("moved")
   })
 })

@@ -4478,7 +4478,7 @@ describe("the move tools while another move runs", () => {
     "$toolName refuses a case-only rename before it reads the vault",
     async ({ toolName, oldPath, newPath }) => {
       const { promise: otherMove, resolve: resolveOtherMove } = Promise.withResolvers<string>()
-      const runningMove = mover.runUnlessLetterCaseRenameOverlaps(
+      const runningMove = mover.runUnlessSpellingRenameOverlaps(
         { vaultPath: "/test-vault", oldPath: "Solo.md", newPath: "Renamed.md" },
         () => otherMove,
       )

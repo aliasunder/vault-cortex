@@ -10,7 +10,7 @@ import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-file
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
-import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "./file-write-lock.js"
 import {
   parseHeadings,
   findHeading,

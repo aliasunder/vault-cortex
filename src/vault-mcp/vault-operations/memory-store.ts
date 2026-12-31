@@ -24,7 +24,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { describeError } from "../../utils/describe-error.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
-import { withFileLock } from "../../utils/file-write-lock.js"
+import { withFileLock } from "./file-write-lock.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import {
   isDoubledMarkdownFileName,
@@ -360,7 +360,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
   // Builds the path an update or delete locks and writes, and refuses a
   // memory path longer than any filesystem accepts:
-  // - withFileLock (utils/file-write-lock.ts) case-folds its key, which takes
+  // - withFileLock (file-write-lock.ts) case-folds its key, which takes
   //   more than linear time on some crafted names, so the check runs before
   //   the lock sees the path;
   // - memoryFilePath's refusals and join run first, in linear time, so a

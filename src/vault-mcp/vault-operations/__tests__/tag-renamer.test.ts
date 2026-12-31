@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import type { Logger } from "../../../logger.js"
 import { applyTextEdits } from "../../../utils/apply-text-edits.js"
-import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { withExclusiveFileLock } from "../file-write-lock.js"
 import {
   DISK_PROPERTY_TIMEOUT_MS,
   fixedRuns,
