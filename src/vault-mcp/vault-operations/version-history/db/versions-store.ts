@@ -174,6 +174,7 @@ const openDatabase = (dbPath: string): Database.Database => {
     // and switching to write-ahead logging writes one.
     db.pragma("auto_vacuum = INCREMENTAL")
     db.pragma("journal_mode = WAL")
+
     // Overwrites removed rows with zeros, because they can hold text that
     // somebody removed from a note on purpose.
     db.pragma("secure_delete = ON")
@@ -253,6 +254,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     ORDER BY changes.change_id DESC
     LIMIT 1
   `)
+
   // `spans` collects the stretches of history that belong to the path. The first
   // is the path itself, up to now. Each move into a span's path adds another: the
   // path the file came from, up to the move. Change IDs only fall along the way,
@@ -357,7 +359,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       AND NOT EXISTS (SELECT 1 FROM texts AS differences WHERE differences.base_id = @textId)
   `)
 
-  const readPageCount = (pragma: "page_count" | "freelist_count" | "page_size"): number => {
+  const readSizePragma = (pragma: "page_count" | "freelist_count" | "page_size"): number => {
     return Number(db.pragma(pragma, { simple: true }))
   }
 
@@ -416,8 +418,8 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       })
     },
     getUsedBytes: () => {
-      const usedPages = readPageCount("page_count") - readPageCount("freelist_count")
-      return usedPages * readPageCount("page_size")
+      const usedPages = readSizePragma("page_count") - readSizePragma("freelist_count")
+      return usedPages * readSizePragma("page_size")
     },
     releaseFreedSpace: () => {
       db.pragma("incremental_vacuum")

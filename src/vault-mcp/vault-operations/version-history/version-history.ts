@@ -121,15 +121,17 @@ const pickOneChangePerOperation = (
  *  rename changes a file twice: it renames the note, then edits its links at the
  *  new name. */
 const pickFirstChangePerFile = (changesInOrder: readonly RecordedChange[]): RecordedChange[] => {
-  // Reversed, so that the first change that left a file at a path wins
-  const firstChangeIdByPathAfter = new Map(
-    changesInOrder.toReversed().map(({ pathAfter, changeId }) => [pathAfter, changeId]),
-  )
-  return changesInOrder.filter(({ pathBefore, changeId }) => {
-    if (!pathBefore) return true
-    const firstChangeId = firstChangeIdByPathAfter.get(pathBefore) ?? changeId
-    return firstChangeId >= changeId
-  })
+  const firstChanges: RecordedChange[] = []
+  const pathsLeftByEarlierChanges = new Set<string>()
+
+  for (const change of changesInOrder) {
+    const { pathBefore, pathAfter } = change
+    const startsFromEarlierChange = pathBefore !== null && pathsLeftByEarlierChanges.has(pathBefore)
+
+    if (!startsFromEarlierChange) firstChanges.push(change)
+    if (pathAfter !== null) pathsLeftByEarlierChanges.add(pathAfter)
+  }
+  return firstChanges
 }
 
 /** Opens the file of a history that is switched off, so its versions expire. A

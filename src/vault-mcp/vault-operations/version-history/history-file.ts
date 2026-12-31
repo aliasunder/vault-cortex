@@ -92,7 +92,7 @@ export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => 
         store.close()
         store = null
         setAsideDamagedFile({ dbPath, error }, workLogger)
-        store = createVersionsStore(dbPath)
+        store = openStore()
         return work(store)
       }
     },

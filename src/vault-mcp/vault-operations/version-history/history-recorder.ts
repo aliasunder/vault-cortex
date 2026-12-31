@@ -52,7 +52,7 @@ const createOperation = ({ tool, member, app }: OperationSource): Operation => {
   }
 }
 
-const fingerprintOf = (state: FileState): string | null => {
+const getStateFingerprint = (state: FileState): string | null => {
   return state.kind === "absent" ? null : state.fingerprint
 }
 
@@ -88,7 +88,7 @@ const planChange = async (params: {
         pathAfter: relative(vaultRoot, change.newFullPath),
         resultFingerprint:
           change.newContent === undefined
-            ? fingerprintOf(stateBefore)
+            ? getStateFingerprint(stateBefore)
             : contentFingerprint(change.newContent),
       }
     case "deleted":
@@ -110,6 +110,7 @@ const wasMadeAnyway = async ({
   })
 
   if (resultIsThere) return true
+
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
   const fileIsAsBefore = await matchesFingerprint({
@@ -127,8 +128,9 @@ export const createHistoryRecorder = (params: {
 }): ChangeRecorder => {
   const { vaultRoot, historyFile, maxBytes, source } = params
   const callOperation = createOperation(source)
-  // Each path this call has recorded, with the state its record holds
-  const recordedFingerprints = new Map<string, string | null>()
+
+  // Each path this call has changed, with the fingerprint of what was there before
+  const fingerprintsBeforeChange = new Map<string, string | null>()
 
   /** Removes the oldest operations past the size limit. The change's own text is
    *  kept by then, so a failure here never refuses the change. Damage is thrown
@@ -154,11 +156,12 @@ export const createHistoryRecorder = (params: {
    *  that fails, only a file with a text to lose stops the change. For any other
    *  file, such as a new one, null is returned and the change has no record. */
   const keepChange = (
-    operation: Operation,
-    { stateBefore, path, pathBefore, pathAfter, resultFingerprint }: PlannedChange,
+    params: { operation: Operation; plannedChange: PlannedChange },
     logger: Logger,
   ): number | null => {
+    const { operation, plannedChange } = params
     const { operationId } = operation
+    const { stateBefore, path, pathBefore, pathAfter, resultFingerprint } = plannedChange
     try {
       return historyFile.run((store) => {
         const changeId = store.inTransaction(() => {
@@ -217,26 +220,28 @@ export const createHistoryRecorder = (params: {
     recordChange: async ({ change, applyChange }, logger) => {
       const plannedChange = await planChange({ vaultRoot, change })
       const { path, stateBefore, resultFingerprint } = plannedChange
-      const fingerprintBefore = fingerprintOf(stateBefore)
+      const fingerprintBefore = getStateFingerprint(stateBefore)
       const leavesFileAsItIs = change.kind === "saved" && resultFingerprint === fingerprintBefore
 
       if (leavesFileAsItIs) return applyChange()
 
       // A move deletes the old file as its last step, and the move's own record
       // holds that text already.
-      const isRecorded = recordedFingerprints.has(path)
-      const textIsRecorded = isRecorded && recordedFingerprints.get(path) === fingerprintBefore
+      const isChangedAlready = fingerprintsBeforeChange.has(path)
+      const isSameFileAgain =
+        isChangedAlready && fingerprintsBeforeChange.get(path) === fingerprintBefore
 
-      if (textIsRecorded) return applyChange()
+      if (isSameFileAgain) return applyChange()
 
       // Somebody saved another text at the old path while the move ran. An
       // operation names one text per path, so this one gets its own operation.
-      const operation = isRecorded ? createOperation(source) : callOperation
-      const changeId = keepChange(operation, plannedChange, logger)
+      const operation = isChangedAlready ? createOperation(source) : callOperation
+      const changeId = keepChange({ operation, plannedChange }, logger)
       try {
         const result = await applyChange()
+
         // Only now, so that a call that tries a failed change again records it
-        recordedFingerprints.set(path, fingerprintBefore)
+        fingerprintsBeforeChange.set(path, fingerprintBefore)
         return result
       } catch (error) {
         const { operationId } = operation

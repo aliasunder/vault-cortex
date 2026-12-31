@@ -13,6 +13,9 @@ import { isErrnoException } from "../../../utils/is-errno-exception.js"
  *  link for text. */
 export const MAX_KEPT_FILE_BYTES = 5 * 1024 * 1024
 
+/** MAX_KEPT_FILE_BYTES as the messages and tool texts give it. */
+export const MAX_KEPT_FILE_MIB = MAX_KEPT_FILE_BYTES / (1024 * 1024)
+
 // Read, write and execute for owner, group and others
 const PERMISSION_BITS = 0o777
 
@@ -69,6 +72,7 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   if (!isReadable) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
 
   const bytes = await readKeptBytesOrNull(fullPath, isNote)
+
   // A note is kept with bytes that are not UTF-8 too, because the edit tools
   // change such a note
   const isKept = bytes && (isNote || decodeTextBuffer(bytes).status === "text")
@@ -86,7 +90,8 @@ export const matchesFingerprint = async (params: {
   const { fullPath, fingerprint } = params
   const stats = await statBigintOrNull(fullPath)
 
-  if (!stats || !fingerprint) return !stats && !fingerprint
+  if (!fingerprint) return !stats
+  if (!stats) return false
   if (fingerprint.startsWith("stat:")) return statFingerprint(stats) === fingerprint
   return stats.isFile() && contentFingerprint(await readFile(fullPath)) === fingerprint
 }

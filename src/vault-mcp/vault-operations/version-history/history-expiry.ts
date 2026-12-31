@@ -31,7 +31,7 @@ export const removeOldestOverLimit = (params: {
 
 /** Removes the oldest operation when it started before the cutoff or the file is
  *  over its limit. Returns false when there was nothing to remove. */
-const removeOldestIfExpired = (
+const removeOldestIfPastLimits = (
   store: VersionsStore,
   limits: { cutoff: number; maxBytes: number },
 ): boolean => {
@@ -56,7 +56,7 @@ export const removeExpiredOperations = async (
   const { historyFile, retentionDays, maxBytes } = params
   const cutoff = DateTime.now().minus({ days: retentionDays }).toMillis()
   const removeNext = (): boolean => {
-    return historyFile.run((store) => removeOldestIfExpired(store, { cutoff, maxBytes }), logger)
+    return historyFile.run((store) => removeOldestIfPastLimits(store, { cutoff, maxBytes }), logger)
   }
 
   // A counter across awaited steps

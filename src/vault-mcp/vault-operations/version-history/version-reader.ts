@@ -8,6 +8,7 @@ import type { AssetTextResult } from "../asset-text.js"
 import { readVisibleStoredPath } from "../stored-path.js"
 import { resolveSafePath } from "../vault-filesystem.js"
 import type { Operation } from "./db/versions-store.js"
+import { MAX_KEPT_FILE_MIB } from "./file-state.js"
 import type { FileVersion, OperationSummary, VersionHistory } from "./version-history.js"
 
 /** What every read of the history needs besides its own parameters. */
@@ -65,7 +66,7 @@ export const readEarlierText = (
     throw new Error(`no earlier text: operation "${operation.operationId}" created "${path}"`)
   }
   throw new Error(
-    `no earlier text: "${path}" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept`,
+    `no earlier text: "${path}" was an image, a PDF, another file that is not UTF-8 text, or larger than ${MAX_KEPT_FILE_MIB} MiB, and no version of those is kept`,
   )
 }
 

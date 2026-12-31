@@ -170,27 +170,29 @@ const describeNoteDeletion = ({
   const restoreDeletedNoteSentence = canRestoreVersions
     ? ` vault_restore_version can put its text back for up to ${config.versionHistoryRetentionDays} days.`
     : ""
-  return config.obsidianSyncEnabled
-    ? {
-        opener: `Delete a markdown note${removedForGoodText}.${restoreDeletedNoteSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
-        trashOutcomeEntries: "",
-        trashMoveErrorEntries: "",
-        trashConfigErrorEntry: "",
-        returns: `Confirmation message — "Deleted <path>".`,
-      }
-    : {
-        opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedNoteSentence}`,
-        trashOutcomeEntries: `
+
+  if (config.obsidianSyncEnabled) {
+    return {
+      opener: `Delete a markdown note${removedForGoodText}.${restoreDeletedNoteSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
+      trashOutcomeEntries: "",
+      trashMoveErrorEntries: "",
+      trashConfigErrorEntry: "",
+      returns: `Confirmation message — "Deleted <path>".`,
+    }
+  }
+  return {
+    opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedNoteSentence}`,
+    trashOutcomeEntries: `
 - The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
   - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the note to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the note${removedForGoodText}.`,
-        trashMoveErrorEntries: `
+    trashMoveErrorEntries: `
 ${TRASH_COLLISION_ERROR_ENTRY}
 - cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the note stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-        returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
-      }
+    trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
+    returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
+  }
 }
 
 export const registerVaultCrudTools = ({

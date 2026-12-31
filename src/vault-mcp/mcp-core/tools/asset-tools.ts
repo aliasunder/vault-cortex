@@ -161,27 +161,29 @@ const describeFileDeletion = ({
   const restoreDeletedFileSentence = canRestoreVersions
     ? ` vault_restore_version can put a text file back for up to ${config.versionHistoryRetentionDays} days, but not an image or a PDF.`
     : ""
-  return config.obsidianSyncEnabled
-    ? {
-        opener: `Delete a non-markdown file${removedForGoodText}.${restoreDeletedFileSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
-        trashOutcomeEntries: "",
-        trashMoveErrorEntries: "",
-        trashConfigErrorEntry: "",
-        returns: `Confirmation message — "Deleted <path>".`,
-      }
-    : {
-        opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedFileSentence}`,
-        trashOutcomeEntries: `
+
+  if (config.obsidianSyncEnabled) {
+    return {
+      opener: `Delete a non-markdown file${removedForGoodText}.${restoreDeletedFileSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      trashOutcomeEntries: "",
+      trashMoveErrorEntries: "",
+      trashConfigErrorEntry: "",
+      returns: `Confirmation message — "Deleted <path>".`,
+    }
+  }
+  return {
+    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedFileSentence}`,
+    trashOutcomeEntries: `
 - The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
   - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
   - "Move to Obsidian trash" moves the file to \`.trash/\` and keeps it forever.
   - "Permanently delete" removes the file${removedForGoodText}.`,
-        trashMoveErrorEntries: `
+    trashMoveErrorEntries: `
 ${TRASH_COLLISION_ERROR_ENTRY}
 - cannot move to trash (other than ${TRASH_NAME_SUFFIX_LIMIT} collisions) — the file stays put; ask the vault's owner to fix .trash/ (e.g. a plain file blocks a needed folder), then retry`,
-        trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
-        returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
-      }
+    trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
+    returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
+  }
 }
 
 export const registerAssetTools = ({

@@ -3,6 +3,7 @@
 import { z } from "zod"
 import { mtimeToIso } from "../../../utils/mtime-to-iso.js"
 import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
+import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type {
   FileVersion,
   OperationSummary,
@@ -90,7 +91,7 @@ export const registerVersionTools = ({
     : 'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.'
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
-    : "The text of every note is kept, and of any other UTF-8 file up to 5 MiB. An image, a PDF or another file is listed without earlier_bytes, and no version of it can be read or restored."
+    : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_KEPT_FILE_MIB} MiB. An image, a PDF or another file is listed without earlier_bytes, and no version of it can be read or restored.`
   const noteExtensionErrorEntry = notesOnly
     ? "\n- path must end in .md — add the extension; only notes are served"
     : ""
@@ -282,7 +283,7 @@ Parameters:
 Errors:
 ${versionErrorEntries}
 - changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true
-- cannot restore, its current content is not UTF-8 text or is larger than 5 MiB — no version of it could be kept, so ask the user to move that file away first
+- cannot restore, its current content is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move that file away first
 - not a file — a folder or a broken link has this name; ask the user to move it away
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${pathErrorEntries}

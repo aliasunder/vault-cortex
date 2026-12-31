@@ -12,7 +12,7 @@ import {
   checkNewNamesAndCreateParents,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
-import { readFileState } from "./file-state.js"
+import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
 import type { FileVersion } from "./version-history.js"
 import { findVersion, readEarlierText, resolveVersionedPath } from "./version-reader.js"
 import type { HistoryScope } from "./version-reader.js"
@@ -58,8 +58,9 @@ const createRestoredFile = async (
 ): Promise<string[]> => {
   const { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder } = params
   const advisories = await checkNewNamesAndCreateParents({ vaultPath, fullPath })
+
   // A Windows-drive bind mount ignores Unix modes
-  const carriesMode = modeBefore !== null && !windowsBindMount
+  const restoresMode = modeBefore !== null && !windowsBindMount
 
   const createFile = (): Promise<void> => {
     return atomicWriteFileExclusive(
@@ -67,7 +68,7 @@ const createRestoredFile = async (
         filePath: fullPath,
         content: text,
         hardLinksSupported: !windowsBindMount,
-        ...(carriesMode && { mode: carriedMode(modeBefore) }),
+        ...(restoresMode && { mode: carriedMode(modeBefore) }),
       },
       logger,
     )
@@ -143,7 +144,7 @@ const restoreVersion = async (
 
     if (currentState.kind === "other") {
       throw new Error(
-        `cannot restore "${path}": its current content is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept`,
+        `cannot restore "${path}": its current content is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB, so no version of it could be kept`,
       )
     }
     if (currentState.bytes.equals(text)) {

@@ -193,6 +193,7 @@ const parseVersionHistorySettings = (
     "VERSION_HISTORY_RETENTION_DAYS",
     readBlankAsUnset(env, "VERSION_HISTORY_RETENTION_DAYS").default("30").asIntPositive(),
   )
+
   // 500 MiB is a tenth of the 5 GB disk the one-click hosts give the server, and
   // holds more than a month of the heaviest use that was measured.
   const versionHistoryMaxBytes = requireNonZero(
