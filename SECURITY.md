@@ -248,7 +248,8 @@ the folders it lists, whichever token or member secret it signed in with:
   file arrives.
 - The move tools and `vault_rename_tag` also change notes the caller does not
   name, so they are not served. The memory write tools and the memory template
-  bootstrap run only when the memory folder is listed.
+  bootstrap run only when the memory folder is listed or lies below a listed
+  folder.
 - A list with no folder in it, or one that names the vault root or a hidden
   folder, stops the server at startup.
 

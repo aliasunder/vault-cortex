@@ -568,7 +568,7 @@ export type VaultConfig = Readonly<{
    *  `.trash/` a delete moves to, in vaultFolderName's spelling; null when
    *  unset, which allows every folder.
    *  - A tool that writes anywhere but the path it is given is hidden, and so
-   *    are the memory write tools unless the memory folder is listed.
+   *    are the memory write tools unless the list covers the memory folder.
    *  - Reading and search are not limited.
    *  Set via WRITABLE_FOLDERS. */
   writableFolders: readonly string[] | null
