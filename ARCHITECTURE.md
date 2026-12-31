@@ -1097,9 +1097,10 @@ token and every refresh carry the static token's scope. A member's
   sign-in. A refresh may narrow the scope but never widen it.
 - **Access tokens** — JWTs, refused once revoked, or when their sign-in has
   ended or is not stored.
-- **Auth codes** — held in memory for 10 minutes and redeemable only by the
-  client they were issued to. Only an approved consent creates one, so they
-  cannot pile up from unauthenticated requests, and no sweep runs.
+- **Auth codes** — valid for 10 minutes, held in memory and redeemable only by
+  the client they were issued to. Only an approved consent creates one, so they
+  cannot pile up from unauthenticated requests, and each approval drops the
+  expired ones.
 - **Consent requests** — held in memory for up to 10 minutes while the page waits
   for the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)

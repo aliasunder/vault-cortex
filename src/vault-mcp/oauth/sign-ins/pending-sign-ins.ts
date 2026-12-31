@@ -127,10 +127,9 @@ export const createPendingSignIns = ({
   // startAuthorization sets each request once, under a fresh ID.
   const pendingRequests = new Map<string, PendingRequest>()
 
-  // Only a consent approved with MCP_AUTH_TOKEN or a member secret
-  // adds a code, so this Map grows only with unredeemed sign-ins by people
-  // holding one of them. Unlike pendingRequests, it needs no purge of
-  // expired entries.
+  // Iterates oldest first, as pendingRequests does. Only a consent approved
+  // with MCP_AUTH_TOKEN or a member secret adds a code, so it needs no limit on
+  // its size.
   const authCodes = new Map<string, StoredAuthCode>()
 
   const isPendingRequestExpired = (pending: PendingRequest): boolean => {
@@ -151,6 +150,21 @@ export const createPendingSignIns = ({
 
     if (purgedRequestCount === 0) return
     oauthLogger.info("oauth_pending_requests_purged", { purgedRequestCount })
+  }
+
+  /** Drops the codes no app redeemed in time. As in purgeExpiredPendingRequests,
+   *  the expired ones come first. */
+  const purgeExpiredAuthCodes = (): void => {
+    const codeCountBefore = authCodes.size
+
+    for (const [code, stored] of authCodes) {
+      if (stored.expiresAt >= DateTime.now()) break
+      authCodes.delete(code)
+    }
+    const purgedCodeCount = codeCountBefore - authCodes.size
+
+    if (purgedCodeCount === 0) return
+    oauthLogger.info("oauth_auth_codes_purged", { purgedCodeCount })
   }
 
   /** Makes room for one more request. A person who answers a dropped request gets
@@ -252,6 +266,7 @@ export const createPendingSignIns = ({
 
     if (tokenMatch.status === "wrong_token") return { status: "wrong_token" }
     pendingRequests.delete(requestId)
+    purgeExpiredAuthCodes()
 
     const code = randomBytes(32).toString("hex")
     authCodes.set(code, {

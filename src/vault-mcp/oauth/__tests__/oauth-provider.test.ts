@@ -1488,6 +1488,27 @@ describe("OAuth pending consent request expiry", () => {
     expect(expiryLogs).toEqual([])
   })
 
+  it("purges codes older than ten minutes at the next approval, keeping younger ones", async () => {
+    const { logs, oauth, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    approveConsent(oauth, startAuthFlow(oauth, client))
+    vi.setSystemTime(startedAt + FIVE_MINUTES_MS)
+    const liveCode = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
+    approveConsent(oauth, startAuthFlow(oauth, client))
+
+    const purgeLogs = logs.filter((log) => log.message === "oauth_auth_codes_purged")
+    expect(purgeLogs).toEqual([
+      {
+        level: "info",
+        message: "oauth_auth_codes_purged",
+        data: { component: "oauth", purgedCodeCount: 1 },
+      },
+    ])
+    expect(exchangeAuthorizationCode(oauth, client, liveCode)).toHaveProperty("access_token")
+  })
+
   it("purges a consent request older than ten minutes even when the new one is refused", async () => {
     const { logs, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
