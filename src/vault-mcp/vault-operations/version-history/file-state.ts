@@ -33,7 +33,8 @@ export const contentFingerprint = (content: string | Uint8Array): string => {
 }
 
 /** The fingerprint of a file that is not read, such as a large PDF. A move by
- *  rename or by hard link keeps both parts. */
+ *  rename or by hard link keeps both parts. A move that has to copy the file gives
+ *  it a new time, so the copy reads as changed since. */
 const statFingerprint = (stats: BigIntStats): string => `stat:${stats.size}:${stats.mtimeNs}`
 
 const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> => {
@@ -59,7 +60,7 @@ const readKeptBytesOrNull = async (fullPath: string, isNote: boolean): Promise<B
 
 /** Reads the state of the file at a path. A symlink is followed, as every read
  *  of the vault follows it, so a broken one counts as absent. The size is read
- *  before the content, so a large file never enters memory. */
+ *  before the content, so a large file that is not a note never enters memory. */
 export const readFileState = async (fullPath: string): Promise<FileState> => {
   const stats = await statBigintOrNull(fullPath)
 

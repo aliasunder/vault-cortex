@@ -77,7 +77,7 @@ Or run the Docker image directly:
 docker run --rm -it --entrypoint get-sync-token ghcr.io/aliasunder/vault-cortex:remote
 ```
 
-The [`.env.example`](./.env.example) file also includes optional configuration for the embedding pipeline, the reranker, the memory system, file tools, read-only mode, daily notes, timezone, OAuth metadata, and how MCP clients sign in. All have sensible defaults — see the remote guide's [Configuration](./deploy/remote/README.md#configuration) table.
+The [`.env.example`](./.env.example) file also includes optional configuration for the embedding pipeline, the reranker, the memory system, file tools, read-only mode, version history, daily notes, timezone, OAuth metadata, and how MCP clients sign in. All have sensible defaults — see the remote guide's [Configuration](./deploy/remote/README.md#configuration) table.
 
 **4. Authenticate to GHCR** (once per machine — only needed for pushing images from your machine with `npm run deploy:dev`; skip it if you deploy exclusively through CI, which authenticates with its built-in `GITHUB_TOKEN`):
 

@@ -150,8 +150,8 @@ mechanism-level detail.
   under, before the first read or write, so a spelling that a filesystem
   opens as a hidden entry is refused even when the spelling itself looks
   visible. Memory file names get the same check.
-- The search index and OAuth databases live outside the vault (the
-  default `/data` volume), so the file tools can't reach them. The OAuth
+- The search index, OAuth and version history databases live outside the vault
+  (the default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential. It also holds the name
   of the member who approved each client, beside an HMAC of that member's
@@ -201,13 +201,13 @@ These effects are by design:
   the server's and Sync's, is the recovery path.
 - The server keeps the text a note or text file had before a tool changes or
   deletes it, for 30 days by default, in `history.db` on the data volume. Any
-  signed-in client can read those versions, in read-only mode too, and restore
-  them. A secret removed from a note therefore stays readable until its versions
+  signed-in client can read those versions, and restore them unless the server is
+  read-only. A secret removed from a note therefore stays readable until its versions
   expire, and on the disk up to a day longer. The guides say how to delete them
   at once ([local](./deploy/local/README.md#version-history),
   [remote](./deploy/remote/README.md#version-history)).
-  `VERSION_HISTORY_ENABLED=false` keeps no more, and the ones already kept still
-  expire on their dates.
+  `VERSION_HISTORY_ENABLED=false` keeps no new ones, and the ones already kept
+  still expire on their dates.
 - A client that makes enough changes can fill `VERSION_HISTORY_MAX_BYTES`, which
   removes the oldest versions of other notes before their time.
 - A version records what the client calls itself. Nothing checks that name.
@@ -366,8 +366,8 @@ These gaps are by design:
   note restored by hand and trashed again within a minute, or a file
   swapped in during the instant between the check and the delete
 - Earlier-version guard: a change whose file's current text cannot be kept in
-  the version history is refused, so no tool drops a text without a way back.
-  Images, PDFs and files over 5 MiB have none
+  the version history is refused, so no tool drops a text without a way back. It
+  does not cover images, PDFs, or files over 5 MiB that are not notes
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

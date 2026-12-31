@@ -195,7 +195,8 @@ const parseVersionHistorySettings = (
   )
 
   // 500 MiB is a tenth of the 5 GB disk the one-click hosts give the server, and
-  // holds more than a month of the heaviest use that was measured.
+  // holds more than three months of the heaviest use that was measured, about
+  // 140 MB a month.
   const versionHistoryMaxBytes = requireNonZero(
     "VERSION_HISTORY_MAX_BYTES",
     readBlankAsUnset(env, "VERSION_HISTORY_MAX_BYTES").default("524288000").asIntPositive(),
@@ -477,11 +478,10 @@ export type VaultConfig = Readonly<{
    *  Set via READONLY_MODE, and always true when syncMode is one-way. */
   readOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
-   *  Purely subtractive: it cannot re-enable a tool MEMORY_ENABLED,
-   *  FILE_TOOLS_ENABLED, or READONLY_MODE already hides, and it has no
-   *  effect on indexing, memory bootstrap, or the file watcher. Set via
-   *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
-   *  boot). */
+   *  Purely subtractive: it cannot re-enable a tool another setting already
+   *  hides, and it has no effect on indexing, memory bootstrap, or the file
+   *  watcher. Set via DISABLED_TOOLS (comma-separated tool names; unknown names
+   *  fail the boot). */
   disabledTools: ReadonlySet<ToolName>
   /** When true, vault_get_upload_link hands out one-time upload links and the
    *  server answers PUT /upload, so an agent with curl can send a file whose

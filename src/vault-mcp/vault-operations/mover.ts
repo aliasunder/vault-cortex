@@ -1069,8 +1069,9 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
 }
 
 /** Gives the moved note or file its new letter case, then saves a note's own
- *  rewritten links over it. The old name is gone when this returns. Returns how
- *  many of the note's own links it rewrote. */
+ *  rewritten links over it. The old name is gone when this returns. Version
+ *  history records the rename and the save as two changes and lists them as one
+ *  (version-history.ts). Returns how many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
     Pick<MoveParams, "vaultPath" | "syncClient"> & {
@@ -1813,8 +1814,8 @@ const moveNoteOrFile = async (
         // renamed entry.
         if (!isLetterCaseRename) {
           try {
-            // The move's own record holds the old file's text. This keeps the
-            // text of an edit that reached the old path since.
+            // The move's own record holds the old file's text, so the recorder
+            // records this delete only when an edit has reached the old path since.
             await changeRecorder.recordChange(
               {
                 change: { kind: "deleted", fullPath: oldFullPath },

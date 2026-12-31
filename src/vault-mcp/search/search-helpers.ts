@@ -2,7 +2,7 @@
 
 import { posix } from "node:path"
 import { DateTime } from "luxon"
-import { mtimeToIso } from "../../utils/mtime-to-iso.js"
+import { epochMsToIso } from "../../utils/epoch-ms-to-iso.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import { isRecord } from "../../utils/is-record.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
@@ -106,12 +106,12 @@ const parseJsonColumn = (json: string): unknown => {
   }
 }
 
-/** mtimeToIso over a stored mtime, with a rejected value reported as index
- *  damage. vault-filesystem.ts passes a file's live stat time to mtimeToIso
+/** epochMsToIso over a stored mtime, with a rejected value reported as index
+ *  damage. vault-filesystem.ts passes a file's live stat time to epochMsToIso
  *  directly. */
 const storedMtimeToIso = (mtimeMs: number): string => {
   try {
-    return mtimeToIso(mtimeMs)
+    return epochMsToIso(mtimeMs)
   } catch (error) {
     throw new IndexIntegrityError(`invalid mtime: ${mtimeMs}`, { cause: error })
   }

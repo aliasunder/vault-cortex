@@ -18,9 +18,10 @@ import {
  *  than the retention time a text can stay. */
 const BASE_TEXT_LIFETIME_MS = Duration.fromObject({ hours: 24 }).toMillis()
 
-/** A difference larger than this part of the text is stored whole instead. A
- *  whole text compresses to about a third, and as the new base it makes the
- *  differences after it small again. */
+/** A text whose difference is larger than this part of it is stored whole
+ *  instead. Each later difference to the same base would be about as large, so
+ *  four of them would take more room than a new base, which compresses to about a
+ *  third of the text. */
 const MAX_DIFFERENCE_SHARE = 0.1
 
 type TextToKeep = Readonly<{

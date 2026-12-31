@@ -91,9 +91,10 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    vault_write_note and changes no other text, for the same reason.
  *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
  *    tools and restores the sentences that call a delete or an overwrite final.
- *    No text depends on it together with another setting, except that the
- *    version tools leave non-markdown files out with file-tools-off, which the
- *    crossed combos show. */
+ *    Two other settings change these texts too. With file-tools-off the version
+ *    tools leave non-markdown files out, which the crossed combos show. Under
+ *    OBSIDIAN_SYNC the two delete tools open differently, which
+ *    tool-definitions.test.ts checks. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },

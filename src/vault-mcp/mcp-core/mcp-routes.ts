@@ -55,7 +55,9 @@ const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 /** The largest JSON body POST /mcp parses, in bytes:
  *  - large note writes need room, and the parser runs only after a valid token;
  *  - search indexes a canvas up to the same size (MAX_INDEXED_CANVAS_BYTES in
- *    search/search-row-text.ts), so change the two together. */
+ *    search/search-row-text.ts), and version history keeps a text file up to it
+ *    (MAX_KEPT_FILE_BYTES in version-history/file-state.ts), so change the three
+ *    together. */
 export const MCP_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024
 
 export const createMcpRoutes = ({

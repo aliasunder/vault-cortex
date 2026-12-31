@@ -13,7 +13,8 @@ What you end up with:
   Sync connection.
 
 Your notes' home stays Obsidian Sync and your own devices; delete the
-service and you lose only the copy.
+service and you lose only the copy and the [earlier versions](../remote/README.md#version-history)
+of your notes that the server kept.
 
 Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
@@ -434,8 +435,9 @@ deletions to your other devices. This happens only if something removed
   state, can't be removed by hand while the container keeps stopping. Deploy the
   Blueprint again, then delete this service (see
   [Restart, stop, delete](#restart-stop-delete)). The new service downloads the
-  vault from Obsidian Sync like a first deploy. Connect your MCP client to its
-  URL with its `MCP_AUTH_TOKEN`.
+  vault from Obsidian Sync like a first deploy, and the earlier versions of your
+  notes go with the old disk. Connect your MCP client to its URL with its
+  `MCP_AUTH_TOKEN`.
 
 **`First sync failed with N file(s) still waiting to download.`** The
 container stopped on purpose. Some files in your Obsidian Sync vault haven't

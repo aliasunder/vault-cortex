@@ -64,7 +64,8 @@ export type VersionsStore = {
   /** Returns the change's ID, which rises with each change. */
   addChange: (change: Change) => number
   /** Removes a change of an operation, with its text and the operation when
-   *  nothing else needs them. */
+   *  nothing else needs them. Both IDs have to match, because change IDs start
+   *  again when a damaged file is replaced. */
   removeChange: (params: { changeId: number; operationId: string }) => void
   addText: (text: {
     baseId: number | null
@@ -257,8 +258,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
 
   // `spans` collects the stretches of history that belong to the path. The first
   // is the path itself, up to now. Each move into a span's path adds another: the
-  // path the file came from, up to the move. Change IDs only fall along the way,
-  // and UNION drops repeats, so files moved in a circle end the search too.
+  // path the file came from, up to the move. A created or a deleted file's row has
+  // one NULL path, which `<>` never matches, so it is no move. Change IDs only fall
+  // along the way, and UNION drops repeats, so files moved in a circle end the
+  // search too.
   const selectChangesOfPathStmt = db.prepare<[{ path: string }], RecordedChange>(`
     WITH RECURSIVE spans (path, before_change_id) AS (
       SELECT @path, ${Number.MAX_SAFE_INTEGER}

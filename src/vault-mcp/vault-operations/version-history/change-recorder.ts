@@ -16,7 +16,8 @@ export type VaultChange =
 export type ChangeRecorder = Readonly<{
   /** Keeps the file's current text, then runs `applyChange`, which makes the
    *  described change. Throws EarlierTextNotKeptError, with nothing changed, when
-   *  the text cannot be kept. */
+   *  the text cannot be kept. A change that loses no text, such as a new file, is
+   *  made even when its record cannot be written. */
   recordChange: <T>(
     params: { change: VaultChange; applyChange: () => Promise<T> },
     logger: Logger,
@@ -36,8 +37,9 @@ export const unrecordedChanges: ChangeRecorder = {
 /** A change was refused because the file's earlier text could not be kept.
  *  - The message starts with an error code, as a Node filesystem error's does, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers it.
- *  - `code` marks it as the server's failure for PUT /upload. It has no
- *    `syscall`, so the tool layer adds no remedy to the one in the message. */
+ *  - `code` marks it as the server's failure for PUT /upload (isServerFailure in
+ *    upload-routes.ts). It has no `syscall`, so remedyForCodedError adds no
+ *    remedy to the one in the message. */
 export class EarlierTextNotKeptError extends Error {
   readonly code: "ENOSPC" | "EIO"
 

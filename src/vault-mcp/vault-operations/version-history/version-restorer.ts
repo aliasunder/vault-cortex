@@ -44,7 +44,8 @@ const assertPathHoldsFileOrNothing = async (params: {
   if (unfollowedStats) throw new Error(`not a file: "${path}" is a link that leads nowhere`)
 }
 
-/** Creates the file of a deleted path again, with the permission bits it had. */
+/** Creates the file of a deleted path again. It gets the permission bits it had,
+ *  less those carriedMode never gives a new file. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
@@ -99,9 +100,10 @@ const describeOriginAdvisories = (path: string, version: FileVersion): string[] 
 
 /** Puts back the text a file had before an operation, at the path the caller
  *  names. It checks in this order:
- *  1. A file that has the text already is left as it is.
+ *  1. A missing file is created again.
  *  2. A file whose current text could not be kept is never replaced.
- *  3. A file that somebody changed outside the server is replaced only with
+ *  3. A file that has the text already is left as it is.
+ *  4. A file that somebody changed outside the server is replaced only with
  *     `overwrite`. */
 const restoreVersion = async (
   params: HistoryScope &

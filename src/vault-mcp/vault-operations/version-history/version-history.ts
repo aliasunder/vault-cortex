@@ -32,7 +32,8 @@ type FileChange =
   | Readonly<{ change: "moved"; path: string; newPath: string }>
 
 /** One entry of a file's history: the operation, what it did to the file, and
- *  the text the file had before. `path` is the one from before the operation. */
+ *  the text the file had before. `path` is the one from before the operation, or
+ *  a created file's own path. */
 export type FileVersion = FileChange &
   Readonly<{
     operation: Operation
@@ -54,6 +55,9 @@ export type OperationSummary = RecordedOperation &
   }>
 
 export type VersionHistory = {
+  /** A recorder for one tool call. The changes it records form one operation,
+   *  which is stored with the first of them, so a call that changes nothing
+   *  leaves none. */
   startRecorder: (source: OperationSource) => ChangeRecorder
   /** The history of a vault-relative path, newest first: the changes made at the
    *  path, and for a file that was moved there, its changes from before. */
@@ -66,8 +70,9 @@ export type VersionHistory = {
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
   readText: (textId: number, logger: Logger) => Buffer
-  /** True when the file at a path is what the server's newest recorded change
-   *  left there, so nobody has changed it in Obsidian or elsewhere since. */
+  /** True when nobody has changed the file at a path in Obsidian or elsewhere
+   *  since the server's newest recorded change. It is then as that change left
+   *  it, or as it was before a change that was recorded and never made. */
   isAsLastRecorded: (params: { path: string; fullPath: string }, logger: Logger) => Promise<boolean>
   /** Removes expired operations now and once a day. */
   startExpirySchedule: (logger: Logger) => void
@@ -101,7 +106,8 @@ const toFileVersion = (recorded: RecordedChange): FileVersion => {
  *    note's name and then its links. The earlier change holds the text from
  *    before the operation, so that one stays.
  *  - A change made at the path itself wins over one made to a file that was
- *    moved there later. */
+ *    moved there later. One operation holds both when a tag rename edits `A.md`
+ *    and `B.md`, and `B.md` later takes the place of a deleted `A.md`. */
 const pickOneChangePerOperation = (
   changes: readonly RecordedChange[],
   path: string,
@@ -172,7 +178,8 @@ export const createVersionHistory = (
   }
 
   /** Runs a read. An error of SQLite leaves as an error of the server's disk,
-   *  because the tool layer explains a SQLite error as one of the search index. */
+   *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
+   *  every SQLITE_ error as one of the search index. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     const file = requireHistoryFile()
     try {

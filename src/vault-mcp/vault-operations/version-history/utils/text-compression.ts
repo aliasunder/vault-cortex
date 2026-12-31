@@ -8,7 +8,9 @@ import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib"
  *  - The default tables index only the last megabyte or so of a dictionary, so
  *    a small edit to a larger text came out at a tenth of that text. Tables of
  *    2^20 entries index about 8 MB.
- *  - The window of 2^23 bytes lets a match reach back that far. */
+ *  - The window of 2^23 bytes lets a match reach back that far. In a larger note,
+ *    part of the text finds no match, and kept-texts.ts stores the text whole once
+ *    the difference passes its limit. */
 const DIFFERENCE_COMPRESSION_PARAMS = {
   [constants.ZSTD_c_windowLog]: 23,
   [constants.ZSTD_c_hashLog]: 20,

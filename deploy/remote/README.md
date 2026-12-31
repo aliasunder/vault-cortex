@@ -23,7 +23,7 @@ commands on your computer:
 Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Version history](#version-history) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -877,35 +877,39 @@ through your AI agent unless the server is [read-only](#read-only-mode).
 
 Before your agent edits, overwrites, moves or deletes a note, the server keeps
 the text the note had. Ask the agent to list a note's versions, show you one, or
-put one back. It works while Obsidian is closed, and for a deleted note too. A
-restore is kept as a change of its own, so you can take it back.
+put one back. It works while Obsidian is closed, and for a deleted note too.
+Putting a version back changes a note's text and never moves the note. The text
+it replaces is kept as well, so you can take that back too.
 
 - **What is kept** — every note, and any other text file up to 5 MiB, such as a
   canvas or a Base. Images, PDFs and other binary files are not kept, and neither
   is a change you make in Obsidian: Obsidian Sync's version history covers those.
-- **How long** — 30 days, or less once the versions take 500 MiB, when the
-  oldest go first. Change either with `VERSION_HISTORY_RETENTION_DAYS` and
+- **How long** — 30 days. Once the versions take 500 MiB, the oldest are deleted
+  sooner. Change either with `VERSION_HISTORY_RETENTION_DAYS` and
   `VERSION_HISTORY_MAX_BYTES` in `.env`.
-- **Where** — in `history.db` on the server's data volume, outside your vault,
-  so Obsidian Sync and search never see it. Deleting that volume deletes the
-  versions with it.
-- **Turning it off** — `VERSION_HISTORY_ENABLED=false` hides the version tools
-  and keeps no more versions. The ones already kept still go on their dates.
+- **Where** — in `history.db` on the server's data volume (`mcp_data`), outside
+  your vault, so Obsidian Sync and search never see it. Deleting that volume
+  deletes the versions with it.
+- **Turning it off** — set `VERSION_HISTORY_ENABLED=false` in `.env`, then apply
+  it as the **Changed `.env`?** note under [Restart](#restart) says. The version
+  tools are hidden and no new versions are kept. The ones already kept are
+  deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove the file and restart the server:
+they expire. To delete every version now, remove its files and restart the
+server. Your search index and your clients' sign-ins stay:
 
 ```bash
-docker exec vault-cortex sh -c 'rm -f /data/history*.db*'
+docker exec vault-cortex sh -c "rm -f /data/history*.db*"
 docker restart vault-cortex
 ```
 
 - **An install with its own name:** use that name instead of `vault-cortex`.
 - **A single volume (`STORAGE_ROOT`):** use `$STORAGE_ROOT/data` instead of
   `/data`, such as `/persist/data/history*.db*`.
-- **No shell, as on some hosting plans:** set `VERSION_HISTORY_RETENTION_DAYS=1`.
-  Versions older than a day go when the server restarts, and the rest within two
-  days.
+- **A one-click host, or no shell:** set `VERSION_HISTORY_RETENTION_DAYS=1`,
+  which works with version history off too. Versions older than a day go when the
+  server restarts, and the rest within two days.
 
 **Is every edit refused with "its earlier text could not be kept"?** The disk
 that holds the data volume is full, or the server can't write to it. An edit is
@@ -1004,7 +1008,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `SYNC_FILE_TYPES`                | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`                    | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PUID`, `PGID`                   | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `VERSION_HISTORY_ENABLED`        | `true`                                                      | Keeps the text a note had before an agent changes or deletes it, so the agent can put it back (see [Version history](#version-history)). Set `false` to hide the version tools and keep no more versions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `VERSION_HISTORY_ENABLED`        | `true`                                                      | Keeps the text a note had before an agent changes or deletes it, so the agent can put it back (see [Version history](#version-history)). Set `false` to hide the version tools and keep no new versions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `VERSION_HISTORY_RETENTION_DAYS` | `30`                                                        | Days a version is kept. **Valid values:** whole numbers of at least 1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `VERSION_HISTORY_MAX_BYTES`      | `524288000` (500 MiB)                                       | The most disk space the versions take, in bytes; past it, the oldest go first                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `WINDOWS_MODE`                   | `false`                                                     | Set `true` only when the vault is a folder on a Windows drive mounted into the container; the Docker volumes this guide sets up don't need it. With `true`, the file watcher switches to polling, and creating or moving a file stops using hard links                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -1415,10 +1419,12 @@ Two ways to recover from a three-volume mismatch:
 - **Let the re-sync finish (simplest).** Your vault's source of truth is
   Obsidian Sync, so the fresh volumes repopulate on their own — wait for the
   sync and index rebuild to complete, then delete the old volumes
-  (`docker volume rm vault_data mcp_data obsidian_config`).
+  (`docker volume rm vault_data mcp_data obsidian_config`), which also deletes
+  the [earlier versions](#version-history) of your notes that the server kept.
 
 - **Carry your existing data over** — keeps the built search index (no
-  re-embedding) and the already-registered Sync device. Remove the container
+  re-embedding), the earlier versions of your notes and the already-registered
+  Sync device. Remove the container
   and the freshly created volumes, copy each old volume into its prefixed
   counterpart, then start the server again with your preferred method:
 

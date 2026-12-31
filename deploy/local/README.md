@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Version history](#version-history) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -605,26 +605,30 @@ can also put back a note or text file it deleted, under any of the three setting
 
 Before your agent edits, overwrites, moves or deletes a note, the server keeps
 the text the note had. Ask the agent to list a note's versions, show you one, or
-put one back. It works while Obsidian is closed, and for a deleted note too. A
-restore is kept as a change of its own, so you can take it back.
+put one back. It works while Obsidian is closed, and for a deleted note too.
+Putting a version back changes a note's text and never moves the note. The text
+it replaces is kept as well, so you can take that back too.
 
 - **What is kept** — every note, and any other text file up to 5 MiB, such as a
   canvas or a Base. Images, PDFs and other binary files are not kept, and neither
   is a change you make in Obsidian: Obsidian's [File recovery](https://obsidian.md/help/plugins/file-recovery) covers those.
-- **How long** — 30 days, or less once the versions take 500 MiB, when the
-  oldest go first. Change either with `VERSION_HISTORY_RETENTION_DAYS` and
+- **How long** — 30 days. Once the versions take 500 MiB, the oldest are deleted
+  sooner. Change either with `VERSION_HISTORY_RETENTION_DAYS` and
   `VERSION_HISTORY_MAX_BYTES` in `.env`.
-- **Where** — in `history.db` on the server's data volume, outside your vault,
-  so Obsidian and search never see it. Deleting that volume deletes the
-  versions with it.
-- **Turning it off** — `VERSION_HISTORY_ENABLED=false` hides the version tools
-  and keeps no more versions. The ones already kept still go on their dates.
+- **Where** — in `history.db` on the server's data volume (`mcp_data`), outside
+  your vault, so Obsidian and search never see it. Deleting that volume
+  deletes the versions with it.
+- **Turning it off** — set `VERSION_HISTORY_ENABLED=false` in `.env`, then apply
+  it as the **Changed `.env`?** note under [Restart](#restart) says. The version
+  tools are hidden and no new versions are kept. The ones already kept are
+  deleted when they expire.
 
 **Removed something private from a note?** Its text stays in the versions until
-they expire. To delete every version now, remove the file and restart the server:
+they expire. To delete every version now, remove its files and restart the
+server. Your search index and your clients' sign-ins stay:
 
 ```bash
-docker exec vault-cortex sh -c 'rm -f /data/history*.db*'
+docker exec vault-cortex sh -c "rm -f /data/history*.db*"
 docker restart vault-cortex
 ```
 
@@ -699,7 +703,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `DAILY_NOTES_FOLDER`             | from `daily-notes.json`                       | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                                                                                           |
 | `DAILY_NOTES_FORMAT`             | from `daily-notes.json`                       | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                            |
 | `TRASH_RETENTION_DAYS`           | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps it forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                                                                   |
-| `VERSION_HISTORY_ENABLED`        | `true`                                        | Keeps the text a note had before an agent changes or deletes it, so the agent can put it back (see [Version history](#version-history)). Set `false` to hide the version tools and keep no more versions                                                                                                                                                                                                                                |
+| `VERSION_HISTORY_ENABLED`        | `true`                                        | Keeps the text a note had before an agent changes or deletes it, so the agent can put it back (see [Version history](#version-history)). Set `false` to hide the version tools and keep no new versions                                                                                                                                                                                                                                 |
 | `VERSION_HISTORY_RETENTION_DAYS` | `30`                                          | Days a version is kept. **Valid values:** whole numbers of at least 1                                                                                                                                                                                                                                                                                                                                                                   |
 | `VERSION_HISTORY_MAX_BYTES`      | `524288000` (500 MiB)                         | The most disk space the versions take, in bytes; past it, the oldest go first                                                                                                                                                                                                                                                                                                                                                           |
 | `WINDOWS_MODE`                   | `false`                                       | On Windows, set `true`: the file watcher switches to polling, and creating or moving a file stops using hard links, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                                                                                                    |

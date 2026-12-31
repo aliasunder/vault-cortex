@@ -58,7 +58,8 @@ const getStateFingerprint = (state: FileState): string | null => {
 
 /** Works out the two paths of a change and the fingerprint of what it leaves.
  *  - `path` is the one the vault stores, so a second spelling of it on a disk
- *    that ignores letter case lands in the same history.
+ *    that ignores letter case lands in the same history. A file that does not
+ *    exist yet keeps the spelling the caller sent.
  *  - A move's new path is taken as asked. On such a disk a new spelling still
  *    opens the old entry, so looking it up would return the old name. */
 const planChange = async (params: {
@@ -134,7 +135,8 @@ export const createHistoryRecorder = (params: {
 
   /** Removes the oldest operations past the size limit. The change's own text is
    *  kept by then, so a failure here never refuses the change. Damage is thrown
-   *  on, because HistoryFile.run then starts a new file. */
+   *  on, because HistoryFile.run then starts a new file and writes the change's
+   *  record there. */
   const makeRoom = (
     params: { store: VersionsStore; exceptOperationId: string },
     logger: Logger,
@@ -240,7 +242,7 @@ export const createHistoryRecorder = (params: {
       try {
         const result = await applyChange()
 
-        // Only now, so that a call that tries a failed change again records it
+        // Only now, because the record of a change that failed is taken back
         fingerprintsBeforeChange.set(path, fingerprintBefore)
         return result
       } catch (error) {

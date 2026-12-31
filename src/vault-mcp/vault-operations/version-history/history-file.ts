@@ -18,7 +18,7 @@ export type HistoryFile = {
    *  `work` runs a second time, on a new one. */
   run: <T>(work: (store: VersionsStore) => T, logger: Logger) => T
   /** Removes the copy of a damaged file that was last written before a time in
-   *  epoch milliseconds. */
+   *  epoch milliseconds, because every text in it is then older than that. */
   removeDamagedCopyBefore: (writtenBefore: number) => void
   /** Closes the file and removes it, with a damaged copy if there is one. */
   remove: () => void

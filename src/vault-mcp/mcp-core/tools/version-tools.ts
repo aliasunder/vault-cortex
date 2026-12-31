@@ -1,7 +1,7 @@
 /** Version history tool registration — list, read, restore. */
 
 import { z } from "zod"
-import { mtimeToIso } from "../../../utils/mtime-to-iso.js"
+import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
 import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type {
@@ -27,7 +27,7 @@ import {
 const formatOperation = ({ operationId, startedAt, tool, member, app }: Operation) => {
   return {
     operation_id: operationId,
-    changed_at: mtimeToIso(startedAt),
+    changed_at: epochMsToIso(startedAt),
     tool,
     ...(member && { member }),
     ...(app && { app }),
@@ -117,7 +117,7 @@ ${FILESYSTEM_ERROR_ENTRY}`
       description: `List the changes this server made to a ${fileText}, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.
 
 Example: vault_list_versions({ path: "Projects/plan.md" })
-Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — every file one tag rename changed
+Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — the files one tag rename changed
 Example: vault_list_versions({ limit: 5 }) — the newest operations in the vault
 
 When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", " Put one back with vault_restore_version.")}
@@ -252,12 +252,15 @@ Returns: The whole text, a note's properties block included. When start_line or 
             reqLogger,
           )
         },
-        ({ text, lineWindow }) => {
+        ({ text, path: storedPath, lineWindow }) => {
           reqLogger.info("tool_result", { textBytes: Buffer.byteLength(text), ...lineWindow })
           const textBlock = { type: "text" as const, text }
 
           if (!lineWindow) return [textBlock]
-          return [{ type: "text" as const, text: formatTextWindow(path, lineWindow) }, textBlock]
+          return [
+            { type: "text" as const, text: formatTextWindow(storedPath, lineWindow) },
+            textBlock,
+          ]
         },
       )
     },

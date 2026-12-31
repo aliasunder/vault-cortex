@@ -475,7 +475,7 @@ export const startServer = async (): Promise<void> => {
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 
     // Runs in read-only mode and with version history off too, because versions kept before still
-    // have to expire. After listen for the reason given for the trash sweep below.
+    // have to expire. Started after listen, so a long expiry never delays the server's start.
     versionHistory.startExpirySchedule(logger)
 
     // Started after listen so a large trash backlog (unlinks at bind-mount

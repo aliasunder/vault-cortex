@@ -149,7 +149,8 @@ const formatUploadLink = (link: UploadLink): string => {
 /** The parts of vault_delete_file's description that say what becomes of the
  *  file. describeNoteDeletion (vault-crud-tools.ts) states the same outcomes for
  *  a note, by the same rules. The recovery sentences differ, because Sync keeps
- *  attachment versions for two weeks and version history keeps only text. */
+ *  attachment versions for two weeks and this server's version history keeps only
+ *  text. */
 const describeFileDeletion = ({
   config,
   canRestoreVersions,

@@ -31,7 +31,7 @@ import {
 } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
-import { mtimeToIso } from "../../utils/mtime-to-iso.js"
+import { epochMsToIso } from "../../utils/epoch-ms-to-iso.js"
 import { withExclusiveFileLock, withFileLock } from "../../utils/file-write-lock.js"
 import {
   findBodyStartLine,
@@ -573,6 +573,9 @@ export const atomicWriteFile = async (
  *   bind mount, or the disk refuses the link), renameToReservedName reserves
  *   the name first, and a writer outside the server that replaces the
  *   reservation before the rename is overwritten.
+ *
+ * It records nothing in version history, unlike atomicWriteFile, so its caller
+ * wraps it in `recordChange`.
  */
 export const atomicWriteFileExclusive = async (
   params: {
@@ -894,7 +897,7 @@ const readNoteOutline = async (
   // Each optional key is omitted when it has nothing to say, rather than sent as null or 0.
   return {
     bytes: fileStats.size,
-    modified: mtimeToIso(fileStats.mtimeMs),
+    modified: epochMsToIso(fileStats.mtimeMs),
     ...(calloutSpan ? { leading_callout: calloutSpan.callout } : {}),
     ...(leadingContent ? { leading_content: leadingContent } : {}),
     ...(maxHeadingLevel ? { max_heading_level: maxHeadingLevel } : {}),

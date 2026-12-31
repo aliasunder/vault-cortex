@@ -160,7 +160,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
 | `TZ` | — | `UTC` | IANA timezone for timestamps, daily note resolution and template dates |
 | `TRASH_RETENTION_DAYS` | — | `30` | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
-| `VERSION_HISTORY_ENABLED` | — | `true` | Keeps the text a note had before the agent changes or deletes it, for 30 days, so the agent can put it back. Set `false` to hide the version tools and keep no more versions. |
+| `VERSION_HISTORY_ENABLED` | — | `true` | Keeps the text a note had before the agent changes or deletes it, for 30 days, so the agent can put it back. Set `false` to hide the version tools and keep no new versions. |
 
 
 ## Deployment Options

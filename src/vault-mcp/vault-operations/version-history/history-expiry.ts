@@ -12,8 +12,9 @@ import type { HistoryFile } from "./history-file.js"
  *  time by up to a day. */
 export const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 
-/** Removes the oldest operations until the file is within its limit. The
- *  excepted one stays, even when it is larger than the limit by itself. */
+/** Removes the oldest operations until the file is within its limit. It stops at
+ *  the excepted one, which stays even when it is larger than the limit by itself
+ *  or newer ones are left. */
 export const removeOldestOverLimit = (params: {
   store: VersionsStore
   maxBytes: number
@@ -46,8 +47,8 @@ const removeOldestIfPastLimits = (
   return true
 }
 
-/** Removes everything past its time, then gives the room back to the disk.
- *  Returns whether operations are left. Operations go one by one with a turn of
+/** Removes the operations past the retention time or over the size limit, then
+ *  gives the room back to the disk. Returns whether operations are left. Operations go one by one with a turn of
  *  the event loop in between, so a long expiry never holds up a request. */
 export const removeExpiredOperations = async (
   params: { historyFile: HistoryFile; retentionDays: number; maxBytes: number },

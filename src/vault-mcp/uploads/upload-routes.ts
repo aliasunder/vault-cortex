@@ -107,7 +107,8 @@ const PATH_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /** True for a coded Node error the path does not cause, such as a full disk.
  *  The server's own refusals carry no `code`, even one whose text starts with
- *  "EINVAL:". */
+ *  "EINVAL:". An EarlierTextNotKeptError carries one, because the server failed
+ *  and not the upload. */
 const isServerFailure = (error: unknown): boolean => {
   return isErrnoException(error) && !PATH_ERROR_CODES.has(error.code)
 }
@@ -130,10 +131,10 @@ export const createUploadRoutes = ({
 }): Router => {
   const router = Router()
 
-  /** Saves an upload's bytes. An error the server throws itself, or one the
-   *  path causes, is a refusal of this upload (a wrong format, a cut file, an
-   *  existing file, a parent that is a file), so it counts an attempt; any
-   *  other coded Node error is a failure of the server. Either answer carries
+  /** Saves an upload's bytes. An error without a `code`, or one the path causes,
+   *  is a refusal of this upload (a wrong format, a cut file, an existing file, a
+   *  parent that is a file), so it counts an attempt; any other coded error is a
+   *  failure of the server. Either answer carries
    *  the remedy vault_write_file gives for the same error. */
   const saveUploadBytes = async (
     upload: ClaimedUpload,

@@ -137,6 +137,7 @@ server boots.
 
 OAuth state is gone, so every client must sign in again; see
 [Auth implications after any restore](#auth-implications-after-any-restore).
+The earlier versions of notes the server kept (`history.db`) are gone too.
 
 ## Intentional replace (bundle upgrade, etc.)
 

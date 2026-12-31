@@ -340,6 +340,21 @@ describe("every tool that writes to the vault", () => {
     },
   )
 
+  it("reads a version by lines, under the name the vault stores", async () => {
+    await writeVaultFiles(vaultPath, { "paged/Plan.md": "one\ntwo\nthree\n" })
+    await callOrThrow(client, "vault_delete_note", { path: "paged/Plan.md" })
+    const { operation_id: operationId } = await requireNewestVersion(client, "paged/Plan.md")
+
+    expect(
+      await callOrThrow(client, "vault_read_version", {
+        path: "paged\\Plan.md",
+        operation_id: operationId,
+        start_line: 2,
+        limit: 1,
+      }),
+    ).toBe("paged/Plan.md — lines 2–2 of 3 (continue with start_line: 3)\ntwo")
+  })
+
   it("records a file sent to an upload link under the tool that made the link", async () => {
     await writeVaultFiles(vaultPath, { "upload/data.csv": "a,b\n" })
     const link = z.object({ url: z.string(), headers: z.record(z.string(), z.string()) }).parse(
