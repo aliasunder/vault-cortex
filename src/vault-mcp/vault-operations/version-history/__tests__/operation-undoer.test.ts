@@ -10,7 +10,6 @@ import {
 } from "../../../../utils/file-write-lock.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { stubRenameWait } from "../../__tests__/helpers/stub-rename-wait.js"
-import { linkAdvisory } from "../../../../__tests__/helpers/new-name-messages.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { atomicWriteFile } from "../../vault-filesystem.js"
 import { createVersionHistory } from "../version-history.js"
@@ -35,7 +34,6 @@ const NOTHING = {
   notUndone: [],
   unchangedCount: 0,
   prunedFolderCount: 0,
-  advisories: [],
 }
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
@@ -396,17 +394,17 @@ describe("undoing one change", () => {
     expect((await stat(fullPath)).mode & 0o777).toBe(0o600)
   })
 
-  it("tells what may be wrong with the name of a note it creates again", async () => {
-    const vault = await createUndoVault({ "Plan ^1.md": "text" })
-    const deleteId = await vault.deleteNote("Plan ^1.md")
+  it("gives a deleted note its old name again, also with a colon, which no new name may hold", async () => {
+    const vault = await createUndoVault({ "Plan: draft.md": "text" })
+    const deleteId = await vault.deleteNote("Plan: draft.md")
 
     const result = await vault.undo(deleteId)
 
     expect(result).toEqual({
       ...NOTHING,
-      undone: [{ path: "Plan ^1.md", action: "created_again" }],
-      advisories: [linkAdvisory({ quotedCharacter: '"^"', addedPath: "Plan ^1.md" })],
+      undone: [{ path: "Plan: draft.md", action: "created_again" }],
     })
+    expect(await vault.readVault()).toEqual({ "Plan: draft.md": "text" })
   })
 
   it("counts a deleted note as unchanged that somebody put back already", async () => {
@@ -919,6 +917,31 @@ describe("undoing a move", () => {
       { path: "Synced since.md", action: "links_updated" },
     ])
   })
+
+  it.each([
+    { label: "a note", oldPath: "Plan: draft.md", newPath: "Plan draft.md" },
+    { label: "an image", oldPath: "Shot 10:30.png", newPath: "Shot 1030.png" },
+    { label: "a note in a folder", oldPath: "At 10:30/Plan.md", newPath: "At 1030/Plan.md" },
+  ])(
+    "moves $label back to a name with a colon, which no new name may hold",
+    async ({ oldPath, newPath }) => {
+      const files = { [oldPath]: "content\n", "Index.md": `![[${oldPath}]]\n` }
+      const vault = await createUndoVault(files)
+      const moveId = await vault.move(oldPath, newPath)
+      await rm(join(vault.vaultPath, "At 10:30"), { recursive: true, force: true })
+
+      const result = await vault.undo(moveId)
+
+      expect(result).toEqual({
+        ...NOTHING,
+        undone: [
+          { path: newPath, action: "moved_back", pathNow: oldPath },
+          { path: "Index.md", action: "text_restored" },
+        ],
+      })
+      expect(await vault.readVault()).toEqual(files)
+    },
+  )
 
   it("leaves a note as it is whose link led nowhere, also when a note of that name was made since", async () => {
     const vault = await createUndoVault({
@@ -1904,15 +1927,4 @@ describe("empty folders", () => {
     expect(createUndo.prunedFolderCount).toBe(2)
     expect(moveUndo.prunedFolderCount).toBe(1)
   })
-})
-
-it("passes on what the mover advises about the old name", async () => {
-  const vault = await createUndoVault({ "A.md": "note\n" })
-  const moveId = await vault.move("A.md", "B.md")
-  const advisories = ["Links to the old name may not work."]
-  const moveFile = async () => ({ updated_notes: [], pruned_empty_folders: 0, advisories })
-
-  const result = await vault.undo(moveId, { moveFile })
-
-  expect(result.advisories).toEqual(advisories)
 })

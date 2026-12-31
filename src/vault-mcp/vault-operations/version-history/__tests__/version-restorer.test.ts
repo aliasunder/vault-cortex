@@ -6,10 +6,6 @@ import { join } from "node:path"
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
-import {
-  colonNameMessage,
-  deviceAdvisory,
-} from "../../../../__tests__/helpers/new-name-messages.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
@@ -149,17 +145,23 @@ describe("restoreVersion", () => {
     expect(link).not.toHaveBeenCalled()
   })
 
-  it("says which devices cannot keep the name of a deleted note it creates again", async () => {
-    const { deleteFile, restore, writeOutside } = await createRestorableVault()
-    await writeOutside("Ready?.md", "first")
-    await deleteFile("Ready?.md")
+  it.each([
+    // No new name may hold a colon
+    { path: "Plan: draft.md" },
+    // A new name with a question mark gets advice on the devices that refuse it
+    { path: "Ready?.md" },
+  ])("gives a deleted note its old name $path again, with no advice on it", async ({ path }) => {
+    const { deleteFile, readText, restore, writeOutside } = await createRestorableVault()
+    await writeOutside(path, "first")
+    await deleteFile(path)
 
-    expect(await restore({ path: "Ready?.md" })).toEqual({
-      path: "Ready?.md",
+    expect(await restore({ path })).toEqual({
+      path,
       outcome: "restored",
       bytes: 5,
-      advisories: [deviceAdvisory({ quotedCharacter: '"?"', addedPath: "Ready?.md" })],
+      advisories: [],
     })
+    expect(await readText(path)).toBe("first")
   })
 
   it("leaves a file alone that another program creates while the restore runs", async () => {
@@ -440,16 +442,5 @@ describe("restoreVersion", () => {
         expect(await readdir(vaultPath)).toEqual(["PLAN.md"])
       },
     )
-
-    it("refuses to create a deleted note whose name holds a colon", async () => {
-      const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()
-      await writeOutside("Plan: draft.md", "first")
-      await deleteFile("Plan: draft.md")
-
-      await expect(restore({ path: "Plan: draft.md" })).rejects.toThrow(
-        new Error(colonNameMessage("Plan: draft.md")),
-      )
-      expect(await readdir(vaultPath)).toEqual([])
-    })
   })
 })

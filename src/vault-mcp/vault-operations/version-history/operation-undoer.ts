@@ -31,7 +31,6 @@ export type UndoResult = Readonly<{
   /** How many files were already as they were before the operation. */
   unchangedCount: number
   prunedFolderCount: number
-  advisories: string[]
 }>
 
 export type UndoContext = MoveUndoContext &
@@ -108,11 +107,11 @@ const putTextBack = async (
     }
     if (decision.kind === "create again") {
       const { text } = decision
-      const advisories = await createFileAgain(
-        { vaultPath, fullPath, text, modeBefore, windowsBindMount, changeRecorder },
+      await createFileAgain(
+        { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder },
         logger,
       )
-      return { ...outcome, advisories }
+      return outcome
     }
     return outcome
   })
@@ -219,7 +218,6 @@ const sumUpOutcomes = (operation: Operation, outcomes: readonly FileOutcome[]): 
     prunedFolderCount: undoneOutcomes
       .map(({ prunedFolderCount }) => prunedFolderCount ?? 0)
       .reduce((sum, count) => sum + count, 0),
-    advisories: undoneOutcomes.flatMap(({ advisories }) => advisories ?? []),
   }
 }
 

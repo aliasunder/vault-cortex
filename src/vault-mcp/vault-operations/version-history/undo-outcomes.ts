@@ -24,7 +24,6 @@ export type FileOutcome =
       kind: "undone"
       file: UndoneFile
       prunedFolderCount?: number
-      advisories?: string[]
     }>
   | Readonly<{
       kind: "not undone"

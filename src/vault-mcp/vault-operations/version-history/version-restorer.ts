@@ -29,11 +29,11 @@ const changedSinceMessage = (path: string): string => {
 /** Creates the file, or refuses when Obsidian Sync or another program put one there
  *  since the check. */
 const createMissingFile = async (
-  params: Parameters<typeof createFileAgain>[0] & { path: string },
+  params: Parameters<typeof createFileAgain>[0],
   logger: Logger,
-): Promise<string[]> => {
+): Promise<void> => {
   try {
-    return await createFileAgain(params, logger)
+    await createFileAgain(params, logger)
   } catch (error) {
     if (isErrnoException(error, "EEXIST")) {
       throw new Error(changedSinceMessage(params.path), { cause: error })
@@ -86,12 +86,12 @@ const restoreVersion = async (
       }
 
       const { modeBefore } = version
-      const nameAdvisories = await createMissingFile(
+      await createMissingFile(
         { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder },
         logger,
       )
       logger.info("restored version", { path, operationId, created: true })
-      return { ...restored, advisories: [...originAdvisories, ...nameAdvisories] }
+      return { ...restored, advisories: originAdvisories }
     }
 
     if (currentState.kind === "other") {

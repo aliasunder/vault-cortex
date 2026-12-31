@@ -27,7 +27,12 @@ export const createUndoSteps = (
   const { maxTextBytes, ...vaultParams } = params
   return {
     moveFile: ({ fromPath, toPath }, logger) => {
-      const moveParams = { ...vaultParams, oldPath: fromPath, newPath: toPath }
+      const moveParams = {
+        ...vaultParams,
+        oldPath: fromPath,
+        newPath: toPath,
+        formerPath: toPath,
+      }
 
       if (isNotePath(fromPath)) return indexedMover.moveNote(moveParams, logger)
       return indexedMover.moveFile({ ...moveParams, maxTextBytes }, logger)

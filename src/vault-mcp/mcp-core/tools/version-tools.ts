@@ -110,7 +110,7 @@ const describeRestore = ({ path, outcome, bytes, advisories }: RestoreResult): s
 }
 
 const formatUndoResult = (result: UndoResult): Record<string, unknown> => {
-  const { operation, undone, notUndone, unchangedCount, prunedFolderCount, advisories } = result
+  const { operation, undone, notUndone, unchangedCount, prunedFolderCount } = result
   const undoneEntries = undone.map(({ path, action, pathNow, isAsBefore }) => {
     return {
       path,
@@ -127,7 +127,6 @@ const formatUndoResult = (result: UndoResult): Record<string, unknown> => {
     ...buildLimitedListFields("not_undone", notUndone),
     ...buildLimitedListFields("undone", undoneEntries),
     ...(prunedFolderCount > 0 && { pruned_empty_folders: prunedFolderCount }),
-    ...(advisories.length > 0 && { advisories }),
   }
 }
 
@@ -451,7 +450,7 @@ Returns: JSON. Each list holds at most ${MAX_LISTED_RESULT_ENTRIES} entries; not
 - not_undone: each with path and reason.
 - undone: each with path (before this undo) and action (text_restored, created_again, deleted, moved_back or links_updated), and for a move new_path (where the file is now) and as_before: false when its content is not the earlier one, for example after a later edit.
 - operation_id: this undo's own, absent from a dry run and when nothing changed.
-- pruned_empty_folders (a count) and advisories (warnings about a name the undo created): only when there are any.`,
+- pruned_empty_folders: a count, only when there are any.`,
       inputSchema: {
         operation_id: z
           .string()

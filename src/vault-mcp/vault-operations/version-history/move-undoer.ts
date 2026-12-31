@@ -38,15 +38,11 @@ const FILE_CONCURRENCY = 10
 export type MoveUndoContext = DecisionContext &
   ChangeRecording &
   Readonly<{
-    /** Moves a file as the move tools do. */
+    /** Moves a file back to a path it had, as the move tools do. */
     moveFile: (
       params: { fromPath: string; toPath: string },
       logger: Logger,
-    ) => Promise<{
-      updated_notes: string[]
-      pruned_empty_folders: number
-      advisories?: string[]
-    }>
+    ) => Promise<{ updated_notes: string[]; pruned_empty_folders: number }>
   }>
 
 /** Where a moved file is, by the names the vault stores. */
@@ -452,7 +448,6 @@ const undoMove = async (
   const movedOutcome = {
     ...describeMovedBack(movedFile, movedText.isBack),
     prunedFolderCount: moveResult.pruned_empty_folders,
-    advisories: moveResult.advisories ?? [],
   }
   return [movedOutcome, ...linkingOutcomes, ...noteOutcomes.flat()]
 }

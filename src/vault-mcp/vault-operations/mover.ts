@@ -1376,6 +1376,9 @@ export type MoveParams = {
   vaultPath: string
   oldPath: string
   newPath: string
+  /** A path the vault had before, whose characters newPath may keep. The undo of a
+   *  move gives the path it goes back to. */
+  formerPath?: string | undefined
   protectedPaths: readonly string[]
   backlinkSources: readonly string[]
   /** The links in the vault that write newPath's file name, whichever file they
@@ -1720,7 +1723,7 @@ const moveNoteOrFile = async (
         const advisories = await checkNewNamesAndCreateParents({
           vaultPath,
           fullPath: newFullPath,
-          sourcePath: listedOldPath,
+          sourcePath: params.formerPath ?? listedOldPath,
           // The old name is the one sibling a letter-case rename may collide
           // with, because the rename takes it away. On any other move, a
           // sibling with that name is another note or file.

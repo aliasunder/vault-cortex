@@ -5175,7 +5175,6 @@ describe("version tool handlers", () => {
       notUndone: [],
       unchangedCount: 0,
       prunedFolderCount: 0,
-      advisories: [],
     }
     const UNDO_ARGS = { operation_id: "operation-1", dry_run: false, prune_empty_folders: false }
 
@@ -5207,7 +5206,6 @@ describe("version tool handlers", () => {
         notUndone,
         unchangedCount: 4,
         prunedFolderCount: 2,
-        advisories: ["A name is hard to link."],
       })
 
       const text = await callVersionTool("vault_undo_operation", UNDO_ARGS)
@@ -5230,7 +5228,6 @@ describe("version tool handlers", () => {
         ],
         undone_not_listed: 2,
         pruned_empty_folders: 2,
-        advisories: ["A name is hard to link."],
       })
     })
 
@@ -5478,6 +5475,7 @@ describe("version tool handlers", () => {
           vaultPath,
           oldPath: "Sub/Data.csv",
           newPath: "Data.csv",
+          formerPath: "Data.csv",
           protectedPaths: ["About Me", "Daily Notes"],
           backlinkSources: [],
           linksNamingDestination: [],

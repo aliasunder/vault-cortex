@@ -429,8 +429,8 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *    case-folded, so two spellings of one whole path are never checked at once,
  *    and this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
- *  - `sourcePath` is the vault path a move takes its note or file from, whose
- *    characters its new names may keep.
+ *  - `sourcePath` is a path the vault has or had, whose characters the new names
+ *    may keep: the one a move starts from, or the one a restore creates again.
  *  - The messages start with an error code, as a Node filesystem error's do, so
  *    the tools' FILESYSTEM_ERROR_ENTRY covers them. The errors carry no `code`,
  *    so a caller that catches EEXIST from the folder creation lets them through. */

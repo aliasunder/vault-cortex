@@ -18,6 +18,7 @@ type IndexedMoveParams = ChangeRecording &
     search: Pick<SearchIndex, "getBacklinks" | "getLinksNaming">
     oldPath: string
     newPath: string
+    formerPath?: MoveParams["formerPath"]
     pruneEmptyFolders: boolean
   }>
 
@@ -28,7 +29,7 @@ const readMoveInputs = async (
   params: IndexedMoveParams,
   logger: Logger,
 ): Promise<Omit<MoveParams, "oldPath" | "newPath">> => {
-  const { vaultPath, config, search, oldPath, newPath, pruneEmptyFolders, changeRecorder } = params
+  const { vaultPath, config, search, oldPath, newPath, pruneEmptyFolders } = params
 
   // The index stores links under the listed spelling, so a path in another
   // letter case finds no backlinks here; the mover's filesystem scan finds
@@ -47,11 +48,12 @@ const readMoveInputs = async (
     allNotePaths,
     allAssetPaths,
     pruneEmptyFolders,
+    formerPath: params.formerPath,
     windowsBindMount: config.windowsBindMount,
     syncClient: config.obsidianSyncEnabled
       ? { kind: "in-container", stateDbPath: config.syncStateDbPath }
       : { kind: "unknown" },
-    changeRecorder,
+    changeRecorder: params.changeRecorder,
   }
 }
 
