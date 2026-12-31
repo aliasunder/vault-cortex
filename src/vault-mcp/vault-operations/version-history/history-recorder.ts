@@ -99,8 +99,12 @@ const planChange = async (params: {
 
 /** Whether a change that threw was made all the same. A network disk can report a
  *  failure for a rename it carried out, and the record then holds the only copy
- *  of the earlier text. A new image or PDF always reads as not made, because its
- *  record holds another kind of fingerprint; no text is lost with it. */
+ *  of the earlier text.
+ *  - Also true when the old path no longer holds the earlier text, whoever
+ *    changed it, because the record may then hold the only copy too.
+ *  - A new file whose text is not kept, such as an image, always reads as not
+ *    made, because its record holds another kind of fingerprint. No text is lost
+ *    with it. */
 const wasMadeAnyway = async (params: {
   vaultRoot: string
   plannedChange: PlannedChange
@@ -109,18 +113,23 @@ const wasMadeAnyway = async (params: {
   const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
   const resultPath = change.kind === "moved" ? change.newFullPath : change.fullPath
   const stateAtResult = await readFileState(resultPath)
+  const holdsResult = getStateFingerprint(stateAtResult) === resultFingerprint
 
-  if (getStateFingerprint(stateAtResult) === resultFingerprint) {
-    if (change.kind !== "moved") return true
-
-    // On a disk that ignores letter case, a file that kept its old name opens
-    // under the new spelling too
-    const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: resultPath })
-    return storedPath.names.join("/") !== pathBefore
-  }
+  if (holdsResult && change.kind !== "moved") return true
 
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
+
+  if (holdsResult) {
+    // On a disk that ignores letter case, a file that kept its old name opens
+    // under the new spelling too, so finding it there does not show that the
+    // rename was made
+    const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: resultPath })
+    const hasOldName = storedPath.names.join("/") === pathBefore
+
+    if (!hasOldName) return true
+  }
+
   const stateNow = await readFileState(change.fullPath)
   return getStateFingerprint(stateNow) !== stateBefore.fingerprint
 }

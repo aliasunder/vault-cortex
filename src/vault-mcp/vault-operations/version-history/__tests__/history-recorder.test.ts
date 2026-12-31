@@ -1,5 +1,14 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { chmod, link, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  link,
+  readdir,
+  readFile,
+  rename,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
@@ -557,6 +566,83 @@ describe("history recorder", () => {
 
       await expect(failedRename).rejects.toBe(failure)
       expect(describeHistory("plan.md")).toEqual([])
+    })
+
+    it("keeps the record of a letter-case rename that was made all the same", async () => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("plan.md", "text")
+      const fullPath = join(vaultPath, "plan.md")
+      const newFullPath = join(vaultPath, "Plan.md")
+
+      const failedRename = startCall("vault_move_note").recordChange(
+        {
+          change: { kind: "moved", fullPath, newFullPath },
+          applyChange: async () => {
+            // By way of another name, as the server does it, because a disk that
+            // ignores letter case can take the direct rename for no change
+            await rename(fullPath, join(vaultPath, "parked.md"))
+            await rename(join(vaultPath, "parked.md"), newFullPath)
+            await openUnderBothNames({ vaultPath, storedName: "Plan.md", otherName: "plan.md" })
+            throw failure
+          },
+        },
+        logger,
+      )
+
+      await expect(failedRename).rejects.toBe(failure)
+      expect(describeHistory("Plan.md")).toEqual([
+        {
+          change: "moved",
+          path: "plan.md",
+          newPath: "Plan.md",
+          tool: "vault_move_note",
+          earlierText: "text",
+        },
+      ])
+    })
+
+    it("keeps the record when the new text was saved under the old name", async () => {
+      const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("plan.md", "first")
+      await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
+
+      const failedMove = startCall("vault_move_note").recordChange(
+        {
+          change: {
+            kind: "moved",
+            fullPath: join(vaultPath, "plan.md"),
+            newFullPath: join(vaultPath, "Plan.md"),
+            newContent: "second",
+          },
+          applyChange: async () => {
+            await writeOutside("plan.md", "second")
+            throw failure
+          },
+        },
+        logger,
+      )
+
+      await expect(failedMove).rejects.toBe(failure)
+      expect(readEarlierTexts("plan.md")).toEqual(["first"])
+    })
+
+    it("records no move of a file that another program removed first", async () => {
+      const { history, startCall, vaultPath } = await createTestHistory()
+
+      const failedMove = startCall("vault_move_note").recordChange(
+        {
+          change: {
+            kind: "moved",
+            fullPath: join(vaultPath, "Old.md"),
+            newFullPath: join(vaultPath, "New.md"),
+          },
+          applyChange: () => Promise.reject(failure),
+        },
+        logger,
+      )
+
+      await expect(failedMove).rejects.toBe(failure)
+      expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
     it("records no creation when another program made the file first", async () => {
