@@ -22,7 +22,7 @@ type VersionedPath = Readonly<{ fullPath: string; path: string }>
 
 /** Checks a caller's path as every read of the vault does. The file need not
  *  exist, because a deleted one has versions too. */
-export const resolveVersionedPath = async (
+const resolveVersionedPath = async (
   params: Pick<VersionLookupScope, "vaultPath" | "notesOnly"> & { path: string },
 ): Promise<VersionedPath> => {
   const fullPath = resolveSafePath(params.vaultPath, params.path)
@@ -34,7 +34,7 @@ export const resolveVersionedPath = async (
 }
 
 /** Finds what one operation did to a file. */
-export const getVersionOrThrow = (
+const getVersionOrThrow = (
   params: { versionHistory: VersionHistory; path: string; operationId: string },
   logger: Logger,
 ): FileVersion => {
@@ -50,7 +50,7 @@ export const getVersionOrThrow = (
   return version
 }
 
-export const readVersionText = (
+const readVersionText = (
   params: { versionHistory: VersionHistory; version: FileVersion },
   logger: Logger,
 ): Buffer => {
@@ -65,3 +65,5 @@ export const readVersionText = (
     `no earlier text: "${path}" was an image, a PDF, another file that is not UTF-8 text, or larger than ${MAX_VERSIONED_FILE_MIB} MiB, and no version of those is kept`,
   )
 }
+
+export const versionLookup = { resolveVersionedPath, getVersionOrThrow, readVersionText }

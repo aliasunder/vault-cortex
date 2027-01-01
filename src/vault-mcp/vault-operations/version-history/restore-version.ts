@@ -15,11 +15,7 @@ import {
 import type { ChangeRecording } from "./change-recorder.js"
 import { MAX_VERSIONED_FILE_MIB, readFileState } from "./file-state.js"
 import type { FileVersion, VersionHistory } from "./version-history.js"
-import {
-  getVersionOrThrow,
-  readVersionText,
-  resolveVersionedPath,
-} from "./lookup/version-lookup.js"
+import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
 
 export type RestoreResult = Readonly<{
@@ -130,9 +126,9 @@ export const restoreVersion = async (
   const { changeRecorder } = params
 
   return withExclusiveFileLock(resolveSafePath(vaultPath, params.path), async () => {
-    const { fullPath, path } = await resolveVersionedPath(params)
-    const version = getVersionOrThrow({ versionHistory, path, operationId }, logger)
-    const text = readVersionText({ versionHistory, version }, logger)
+    const { fullPath, path } = await versionLookup.resolveVersionedPath(params)
+    const version = versionLookup.getVersionOrThrow({ versionHistory, path, operationId }, logger)
+    const text = versionLookup.readVersionText({ versionHistory, version }, logger)
     const currentState = await readFileState(fullPath)
     const originAdvisories = buildOriginAdvisories(path, version)
     const restoredResult = { path, outcome: "restored" as const, byteLength: text.length }

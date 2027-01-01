@@ -3,11 +3,7 @@
 import type { Logger } from "../../../logger.js"
 import { buildTextResult } from "../asset-text.js"
 import type { AssetTextResult } from "../asset-text.js"
-import {
-  getVersionOrThrow,
-  readVersionText,
-  resolveVersionedPath,
-} from "./lookup/version-lookup.js"
+import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
 
 /** Reads the whole text, or a window of its lines. A byte that is not UTF-8 reads
@@ -22,9 +18,9 @@ export const readVersion = async (
   logger: Logger,
 ): Promise<AssetTextResult> => {
   const { versionHistory, operationId, startLine, limit } = params
-  const { path } = await resolveVersionedPath(params)
-  const version = getVersionOrThrow({ versionHistory, path, operationId }, logger)
-  const text = readVersionText({ versionHistory, version }, logger).toString("utf8")
+  const { path } = await versionLookup.resolveVersionedPath(params)
+  const version = versionLookup.getVersionOrThrow({ versionHistory, path, operationId }, logger)
+  const text = versionLookup.readVersionText({ versionHistory, version }, logger).toString("utf8")
   logger.info("read version", { path, operationId })
   return buildTextResult({ text, path, startLine, limit })
 }

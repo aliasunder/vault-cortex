@@ -3,7 +3,7 @@
 
 import type { Logger } from "../../../logger.js"
 import type { Operation } from "./db/versions-store.js"
-import { resolveVersionedPath } from "./lookup/version-lookup.js"
+import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
 import type { FileVersion, OperationSummary } from "./version-history.js"
 
@@ -34,7 +34,7 @@ const readFileVersionList = async (
   logger: Logger,
 ): Promise<VersionList> => {
   const { versionHistory, operationId, limit } = params
-  const { path } = await resolveVersionedPath(params)
+  const { path } = await versionLookup.resolveVersionedPath(params)
   const allVersions = versionHistory.listFileVersions(path, logger)
   const versions = operationId
     ? allVersions.filter(({ operation }) => operation.operationId === operationId)
