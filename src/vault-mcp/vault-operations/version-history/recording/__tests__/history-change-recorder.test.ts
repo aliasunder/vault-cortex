@@ -518,7 +518,7 @@ describe("history change recorder", () => {
         expect(warn).toHaveBeenCalledTimes(1)
         expect(warn).toHaveBeenCalledWith(
           "the record of a change that failed could not be removed",
-          { path: "Plan.md", error: expect.stringContaining("EACCES: permission denied") },
+          { path: "Plan.md", error: `[Error]: EACCES: permission denied, open '${fullPath}'` },
         )
       },
     )

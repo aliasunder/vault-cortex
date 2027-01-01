@@ -114,6 +114,18 @@ describe("earlier text storage", () => {
     // 25 saves of a 1.5 MB text take several seconds on a busy machine
   }, 30_000)
 
+  it("reads back an empty text, and a text stored as its difference to the empty one", async () => {
+    const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
+    // It repeats, so that its difference is small even to a base it shares nothing with
+    const taskList = "- [ ] task\n".repeat(100)
+    await writeOutsideServer("TASKS.md", "")
+    await saveFile("TASKS.md", taskList)
+    await saveFile("TASKS.md", "short")
+
+    expect(listBaseIds(dbPath)).toEqual([null, 1])
+    expect(readEarlierTexts("TASKS.md")).toEqual([taskList, ""])
+  })
+
   it("stores a text whole when the base cannot be read", async () => {
     const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
     const text = createPoorlyCompressibleText(500)

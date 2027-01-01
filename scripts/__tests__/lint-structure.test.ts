@@ -1,7 +1,15 @@
-import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { lintStructure } from "../lint-structure.js"
 
@@ -162,6 +170,22 @@ describe("single-use helpers", () => {
     expect(result).toEqual(CLEAN_RESULT)
   })
 
+  it("counts a file that imports a utils/ file in two statements as one importer", () => {
+    const result = lintFiles({
+      "src/vault-mcp/oauth/utils/public-address.ts": "",
+      "src/vault-mcp/oauth/token-handler.ts":
+        'import { isPublic } from "./utils/public-address.js"\n' +
+        'import type { PublicAddress } from "./utils/public-address.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/oauth/utils/public-address.ts [single-use-helper]\n" +
+        "  Found: imported by src/vault-mcp/oauth/token-handler.ts\n" +
+        SINGLE_USE_ADVICE,
+    })
+  })
+
   it("reports a utils/ file nothing imports", () => {
     expect(lintFiles({ "src/utils/other-worker.ts": "" })).toEqual({
       status: 1,
@@ -194,6 +218,21 @@ describe("single-domain helpers", () => {
       report:
         "✕ src/utils/group-by-size.ts [single-domain-helper]\n" +
         "  Found: imported only from src/vault-mcp/search/\n" +
+        SINGLE_DOMAIN_ADVICE,
+    })
+  })
+
+  it("counts src/functions/ and its subfolders as one domain", () => {
+    const result = lintFiles({
+      "src/utils/group-by-size.ts": "",
+      "src/functions/authorizer.ts": 'import "../utils/group-by-size.js"\n',
+      "src/functions/clients/parameter-store.ts": 'import "../../utils/group-by-size.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/group-by-size.ts [single-domain-helper]\n" +
+        "  Found: imported only from src/functions/\n" +
         SINGLE_DOMAIN_ADVICE,
     })
   })
@@ -253,6 +292,16 @@ describe("complexity directives", () => {
     })
   })
 
+  it("reports a directive in a config file at the repo root", () => {
+    expect(lintFiles({ "eslint.config.ts": "/* eslint-disable complexity */\n" })).toEqual({
+      status: 1,
+      report:
+        "✕ eslint.config.ts [complexity-directive]\n" +
+        "  Found: a complexity directive on line 1\n" +
+        COMPLEXITY_ADVICE,
+    })
+  })
+
   it.each([
     {
       label: "a comment that mentions the directive",
@@ -274,8 +323,12 @@ describe("complexity directives", () => {
       label: "a whole-file directive in a line comment, which ESLint ignores",
       text: "// eslint-disable complexity\n",
     },
+    {
+      label: "a directive for a plugin's rule whose name ends in complexity",
+      text: "// eslint-disable-next-line sonarjs/cognitive-complexity\n",
+    },
   ])("accepts $label", ({ text }) => {
-    expect(lintFiles({ "eslint.config.ts": text })).toEqual(CLEAN_RESULT)
+    expect(lintFiles({ "scripts/run.ts": text })).toEqual(CLEAN_RESULT)
   })
 
   const REMARK_LIST_PORT = "src/vault-mcp/obsidian-markdown/remark-ports/list.ts"
@@ -348,6 +401,21 @@ describe("capability folder root", () => {
       found: "exports restoreVersion, not the one function restoreVersion",
     },
     {
+      label: "that re-exports all of another file",
+      text: 'export * from "./lookup/restore.js"\n',
+      found: "exports *, not the one function restoreVersion",
+    },
+    {
+      label: "with a default export",
+      text: "export default () => 1\n",
+      found: "exports default, not the one function restoreVersion",
+    },
+    {
+      label: "that exports a class",
+      text: "export class RestoreVersion {}\n",
+      found: "exports a class, enum or namespace, not the one function restoreVersion",
+    },
+    {
       label: "that exports only types",
       text: "export type RestoreResult = { path: string }\n",
       found: "exports nothing at runtime, not the one function restoreVersion",
@@ -367,7 +435,15 @@ describe("capability folder root", () => {
       "type RestoreScope = { path: string }\n" +
       "export type RestoreResult = { path: string }\n" +
       "export type { RestoreScope }\n" +
+      "export { type RestoreScope as Scope }\n" +
       "export const restoreVersion = async () => 1\n"
+    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
+  })
+
+  it.each([
+    { label: "declaration", text: "export function restoreVersion() {}\n" },
+    { label: "expression", text: "export const restoreVersion = function () {}\n" },
+  ])("accepts an operation file that exports a function $label", ({ text }) => {
     expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
   })
 
@@ -429,6 +505,20 @@ describe("baseline", () => {
       status: 1,
       report:
         `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
+        "  Found: fewer violations than scripts/structure-baseline.json lists\n" +
+        "  Fixed: remove it with npm run lint:structure -- --update-baseline",
+    })
+  })
+
+  it("reports an entry that allows more violations than its file still has", () => {
+    const result = lintFiles({
+      "scripts/run.ts": ONE_DIRECTIVE,
+      [BASELINE_PATH]: JSON.stringify({ "complexity-directive": { "scripts/run.ts": 2 } }),
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/run.ts [complexity-directive]\n" +
         "  Found: fewer violations than scripts/structure-baseline.json lists\n" +
         "  Fixed: remove it with npm run lint:structure -- --update-baseline",
     })
@@ -574,3 +664,42 @@ it("checks the whole tree when lint-staged passes the staged files", () => {
       LOOSE_FILE_ADVICE,
   })
 })
+
+it("prints its report and exits with its status when it runs as a script", () => {
+  const checkoutRoot = resolve(import.meta.dirname, "../..")
+  const readScript = (name: string): string => {
+    return readFileSync(join(checkoutRoot, "scripts", name), "utf-8")
+  }
+  // The script compares its real path with the one it was started by, and
+  // macOS's temporary folder is a link
+  const repoRoot = realpathSync(
+    createRepo({
+      "package.json": '{ "type": "module" }',
+      "scripts/lint-structure.ts": readScript("lint-structure.ts"),
+      "scripts/is-main-module.ts": readScript("is-main-module.ts"),
+    }),
+  )
+  symlinkSync(join(checkoutRoot, "node_modules"), join(repoRoot, "node_modules"))
+  const runScript = (): { status: number | null; stdout: string; stderr: string } => {
+    const tsxCli = join(checkoutRoot, "node_modules/tsx/dist/cli.mjs")
+    const scriptPath = join(repoRoot, "scripts/lint-structure.ts")
+    const { status, stdout, stderr } = spawnSync(process.execPath, [tsxCli, scriptPath], {
+      encoding: "utf-8",
+    })
+    return { status, stdout, stderr }
+  }
+
+  expect(runScript()).toEqual({ status: 0, stdout: `${CLEAN_RESULT.report}\n`, stderr: "" })
+
+  writeFiles(repoRoot, { "src/vault-mcp/vault-operations/mover.ts": "" })
+
+  expect(runScript()).toEqual({
+    status: 1,
+    stdout:
+      "✕ src/vault-mcp/vault-operations/mover.ts [loose-vault-operation]\n" +
+      "  Found: a loose file at the root of vault-operations/\n" +
+      `${LOOSE_FILE_ADVICE}\n`,
+    stderr: "",
+  })
+  // Two process starts that load TypeScript can be slow on a busy machine
+}, 30_000)

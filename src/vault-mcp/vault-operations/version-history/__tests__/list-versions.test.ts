@@ -49,17 +49,18 @@ describe("listVersions with a path", () => {
   it("lists the newest changes up to the limit and counts all of them", async () => {
     const testHistory = await createTestHistory()
     await testHistory.saveFile("Plan.md", "1")
-    await testHistory.saveFile("Plan.md", "2")
-    await testHistory.saveFile("Plan.md", "3")
+    await testHistory.saveFile("Plan.md", "22")
+    await testHistory.saveFile("Plan.md", "333")
 
     const { path, versions, total } = await listOfKind("fileVersions", testHistory, {
       path: "./Plan.md",
       limit: 2,
     })
 
-    expect({ path, changeKinds: versions.map(({ changeKind }) => changeKind), total }).toEqual({
+    const earlierByteLengths = versions.map(({ earlierText }) => earlierText?.byteLength)
+    expect({ path, earlierByteLengths, total }).toEqual({
       path: "Plan.md",
-      changeKinds: ["edited", "edited"],
+      earlierByteLengths: [2, 1],
       total: 3,
     })
   })
@@ -152,6 +153,20 @@ describe("listVersions with an operation alone", () => {
 })
 
 describe("listVersions with no path or operation", () => {
+  it("lists the newest operations up to the limit and counts all of them", async () => {
+    const testHistory = await createTestHistory()
+    for (const tool of ["first", "second", "third"]) {
+      await testHistory.saveFile(`${tool}.md`, "text", testHistory.startCall(tool))
+    }
+
+    const { operations, total } = await listOfKind("recentOperations", testHistory, { limit: 2 })
+
+    expect({ tools: operations.map(({ tool }) => tool), total }).toEqual({
+      tools: ["third", "second"],
+      total: 3,
+    })
+  })
+
   it("names the first files of each operation up to the maximum, and the number of all", async () => {
     const testHistory = await createTestHistory()
     const recorder = testHistory.startCall("vault_rename_tag")
