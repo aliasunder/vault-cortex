@@ -161,8 +161,8 @@ Render's edge and is checked by the server before any vault data moves:
   passwords, or note bodies.
 
 What the server can't protect is the Render account that holds it: anyone
-who can open this service in the dashboard can read the environment
-variables, the logs, and the disk. Two steps close that, both from the
+who can open this service in Render's dashboard can read the environment
+variables, the logs, and the disk. Two steps close that, both from Render's
 dashboard:
 
 1. **Turn on two-factor authentication** for your Render account
@@ -270,7 +270,7 @@ release lists what changed since the last one, and an entry marked
   expect that charge to continue until the service is deleted. **Resume**
   picks up where it left off.
 - **Delete** — two steps, because the Blueprint would otherwise re-create
-  the service: from the dashboard, open **Blueprints** in the left nav, open
+  the service: from Render's dashboard, open **Blueprints** in the left nav, open
   your Blueprint → **Settings → Disconnect Blueprint**, then the service →
   **Settings → Delete Service**. Deleting the service deletes the disk too.
   Your vault in Obsidian Sync is untouched — the container only held a copy.
@@ -358,24 +358,25 @@ about every 6 hours.
   token, secret or password saved on the device works until you change it under
   **Environment** and deploy the change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
-  such as `alex-laptop`, and sign in on that device with its secret. Removing
-  the entry then signs out only that device.
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
   **Environment**, then save and deploy. The dashboard has no other page, so
-  that turns it off too. Turn it on again if you lose a device, because nothing
-  else lists the signed-in apps or signs one out.
+  that turns it off too. Turn it on again to add a person, or if you lose a
+  device, because nothing else lists the signed-in apps or signs one out.
 
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
 signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it also opens the
-[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless you
-set [a password](#a-password-for-the-dashboard) for it.
+`MCP_AUTH_TOKEN` for yourself, because whoever has it can approve apps even
+after you remove their entry. It also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless
+you set [a password](#a-password-for-the-dashboard) for the dashboard.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the

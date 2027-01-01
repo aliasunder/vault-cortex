@@ -219,13 +219,13 @@
         },
         {
           "name": "DASHBOARD_PASSWORD",
-          "description": "Password for the dashboard at /dashboard, in place of MCP_AUTH_TOKEN, which opens it when this is empty. At least 32 characters with no spaces, and not MCP_AUTH_TOKEN or a secret in MEMBER_SECRETS. Any other value stops the server at startup.",
+          "description": "Password for the dashboard at /dashboard, in place of MCP_AUTH_TOKEN, which opens it when this is empty. 32 or more letters and digits, and not MCP_AUTH_TOKEN or a secret in MEMBER_SECRETS. A shorter value, one with a space, or one of those stops the server at startup.",
           "isSecret": true,
           "default": ""
         },
         {
           "name": "SIGN_INS_PAGE_ENABLED",
-          "description": "Serve the dashboard's page that lists the signed-in apps, signs them out and makes MEMBER_SECRETS entries. Set to false to turn it off. The dashboard is off while none of its pages is on.",
+          "description": "Serve the dashboard's page that lists the signed-in apps, signs them out and makes MEMBER_SECRETS entries. Set to false to turn it off, and the dashboard with it.",
           "default": "true"
         },
         {

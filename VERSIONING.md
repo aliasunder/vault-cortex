@@ -107,8 +107,9 @@ These may change in any release:
     `EMBEDDING_PASSAGE_PREFIX` change together with the default embedding model
   - `RERANKER_MODEL` and `RERANKER_DTYPE` change with the default reranker
 - Log format and log fields
-- What the dashboard's pages say, and its addresses below the ones listed as
-  covered or with something after a `?`
+- What the dashboard's pages say, and every address of the dashboard that
+  "Covered" does not list, such as `/dashboard/sign-out` or one with something
+  after a `?`
 - Internal module layout and the search index's schema. The server updates
   the index's schema itself when it starts, so a schema change needs nothing
   from you

@@ -932,9 +932,11 @@ Attached to protected routes only. OAuth discovery paths (`/.well-known/*`,
 `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*`, `/healthz`) are
 separate unauthenticated routes in `sst.config.ts` (required by the
 OAuth/MCP spec) and never invoke the Lambda. Two more are open because they
-check a credential of their own: `PUT /upload`, an upload link's one-time code
-(see [Files](#files)), and `/dashboard` with everything below it, the owner's
-password or session (see [Owner dashboard](#owner-dashboard)).
+check a credential of their own:
+
+- `PUT /upload` checks an upload link's one-time code (see [Files](#files)).
+- `/dashboard` and everything below it check the owner's password or session (see
+  [Owner dashboard](#owner-dashboard)).
 
 For protected requests, the authorizer:
 
@@ -1289,8 +1291,9 @@ A session's row holds an HMAC of its ID, under a key made from `MCP_AUTH_TOKEN` 
 `DASHBOARD_PASSWORD`. A copy of the database signs nobody in, and a new value of either
 setting ends every session.
 
-`PUBLIC_URL` decides how the browser keeps the ID. On `https` it is in a cookie, which
-the browser sends by itself:
+`PUBLIC_URL` decides how the browser keeps the ID ([Key Decisions](#key-decisions) says
+why there are two ways). On `https` it is in a cookie, which the browser sends by
+itself:
 
 ```mermaid
 sequenceDiagram
@@ -1332,15 +1335,11 @@ sequenceDiagram
     Note over B,D: A later visit starts at the first step too. The script finds<br/>the stored ID and asks again with it, without a password.
 ```
 
-Written into the tab, a page still falls under the content policy of the page before
-it, so every page of the dashboard carries the same scripts, those of all its
-sections.
-
 **`/oauth/sign-ins`,** the deprecated address of the signed-in apps
 ([VERSIONING.md](./VERSIONING.md#how-a-covered-part-is-retired)), answers by itself
 and not with a redirect. In the reference deployment, an update of the image alone
-leaves the gateway closed for `/dashboard`, and the page for a lost device has to
-open all the same.
+leaves the gateway closed for `/dashboard`, and the owner must still be able to sign
+out the apps on a lost device.
 
 [SECURITY.md → Dashboard](./SECURITY.md#dashboard) says what the sign-in protects and
 what it doesn't.

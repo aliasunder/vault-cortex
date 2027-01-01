@@ -157,12 +157,12 @@ Railway's edge and is checked by the server before any vault data moves:
   queries, and error text — your vault's own metadata — never tokens,
   passwords, or note bodies.
 
-What the server can't protect is the Railway account that holds it: anyone
-who can open this project in the dashboard can read the variables, the logs,
-and the volume. Four steps close that, all from the dashboard:
+What the server can't protect is the Railway account that holds it: anyone who
+can open this project in Railway's dashboard can read the variables, the logs,
+and the volume. Four steps close that, all from Railway's dashboard:
 
 1. **Seal the secrets** once you have copied `MCP_AUTH_TOKEN`. Values are
-   masked in the dashboard, but anyone with access can reveal them with the
+   masked in Railway's dashboard, but anyone with access can reveal them with the
    eye icon; sealing makes that impossible. Open the **⋮** menu beside each of
    these and choose **Seal**:
    - `MCP_AUTH_TOKEN`
@@ -377,24 +377,25 @@ about every 6 hours.
   token, secret or password saved on the device works until you change it under
   **Variables** and apply the staged change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
-  such as `alex-laptop`, and sign in on that device with its secret. Removing
-  the entry then signs out only that device.
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
   **Variables** and apply the staged change. The dashboard has no other page, so
-  that turns it off too. Turn it on again if you lose a device, because nothing
-  else lists the signed-in apps or signs one out.
+  that turns it off too. Turn it on again to add a person, or if you lose a
+  device, because nothing else lists the signed-in apps or signs one out.
 
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
 signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it also opens the
-[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless you
-set [a password](#a-password-for-the-dashboard) for it.
+`MCP_AUTH_TOKEN` for yourself, because whoever has it can approve apps even
+after you remove their entry. It also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless
+you set [a password](#a-password-for-the-dashboard) for the dashboard.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the

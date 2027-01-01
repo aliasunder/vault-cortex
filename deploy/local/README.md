@@ -642,8 +642,8 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when the server can't reach the internet, so that new sign-ins register the client instead    |
-| `DASHBOARD_PASSWORD`        | none                                          | Opens the [dashboard](#vault-cortex-dashboard) in place of `MCP_AUTH_TOKEN` (see [A password for the dashboard](#a-password-for-the-dashboard)). **Valid values:** 32 characters or more, no spaces, and not `MCP_AUTH_TOKEN` or a member's secret. The server refuses to start with another value                                                                                                                                      |
-| `SIGN_INS_PAGE_ENABLED`     | `true`                                        | Serves the [dashboard](#vault-cortex-dashboard)'s page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps)). The dashboard is off while none of its pages is on                                                                                                                                                                                                         |
+| `DASHBOARD_PASSWORD`        | none                                          | Opens the [dashboard](#vault-cortex-dashboard) in place of `MCP_AUTH_TOKEN` (see [A password for the dashboard](#a-password-for-the-dashboard)). **Valid values:** 32 or more letters and digits, and not `MCP_AUTH_TOKEN` or a member's secret. The server refuses to start with a shorter value, one with a space, or one of those                                                                                                    |
+| `SIGN_INS_PAGE_ENABLED`     | `true`                                        | Serves the [dashboard](#vault-cortex-dashboard)'s page that lists the signed-in apps and signs them out. Set `false` to turn it off, and the dashboard with it (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                  |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                        |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                      |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
@@ -778,10 +778,10 @@ open it on your phone, give the server an
 
 Every program that holds your `MCP_AUTH_TOKEN` can open the dashboard with it.
 To keep those programs out, set `DASHBOARD_PASSWORD` in your `.env` to 32 or
-more random letters and digits, which `openssl rand -hex 32` makes, and apply
-the edit: see **Changed `.env`?** under [Restart](#restart). Only that password
-then opens the dashboard, and your apps keep working. A program that can read
-your `.env` still gets in.
+more random letters and digits, which a password manager or
+`openssl rand -hex 32` makes, and apply the edit: see **Changed `.env`?** under
+[Restart](#restart). Only that password then opens the dashboard, and your apps
+keep working. A program that can read your `.env` still gets in.
 
 ## Signed-in apps
 
@@ -797,8 +797,8 @@ about every 6 hours.
   your `.env` and apply the edit: see **Changed `.env`?** under
   [Restart](#restart).
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
-  such as `alex-laptop`, and sign in on that device with its secret. Removing
-  the entry then signs out only that device.
+  such as `alex-laptop`, and sign in on that device with its secret. The list
+  then shows that name, and removing the entry signs out only that device.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -811,9 +811,10 @@ about every 6 hours.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it also opens the
-[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless you
-set [a password](#a-password-for-the-dashboard) for it.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because whoever has it
+can approve apps even after you remove their entry. It also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless
+you set [a password](#a-password-for-the-dashboard) for the dashboard.
 
 A person on another computer needs an `https` address. Get one from a
 [tunnel or reverse proxy](../remote/#https-access), and set `PUBLIC_URL` in your

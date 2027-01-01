@@ -184,8 +184,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
 - **`dashboard/`** — the owner's dashboard: its addresses, its sign-in and the
   header around each section. It builds on `config.ts`, `src/auth.ts` and
   `http/`, and keeps its sessions through a store in `oauth/db/`. Only
-  `server.ts` imports it at runtime. A section lives in the folder of its
-  subject and imports the `DashboardSection` type (lint-enforced).
+  `server.ts` imports it at runtime (lint-enforced). A section lives in the
+  folder of its subject and imports only the `DashboardSection` type.
 - **`http/`** — HTTP code any route or entry point can use. It builds on the
   loose files and `utils/` in `src/`, never on a domain folder, `config.ts` or
   `server.ts` (lint-enforced).

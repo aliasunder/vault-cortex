@@ -583,35 +583,35 @@ Signing in:
   secret
 - **Wrong passwords are limited** — 5 per minute per client IP. A right password of
   32 characters or more is never refused
-- **Visitors see only the sign-in page** — at every address below `/dashboard`, so
-  they learn no app, no person and no page that is on
+- **Visitors see only the sign-in page** — at every address below `/dashboard`
 - **Forms from another origin are refused** — another port of the same computer
   included
 
 Staying signed in:
 
-- **A sign-in ends** — after 30 minutes without use (30 days where the owner ticked
-  "Stay signed in on this browser"), by signing out one browser or all of them, and
-  with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`
-- **`oauth.db` holds only an HMAC of its ID** — so a copy of the file signs nobody
-  in. An older copy put back in its place can sign a browser in again
+- **A sign-in ends:**
+  - after 30 minutes without use, or 30 days where the owner ticked "Stay signed in
+    on this browser"
+  - when the owner signs out that browser, or all of them
+  - with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`
+- **`oauth.db` holds an HMAC of the browser's session ID, never the ID** — so a
+  copy of the file signs nobody in. An older copy put back in its place can sign a
+  browser in again
   ([RECOVERY.md](./RECOVERY.md#auth-implications-after-any-restore))
 
 By design:
 
 - **`DASHBOARD_PASSWORD` keeps out only a program that can't read the server's
   settings**
-- **A signed-in browser works for whoever has it** — it can sign out every app, those
-  approved with a member secret included. It can't approve an app, and shows no
-  secret in use. A member secret made there opens nothing until it is in the server's
-  settings
-- **On `https`, a service on another port of the same host name can get the sign-in** —
-  it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), which browsers send to
-  every port
-- **On `http://localhost`, a program that later runs on the same port can get it** —
-  it is in the browser's storage for that port
-
-A new member secret is shown once, neither saved nor logged.
+- **A signed-in browser works for whoever has it** — it can sign out every app,
+  those approved with a member secret included. It can't approve an app, and shows
+  no secret in use. A member secret made there is shown once, neither saved nor
+  logged, and opens nothing until it is in the server's settings
+- **On `https`, a service on another port of the same host name can get the
+  sign-in** — it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), which
+  browsers send to every port
+- **On `http://localhost`, a program that later runs on the same port can get the
+  sign-in** — it is in the browser's storage for that port
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
@@ -811,9 +811,7 @@ server's own auth tokens) are handled:
   `docker compose up -d` with Compose, or the CLI's `restart` command,
   which re-creates the container (a plain `docker restart` keeps the old
   value). A removed or changed `MEMBER_SECRETS` entry revokes that
-  person's sign-ins at that start. A changed `MCP_AUTH_TOKEN` or
-  `DASHBOARD_PASSWORD` signs every browser out of the
-  [dashboard](#dashboard). Any suspected exposure triggers
+  person's sign-ins at that start. Any suspected exposure triggers
   immediate rotation.
 - **The CLI's `.env`** — the `npx vault-cortex` CLI writes `.env` as a
   new file, then renames it into place, so a `.env` that is a link
