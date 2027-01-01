@@ -390,8 +390,9 @@ token then no longer opens the dashboard, and your apps keep working.
 
 Give each person their own secret for the consent page, so removing one person
 signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
-[Signed-in apps](#signed-in-apps) page.
+`MCP_AUTH_TOKEN` for yourself, because it also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless you
+set [a password](#a-password-for-the-dashboard) for it.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the

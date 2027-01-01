@@ -621,7 +621,7 @@ describe("the parts around the list", () => {
       "Change your MCP token",
     ])
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If you signed in to this dashboard on it, sign out every browser. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how. If you set a DASHBOARD_PASSWORD and it could be saved on the device, change it too, in the same place as the token.",
+      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how. If you set a DASHBOARD_PASSWORD and it could be saved on the device, change it too, in the same place as the token. Last, if you signed in to this dashboard on it, sign out every browser. That includes this one.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. If you never approved it, someone else may have your MCP token. Change the token, below.",
@@ -632,7 +632,7 @@ describe("the parts around the list", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], memberNames: ["sam"] })
 
     expect(readFoldWords(html, "Lost a device?")).toBe(
-      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If you signed in to this dashboard on it, sign out every browser. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how. If you set a DASHBOARD_PASSWORD and it could be saved on the device, change it too, in the same place as the token. If its apps are listed under a person's or a device's name, remove that name too, above. Then add it again with a new secret.",
+      "Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it. If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude. If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how. If you set a DASHBOARD_PASSWORD and it could be saved on the device, change it too, in the same place as the token. If its apps are listed under a person's or a device's name, remove that name too, above. Then add it again with a new secret. Last, if you signed in to this dashboard on it, sign out every browser. That includes this one.",
     )
     expect(readFoldWords(html, "Don't know an app?")).toBe(
       "Sign it out. Then: If it was approved with your MCP token, someone else may have the token. Change it, below. If it was approved by a person, ask them. If they don't know it either, remove them, above.",

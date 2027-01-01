@@ -1179,8 +1179,9 @@ token then no longer opens the dashboard, and your apps keep working.
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also sign
-everyone out on the [Signed-in apps](#signed-in-apps) page.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless you
+set [a password](#a-password-for-the-dashboard) for it.
 
 **Set up with the CLI?** Run these from the folder you ran `init` in:
 

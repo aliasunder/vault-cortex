@@ -255,10 +255,10 @@ const renderLostDeviceHelp = ({
     isOpen,
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
-  <li>If you signed in to this dashboard on it, <a href="${signOutPath}">sign out every browser</a>.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
   <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “${CHANGE_TOKEN_SUMMARY}” below says how.</li>
   <li>If you set a <code>DASHBOARD_PASSWORD</code> and it could be saved on the device, change it too, in the same place as the token.</li>${memberStep}
+  <li>Last, if you signed in to this dashboard on it, <a href="${signOutPath}">sign out every browser</a>. That includes this one.</li>
 </ol>`,
   })
 }
@@ -529,8 +529,8 @@ const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | 
   }
 }
 
-/** The page that shows a secret once, right after it was made. Beside the Copy
- *  buttons it has only the way back, because leaving the page loses the secret. The way
+/** The page that shows a secret once, right after it was made. Its card has the Copy buttons
+ *  and the way back, and no other link, because leaving the page loses the secret. The way
  *  back sends the name, for the list to say what is still to do. */
 export const renderNewSecretPage = ({
   sectionPath,
