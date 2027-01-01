@@ -49,6 +49,15 @@ export type PdfPageImages = Readonly<{
  *  would discard anyway. */
 const PDF_RENDER_SCALE = 2.0
 
+/** The most pixels that the canvases of one page render may hold at once. A page that needs more is
+ *  skipped with an error.
+ *  - The limit counts the page's own canvas and those pdf.js draws images, soft masks and
+ *    transparency groups on.
+ *  - A canvas takes 4 bytes per pixel, so this is 128 MiB of the child's 512 MiB data budget. With a
+ *    limit of 2^26, a grey or colour page scanned at 600 dpi outgrew that budget and came out blank
+ *    with no error. */
+const PDF_MAX_CANVAS_PIXELS = 2 ** 25
+
 // A page is started only when it would finish before the deadline even if it ran this many times
 // as long as the slowest page so far. The margin is a judgment, not a measured bound: in the
 // measured scanned PDFs the slowest page took 1.7 to 1.9 times the median one, and a page that
@@ -104,6 +113,7 @@ const renderPage = async (params: {
   const pngBytes = await renderPageAsImage(params.proxy, params.pageNumber, {
     canvasImport,
     scale: PDF_RENDER_SCALE,
+    maxCanvasPixels: PDF_MAX_CANVAS_PIXELS,
   })
   const pngBuffer = Buffer.from(pngBytes)
   const fitted = await fitImageToByteBudget({

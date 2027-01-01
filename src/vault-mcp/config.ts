@@ -127,8 +127,8 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
 /** Matches a Hugging Face model id, `owner/name`, alone or followed by `@` and a commit.
  *  - Neither part of the id can start with a dot, so the id, which names a folder in the model
  *    cache, can't lead out of it.
- *  - The commit is a full hash. Downloaded files are never checked again, so a branch or a tag,
- *    which can move, would not fix the model's version. */
+ *  - The commit is a full hash. Downloaded weights are never checked again, so a branch or a
+ *    tag, which can move, would not fix the model's version. */
 const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
 /** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
