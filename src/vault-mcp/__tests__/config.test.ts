@@ -2,6 +2,7 @@ import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { EnvVarError } from "env-var"
 import {
   loadConfig,
+  loadSignInSecrets,
   parseDashboardPassword,
   parseMemberSecrets,
   parsePublicUrl,
@@ -1545,6 +1546,35 @@ describe("parseDashboardPassword", () => {
         memberSecrets: [],
       })
     }).toThrow(new Error('env-var: "DASHBOARD_PASSWORD" is the same as MCP_AUTH_TOKEN'))
+  })
+})
+
+describe("loadSignInSecrets", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const OWNER_TOKEN = "owner".repeat(8)
+  const ALICE_SECRET = "alice".repeat(8)
+  const PASSWORD = "dashboard".repeat(4)
+
+  it("reads the three settings, without the whitespace around MCP_AUTH_TOKEN", () => {
+    const secrets = loadSignInSecrets({
+      MCP_AUTH_TOKEN: ` ${OWNER_TOKEN}\n`,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+      DASHBOARD_PASSWORD: PASSWORD,
+    })
+
+    expect(secrets).toEqual({
+      authToken: OWNER_TOKEN,
+      memberSecrets: [{ name: "alice", secret: ALICE_SECRET }],
+      dashboardPassword: PASSWORD,
+    })
+  })
+
+  it("needs only MCP_AUTH_TOKEN", () => {
+    expect(loadSignInSecrets({ MCP_AUTH_TOKEN: OWNER_TOKEN })).toEqual({
+      authToken: OWNER_TOKEN,
+      memberSecrets: [],
+      dashboardPassword: undefined,
+    })
   })
 })
 

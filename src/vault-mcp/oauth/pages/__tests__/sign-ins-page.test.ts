@@ -1446,7 +1446,8 @@ describe("the page with a new secret", () => {
   })
 
   it("shows markup in a listed name as text", () => {
-    const html = renderFor(["<i>sam</i>"])
+    // The steps for AWS show the setting both as a value and as a line.
+    const html = renderFor(["<i>sam</i>"], "aws")
 
     expect(html).toContain("Keep the entries already there (&lt;i&gt;sam&lt;/i&gt;, and any")
     expect(html).not.toContain("<i>")
