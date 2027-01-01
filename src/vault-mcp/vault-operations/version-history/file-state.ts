@@ -8,7 +8,7 @@ import type { BigIntStats } from "node:fs"
 import { isMissingPathError } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
-import { MAX_CLIENT_TEXT_BYTES } from "../asset-text.js"
+import { MAX_CLIENT_TEXT_BYTES } from "../client-text-limit.js"
 
 /** The largest file, other than a note, whose text is kept. */
 export const MAX_KEPT_FILE_BYTES = MAX_CLIENT_TEXT_BYTES

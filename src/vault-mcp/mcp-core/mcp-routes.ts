@@ -4,7 +4,7 @@
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
-import { MAX_CLIENT_TEXT_BYTES } from "../vault-operations/asset-text.js"
+import { MAX_CLIENT_TEXT_BYTES } from "../vault-operations/client-text-limit.js"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { VersionHistory } from "../vault-operations/version-history/version-history.js"

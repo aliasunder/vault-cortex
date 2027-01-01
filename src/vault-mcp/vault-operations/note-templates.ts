@@ -18,7 +18,7 @@ import {
 import type { TemplateValues } from "../obsidian-markdown/template-placeholders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { MAX_CLIENT_TEXT_BYTES } from "./asset-text.js"
+import { MAX_CLIENT_TEXT_BYTES } from "./client-text-limit.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
