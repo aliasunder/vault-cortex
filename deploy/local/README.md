@@ -634,8 +634,8 @@ earlier text has to come from one of these:
 - **Obsidian's File recovery**, for a note you edited in Obsidian on this
   computer in the last 7 days: open Settings → File recovery and choose **View**.
   What you typed in the last few minutes before the change can be missing.
-- **A backup of your own**, for any other note. File recovery holds only the
-  agent's text then, because it saves a note after it changes.
+- **A backup of your own**, for any other note. File recovery saves a note only
+  after it changes, so for those it holds just the agent's text.
 
 [Deleting notes and files](#deleting-notes-and-files) says how to get a deleted
 note back.
