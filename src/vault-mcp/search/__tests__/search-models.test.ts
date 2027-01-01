@@ -417,8 +417,9 @@ describe("createSearchModels", () => {
     async ({ commit, filesFolder, embedderUrl, rerankerUrl }) => {
       const modelCacheDir = await createOlderModelCache(filesFolder)
 
-      // The library checks for a newer tokenizer_config.json, then tries to download it. It requests
-      // the weights only once the tokenizer has loaded, here from the older copy.
+      // The library asks whether the model has a tokenizer_config.json, then tries to download it,
+      // because the older copy has no version marker. It requests the weights only once the tokenizer
+      // has loaded, here from the older copy.
       expect(listRequestsInChild({ modelCacheDir, commit, hubAnswers: {} })).toEqual([
         `${embedderUrl}/onnx/model_quantized.onnx`,
         `${embedderUrl}/tokenizer_config.json`,
@@ -447,7 +448,36 @@ describe("createSearchModels", () => {
   )
 
   it(
-    "requests a commit's own files when the cached ones came without a commit, with the real library",
+    "downloads every file of a commit when the cached ones came without a commit, with the real library",
+    async () => {
+      const modelCacheDir = await createOlderModelCache("")
+      const embedderUrl = `https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/${COMMIT}`
+      const rerankerUrl = `https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/${COMMIT}`
+      const hubAnswers = {
+        "config.json": '{"model_type":"bert"}',
+        "tokenizer.json": TOKENIZER_JSON,
+        "tokenizer_config.json": '{"model_type":"bert"}',
+      }
+
+      // The library asks whether the commit has a tokenizer_config.json, then downloads the file.
+      expect(listRequestsInChild({ modelCacheDir, commit: COMMIT, hubAnswers })).toEqual([
+        `${embedderUrl}/config.json`,
+        `${embedderUrl}/onnx/model_quantized.onnx`,
+        `${embedderUrl}/tokenizer.json`,
+        `${embedderUrl}/tokenizer_config.json`,
+        `${embedderUrl}/tokenizer_config.json`,
+        `${rerankerUrl}/config.json`,
+        `${rerankerUrl}/onnx/model_quantized.onnx`,
+        `${rerankerUrl}/tokenizer.json`,
+        `${rerankerUrl}/tokenizer_config.json`,
+        `${rerankerUrl}/tokenizer_config.json`,
+      ])
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
+
+  it(
+    "loads no file cached without a commit for a model with one when there is no network, with the real library",
     async () => {
       const modelCacheDir = await createOlderModelCache("")
 

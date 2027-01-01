@@ -49,11 +49,13 @@ export type PdfPageImages = Readonly<{
  *  would discard anyway. */
 const PDF_RENDER_SCALE = 2.0
 
-/** The most pixels that the canvases of one page render may hold at once, the page's own and those
- *  pdf.js draws its images on. A page that needs more is skipped with an error.
- *  A canvas takes 4 bytes per pixel, so this is 128 MiB of the child's 512 MiB data budget. With a
- *  limit of 2^26, a grey or colour page scanned at 600 dpi outgrew that budget and came out blank
- *  with no error. */
+/** The most pixels that the canvases of one page render may hold at once. A page that needs more is
+ *  skipped with an error.
+ *  - The limit counts the page's own canvas and those pdf.js draws images, soft masks and
+ *    transparency groups on.
+ *  - A canvas takes 4 bytes per pixel, so this is 128 MiB of the child's 512 MiB data budget. With a
+ *    limit of 2^26, a grey or colour page scanned at 600 dpi outgrew that budget and came out blank
+ *    with no error. */
 const PDF_MAX_CANVAS_PIXELS = 2 ** 25
 
 // A page is started only when it would finish before the deadline even if it ran this many times
