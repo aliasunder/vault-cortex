@@ -1561,18 +1561,10 @@ Rules for these files:
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
   says so in its description. No test checks the live template, and only the
   maintainer can re-publish it.
-- **ARCHITECTURE.md's diagrams change in the same PR as the design they
-  show:**
-  - The Component Diagram holds every process and every database the server
-    keeps, with the routes between them. A change that adds or removes a
-    process, a database or a route between them updates it.
-  - A component whose work runs over several steps, stores or parties gets
-    a diagram in its own section: a `flowchart` for a pipeline, a
-    `sequenceDiagram` for an exchange over time, as search, indexing, OAuth
-    and version history have. A new component whose work runs that way adds
-    one. NOT for a single step or a lookup, which a sentence or a table shows.
-  - A changed diagram uses its section's words and is checked to render, in
-    GitHub's view of the file or with `@mermaid-js/mermaid-cli`.
+- **ARCHITECTURE.md's diagrams change with the design they show.** The
+  Component Diagram holds every process and database and the routes between
+  them. A flow over several steps, stores or parties gets a diagram in its
+  section. Check that a changed diagram renders.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
