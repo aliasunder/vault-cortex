@@ -8373,7 +8373,7 @@ describe("moveFile — failures during the commit", () => {
       moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
     ).rejects.toThrow(
       new Error(
-        'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+        'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
       ),
     )
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
@@ -8395,7 +8395,7 @@ describe("moveFile — failures during the commit", () => {
         moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
       ).rejects.toThrow(
         new Error(
-          'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+          'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
         ),
       )
       expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
@@ -8429,7 +8429,7 @@ describe("moveFile — failures during the commit", () => {
         }),
       ).rejects.toThrow(
         new Error(
-          'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+          'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
         ),
       )
       expect(await readdir(join(vault, "pictures"))).toEqual([])
@@ -8556,7 +8556,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
       }),
     ).rejects.toThrow(
       new Error(
-        'move aborted: could not write to "pictures/photo.png". "assets/photo.png" is unchanged.',
+        'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
       ),
     )
     expect(writeFile).toHaveBeenCalledTimes(1)

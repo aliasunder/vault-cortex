@@ -1015,8 +1015,8 @@ type CommitParams = {
  *    replaces the destination in the instant before the publish is
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. When it
- *  throws, the old note or file is as it was, and a disk that reported a false
- *  failure can have created the new one. */
+ *  throws, it has not changed the old note or file, and a disk that reported a
+ *  false failure can have created the new one. */
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
   const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
@@ -1054,11 +1054,12 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
           error: describeError(error),
         },
       )
-      // A disk can report a failure for a file it did create, so the message only
-      // says what is certain
-      throw new Error(`move aborted: could not write to "${newPath}". "${oldPath}" is unchanged.`, {
-        cause: error,
-      })
+      // A disk can report a failure for a file it did create, and another program
+      // can change the old path meanwhile, so the message only says what is certain
+      throw new Error(
+        `move aborted: could not write to "${newPath}". The server did not change "${oldPath}".`,
+        { cause: error },
+      )
     }
   }
 

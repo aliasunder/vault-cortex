@@ -3091,7 +3091,7 @@ describe("move aborts", () => {
       })
       expectToolError(
         result,
-        '[Error]: move aborted: could not write to "Locked/alpha.md". "Projects/alpha.md" is unchanged.',
+        '[Error]: move aborted: could not write to "Locked/alpha.md". The server did not change "Projects/alpha.md".',
       )
       await expect(readProjectNote("alpha.md")).resolves.toBe(sourceBefore)
     },
@@ -3439,7 +3439,7 @@ describe("vault_move_file error contracts", () => {
 
       expect(result).toEqual(
         toolErrorResult(
-          '[Error]: move aborted: could not write to "LockedFiles/bound.txt". "Scratch/locked-bound.txt" is unchanged.',
+          '[Error]: move aborted: could not write to "LockedFiles/bound.txt". The server did not change "Scratch/locked-bound.txt".',
         ),
       )
       await expect(readVaultFile("Scratch/locked-bound.txt")).resolves.toBe("bound\n")
