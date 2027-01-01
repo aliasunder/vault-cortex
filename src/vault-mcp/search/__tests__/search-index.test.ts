@@ -1867,6 +1867,35 @@ describe("fullTextSearch", () => {
     ])
   })
 
+  it("builds snippets only for the notes it returns", () => {
+    const matchingNotes = 30
+    const manyNotesIndex = createSearchIndex(":memory:")
+    for (let i = 0; i < matchingNotes; i++) {
+      manyNotesIndex.upsertNote(
+        withBodyTags({
+          filePath: `logs/tides-${i}.md`,
+          // - A snippet costs the square of a word's occurrences, far more than the match.
+          // - Each note is shorter than the one before and ranks above it, so each is the best
+          //   match so far when the search reaches it.
+          rawContent: `${"high tide ".repeat(2_000)}${"calm ".repeat(200 * (matchingNotes - i))}`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+    }
+
+    const [oneNoteMs = 0, everyNoteMs = 0] = measureCpuMedians({
+      sizes: [1, matchingNotes],
+      prepareRun: (limit) => () => {
+        const results = manyNotesIndex.fullTextSearch({ query: "tide", limit }, logger)
+        expect(results).toHaveLength(limit)
+      },
+      rounds: 3,
+    })
+
+    expect(oneNoteMs).toBeLessThan(everyNoteMs / 4)
+  })
+
   it("respects custom snippet_tokens", () => {
     const short = index.fullTextSearch({ query: "burnout", snippet_tokens: 5 }, logger)
     const long = index.fullTextSearch({ query: "burnout", snippet_tokens: 60 }, logger)

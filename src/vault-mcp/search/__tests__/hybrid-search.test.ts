@@ -3020,6 +3020,30 @@ describe("hybridSearch — files found only in their deep parts", () => {
     ])
   })
 
+  it("gives the reranker each deep-only file's own matched part when several files match", async () => {
+    const reranker = createRecordingReranker()
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(
+      fileIndex,
+      "harbor.csv",
+      `${filler(102_400)}\nzqticket about the harbor crane\n`,
+    )
+    await upsertAndEmbedFile(
+      fileIndex,
+      "orchard.csv",
+      `${filler(102_400)}\nzqticket about the orchard fence\n`,
+    )
+
+    await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
+      "harbor\n\nzqticket about the harbor crane\n",
+      "orchard\n\nzqticket about the orchard fence\n",
+    ])
+  })
+
   it("gives the reranker the same deep-part text whatever snippet length the caller asks for", async () => {
     const reranker = createRecordingReranker()
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {

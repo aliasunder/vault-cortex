@@ -346,7 +346,12 @@ const searchFileKeywords = (
   // filter-free one.
   const folderPattern = params.folderPathPattern ?? "%"
   const searchRowMatches = fileKeywords.searchRows
-    .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
+    .all({
+      query: sanitizedQuery,
+      folderPattern,
+      snippetTokens: params.snippetTokens,
+      limit: params.limit,
+    })
     .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
 
   // A query some file's search row answers returns only those files. Deep parts serve a lookup no
@@ -486,7 +491,7 @@ const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextPara
 
     const partSnippet = fileKeywords?.selectDeepRerankSnippet.get(
       deepQuery,
-      fileKeywordRow.deep_part_rowid,
+      BigInt(fileKeywordRow.deep_part_rowid),
     )
 
     // The keyword leg found this part by the same query in the same read transaction

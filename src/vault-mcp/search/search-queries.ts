@@ -288,14 +288,25 @@ export const fullTextSearch = (
   // to a MATCH that finds nothing, so no row is checked against it.
   const nameLookupText = toNameLookupText(params.query)
 
-  // Positional parameters bind in the order they appear in the SQL text: the
-  // name text in the SELECT list, then the WHERE clause's, then LIMIT.
-  const queryParams = [nameLookupText, sanitizedQuery, ...noteFilterSql.parameters, limit]
+  // Positional parameters bind in the order they appear in the SQL text:
+  // best_notes' name text, WHERE clause and LIMIT, then the outer MATCH.
+  const queryParams = [
+    nameLookupText,
+    sanitizedQuery,
+    ...noteFilterSql.parameters,
+    limit,
+    sanitizedQuery,
+  ]
 
-  // Exact-name matches sort first, then FTS5's rank orders the rest. The path
-  // tie-break keeps equal-rank rows in the same order across index rebuilds;
-  // without it they arrive in insertion order, which follows the directory
-  // listing.
+  // Strategy, in two steps:
+  // 1. best_notes: the matching notes, ranked and cut to the limit. Exact-name
+  //    matches sort first, then FTS5's rank orders the rest. The path tie-break
+  //    keeps equal-rank rows in the same order across index rebuilds; without it
+  //    they arrive in insertion order, which follows the directory listing.
+  // 2. The outer query joins the kept notes back to the FTS table under the same
+  //    MATCH, so snippet() runs on those only. In one step it would also run on
+  //    each note that a better match pushes out later, and a snippet of a large
+  //    note can take over a second.
   //
   // n.title is the note's title alone, while notes_fts.title also holds its
   // aliases. snippet() takes its column by index, and 2 is the content column.
@@ -303,17 +314,26 @@ export const fullTextSearch = (
   // snippetTokens is interpolated as a coerced number rather than bound, so
   // queryParams lists every bound parameter.
   const sql = `
+    WITH best_notes AS (
+      SELECT notes_fts.rowid as note_rowid, rank as note_rank,
+             ${EXACT_NAME_MATCH_SQL} as is_exact_name
+      FROM notes_fts
+      JOIN notes n ON n.path = notes_fts.path
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY is_exact_name DESC, rank, n.path
+      LIMIT ?
+    )
     SELECT n.path, n.title,
            snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)}) as snippet,
-           ${EXACT_NAME_MATCH_SQL} as is_exact_name,
-           rank * -1 as rank_score,
+           best_notes.is_exact_name,
+           best_notes.note_rank * -1 as rank_score,
            n.tags, n.body_tags, n.folder, n.type, n.created, n.mtime,
            n.bytes${includeLeadingCallout ? ", n.leading_callout" : ""}
-    FROM notes_fts
+    FROM best_notes
+    JOIN notes_fts ON notes_fts.rowid = best_notes.note_rowid
     JOIN notes n ON n.path = notes_fts.path
-    WHERE ${conditions.join(" AND ")}
-    ORDER BY is_exact_name DESC, rank, n.path
-    LIMIT ?
+    WHERE notes_fts MATCH ?
+    ORDER BY best_notes.is_exact_name DESC, best_notes.note_rank, n.path
   `
 
   // sanitizeFtsQuery leaves no search text that FTS5 rejects, so an error from

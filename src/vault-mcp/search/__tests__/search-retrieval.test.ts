@@ -1,6 +1,7 @@
 import Database from "better-sqlite3"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger } from "../../../logger.js"
+import { measureCpuMedians } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { retrieveSearchCandidates } from "../search-retrieval.js"
 import type { SearchRetrieval, SearchRetrievalParams } from "../search-retrieval.js"
 import { prepareSearchStatements, registerSearchExtensions } from "../search-statements.js"
@@ -107,6 +108,49 @@ describe("retrieveSearchCandidates", () => {
       expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(request.query, retrieval.rerankTexts)
     },
   )
+
+  it("builds snippets only for the files the keyword search keeps", async () => {
+    const matchingFiles = 30
+    const { index, indexDbPath } = await createFileBackedIndex()
+    for (let i = 0; i < matchingFiles; i++) {
+      await indexFile(index, {
+        path: `logs/tides-${i}.csv`,
+        // - A snippet costs the square of a word's occurrences, far more than the match.
+        // - Each file is shorter than the one before and ranks above it, so each is the best
+        //   match so far when the search reaches it.
+        content: `${"high tide ".repeat(2_000)}${"calm ".repeat(200 * (matchingFiles - i))}`,
+      })
+    }
+    const db = new Database(indexDbPath, { readonly: true })
+    onTestFinished(() => {
+      db.close()
+    })
+    registerSearchExtensions(db)
+    const statements = prepareSearchStatements(db, FILE_BACKED_INDEX_SETTINGS)
+
+    const [threeFilesMs = 0, everyFileMs = 0] = measureCpuMedians({
+      sizes: [1, matchingFiles],
+      // The keyword search keeps three files for each result
+      prepareRun: (rankingLimit) => () => {
+        const { candidates } = retrieveSearchCandidates(
+          { db, statements },
+          {
+            query: "tide",
+            filters: undefined,
+            rankingLimit,
+            snippetTokens: 30,
+            includeLeadingCallout: false,
+            queryEmbedding: null,
+            needsRerankTexts: false,
+          },
+        )
+        expect(candidates).toHaveLength(rankingLimit)
+      },
+      rounds: 3,
+    })
+
+    expect(threeFilesMs).toBeLessThan(everyFileMs / 4)
+  })
 
   it("reads no rows of a feature the settings turn off", async () => {
     const { indexDbPath } = await createKitchenIndex()
