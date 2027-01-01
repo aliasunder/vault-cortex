@@ -61,9 +61,11 @@ export const buildServerMetadata = (
   const restoreAvailability = getRestoreAvailability({ isToolEnabled })
 
   if (restoreAvailability.canRestoreVersions) {
-    const changedText = restoreAvailability.restoresFiles ? "a change" : "a change to a note"
+    const restorableChangeText = restoreAvailability.restoresFiles
+      ? "a change"
+      : "a change to a note"
     sentences.push(
-      `To take back ${changedText} made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.`,
+      `To take back ${restorableChangeText} made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.`,
     )
   }
 

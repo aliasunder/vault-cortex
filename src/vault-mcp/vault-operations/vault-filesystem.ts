@@ -1496,6 +1496,7 @@ const deleteCanonicalPath = async (
           await unlink(fullPath)
           return undefined
         }
+
         // The trash path bypasses resolveSafePath because .trash/ is a hidden
         // path the guard rejects. Safe: `storedPath` holds the names of the entry
         // `canonicalPath` opens, and both were checked above.

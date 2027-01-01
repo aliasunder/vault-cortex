@@ -460,14 +460,17 @@ const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<v
   try {
     await unparkEntry({ ...parkedEntry, targetPath: oldPath }, logger)
   } catch (error) {
-    logger.error(`${kind} move incomplete: the ${kind} stays in ${PARKING_FOLDER}/`, {
+    const entryStillParked = await isEntryStillParked(parkedEntry, logger)
+
+    logger.error(`${kind} move incomplete: could not put the ${kind} back`, {
       from: oldPath,
       to: newPath,
       parkedPath: parkedEntry.parkedPath,
+      entryStillParked,
       error: describeError(error),
     })
 
-    if (!(await isEntryStillParked(parkedEntry, logger))) {
+    if (!entryStillParked) {
       throw new Error(
         `move incomplete: the ${kind} is no longer in ${PARKING_FOLDER}/ and may already be "${newPath}". Check "${newPath}" before removing anything.`,
         { cause: error },
