@@ -274,8 +274,7 @@ page adds a content policy in its HTML:
   `Content-Security-Policy`, so an injected `<base>` element can't send a page's
   forms to another site. The dashboard and the setup page add
   `form-action 'self'`, so no form on them posts to another site. Both back up
-  the escaping under
-  [Injection](#injection)
+  the escaping under [Injection](#injection)
 - **Injected code** — every page also carries a content policy of its own, in a
   `<meta>` tag rather than a header. It names the page's one script and one
   style by their SHA-256 hash and refuses every other script and style, and
