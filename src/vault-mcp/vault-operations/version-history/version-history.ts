@@ -30,7 +30,8 @@ export type FileVersion = FileChange &
   Readonly<{
     operation: Operation
     /** Null when no earlier text is stored: the operation created the file, or the
-     *  file is an image, a PDF, another file that is no text, or too large. */
+     *  file is an image, a PDF, another file that is no text, too large, or one the
+     *  server may not read. */
     earlierText: Readonly<{ textId: number; byteLength: number }> | null
     /** The file's permission bits before the operation. */
     modeBefore: number | null
@@ -46,7 +47,8 @@ export type OperationSummary = Operation &
 
 export type VersionHistory = {
   /** A recorder for one tool call.
-   *  - The changes it records form one operation.
+   *  - The changes it records form one operation. A text that somebody saves at a
+   *    file's old path while a move runs gets an operation of its own.
    *  - The operation is stored with the first of them, so a call that changes
    *    nothing leaves none. */
   startRecorder: (source: OperationSource) => ChangeRecorder
@@ -145,10 +147,9 @@ export const createVersionHistory = (
     return { needsNextRun: true }
   })
 
-  /** Runs a read.
-   *  - An error of SQLite leaves as an error of the server's disk.
-   *  - remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) would explain it
-   *    as one of the search index, as it does every SQLITE_ error. */
+  /** Runs a read, and throws its error again as an EIO error. remedyForCodedError
+   *  (mcp-core/utils/coded-error-remedy.ts) would give a SQLITE_ error the search
+   *  index's remedy. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     try {
       return historyDatabase.runOnStore(work, readLogger)

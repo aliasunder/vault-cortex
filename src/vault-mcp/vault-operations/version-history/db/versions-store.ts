@@ -370,6 +370,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
    *    that one.
    *  - The change of that whole text can have left earlier. */
   const deleteTextIfUnused = (textId: number): void => {
+    // Read first, because the delete removes the row that names the base
     const baseId = selectBaseIdStmt.get(textId)
     deleteTextIfUnusedStmt.run({ textId })
 

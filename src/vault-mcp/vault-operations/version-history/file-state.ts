@@ -24,7 +24,8 @@ export type FileState =
   /** A file whose text is stored: a note, or another text file up to
    *  MAX_VERSIONED_FILE_BYTES. */
   | Readonly<{ kind: "text"; bytes: Buffer; mode: number; fingerprint: string }>
-  /** Anything else at the path. */
+  /** A folder, or a file whose text is not stored: an image, a PDF, a file over the
+   *  limit, one that is not UTF-8, or one the server may not read. */
   | Readonly<{ kind: "unversioned"; mode: number; fingerprint: string }>
 
 export const contentFingerprint = (content: string | Uint8Array): string => {

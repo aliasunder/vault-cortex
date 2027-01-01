@@ -167,9 +167,7 @@ export const createHistoryChangeRecorder = ({
 
   /** Removes the oldest operations past the size limit, never the change's own.
    *  - The change's text is stored by then, so a failure here never refuses the
-   *    change, and the next change tries again.
-   *  - Damage is thrown on, because HistoryDatabase.runOnStore then starts a new
-   *    file and writes the change's record there. */
+   *    change, and the next change tries again. */
   const pruneWithoutRefusingChange = (
     store: VersionsStore,
     logger: Logger,
@@ -177,6 +175,8 @@ export const createHistoryChangeRecorder = ({
     try {
       return historyRetention.pruneOperationsOverSizeLimit(store, maxBytes)
     } catch (error) {
+      // runOnStore then starts a new file and runs its whole callback again, which
+      // writes the change's record there
       if (isUnusableHistoryDatabaseError(error)) throw error
       logger.warn(
         "version history is over its size limit, and its oldest versions could not be removed",
@@ -296,8 +296,8 @@ export const createHistoryChangeRecorder = ({
 
       if (leavesFileAsItIs) return applyChange()
 
-      // A move deletes the old file as its last step, and the move's own record
-      // holds that text already.
+      // A move reaches this twice: for the move itself, whose record holds this
+      // text, and at its end for the delete of the old file, which needs no record.
       const isChangedAlready = fingerprintsBeforeChange.has(path)
       const isSameFileAgain =
         isChangedAlready && fingerprintsBeforeChange.get(path) === fingerprintBefore

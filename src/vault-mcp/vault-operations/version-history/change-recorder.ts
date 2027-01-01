@@ -36,11 +36,12 @@ export const unrecordedChanges: ChangeRecorder = {
 }
 
 /** A change was refused because the file's earlier text could not be stored.
- *  - The message starts with an error code, as a Node filesystem error's does, so
- *    the tools' FILESYSTEM_ERROR_ENTRY covers it.
- *  - `code` marks it as the server's failure for PUT /upload (isServerFailure in
- *    upload-routes.ts). It has no `syscall`, so remedyForCodedError adds no
- *    remedy to the one in the message. */
+ *  - The message starts with an error code, as a Node filesystem error's does.
+ *    The tools document all such messages in one entry (FILESYSTEM_ERROR_ENTRY).
+ *  - `code` makes PUT /upload report a failure of the server, not of the upload
+ *    (isServerFailure in upload-routes.ts).
+ *  - It has no `syscall`, so remedyForCodedError adds no second remedy to the
+ *    message. */
 export class EarlierTextNotKeptError extends Error {
   readonly code: "ENOSPC" | "EIO"
 

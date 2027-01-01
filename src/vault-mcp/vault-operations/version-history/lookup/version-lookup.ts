@@ -1,4 +1,5 @@
-/** Finds the version a caller names, by a path in the vault and an operation. */
+/** Finds the version a caller names, by a path in the vault and an operation, and
+ *  reads its text. */
 
 import { assertPathHasExtension } from "../../../../utils/assert-path-has-extension.js"
 import type { Logger } from "../../../../logger.js"
@@ -20,8 +21,9 @@ export type VersionLookupScope = Readonly<{
  *  stores, which is also the one history.db holds. */
 type VersionedPath = Readonly<{ fullPath: string; path: string }>
 
-/** Checks a caller's path as every read of the vault does. The file need not
- *  exist, because a deleted one has versions too. */
+/** Refuses a path outside the vault or with a hidden name, judged by the names its
+ *  entries are stored under. A name that does not exist keeps the caller's
+ *  spelling. The file need not exist, because a deleted one has versions too. */
 const resolveVersionedPath = async (
   params: Pick<VersionLookupScope, "vaultPath" | "notesOnly"> & { path: string },
 ): Promise<VersionedPath> => {

@@ -64,9 +64,9 @@ const rebuildTextFromDifference = (params: {
 }
 
 /** Returns null when the text has to be stored whole:
- *  - no whole text of the path is recent enough;
- *  - the two texts have little in common;
- *  - the whole one cannot be used as a base. */
+ *  - the path has no whole text recent enough to be the base;
+ *  - the difference to the base saves too little room;
+ *  - the base cannot be read or used. */
 const buildDifferenceOrNull = (
   { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,

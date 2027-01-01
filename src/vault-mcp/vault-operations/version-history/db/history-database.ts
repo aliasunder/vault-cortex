@@ -18,7 +18,7 @@ const DATABASE_FILE_SUFFIXES = ["-wal", "-shm", ""] as const
 
 export type HistoryDatabase = {
   /** Runs `work` on the open database. When the file turns out to be damaged,
-   *  `work` runs a second time, on a new one. */
+   *  `work` runs a second time, on a new one, so it must be safe to repeat. */
   runOnStore: <T>(work: (store: VersionsStore) => T, logger: Logger) => T
   /** Removes the copy of a damaged file that was last written before a time in
    *  epoch milliseconds, because every text in it is then older than that. */
