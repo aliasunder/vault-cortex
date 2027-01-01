@@ -6,9 +6,9 @@ on:
     # check has to exist on the pull request's newest commit.
     types: [opened, edited, reopened, synchronize]
 
-concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# This workflow sets no concurrency group, because GitHub's summary of a pull
+# request's checks counts a cancelled run as failed, even when the run that
+# replaced it passed.
 
 permissions:
   contents: read
