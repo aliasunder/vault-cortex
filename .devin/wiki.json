@@ -10,7 +10,7 @@
   "pages": [
     {
       "title": "Overview",
-      "purpose": "What Vault Cortex is and does, drawn from the current README.md: its opening paragraph, and every item of its 'What you get' list. The ways to run it are covered on the Deployment page. Summarize the README's value proposition as it stands at index time rather than a fixed capability list."
+      "purpose": "What Vault Cortex is and does, drawn from the current README.md: its opening paragraph, and every item of its 'What you get' list, version history (the earlier text of what an agent changes, listed, read and put back) among them. The ways to run it are covered on the Deployment page. Summarize the README's value proposition as it stands at index time rather than a fixed capability list."
     },
     {
       "title": "Getting Started",
@@ -66,6 +66,11 @@
     {
       "title": "Non-Markdown Files",
       "purpose": "How non-markdown vault files are read, written, deleted, browsed, and searched. Modules: asset-operations.ts (file-tool use-case), uploads/upload-links.ts and upload-routes.ts (one-time upload links and PUT /upload), vault-filesystem.ts and delete-options.ts (file deletes), asset-text.ts (text paging), pdf-extractor.ts and pdf-extraction-child.ts with pdf-extraction-requests.ts, pdf-extraction-protocol.ts and pdf-page-images.ts (the shared child that extracts PDF text, renders raw pages and fits images, and its IPC); obsidian-markdown/file-kinds.ts (extension routing), html.ts, canvas.ts, pdf-engine.ts and pdf.ts (renditions); utils/decode-text-buffer.ts and fit-image-to-byte-budget.ts; utils/binary-file-format.ts (the write side's image and PDF format and completeness checks); search-index.ts, search-row-text.ts, pdf-later-pages.ts and file-watcher.ts (file_content, file_content_fts and file_content_deep_fts publication and deferred PDF extraction). Derive formats, limits, lifecycle and rendering boundaries from ARCHITECTURE.md's Files and Indexing sections.",
+      "parent": "Architecture"
+    },
+    {
+      "title": "Version History",
+      "purpose": "The earlier text of each note and text file a tool changes, and how an agent lists, reads and restores it: vault-operations/version-history/ and the version tools in mcp-core/tools/version-tools.ts. Cover the parts by what they do: the recorder that every function changing the vault takes, which keeps a file's current text before the change is made and refuses the change when that text cannot be kept; an operation as one tool call, with its time, its tool, the member who approved the sign-in and the name the app gave; the store in history.db, outside the vault and the search index, and how it holds whole texts and differences; expiry by age and by size; vault_list_versions, vault_read_version and vault_restore_version; and the rules of a restore (a file changed outside the server since its last recorded change, a deleted or moved file, which files are covered, the restore's own record). Also cover when a restore is served (mcp-core/tool-definitions.ts) and how the other tools' descriptions name it (mcp-core/utils/restore-availability.ts). The feature is opt-out via VERSION_HISTORY_ENABLED. Derive the design and its reasons from ARCHITECTURE.md's Version history section, what a user can do from README.md's, and retention, size and deleting the versions from the Version history sections of deploy/local/README.md and deploy/remote/README.md.",
       "parent": "Architecture"
     },
     {
