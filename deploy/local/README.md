@@ -631,9 +631,8 @@ kept are deleted when they expire.
 - **Obsidian Sync**, when your vault syncs with it: in Obsidian, select the note
   in the File explorer and choose **Open version history**.
 - **Obsidian's File recovery** (Settings → File recovery → **View**), for a note
-  you edited in Obsidian on this computer in the last 7 days. What you typed in
-  the last few minutes before the agent's change, or before you closed Obsidian,
-  can be missing.
+  you edited in Obsidian on this computer in the last 7 days. The last few
+  minutes of your typing can be missing.
 - **A backup of your own**, for any other note.
 
 [Deleting notes and files](#deleting-notes-and-files) says how to get a deleted
