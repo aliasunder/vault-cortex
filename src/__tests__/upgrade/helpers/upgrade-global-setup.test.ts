@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { printLine } from "../../docker/helpers/remote-boot-global-setup.js"
+import { printLine } from "../../docker/helpers/image-boot-global-setup.js"
 import { releasedImage, suppliedImage } from "./upgrade-global-setup.js"
 
 const { execFileMock } = vi.hoisted(() => {
@@ -23,7 +23,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   }
 })
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn().mockResolvedValue(undefined) }))
-vi.mock("../../docker/helpers/remote-boot-global-setup.js", { spy: true })
+vi.mock("../../docker/helpers/image-boot-global-setup.js", { spy: true })
 
 afterEach(() => {
   vi.resetAllMocks()
@@ -40,16 +40,19 @@ describe("suppliedImage", () => {
     expect(() => {
       return suppliedImage({
         variableName: "LOCAL_IMAGE",
-        buildCommand: "docker build --target local .",
+        buildInstruction: "npm run build:local-image",
       })
-    }).toThrow(new Error("LOCAL_IMAGE is required. Build it with docker build --target local ."))
+    }).toThrow(new Error("LOCAL_IMAGE is required. Build it with npm run build:local-image"))
   })
 
   it("returns the caller's image name", () => {
     vi.stubEnv("REMOTE_IMAGE", "vault-cortex:candidate")
 
     expect(
-      suppliedImage({ variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" }),
+      suppliedImage({
+        variableName: "REMOTE_IMAGE",
+        buildInstruction: "npm run build:remote-image",
+      }),
     ).toBe("vault-cortex:candidate")
   })
 })

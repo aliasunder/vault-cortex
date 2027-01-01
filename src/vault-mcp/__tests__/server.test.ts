@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from "vitest"
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import {
@@ -14,11 +14,13 @@ import { watchVaultAndUpdateIndex } from "../search/file-watcher.js"
 import { createSearchModels } from "../search/search-models.js"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
+import { readMountPoints } from "../../utils/read-mount-points.js"
 
 vi.mock("../search/body-tag-parser.js", { spy: true })
 vi.mock("../vault-operations/pdf-extractor.js", { spy: true })
 vi.mock("../search/file-watcher.js", { spy: true })
 vi.mock("../search/search-models.js", { spy: true })
+vi.mock("../../utils/read-mount-points.js", { spy: true })
 
 /** Replaces process.exit with a mock that returns, so the test process outlives the call. */
 const stubProcessExit = () => {
@@ -343,6 +345,24 @@ describe("startServer", () => {
         new Error(`VAULT_PATH must name an existing folder, but ${notePath} is a file.`),
       )
       expect(createSearchModels).not.toHaveBeenCalled()
+    })
+
+    it("refuses the image's own empty folder with nothing mounted at it, before anything is written", async () => {
+      // On a Mac the temporary folder is a symlink, and the guard compares real paths.
+      const imageVaultFolder = await realpath(await stubStartupEnvironment())
+      vi.stubEnv("VAULT_PATH", imageVaultFolder)
+      vi.stubEnv("IMAGE_VAULT_FOLDER", imageVaultFolder)
+      // With memory on, the templates would be written if the guard let startup run.
+      vi.stubEnv("MEMORY_ENABLED", "true")
+      vi.mocked(readMountPoints).mockResolvedValue(["/"])
+
+      await expect(startServer()).rejects.toThrow(
+        new Error(
+          `VAULT_PATH must name a mounted folder, but nothing is mounted at ${imageVaultFolder}. In Docker, mount your vault folder or a volume at that path.`,
+        ),
+      )
+      expect(createSearchModels).not.toHaveBeenCalled()
+      expect(await readdir(imageVaultFolder)).toEqual([])
     })
 
     it("starts with an empty vault folder, as a new vault or a first sync has", async () => {

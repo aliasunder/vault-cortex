@@ -12,6 +12,7 @@ import {
 } from "./search/body-tag-parser.js"
 import { createSearchModels } from "./search/search-models.js"
 import { createSearchRetrievalHost } from "./search/search-retrieval-host.js"
+import { guardImageVaultFolder } from "./vault-operations/image-vault-folder.js"
 import { createMemoryStore } from "./vault-operations/memory-store.js"
 import { leadsToServerFolder, resolveDataFolder } from "./vault-operations/server-folders.js"
 import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-extractor.js"
@@ -142,14 +143,14 @@ const GLOB_CHARS = /[*?[]/
 
 /**
  * Refuses a VAULT_PATH that is missing or names a file, before anything
- * writes to the vault. Without this check:
- * - a run outside Docker with a wrong path has the folder created by the
- *   memory templates' mkdir, and serves an empty vault;
- * - a `:latest` container with no vault mount stops on a permission error from
- *   that mkdir, or, with memory off, serves an empty vault.
+ * writes to the vault. Without this check, a run outside Docker with a wrong
+ * path creates the folder when it writes the memory templates
+ * (`bootstrapMemoryIfEnabled`), and serves an empty vault.
  *
- * An empty folder passes, because a new vault and the `:remote` image's first
- * sync both start empty.
+ * An empty folder passes here, because a new vault and the `:remote` image's
+ * first sync both start empty. `guardImageVaultFolder` refuses the image's own
+ * folder when nothing is mounted at or below it, because its notes would be lost
+ * with the container.
  */
 const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   const vaultStats = await statOrNull(vaultPath)
@@ -174,9 +175,9 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Read here, not in loadConfig, because each secret is checked against
-  // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
-  // receives.
+  // Read here, not in loadConfig, because each member's secret is compared with
+  // MCP_AUTH_TOKEN, and neither setting may enter VaultConfig, which every tool
+  // group receives.
   const memberSecrets = parseMemberSecrets({
     memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
     authToken,
@@ -187,6 +188,12 @@ export const startServer = async (): Promise<void> => {
     throw new Error("VAULT_PATH must not contain glob characters (*, ?, [)")
   }
   await assertVaultFolder(vaultPath)
+  await guardImageVaultFolder(
+    // The Dockerfile's `local` target sets IMAGE_VAULT_FOLDER, and an image built from
+    // it can empty it. It is not a user setting.
+    { vaultPath, imageVaultFolder: env.get("IMAGE_VAULT_FOLDER").asString() },
+    logger,
+  )
 
   const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
   const { searchDbPath, oauthDbPath, historyDbPath, modelCacheDir } = resolveDataPaths(
@@ -519,10 +526,8 @@ export const startServer = async (): Promise<void> => {
 const isEntryPoint = resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)
 
 if (isEntryPoint) {
-  startServer().catch((err) => {
-    logger.error("failed to start server", {
-      error: describeError(err),
-    })
+  startServer().catch((error) => {
+    logger.error("failed to start server", describeErrorForLog(error))
     process.exit(1)
   })
 }

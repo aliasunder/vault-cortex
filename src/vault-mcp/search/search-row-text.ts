@@ -207,11 +207,9 @@ export const fileTextToIndexedText = (params: {
   }
 }
 
-/** The largest part of the deep table. It equals the search row's size for two reasons:
- *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part
- *    costs no more to snippet than a search row does;
- *  - a query's terms must all fall in one row, so a part the size of a search row gives a match
- *    deep in a file as much room as one near its start. */
+/** The largest part of the deep table. It equals the search row's size, because a query's terms must
+ *  all fall in one row, so a part of that size gives a match deep in a file as much room as one near
+ *  its start. */
 const DEEP_PART_MAX_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
 /** A part ends at a line or word break only when one falls in its last quarter, so a part is never

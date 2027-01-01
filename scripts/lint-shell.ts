@@ -35,7 +35,7 @@ const SHELL_SCRIPT_GLOBS = [
   "rootfs/etc/s6-overlay/s6-rc.d/*/run",
   "rootfs/etc/s6-overlay/s6-rc.d/*/finish",
   "rootfs/usr/local/bin/get-sync-token",
-  // Stub of the obsidian-headless `ob` CLI for the remote-boot tests
+  // Stub of the obsidian-headless `ob` CLI for the image boot tests and the upgrade tests
   "src/__tests__/docker/fixtures/ob",
   // Stub `docker` CLI and clipboard program for the CLI PTY tests
   "cli/src/__tests__/integration/fixtures/docker",

@@ -52,7 +52,11 @@ import {
 import * as queries from "./search-queries.js"
 import { retrieveSearchCandidates } from "./search-retrieval.js"
 import type { RetrieveSearchCandidates } from "./search-retrieval.js"
-import { prepareSearchStatements, registerSearchExtensions } from "./search-statements.js"
+import {
+  prepareNoteTextStatement,
+  prepareSearchStatements,
+  registerSearchExtensions,
+} from "./search-statements.js"
 import type { SearchRetrievalSettings } from "./search-statements.js"
 import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
@@ -4074,6 +4078,7 @@ export const createSearchIndex = (
   }
   const queryContext: queries.SearchQueryContext = {
     db,
+    selectNoteText: prepareNoteTextStatement(db),
     retrieveSearchCandidates:
       options?.createRetrieve?.(retrievalSettings) ??
       createOwnConnectionRetrieve(db, retrievalSettings),

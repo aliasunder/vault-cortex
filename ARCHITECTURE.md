@@ -702,6 +702,7 @@ Both models can be replaced, for a vault that is not in English. A replacement d
    - The two file-content legs contribute at half weight (0.5, applied to base term + bonus together) — a large file matching scattered common words across its chunks earns leg rank too easily, so a file result needs a strong match or corroboration from another leg to reach the top ranks
    - Ties break by path so equal scores order deterministically
 6. **Merged results** — FTS results keep their metadata and snippet, with the RRF score in place of the FTS score; vector-only results take their metadata from the notes or file-content tables and their snippet from the best-matching chunk's text
+   - An FTS snippet of a text over 32 KiB, or of a deep part, comes from the best-matching passage (`large-text-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
 
 Filters apply inside SQL on every leg, before that leg's candidate limit, so each leg picks its top candidates from the notes that pass and closer matches the filters exclude cannot fill its result:
 
@@ -936,6 +937,7 @@ flowchart TD
 | `vector-table-compaction.ts`                             | Moves vectors out of the emptiest blocks of a vector table, so the slots of deleted vectors do not pile up                                                                                                                                                            |
 | `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                   |
 | `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                               |
+| `large-text-snippet.ts`                                  | The snippet of a text too large for FTS5's `snippet()`                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                    |
 | `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                   |
 | `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                        |
@@ -1537,8 +1539,23 @@ s6-overlay v3 requires, and both platforms above do.
 [CONTRIBUTING.md → Adding a hosting platform](./CONTRIBUTING.md#adding-a-hosting-platform)
 gives the check.
 
-The local target (`:latest`) skips all of this — no s6, no sync; tini runs
+#### Local image
+
+The local target (`:latest`) has no s6, no init chain and no sync; tini runs
 the MCP server as PID 1's only child.
+
+The image creates `/vault` for the server's user, because Docker gives a new,
+empty volume the owner of the image's folder at that path. Notes written to that
+folder outside a mount would be lost with the container, so the server guards
+it:
+
+- **Nothing mounted at or below it:** the server refuses to start.
+- **Only folders below it mounted:** the rest may hold only the folders on the
+  way to them, which become read-only.
+- **Anything else in that rest,** such as a file, a symlink or a `LOG_DIR`: the
+  server refuses to start.
+- **A server running as root** with only folders below mounted: refused,
+  because root writes through read-only modes.
 
 ### Docker runtime hardening
 

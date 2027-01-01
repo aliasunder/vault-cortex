@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.13.2] — 2027-01-01
+
+### Bug Fixes
+
+- **docker:** Local image start on a new, empty vault volume (#1052)
+- **search:** 60-second limit on how long a search waits behind others (#1065)
+- **search:** Vector tables that stay small as notes are edited (#1064)
+
+### Performance
+
+- **search:** Faster keyword search in vaults with large notes (#1066)
+
+### Documentation
+
+- **agents:** Shorter AGENTS.md, with the list of files that track features in CONTRIBUTING (#1062)
+
 ## [1.13.1] — 2026-12-31
 
 ### Bug Fixes
