@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  writeFile,
 } from "node:fs/promises"
 import { constants } from "node:fs"
 import { tmpdir } from "node:os"
@@ -162,6 +163,56 @@ describe("guardImageVaultFolder", () => {
     },
   )
 
+  it("keeps a folder's sticky bit when it takes the folder's write permission", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    const sharedFolder = join(imageVaultFolder, "shared")
+    await mkdir(sharedFolder)
+    await chmod(sharedFolder, 0o1777)
+    spyOnWarnings()
+
+    await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+    const { mode } = await stat(sharedFolder)
+    expect(mode & 0o7777).toBe(0o1555)
+  })
+
+  it("keeps the mode of a file in a folder it makes read-only", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    const logFolder = join(imageVaultFolder, "logs")
+    const logFile = join(logFolder, "vault-cortex.log")
+    await mkdir(logFolder)
+    await writeFile(logFile, "")
+    await chmod(logFile, 0o644)
+    onTestFinished(async () => {
+      await chmod(logFolder, 0o755)
+    })
+    spyOnWarnings()
+
+    await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+    expect({
+      logs: await readMode(logFolder),
+      "logs/vault-cortex.log": await readMode(logFile),
+    }).toEqual({ logs: 0o555, "logs/vault-cortex.log": 0o644 })
+  })
+
+  it("keeps the mounted folder's mode when a symlink outside the mount points to it", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    const workFolder = join(imageVaultFolder, "Work")
+    await mkdir(workFolder, { mode: 0o755 })
+    await symlink(workFolder, join(imageVaultFolder, "Work shortcut"))
+    spyOnWarnings()
+
+    await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+    expect({
+      vault: await readMode(imageVaultFolder),
+      Work: await readMode(workFolder),
+    }).toEqual({ vault: 0o555, Work: 0o755 })
+  })
+
   it("warns that notes can still be lost when the server can write to the folder after the change, as root can", async () => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
     await mkdir(join(imageVaultFolder, "Work"))
@@ -232,6 +283,20 @@ describe("guardImageVaultFolder", () => {
     ).rejects.toBe(accessError)
   })
 
+  it("stops the start when the server can't list a folder that isn't mounted", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+    await mkdir(join(imageVaultFolder, "Work"))
+    const listError = Object.assign(new Error("EACCES: permission denied, scandir"), {
+      code: "EACCES",
+    })
+    vi.mocked(readdir).mockRejectedValueOnce(listError)
+    spyOnWarnings()
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toBe(listError)
+  })
+
   it("refuses a vault in a folder of the image's folder with nothing mounted there", async () => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "notes")])
     // The logger creates this folder when LOG_DIR lies in it, here with another
@@ -262,6 +327,25 @@ describe("guardImageVaultFolder", () => {
       expect(warnSpy).not.toHaveBeenCalled()
     },
   )
+
+  it("makes a vault in a folder of the image's folder read-only when only a folder below the vault is mounted", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [
+      join(folder, "Notes", "Work"),
+    ])
+    const vaultPath = join(imageVaultFolder, "Notes")
+    await mkdir(join(vaultPath, "Work"), { recursive: true, mode: 0o755 })
+    onTestFinished(async () => {
+      await chmod(vaultPath, 0o755)
+    })
+    spyOnWarnings()
+
+    await guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)
+
+    expect({
+      Notes: await readMode(vaultPath),
+      "Notes/Work": await readMode(join(vaultPath, "Work")),
+    }).toEqual({ Notes: 0o555, "Notes/Work": 0o755 })
+  })
 
   it("refuses the image's folder with nothing mounted at it when it already holds a log folder", async () => {
     const imageVaultFolder = await createImageVaultFolder(() => [])
