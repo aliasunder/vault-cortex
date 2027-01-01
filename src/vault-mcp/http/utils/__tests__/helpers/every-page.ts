@@ -265,6 +265,7 @@ const renderDashboardPages = (serverUrl: string) => {
     },
     { label: `nothing at ${address.basePath}`, html: pages.renderNotFound(address) },
     { label: `${address.basePath} elsewhere`, html: pages.renderWrongAddress(address) },
+    { label: `a failure at ${address.basePath}`, html: pages.renderRequestFailed(address) },
     ...sections.map((section) => ({
       label: `section ${section.slug} at ${address.basePath}`,
       html: pages.renderSection(address, { section, bodyHtml: "<h1>A section</h1>" }),

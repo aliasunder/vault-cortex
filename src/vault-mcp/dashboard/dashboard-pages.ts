@@ -4,6 +4,7 @@
 import { SIGN_OUT_SUB_PATH, type DashboardAddress } from "./dashboard-addresses.js"
 import type { DashboardSection } from "./dashboard-section.js"
 import { renderNotFoundPage } from "./pages/not-found-page.js"
+import { renderRequestFailedPage } from "./pages/request-failed-page.js"
 import { renderSignInPage, type SignInReason } from "./pages/sign-in-page.js"
 import { renderSignOutPage } from "./pages/sign-out-page.js"
 import { renderSignedOutPage } from "./pages/signed-out-page.js"
@@ -17,6 +18,7 @@ const DASHBOARD_TITLE = "Dashboard"
 export type DashboardPages = {
   renderSignIn: (reason?: SignInReason) => string
   renderWrongAddress: (address: DashboardAddress) => string
+  renderRequestFailed: (address: DashboardAddress) => string
   renderSignedOut: (address: DashboardAddress, params: { endedEverySession: boolean }) => string
   renderSignOut: (address: DashboardAddress) => string
   renderNotFound: (address: DashboardAddress) => string
@@ -69,6 +71,7 @@ export const createDashboardPages = ({
       const ownAddress = new URL(basePath, serverUrl).href
       return renderForVisitor(renderWrongAddressPage({ ownAddress }))
     },
+    renderRequestFailed: (address) => renderForVisitor(renderRequestFailedPage(address)),
     renderSignedOut: ({ basePath }, { endedEverySession }) => {
       return renderForVisitor(renderSignedOutPage({ endedEverySession, basePath }))
     },

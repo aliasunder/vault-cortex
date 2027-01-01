@@ -5,6 +5,7 @@
 import express, { Router } from "express"
 import type { Request, RequestHandler, Response } from "express"
 import type { Logger } from "../../logger.js"
+import { describeErrorForLog } from "../../utils/describe-error.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
 import { refuseOtherSitePages } from "../http/middleware/refuse-other-site-pages.js"
@@ -84,6 +85,29 @@ export const createDashboardRoutes = ({
 
   const createRequestLogger = (req: Request): Logger => {
     return routeLogger.child({ clientIp: resolveClientIp(req) })
+  }
+
+  /** Answers a failure, such as a write that a full disk refuses, with a page. The server's
+   *  own answer to one is JSON, for programs. */
+  const answerFailureWithPage = (
+    address: DashboardAddress,
+    handler: RequestHandler,
+  ): RequestHandler => {
+    return async (req, res, next) => {
+      try {
+        await handler(req, res, next)
+      } catch (error) {
+        createRequestLogger(req).error("dashboard_request_failed", {
+          method: req.method,
+          path: req.baseUrl + req.path,
+          ...describeErrorForLog(error),
+          ...(error instanceof Error ? { stack: error.stack } : {}),
+        })
+        if (!res.headersSent) {
+          res.status(500).type("html").send(pages.renderRequestFailed(address))
+        }
+      }
+    }
   }
 
   /** What stands after the `?`. Only a program asks for an address that is no URL, such as
@@ -241,7 +265,7 @@ export const createDashboardRoutes = ({
     const endpoint = Router()
     endpoint.use(forbidCachingAndRewriting, ownerPageHeaders, keepScrollPosition)
     // Not limited, so the sign-in page always loads.
-    endpoint.get(EVERY_PATH, createOpenHandler(address))
+    endpoint.get(EVERY_PATH, answerFailureWithPage(address, createOpenHandler(address)))
     endpoint.post(
       EVERY_PATH,
       // First, so that a form from another origin costs the server no more than a look at its
@@ -255,7 +279,7 @@ export const createDashboardRoutes = ({
       // Before the limiter, which reads the form to tell which requests it must let through.
       express.urlencoded({ extended: false, limit: FORM_LIMIT_BYTES }),
       wrongPasswordLimiter,
-      createFormHandler(address),
+      answerFailureWithPage(address, createFormHandler(address)),
     )
     router.use(address.basePath, endpoint)
   }

@@ -38,6 +38,16 @@ const signInPage = (params: { status: number; message?: string }) => ({
   heading: "Vault Cortex dashboard",
 })
 
+/** Makes each statement of one kind on the sessions fail as it does on a full disk. */
+const fillDiskFor = (statement: "INSERT" | "UPDATE" | "DELETE", dbPath: string): void => {
+  const db = new Database(dbPath)
+  db.exec(`
+    CREATE TRIGGER disk_is_full BEFORE ${statement} ON dashboard_sessions
+    BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END
+  `)
+  db.close()
+}
+
 const SIGN_INS_PAGE = {
   status: 200,
   asksForPassword: false,
@@ -490,12 +500,7 @@ describe("the two ways a browser keeps its session", () => {
     const server = await startDashboardServer()
     const browser = openBrowser(server)
     await browser.signIn(SIGN_INS)
-    const db = new Database(server.dbPath)
-    db.exec(`
-      CREATE TRIGGER disk_is_full BEFORE UPDATE ON dashboard_sessions
-      BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END
-    `)
-    db.close()
+    fillDiskFor("UPDATE", server.dbPath)
     vi.setSystemTime(signedInAt + 2 * MINUTE_MS)
     recordingLogger(logs)
 
@@ -513,6 +518,58 @@ describe("the two ways a browser keeps its session", () => {
         },
       },
     ])
+  })
+})
+
+describe.each([
+  { way: "on https", serverUrl: HTTPS_URL },
+  { way: "at http://localhost", serverUrl: LOCAL_URL },
+])("a full disk $way", ({ serverUrl }) => {
+  const FAILURE_PAGE = {
+    status: 500,
+    asksForPassword: false,
+    message: undefined,
+    heading: "That didn't work",
+  }
+
+  it("leaves a right password without a session, and a page says so", async () => {
+    const logs: LogCall[] = []
+    const server = await startDashboardServer({ serverUrl })
+    const browser = openBrowser(server)
+    fillDiskFor("INSERT", server.dbPath)
+    recordingLogger(logs)
+
+    const answer = await browser.signIn(SIGN_INS, { clientIp: VISITOR_IP })
+
+    expect(answer.headers.getSetCookie()).toEqual([])
+    expect(answer.headers.get("x-dashboard-session")).toBeNull()
+    expect(await readPage(answer)).toEqual(FAILURE_PAGE)
+    expect(logs).toEqual([
+      {
+        level: "error",
+        message: "dashboard_request_failed",
+        data: {
+          component: "dashboard-routes",
+          clientIp: VISITOR_IP,
+          method: "POST",
+          path: SIGN_INS,
+          error: "[SqliteError]: database or disk is full",
+          stack: expect.stringContaining("SqliteError: database or disk is full"),
+        },
+      },
+    ])
+  })
+
+  it("keeps every browser signed in when signing out can't be saved, and a page says so", async () => {
+    const server = await startDashboardServer({ serverUrl })
+    const browser = openBrowser(server)
+    await browser.signIn(SIGN_INS)
+    fillDiskFor("DELETE", server.dbPath)
+
+    const answer = await browser.post("/dashboard/sign-out", { action: "sign_out_everywhere" })
+
+    expect(await readPage(answer)).toEqual(FAILURE_PAGE)
+    expect(await readPage(await browser.open(SIGN_INS))).toEqual(SIGN_INS_PAGE)
   })
 })
 
