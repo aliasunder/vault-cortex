@@ -13,6 +13,7 @@ import { versionReader } from "../../vault-operations/version-history/version-re
 import { versionRestorer } from "../../vault-operations/version-history/version-restorer.js"
 import type { RestoreResult } from "../../vault-operations/version-history/version-restorer.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { describeRestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import { formatTextWindow } from "./tool-helpers.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -118,9 +119,7 @@ export const registerVersionTools = ({
   const historyScope = { versionHistory, vaultPath, notesOnly }
   const servedFilesWording = notesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
 
-  // A restore writes a whole file, as vault_write_file does. Without that tool,
-  // which a server's owner can disable, it puts back notes only.
-  const restoresNotesOnly = !isToolEnabled("vault_write_file")
+  const restoresNotesOnly = !describeRestoreAvailability({ isToolEnabled }).restoresFiles
   const restoredFilesWording = restoresNotesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
   const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
   const obstacleErrorEntry = restoresNotesOnly

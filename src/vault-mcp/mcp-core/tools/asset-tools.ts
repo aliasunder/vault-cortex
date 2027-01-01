@@ -16,6 +16,7 @@ import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { describeRestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -217,11 +218,11 @@ export const registerAssetTools = ({
     : " This is the discovery surface for every file that is not a markdown note."
 
   // The texts call an overwrite or a delete final only while no tool can find a
-  // version. They offer a restore while it puts back more than notes, which needs
-  // vault_write_file (version-tools.ts).
-  const canFindVersions = isToolEnabled("vault_list_versions")
-  const canRestoreTextFiles =
-    canFindVersions && isToolEnabled("vault_restore_version") && isToolEnabled("vault_write_file")
+  // version, and offer a restore only while it puts back more than notes
+  const { canFindVersions, canTakeBackChanges, restoresFiles } = describeRestoreAvailability({
+    isToolEnabled,
+  })
+  const canRestoreTextFiles = canTakeBackChanges && restoresFiles
   const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
   const replacedFileSentence = canRestoreTextFiles
     ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
