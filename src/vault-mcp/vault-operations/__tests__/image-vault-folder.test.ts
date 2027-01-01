@@ -62,6 +62,13 @@ const expectedRefusal = (vaultPath: string): Error => {
   )
 }
 
+const expectedEntryRefusal = (params: { vaultPath: string; entryPath: string }): Error => {
+  const { vaultPath, entryPath } = params
+  return new Error(
+    `Only folders below ${vaultPath} are mounted, but ${entryPath} is outside them, so what the server writes there would be lost with the container. In Docker, mount your vault folder or a volume at ${vaultPath}.`,
+  )
+}
+
 const ONLY_BELOW_MOUNTED =
   "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container"
 
@@ -180,6 +187,26 @@ describe("guardImageVaultFolder", () => {
     },
   )
 
+  it.skipIf(runsAsRoot)(
+    "keeps a folder shut to other users when it takes the folder's write permission",
+    async () => {
+      const imageVaultFolder = await createImageVaultFolder((folder) => [
+        join(folder, "private", "Work"),
+      ])
+      const privateFolder = join(imageVaultFolder, "private")
+      await mkdir(join(privateFolder, "Work"), { recursive: true })
+      await chmod(privateFolder, 0o700)
+      onTestFinished(async () => {
+        await chmod(privateFolder, 0o755)
+      })
+      spyOnWarnings()
+
+      await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+      expect(await readMode(privateFolder)).toBe(0o500)
+    },
+  )
+
   it.each([
     {
       label: "a file, such as a note",
@@ -214,17 +241,40 @@ describe("guardImageVaultFolder", () => {
 
       await expect(
         guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
-      ).rejects.toThrow(
-        new Error(
-          `Only folders below ${imageVaultFolder} are mounted, but ${entryPath} is outside them, so what the server writes there would be lost with the container. In Docker, mount your vault folder or a volume at ${imageVaultFolder}.`,
-        ),
-      )
+      ).rejects.toThrow(expectedEntryRefusal({ vaultPath: imageVaultFolder, entryPath }))
       expect({
         vault: await readMode(imageVaultFolder),
         Work: await readMode(join(imageVaultFolder, "Work")),
       }).toEqual({ vault: 0o755, Work: 0o755 })
     },
   )
+
+  it("refuses the start when a folder on the way to a mount holds another entry", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [
+      join(folder, "Areas", "My Work"),
+    ])
+    const areasFolder = join(imageVaultFolder, "Areas")
+    await mkdir(join(areasFolder, "My Work"), { recursive: true })
+    const entryPath = join(areasFolder, "Lost.md")
+    await writeFile(entryPath, "Lost with the container.")
+    spyOnWarnings()
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toThrow(expectedEntryRefusal({ vaultPath: imageVaultFolder, entryPath }))
+  })
+
+  it("refuses the start when a folder's name only begins the name of the mounted folder beside it", async () => {
+    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work 2")])
+    await mkdir(join(imageVaultFolder, "Work 2"))
+    const entryPath = join(imageVaultFolder, "Work")
+    await mkdir(entryPath)
+    spyOnWarnings()
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toThrow(expectedEntryRefusal({ vaultPath: imageVaultFolder, entryPath }))
+  })
 
   it.skipIf(runsAsRoot)(
     "accepts a file mounted beside the mounted folder, and keeps the file's mode",
