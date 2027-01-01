@@ -134,6 +134,9 @@ export const registerVersionTools = ({
   const restoreScope = { versionHistory, vaultPath, notesOnly: restoresNotesOnly }
   const restoredFilesTexts = restoresNotesOnly ? NOTES_ONLY_TEXTS : NOTES_AND_TEXT_FILES_TEXTS
   const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
+
+  // A note's text is kept whatever its size or encoding, so only a folder can be in
+  // the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
     ? "- cannot restore, a folder has this name now — ask the user to move it away first"
     : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`

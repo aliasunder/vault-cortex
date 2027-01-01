@@ -92,7 +92,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    vault_get_upload_link, which needs upload links on and then says what
  *    vault_write_file says; tool-definitions.test.ts checks it.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason.
+ *    vault_write_note and changes no other text, so one combo pins it.
  *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
  *    tools, drops the sentences that name them, and restores the ones that call a
  *    delete or an overwrite final.

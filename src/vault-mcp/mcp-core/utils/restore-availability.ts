@@ -7,7 +7,9 @@ import type { ToolAvailability } from "./tool-availability.js"
 export type RestoreAvailability = Readonly<{
   /** vault_list_versions is served, so an agent can find what a call changed. */
   canFindVersions: boolean
-  /** An agent can find a change and put the earlier text back. */
+  /** An agent can find a change and put the earlier text back.
+   *  vault_restore_version is served only while vault_write_note is enabled
+   *  (tool-definitions.ts), so that tool needs no check here. */
   canRestoreVersions: boolean
   /** An agent can find a change and read the earlier text, so it can add a lost
    *  passage back with the edit tools it has. */
