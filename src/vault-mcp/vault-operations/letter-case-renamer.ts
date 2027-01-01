@@ -452,9 +452,9 @@ const isEntryStillParked = async (parkedEntry: ParkedEntry, logger: Logger): Pro
 
 /** Gives the parked entry its old name again. When that fails too, the entry
  *  stays parked, and the "move incomplete" error says where to find it. An entry
- *  that left PARKING_FOLDER unseen may be at the new name already, because a
- *  disk can report a failure for a rename it carried out, so that error names
- *  the new name and asks that nothing be removed. */
+ *  that left PARKING_FOLDER unseen may be at either name already, because a disk
+ *  can report a failure for a rename it carried out, the put-back's own included,
+ *  so that error names both and asks that nothing be removed. */
 const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {
@@ -472,7 +472,7 @@ const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<v
 
     if (!entryStillParked) {
       throw new Error(
-        `move incomplete: the ${kind} is no longer in ${PARKING_FOLDER}/ and may already be "${newPath}". Check "${newPath}" before removing anything.`,
+        `move incomplete: the ${kind} is no longer in ${PARKING_FOLDER}/ and may already be "${newPath}" or "${oldPath}". Check both names before removing anything.`,
         { cause: error },
       )
     }

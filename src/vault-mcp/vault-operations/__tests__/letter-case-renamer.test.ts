@@ -381,7 +381,7 @@ describe("renameLetterCase when a step fails", () => {
       })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "" })
   })
@@ -399,7 +399,7 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "" })
   })
 
-  it("asks to check the new name when another program's file took it before the reservation", async () => {
+  it("asks to check both names when another program's file took it before the reservation", async () => {
     const { vault, renameSpec, readVaultFiles, findParkedSpecPath } = await setupVault()
     stubRenameWait()
     // The other program's file has the note's size and modified time, so only
@@ -419,7 +419,7 @@ describe("renameLetterCase when a step fails", () => {
     })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "SPEC TEXT\n" })
   })
@@ -466,13 +466,13 @@ describe("renameLetterCase when a step fails", () => {
     onTestFinished(() => vi.mocked(lstat).mockRestore())
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
     )
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 
-  it("asks to check the new name when another program's file replaced the reservation", async () => {
+  it("asks to check both names when another program's file replaced the reservation", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
     // The second rename gives the new name; before it, another program removes
@@ -486,7 +486,7 @@ describe("renameLetterCase when a step fails", () => {
       })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "from another device\n" })
   })
@@ -540,7 +540,7 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readVaultFiles()).toEqual({ ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" })
   })
 
-  it("asks to check the new name when the rename's folder in .vault-cortex-tmp/ is removed during the wait", async () => {
+  it("asks to check both names when the rename's folder in .vault-cortex-tmp/ is removed during the wait", async () => {
     const { renameSpec, readVaultFiles, readParkingFolders, findParkedSpecPath } =
       await setupVault()
     stubRenameWait(async () => {
@@ -550,7 +550,7 @@ describe("renameLetterCase when a step fails", () => {
     })
 
     expect(await readFailureMessage(renameSpec())).toBe(
-      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
     )
     expect(await readParkingFolders()).toEqual([])
     expect(await readVaultFiles()).toEqual({})
@@ -689,6 +689,34 @@ describe("renameLetterCase with the container's own Sync client", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
     // 120 polls of 50 ms: 6 seconds
     expect(sleep).toHaveBeenCalledTimes(120)
+  })
+
+  it("names the old name too when the disk reports a failure for the put-back it made", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { syncClient } = createSyncList(["Notes/Spec.md"])
+    stubRenameWait()
+    const oldFullPath = join(vault, "Notes/Spec.md")
+    const reservationStats: Stats[] = []
+    // The rename that puts the entry back is made and reported as failed, and a
+    // network client's cache keeps answering a lookup of the old name with the
+    // empty reservation it created there
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(async (source, destination) => {
+        reservationStats.push(await actualFs.lstat(destination))
+        return renameAndReportFailure(source, destination)
+      })
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      const [cachedStats] = reservationStats
+      const answersCached = String(path) === oldFullPath && cachedStats
+      return answersCached ? cachedStats : actualFs.lstat(path, options)
+    })
+    onTestFinished(() => vi.mocked(lstat).mockRestore())
+
+    expect(await readFailureMessage(renameSpec({ syncClient, hardLinksSupported: false }))).toBe(
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md" or "Notes/Spec.md". Check both names before removing anything.',
+    )
+    expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
   })
 
   it("pauses when the client does not list the entry yet, then waits for a row it adds", async () => {
