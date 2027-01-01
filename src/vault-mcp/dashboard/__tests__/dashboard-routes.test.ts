@@ -176,14 +176,12 @@ describe("signing in to the dashboard", () => {
     expect({ status: response.status, body }).toEqual(answer)
   })
 
+  // A browser resolves it against the address it posted to, so it can name no other server.
   it.each([
-    { target: `${SIGN_INS}?find=a%26b&page=2`, location: `${SIGN_INS}?find=a%26b&page=2` },
-    { target: "/oauth/sign-ins", location: "/oauth/sign-ins" },
-    { target: "http://other.example/dashboard/x", location: "/dashboard/x" },
-    // No URL has a port this high.
-    { target: "http://other.example:99999/dashboard/x", location: "/" },
-    { target: "/dashboard/..//other.example/x", location: "/other.example/x" },
-  ])("leads from $target to this server's own address", async ({ target, location }) => {
+    { target: `${SIGN_INS}?find=a%26b&page=2` },
+    { target: "http://other.example/dashboard/x" },
+    { target: "/dashboard/..//other.example/x" },
+  ])("repeats nothing of $target in the address it leads to", async ({ target }) => {
     const { baseUrl } = await startDashboardServer()
     const { hostname, port } = new URL(baseUrl)
 
@@ -201,7 +199,7 @@ describe("signing in to the dashboard", () => {
 
     expect({ status: response.statusCode, location: response.headers.location }).toEqual({
       status: 303,
-      location: `${location}#signed-in`,
+      location: "#signed-in",
     })
   })
 
@@ -881,6 +879,28 @@ describe("the addresses of the dashboard", () => {
     expect(requests).toEqual([
       { subPath: "/day/7", query: "find=a%26b&page=2", formFields: undefined },
     ])
+  })
+
+  // Only a program can ask for it, because no URL has a port this high.
+  it("answer a signed-in program whose address is no URL", async () => {
+    const { section, requests } = createNotesSection()
+    const server = await startDashboardServer({ moreSections: [section] })
+    const signedIn = await openBrowser(server).post(SIGN_INS, { password: LONG_TOKEN })
+    const [cookieLine = ""] = signedIn.headers.getSetCookie()
+    const { hostname, port } = new URL(server.baseUrl)
+
+    const opening = request({
+      hostname,
+      port,
+      path: "http://x:99999/dashboard/notes?find=plan",
+      headers: { cookie: cookieLine.split(";")[0] },
+    })
+    opening.end()
+    const [response] = await once(opening, "response")
+    response.resume()
+
+    expect(response.statusCode).toBe(200)
+    expect(requests).toEqual([{ subPath: "/", query: "", formFields: undefined }])
   })
 
   it("change nothing when they are opened, but a session's last use", async () => {

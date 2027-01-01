@@ -24,7 +24,7 @@ export type SessionTransport = {
   /** Answers a right password: hands the new session to the browser, which then opens the
    *  address it asked for. The answer itself shows no page. Safari sends a form again when
    *  the page it led to is reloaded, and this one holds the password. */
-  answerSignIn: (params: { res: Response; session: DashboardSession; askedAddress: string }) => void
+  answerSignIn: (params: { res: Response; session: DashboardSession }) => void
   /** Moves the end date the browser keeps for a session that is in use. */
   extendSession: (res: Response, session: DashboardSession) => void
   /** Makes the browser forget its session. */
@@ -63,19 +63,19 @@ const createCookieTransport = ({
 
   return {
     readSessionIds: (req) => readCookieValues(req.headers.cookie, cookieName),
-    answerSignIn: ({ res, session, askedAddress }) => {
+    answerSignIn: ({ res, session }) => {
       sendCookies(res, session)
-      res.redirect(303, `${askedAddress}#${SIGNED_IN_MARK}`)
+      // Only what stands after the `#`, so the browser opens the address it posted to again.
+      // Such an answer can lead to no other server.
+      res.redirect(303, `#${SIGNED_IN_MARK}`)
     },
     extendSession: (res, session) => {
       // Without a ticked box the cookie has no end date, and goes with the browser.
       if (session.staysSignedIn) sendCookies(res, session)
     },
     clearSession: (res) => {
-      // identifyVisitor may have put the cookie with a new end date on this answer already.
-      // No other cookie is ever on an answer of the dashboard.
-      res.removeHeader("Set-Cookie")
-
+      // An answer can hold the cookie with a new end date already (extendSession). The browser
+      // goes by the last one for each path.
       for (const path of cookiePaths) {
         res.clearCookie(cookieName, { ...attributes, path })
       }

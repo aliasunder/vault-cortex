@@ -39,7 +39,7 @@ const readSignInAnswer = async (publicUrl: string, session: typeof STAYING) => {
     cookiePaths: COOKIE_PATHS,
   })
   const baseUrl = await serveWithMiddleware((_req, res) => {
-    transport.answerSignIn({ res, session, askedAddress: "/dashboard/sign-ins?find=plan" })
+    transport.answerSignIn({ res, session })
   })
   const response = await fetch(`${baseUrl}/page`, { redirect: "manual" })
   return {
@@ -63,12 +63,12 @@ const readReceivedIds = async (publicUrl: string, headers: Record<string, string
 }
 
 describe("a dashboard on https", () => {
-  it("leads on to the asked address with one cookie for each address, and an end date", async () => {
+  it("opens the same address again, with one cookie for each address and an end date", async () => {
     const answer = await readSignInAnswer("https://vault.example", STAYING)
 
     expect(answer).toEqual({
       status: 303,
-      location: "/dashboard/sign-ins?find=plan#signed-in",
+      location: "#signed-in",
       cookies: COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=abc; Max-Age=${THIRTY_DAYS_AND_A_MINUTE_S}; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
       }),
@@ -96,7 +96,8 @@ describe("a dashboard on https", () => {
       transport.clearSession(res)
     })
 
-    expect(sent.cookies).toEqual(
+    // A browser goes by the last line for each path.
+    expect(sent.cookies.slice(-COOKIE_PATHS.length)).toEqual(
       COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
       }),
