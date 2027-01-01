@@ -101,7 +101,7 @@ that built its own images):
 RUN_ID=<run ID>
 for container in $(docker ps -aq --filter "label=vault-cortex.test-run=$RUN_ID"); do docker rm -f -v "$container"; done
 for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_ID"); do docker volume rm -f "$volume"; done
-docker image rm "vault-cortex:remote-boot-$RUN_ID" "vault-cortex:local-boot-$RUN_ID"
+docker image rm "vault-cortex:local-boot-$RUN_ID" "vault-cortex:remote-boot-$RUN_ID"
 ```
 
 `npm run test:upgrade` starts the last release on a sample vault, then your

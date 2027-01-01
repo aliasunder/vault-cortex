@@ -37,10 +37,17 @@ export const printLine = (line: string): void => {
 }
 
 /** The variable that names an image the caller built, and the command that
- *  builds it, for each Dockerfile target. */
+ *  builds it, for each Dockerfile target. The command names its tag, because the
+ *  variable may name another one. */
 export const SUPPLIED_IMAGE_SETTINGS = {
-  remote: { variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" },
-  local: { variableName: "LOCAL_IMAGE", buildCommand: "npm run build:local-image" },
+  remote: {
+    variableName: "REMOTE_IMAGE",
+    buildCommand: "npm run build:remote-image, which tags vault-cortex:remote-ci",
+  },
+  local: {
+    variableName: "LOCAL_IMAGE",
+    buildCommand: "npm run build:local-image, which tags vault-cortex:local-ci",
+  },
 } as const
 
 type ImageTarget = keyof typeof SUPPLIED_IMAGE_SETTINGS
