@@ -593,7 +593,8 @@ Staying signed in:
   - after 30 minutes without use, or 30 days where the owner ticked "Stay signed in
     on this browser"
   - when the owner signs out that browser, or all of them
-  - with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`
+  - with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`, until the old value is put
+    back
 - **`oauth.db` holds an HMAC of the browser's session ID, never the ID** — so a
   copy of the file signs nobody in. An older copy put back in its place can sign a
   browser in again
