@@ -1,4 +1,5 @@
-/** Tests that upgrading either image preserves the vault, search and an existing sign-in.
+/** Tests that upgrading either image preserves the vault, search and an existing sign-in,
+ *  which the owner's dashboard then lists.
  *  - No vault difference is allowed; the sample starts with a memory folder and fresh trash so startup has nothing to write.
  *  - An intended difference must name the starting release version so the exception expires after the next release.
  *  - Stored search vectors cross the upgrade; the real Sync client stays outside this tier. */
@@ -18,6 +19,7 @@ import {
 import { callTool, createTestClient, textContent } from "../integration/test-harness.js"
 import {
   authorize,
+  CLIENT_NAME,
   isIssuedTokens,
   refresh,
   registerClient,
@@ -68,6 +70,8 @@ type RenewedSignIn = {
   newAccessTokenStatus: number
   nextRefreshStatus: number
 }
+/** What the owner gets from the dashboard of the new build. */
+type OpenedDashboard = { signInStatus: number; pageStatus: number; listsTheApp: boolean }
 /** Requests to the new build are kept as settled results, so one that fails
  *  never hides the vault comparison. */
 type UpgradeOutcome = {
@@ -78,6 +82,7 @@ type UpgradeOutcome = {
   pdfPath: PromiseSettledResult<string | undefined>
   accessStatus: PromiseSettledResult<number>
   renewedSignIn: PromiseSettledResult<RenewedSignIn>
+  openedDashboard: PromiseSettledResult<OpenedDashboard>
 }
 
 const findFirstResult = async ({
@@ -187,6 +192,24 @@ const renewSignIn = async ({
   }
 }
 
+/** Signs in to the dashboard, which keeps its sessions in the database that the last release
+ *  made, and opens the list of signed-in apps. */
+const openDashboard = async (port: number): Promise<OpenedDashboard> => {
+  const address = `http://127.0.0.1:${port}/dashboard/sign-ins`
+  const signInAnswer = await fetch(address, {
+    method: "POST",
+    body: new URLSearchParams({ password: AUTH_TOKEN }),
+  })
+  const sessionId = signInAnswer.headers.get("x-dashboard-session") ?? ""
+  const page = await fetch(address, { headers: { "x-dashboard-session": sessionId } })
+  const pageHtml = await page.text()
+  return {
+    signInStatus: signInAnswer.status,
+    pageStatus: page.status,
+    listsTheApp: pageHtml.includes(CLIENT_NAME),
+  }
+}
+
 const stopAndRemove = async (name: string): Promise<void> => {
   await dockerOrThrow(["stop", name])
   await dockerOrThrow(["rm", "-v", name])
@@ -246,13 +269,14 @@ const runNewBuild = async ({
     mcpStatusWithBearer(port, signIn.tokens.access_token),
   ])
   // The refresh comes after the old access token was tried, so it cannot affect that answer.
-  const [renewedSignIn, pdfPath] = await Promise.allSettled([
+  const [renewedSignIn, pdfPath, openedDashboard] = await Promise.allSettled([
     renewSignIn({
       port,
       client: signIn.client,
       refreshToken: signIn.tokens.refresh_token,
     }),
     waitForPdf(port),
+    openDashboard(port),
   ])
   await sleep(BACKGROUND_SETTLE_MS)
   await stopAndRemove(newName)
@@ -265,6 +289,7 @@ const runNewBuild = async ({
     pdfPath,
     accessStatus,
     renewedSignIn,
+    openedDashboard,
   }
 }
 
@@ -373,6 +398,13 @@ describe.each<ImageCase>([
     expect(outcome.renewedSignIn).toEqual({
       status: "fulfilled",
       value: { refreshStatus: 200, newAccessTokenStatus: 200, nextRefreshStatus: 200 },
+    })
+  })
+
+  it("the dashboard opens and lists the app that signed in before", () => {
+    expect(outcome.openedDashboard).toEqual({
+      status: "fulfilled",
+      value: { signInStatus: 204, pageStatus: 200, listsTheApp: true },
     })
   })
 })
