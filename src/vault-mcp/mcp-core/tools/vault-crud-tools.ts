@@ -38,7 +38,7 @@ import {
   LISTING_FILESYSTEM_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
   FIND_VERSION_CLAUSE,
-  RELINKED_NOTES_VERSIONS_SENTENCE,
+  buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
   buildEarlierNoteTextEntry,
   describeLetterCaseSyncErrorEntry,
@@ -211,9 +211,9 @@ ${TRASH_COLLISION_ERROR_ENTRY}
 
 /** vault_move_note's Behavior bullet on undoing a move, starting with a line
  *  break because it joins a list; "" while no tool can find a version. */
-const buildMoveBackEntry = ({ canFindVersions }: RestoreAvailability): string => {
-  if (!canFindVersions) return ""
-  return `\n- To take a move back, move the note back. ${RELINKED_NOTES_VERSIONS_SENTENCE}`
+const buildMoveBackEntry = (restoreAvailability: RestoreAvailability): string => {
+  if (!restoreAvailability.canFindVersions) return ""
+  return `\n- To take a move back, move the note back.${buildRelinkedNotesVersionsSentence(restoreAvailability)}`
 }
 
 /** vault_rename_tag's form of the earlier-text bullet: one call changes many

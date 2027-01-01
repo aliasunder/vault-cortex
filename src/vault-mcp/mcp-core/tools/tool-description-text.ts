@@ -110,11 +110,6 @@ export const PRUNE_BEST_EFFORT_SENTENCE =
  *  version, right after it says that a tool restores or shows it. */
 export const FIND_VERSION_CLAUSE = " (find the version with vault_list_versions)"
 
-/** What both move tools say of the other notes a move changes. The moved file is
- *  left out, because a restore at its old path makes a copy. */
-export const RELINKED_NOTES_VERSIONS_SENTENCE =
-  "The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions)."
-
 /** The Errors entry of a tool that filters by one tag. */
 export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'
 
@@ -200,6 +195,18 @@ export const buildEarlierNoteTextSentence = ({
 export const buildEarlierNoteTextEntry = (restoreAvailability: RestoreAvailability): string => {
   const earlierTextSentence = buildEarlierNoteTextSentence(restoreAvailability)
   return earlierTextSentence && `\n- ${earlierTextSentence}`
+}
+
+/** What both move tools say of the other notes a move changes, starting with a
+ *  space because it follows a sentence; "" while no tool can read or restore a
+ *  version. The moved file is left out, because a restore at its old path makes a
+ *  copy. */
+export const buildRelinkedNotesVersionsSentence = ({
+  canRestoreVersions,
+  canReadVersions,
+}: RestoreAvailability): string => {
+  if (!canRestoreVersions && !canReadVersions) return ""
+  return " The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions)."
 }
 
 /** The Errors entry for an unreadable daily-notes.json, starting with a line

@@ -31,7 +31,7 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   FIND_VERSION_CLAUSE,
-  RELINKED_NOTES_VERSIONS_SENTENCE,
+  buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -615,7 +615,7 @@ Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned w
     : "ask the vault's owner to move it in Obsidian"
 
   const moveBackEntry = restoreAvailability.canFindVersions
-    ? `\n- To take a move back, move the file back. ${RELINKED_NOTES_VERSIONS_SENTENCE}`
+    ? `\n- To take a move back, move the file back.${buildRelinkedNotesVersionsSentence(restoreAvailability)}`
     : ""
 
   registerTool(

@@ -4889,17 +4889,19 @@ describe("version history settings", () => {
   it.each([
     {
       toolName: "vault_move_note",
+      moveBackSentence: "- To take a move back, move the note back.",
       expectedEntry:
         "- To take a move back, move the note back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
     },
     {
       toolName: "vault_move_file",
+      moveBackSentence: "- To take a move back, move the file back.",
       expectedEntry:
         "- To take a move back, move the file back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
     },
   ])(
-    "$toolName says a move is undone by another move while versions are kept",
-    ({ toolName, expectedEntry }) => {
+    "$toolName says how to take a move back, and names the versions only while a tool can open them",
+    ({ toolName, moveBackSentence, expectedEntry }) => {
       const findMoveBackEntry = (env: Record<string, string>): string | undefined => {
         return findDescriptionLine({
           registeredCalls: registerWithConfig(env),
@@ -4909,6 +4911,11 @@ describe("version history settings", () => {
       }
 
       expect(findMoveBackEntry({})).toBe(expectedEntry)
+      expect(findMoveBackEntry({ DISABLED_TOOLS: "vault_read_version" })).toBe(expectedEntry)
+      expect(findMoveBackEntry({ DISABLED_TOOLS: "vault_restore_version" })).toBe(expectedEntry)
+      expect(
+        findMoveBackEntry({ DISABLED_TOOLS: "vault_read_version,vault_restore_version" }),
+      ).toBe(moveBackSentence)
       expect(findMoveBackEntry({ VERSION_HISTORY_ENABLED: "false" })).toBeUndefined()
     },
   )
