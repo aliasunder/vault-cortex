@@ -5068,6 +5068,33 @@ describe("version tool handlers", () => {
     })
   })
 
+  it("vault_list_versions alone names five files of each operation at most, and counts them all", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T12:00:00.000Z") })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const { callVersionTool, history, saveFile, startCall } = await setupVersionTools()
+    const recorder = startCall("vault_rename_tag")
+    for (const name of ["a", "b", "c", "d", "e", "f"]) {
+      await saveFile(`${name}.md`, "text", recorder)
+    }
+
+    const text = await callVersionTool("vault_list_versions", { limit: 20 })
+
+    expect(JSON.parse(text)).toEqual({
+      operations: [
+        {
+          operation_id: history.listFileVersions("a.md", logger).at(0)?.operation.operationId,
+          changed_at: EDITED_AT,
+          tool: "vault_rename_tag",
+          file_count: 6,
+          first_paths: ["a.md", "b.md", "c.md", "d.md", "e.md"],
+        },
+      ],
+      total: 1,
+    })
+  })
+
   it("vault_restore_version names the path a text comes from, and says when nothing changed", async () => {
     const versionTools = await setupVersionTools()
     const { editId } = await editAndMoveNote(versionTools)

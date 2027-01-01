@@ -998,7 +998,7 @@ describe("version history", () => {
       { ...edit, path: "b.md", earlierText: "---\ntags: [project]\n---\n" },
     ])
     const { operations } = history.listRecentOperations(
-      { limit: 20, notesOnly: false },
+      { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
       createLogger(),
     )
     expect(

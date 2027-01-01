@@ -36,14 +36,11 @@ export type FileVersion = FileChange &
     modeBefore: number | null
   }>
 
-/** How many of its files an operation in a list names. */
-const MAX_LISTED_PATHS = 5
-
 /** An operation in the list of the vault's newest ones. */
 export type OperationSummary = Operation &
   Readonly<{
     fileCount: number
-    /** The first files it changed, at most MAX_LISTED_PATHS. */
+    /** The first files it changed, up to the number the caller asked for. */
     firstPaths: readonly string[]
   }>
 
@@ -62,7 +59,7 @@ export type VersionHistory = {
   ) => FileVersion[]
   /** The newest operations in the vault, and how many there are in all. */
   listRecentOperations: (
-    params: { limit: number; notesOnly: boolean },
+    params: { limit: number; maxPathsPerOperation: number; notesOnly: boolean },
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
   readEarlierText: (textId: number, logger: Logger) => Buffer
@@ -198,12 +195,12 @@ export const createVersionHistory = (
     },
     listRecentOperations: (listParams, readLogger) => {
       return readHistory((store) => {
-        const { notesOnly } = listParams
+        const { maxPathsPerOperation, notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
           const changes = store.listFirstChangePerFile({ operationId, notesOnly })
           const firstPaths = changes
-            .slice(0, MAX_LISTED_PATHS)
+            .slice(0, maxPathsPerOperation)
             .flatMap(({ pathBefore, pathAfter }) => pathAfter ?? pathBefore ?? [])
           return { ...operation, fileCount: changes.length, firstPaths }
         })

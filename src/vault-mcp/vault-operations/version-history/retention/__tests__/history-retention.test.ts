@@ -25,7 +25,10 @@ const setClock = (isoTime: string): void => {
 }
 
 const listTools = (history: VersionHistory): string[] => {
-  const { operations } = history.listRecentOperations({ limit: 100, notesOnly: false }, logger)
+  const { operations } = history.listRecentOperations(
+    { limit: 100, maxPathsPerOperation: 5, notesOnly: false },
+    logger,
+  )
   return operations.map(({ tool }) => tool)
 }
 

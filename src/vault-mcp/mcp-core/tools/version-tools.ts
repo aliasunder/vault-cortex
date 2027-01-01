@@ -10,6 +10,7 @@ import type {
   OperationSummary,
 } from "../../vault-operations/version-history/version-history.js"
 import { listVersions } from "../../vault-operations/version-history/list-versions.js"
+import type { VersionList } from "../../vault-operations/version-history/list-versions.js"
 import { readVersion } from "../../vault-operations/version-history/read-version.js"
 import { restoreVersion } from "../../vault-operations/version-history/restore-version.js"
 import type { RestoreResult } from "../../vault-operations/version-history/restore-version.js"
@@ -56,6 +57,10 @@ ${FILESYSTEM_ERROR_ENTRY}`,
 
 // ── Results ────────────────────────────────────────────────────
 
+/** How many paths an operation's entry names. The tool's description gives the
+ *  number in words. */
+const MAX_PATHS_PER_OPERATION = 5
+
 /** An operation's own fields in a result. A name nobody gave is left out. */
 const formatOperation = ({ operationId, startedAt, tool, member, app }: Operation) => {
   return {
@@ -95,6 +100,27 @@ const formatOperationSummary = (operation: OperationSummary) => {
     ...formatOperation(operation),
     file_count: operation.fileCount,
     first_paths: operation.firstPaths,
+  }
+}
+
+const formatVersionList = (versionList: VersionList) => {
+  switch (versionList.kind) {
+    case "fileVersions": {
+      const { path, versions, total } = versionList
+      return { versions: versions.map((version) => formatFileVersion(version, path)), total }
+    }
+    case "operationFiles": {
+      const { operation, files, total } = versionList
+      return {
+        ...(operation && { operation: formatOperation(operation) }),
+        files: files.map(formatOperationFile),
+        total,
+      }
+    }
+    case "recentOperations": {
+      const { operations, total } = versionList
+      return { operations: operations.map(formatOperationSummary), total }
+    }
   }
 }
 
@@ -196,52 +222,23 @@ Returns: JSON, always with total (the full count before limit).
     },
     async ({ path, operation_id: operationId, limit }, reqLogger) => {
       reqLogger.info("tool_call", { path, operationId, limit })
-
-      if (path) {
-        return safeHandler(
-          reqLogger,
-          () => {
-            return listVersions.listFileVersions(
-              { ...historyScope, path, operationId, limit },
-              reqLogger,
-            )
-          },
-          (result) => {
-            reqLogger.info("tool_result", { total: result.total })
-            return JSON.stringify({
-              versions: result.versions.map((version) => formatFileVersion(version, result.path)),
-              total: result.total,
-            })
-          },
-        )
-      }
-
-      if (operationId) {
-        return safeHandler(
-          reqLogger,
-          () => {
-            return listVersions.listOperationFiles(
-              { ...historyScope, operationId, limit },
-              reqLogger,
-            )
-          },
-          ({ operation, files, total }) => {
-            reqLogger.info("tool_result", { total })
-            return JSON.stringify({
-              ...(operation && { operation: formatOperation(operation) }),
-              files: files.map(formatOperationFile),
-              total,
-            })
-          },
-        )
-      }
-
       return safeHandler(
         reqLogger,
-        () => listVersions.listRecentOperations({ ...historyScope, limit }, reqLogger),
-        ({ operations, total }) => {
-          reqLogger.info("tool_result", { total })
-          return JSON.stringify({ operations: operations.map(formatOperationSummary), total })
+        () => {
+          return listVersions(
+            {
+              ...historyScope,
+              path,
+              operationId,
+              limit,
+              maxPathsPerOperation: MAX_PATHS_PER_OPERATION,
+            },
+            reqLogger,
+          )
+        },
+        (versionList) => {
+          reqLogger.info("tool_result", { total: versionList.total })
+          return JSON.stringify(formatVersionList(versionList))
         },
       )
     },

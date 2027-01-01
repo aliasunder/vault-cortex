@@ -8742,7 +8742,10 @@ describe("version history", () => {
     expect(await isUnchangedSinceLastRecord("Home.md")).toBe(true)
     expect(
       history
-        .listRecentOperations({ limit: 20, notesOnly: false }, createLoggerMock())
+        .listRecentOperations(
+          { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
+          createLoggerMock(),
+        )
         .operations.map(({ firstPaths, fileCount }) => ({ firstPaths, fileCount })),
     ).toEqual([{ firstPaths: ["Work/Roadmap.md", "Home.md"], fileCount: 2 }])
   })

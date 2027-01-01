@@ -97,7 +97,10 @@ describe("version history", () => {
     await saveFile("Plan.md", "[[Plan]]", recorder)
 
     expect(readEarlierTexts("Plan.md")).toEqual(["[[plan]]"])
-    const { operations } = history.listRecentOperations({ limit: 20, notesOnly: false }, logger)
+    const { operations } = history.listRecentOperations(
+      { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
+      logger,
+    )
     expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
       { fileCount: 1, firstPaths: ["Plan.md"] },
     ])
@@ -134,7 +137,7 @@ describe("version history", () => {
     }
 
     const { operations, total } = history.listRecentOperations(
-      { limit: 20, notesOnly: false },
+      { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
       logger,
     )
 
@@ -156,7 +159,10 @@ describe("version history", () => {
     await saveFile("Third.md", "text", startCall("third"))
 
     const listTools = (params: { limit: number; notesOnly: boolean }) => {
-      const { operations, total } = history.listRecentOperations(params, logger)
+      const { operations, total } = history.listRecentOperations(
+        { ...params, maxPathsPerOperation: 5 },
+        logger,
+      )
       return { tools: operations.map(({ tool }) => tool), total }
     }
 
