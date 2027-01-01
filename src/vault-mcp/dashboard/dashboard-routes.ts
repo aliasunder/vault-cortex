@@ -86,6 +86,12 @@ export const createDashboardRoutes = ({
     return routeLogger.child({ clientIp: resolveClientIp(req) })
   }
 
+  /** The address that was asked for. Only a program sends one that is no URL, such as
+   *  `http://x:99999/dashboard`, and then this is the server's root. */
+  const readAskedUrl = (req: Request): URL => {
+    return URL.parse(req.originalUrl, serverUrl) ?? new URL(serverUrl)
+  }
+
   /** Answers the signed-in owner with what the section at the address shows, or with what
    *  came of a form that was sent there. */
   const answerFromSection = async (
@@ -106,7 +112,7 @@ export const createDashboardRoutes = ({
 
     const { section, sectionPath, subPath } = opened
     const signOutPath = address.basePath + SIGN_OUT_SUB_PATH
-    const { searchParams: query } = new URL(req.originalUrl, serverUrl)
+    const { searchParams: query } = readAskedUrl(req)
     const answer = await section.answer(
       { sectionPath, signOutPath, subPath, query, formFields },
       requestLogger,
@@ -197,7 +203,7 @@ export const createDashboardRoutes = ({
         // Without the origin, and with one slash at its start, so that the answer can lead to
         // no other server. A browser reads what follows two slashes as a host, and the path
         // `/dashboard/..//host` parses to `//host`.
-        const { pathname, search } = new URL(req.originalUrl, serverUrl)
+        const { pathname, search } = readAskedUrl(req)
         const askedAddress = pathname.replace(/^\/+/, "/") + search
         const signedIn = dashboardSignIn.signIn({ formFields, askedAddress, res }, requestLogger)
 
