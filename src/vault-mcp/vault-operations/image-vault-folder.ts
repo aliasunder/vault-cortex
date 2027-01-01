@@ -8,7 +8,7 @@
 
 import { constants } from "node:fs"
 import { access, chmod, readdir, realpath, stat } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import type { Logger } from "../../logger.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { readMountPoints } from "../../utils/read-mount-points.js"
@@ -75,9 +75,9 @@ const makeUnmountedFoldersReadOnly = async (params: {
 }
 
 /** Refuses the start when the vault is the image's own folder, or a folder in it,
- *  and nothing is mounted there. It refuses a folder that holds files too, because
- *  the logger creates a LOG_DIR, and with it the vault folder, before this check
- *  runs. It lets these starts go on:
+ *  and no mount holds the vault or a folder below it. It refuses a folder that
+ *  holds files too, because the logger creates a LOG_DIR, and with it the vault
+ *  folder, before this check runs. It lets these starts go on:
  *  - The vault is outside the image's folder, or is mounted, itself or as part of
  *    a mounted folder.
  *  - Only folders below the vault are mounted. Every folder that isn't mounted
@@ -86,8 +86,8 @@ const makeUnmountedFoldersReadOnly = async (params: {
  *    - With memory on and no memory folder yet, the start stops later, when the
  *      server creates that folder.
  *    - A LOG_DIR there gets no new log file, so file logging stops the next day.
- *    Root can write to a read-only folder, so a server that runs as root gets a
- *    warning instead. */
+ *    Root can write to a read-only folder, so a server that runs as root is
+ *    refused in this case. */
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
@@ -101,23 +101,23 @@ export const guardImageVaultFolder = async (
 
   if (!imageVaultFolder) return
 
+  // resolve() drops a trailing slash, which would otherwise turn the check off.
+  const imageFolderPath = resolve(imageVaultFolder)
   const realVaultPath = await realpath(vaultPath)
 
-  if (!isAtOrBelow({ path: realVaultPath, folderPath: imageVaultFolder })) return
+  if (!isAtOrBelow({ path: realVaultPath, folderPath: imageFolderPath })) return
 
-  const allMountPoints = await readMountPoints()
-  const imageFolderMountPoints = allMountPoints.filter((mountPoint) => {
-    return isAtOrBelow({ path: mountPoint, folderPath: imageVaultFolder })
-  })
-
-  const isVaultMounted = imageFolderMountPoints.some((mountPoint) => {
+  // Every mount counts, one above the image's folder included. The container's
+  // root `/` never matches, because isAtOrBelow would compare against "//".
+  const mountPoints = await readMountPoints()
+  const isVaultMounted = mountPoints.some((mountPoint) => {
     return isAtOrBelow({ path: realVaultPath, folderPath: mountPoint })
   })
 
   // Checked first, because a mounted folder is the user's own and its mode must never change.
   if (isVaultMounted) return
 
-  const hasMountBelow = imageFolderMountPoints.some((mountPoint) => {
+  const hasMountBelow = mountPoints.some((mountPoint) => {
     return isAtOrBelow({ path: mountPoint, folderPath: realVaultPath })
   })
 
@@ -131,15 +131,13 @@ export const guardImageVaultFolder = async (
     "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container",
     { vaultPath },
   )
-  await makeUnmountedFoldersReadOnly({
-    folderPath: realVaultPath,
-    mountPoints: imageFolderMountPoints,
-  })
+  await makeUnmountedFoldersReadOnly({ folderPath: realVaultPath, mountPoints })
 
+  // Root ignores the modes just set, so the guard can't keep its notes out of
+  // the container's own disk.
   if (await isWritable(realVaultPath)) {
-    logger.warn(
-      "the server runs as root, which can write to a read-only folder, so a note outside the mounted folders is lost with the container",
-      { vaultPath },
+    throw new Error(
+      `Only folders below ${vaultPath} are mounted, and the server runs as root, which can write outside them, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at ${vaultPath}.`,
     )
   }
 }
