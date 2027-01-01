@@ -4,11 +4,11 @@
 
 import { existsSync, renameSync, rmSync, statSync } from "node:fs"
 import { join, parse } from "node:path"
-import { describeError } from "../../../utils/describe-error.js"
-import { isErrnoException } from "../../../utils/is-errno-exception.js"
-import type { Logger } from "../../../logger.js"
-import { createVersionsStore, UnknownHistoryLayoutError } from "./db/versions-store.js"
-import type { VersionsStore } from "./db/versions-store.js"
+import { describeError } from "../../../../utils/describe-error.js"
+import { isErrnoException } from "../../../../utils/is-errno-exception.js"
+import type { Logger } from "../../../../logger.js"
+import { createVersionsStore, UnknownHistoryLayoutError } from "./versions-store.js"
+import type { VersionsStore } from "./versions-store.js"
 
 /** SQLite keeps recent writes in two files beside the database. The database
  *  itself comes last, because a later run looks only for it: a removal that fails

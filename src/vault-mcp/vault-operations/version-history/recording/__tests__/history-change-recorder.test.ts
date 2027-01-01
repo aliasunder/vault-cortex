@@ -16,18 +16,18 @@ import { DateTime } from "luxon"
 // Pass-through spies, so a test can stand in for a disk that opens one entry
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
-import { logger } from "../../../../logger.js"
-import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
-import { UUID_PATTERN } from "../../../../__tests__/helpers/uuid-pattern.js"
-import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
-import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
-import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
-import { EarlierTextNotKeptError } from "../change-recorder.js"
-import { MAX_KEPT_FILE_BYTES } from "../file-state.js"
-import { openHistoryFile } from "../history-file.js"
-import type { HistoryFile } from "../history-file.js"
-import { createHistoryRecorder } from "../history-recorder.js"
-import { createTestHistory } from "./helpers/create-test-history.js"
+import { logger } from "../../../../../logger.js"
+import { tempDiskIgnoresLetterCase } from "../../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
+import { UUID_PATTERN } from "../../../../../__tests__/helpers/uuid-pattern.js"
+import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
+import { captureRejection } from "../../../__tests__/helpers/capture-rejection.js"
+import { stubFolderListing } from "../../../__tests__/helpers/stub-entry-identity.js"
+import { EarlierTextNotKeptError } from "../../change-recorder.js"
+import { MAX_KEPT_FILE_BYTES } from "../../file-state.js"
+import { openHistoryFile } from "../../db/history-database.js"
+import type { HistoryFile } from "../../db/history-database.js"
+import { createHistoryRecorder } from "../history-change-recorder.js"
+import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 
 /** For a recorder in a test that never needs an expiry. */
 const startExpiry = (): Promise<void> => Promise.resolve()

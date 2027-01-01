@@ -6,7 +6,7 @@ import { join } from "node:path"
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
-import { versionReader } from "../version-reader.js"
+import { versionReader } from "../lookup/version-lookup.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 import type { TestHistory } from "./helpers/create-test-history.js"
 

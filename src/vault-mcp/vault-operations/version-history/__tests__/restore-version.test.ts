@@ -10,8 +10,8 @@ import { logger } from "../../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
-import type { RestoreResult } from "../version-restorer.js"
-import { versionRestorer } from "../version-restorer.js"
+import type { RestoreResult } from "../restore-version.js"
+import { versionRestorer } from "../restore-version.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 
 const CHANGED_SINCE_MESSAGE =

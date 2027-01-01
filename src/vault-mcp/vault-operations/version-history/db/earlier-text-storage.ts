@@ -6,15 +6,15 @@
  *  rewrites another. */
 
 import { DateTime } from "luxon"
-import { describeError } from "../../../utils/describe-error.js"
-import type { Logger } from "../../../logger.js"
-import type { VersionsStore } from "./db/versions-store.js"
+import { describeError } from "../../../../utils/describe-error.js"
+import type { Logger } from "../../../../logger.js"
+import type { VersionsStore } from "./versions-store.js"
 import {
   compressDifference,
   compressWhole,
   decompressDifference,
   decompressWhole,
-} from "./utils/text-compression.js"
+} from "../utils/text-compression.js"
 
 /** How long a whole text serves as the base of later ones. A base outlives its
  *  own operation while a difference needs it, so this is also how much longer

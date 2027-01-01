@@ -4,11 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
-import { logger } from "../../../../logger.js"
-import { createTestHistory } from "./helpers/create-test-history.js"
-import { createVariedText } from "./helpers/create-varied-text.js"
-import { createVersionsStore } from "../db/versions-store.js"
-import { keptTexts } from "../kept-texts.js"
+import { logger } from "../../../../../logger.js"
+import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
+import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
+import { createVersionsStore } from "../versions-store.js"
+import { keptTexts } from "../earlier-text-storage.js"
 
 type StoredTextRow = { base_id: number | null; stored_bytes: number }
 

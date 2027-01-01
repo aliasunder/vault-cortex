@@ -1,15 +1,15 @@
 /** Reads version history the way a caller asks for it: by a path in the vault, by
  *  an operation, or the whole vault's newest operations first. */
 
-import { assertPathHasExtension } from "../../../utils/assert-path-has-extension.js"
-import type { Logger } from "../../../logger.js"
-import { buildTextResult } from "../asset-text.js"
-import type { AssetTextResult } from "../asset-text.js"
-import { readVisibleStoredPath } from "../stored-path.js"
-import { resolveSafePath } from "../vault-filesystem.js"
-import type { Operation } from "./db/versions-store.js"
-import { MAX_KEPT_FILE_MIB } from "./file-state.js"
-import type { FileVersion, OperationSummary, VersionHistory } from "./version-history.js"
+import { assertPathHasExtension } from "../../../../utils/assert-path-has-extension.js"
+import type { Logger } from "../../../../logger.js"
+import { buildTextResult } from "../../asset-text.js"
+import type { AssetTextResult } from "../../asset-text.js"
+import { readVisibleStoredPath } from "../../stored-path.js"
+import { resolveSafePath } from "../../vault-filesystem.js"
+import type { Operation } from "../db/versions-store.js"
+import { MAX_KEPT_FILE_MIB } from "../file-state.js"
+import type { FileVersion, OperationSummary, VersionHistory } from "../version-history.js"
 
 /** What every read of the history needs besides its own parameters. */
 export type HistoryScope = Readonly<{

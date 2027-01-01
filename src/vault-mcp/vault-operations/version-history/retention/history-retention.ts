@@ -4,10 +4,10 @@
 
 import { setImmediate as waitForNextTurn } from "node:timers/promises"
 import { DateTime, Duration } from "luxon"
-import { describeError } from "../../../utils/describe-error.js"
-import type { Logger } from "../../../logger.js"
-import type { VersionsStore } from "./db/versions-store.js"
-import type { HistoryFile } from "./history-file.js"
+import { describeError } from "../../../../utils/describe-error.js"
+import type { Logger } from "../../../../logger.js"
+import type { VersionsStore } from "../db/versions-store.js"
+import type { HistoryFile } from "../db/history-database.js"
 
 /** How often expired operations are removed, so one can outlive the retention
  *  time by up to a day. */

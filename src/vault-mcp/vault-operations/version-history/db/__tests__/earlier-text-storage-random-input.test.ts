@@ -1,8 +1,8 @@
 import * as fc from "fast-check"
 import { expect, it } from "vitest"
-import { logger } from "../../../../logger.js"
-import { createTestHistory } from "./helpers/create-test-history.js"
-import { createVariedText } from "./helpers/create-varied-text.js"
+import { logger } from "../../../../../logger.js"
+import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
+import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
 
 const BYTE_ORDER_MARK = Buffer.from([0xef, 0xbb, 0xbf])
 

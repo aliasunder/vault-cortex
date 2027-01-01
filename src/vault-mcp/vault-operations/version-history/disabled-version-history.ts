@@ -4,9 +4,13 @@
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import { unrecordedChanges } from "./change-recorder.js"
-import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
-import { hasHistoryFiles, openHistoryFile } from "./history-file.js"
-import type { HistoryFile } from "./history-file.js"
+import {
+  createExpiryStarter,
+  removeExpiredOperations,
+  startDailyExpiry,
+} from "./retention/history-retention.js"
+import { hasHistoryFiles, openHistoryFile } from "./db/history-database.js"
+import type { HistoryFile } from "./db/history-database.js"
 import type { VersionHistory } from "./version-history.js"
 
 /** Opens what an earlier start kept, so that it expires. A file that cannot be

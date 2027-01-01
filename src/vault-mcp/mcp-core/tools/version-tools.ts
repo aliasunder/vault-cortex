@@ -9,9 +9,9 @@ import type {
   FileVersion,
   OperationSummary,
 } from "../../vault-operations/version-history/version-history.js"
-import { versionReader } from "../../vault-operations/version-history/version-reader.js"
-import { versionRestorer } from "../../vault-operations/version-history/version-restorer.js"
-import type { RestoreResult } from "../../vault-operations/version-history/version-restorer.js"
+import { versionReader } from "../../vault-operations/version-history/lookup/version-lookup.js"
+import { versionRestorer } from "../../vault-operations/version-history/restore-version.js"
+import type { RestoreResult } from "../../vault-operations/version-history/restore-version.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"

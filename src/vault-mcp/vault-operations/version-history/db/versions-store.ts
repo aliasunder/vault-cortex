@@ -8,7 +8,7 @@
 import Database from "better-sqlite3"
 
 /** Counts the layouts of history.db. A change to a table or a stored form raises
- *  it, and a file with another number is then set aside (history-file.ts). */
+ *  it, and a file with another number is then set aside (history-database.ts). */
 const LAYOUT_VERSION = 1
 
 /** Thrown for a file that is a database with a layout this version cannot

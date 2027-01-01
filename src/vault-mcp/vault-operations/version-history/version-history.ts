@@ -1,10 +1,10 @@
 /** Version history: the earlier text of each note and text file the server
  *  changes, kept in history.db outside the vault.
  *  - Each tool call gets a recorder, which keeps a file's text just before the
- *    call changes it (history-recorder.ts).
+ *    call changes it (history-change-recorder.ts).
  *  - A version is named by a path and an operation. It is the text the file at
  *    that path had before that operation.
- *  - version-restorer.ts puts a version back. */
+ *  - restore-version.ts puts a version back. */
 
 import { resolve } from "node:path"
 import { describeError } from "../../../utils/describe-error.js"
@@ -12,11 +12,15 @@ import type { Logger } from "../../../logger.js"
 import type { ChangeRecorder } from "./change-recorder.js"
 import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
 import { contentFingerprint } from "./file-state.js"
-import { createExpiryStarter, removeExpiredOperations, startDailyExpiry } from "./history-expiry.js"
-import { openHistoryFile } from "./history-file.js"
-import { createHistoryRecorder } from "./history-recorder.js"
-import type { OperationSource } from "./history-recorder.js"
-import { keptTexts } from "./kept-texts.js"
+import {
+  createExpiryStarter,
+  removeExpiredOperations,
+  startDailyExpiry,
+} from "./retention/history-retention.js"
+import { openHistoryFile } from "./db/history-database.js"
+import { createHistoryRecorder } from "./recording/history-change-recorder.js"
+import type { OperationSource } from "./recording/history-change-recorder.js"
+import { keptTexts } from "./db/earlier-text-storage.js"
 
 /** What an operation did to one file. */
 type FileChange =

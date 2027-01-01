@@ -25,7 +25,7 @@ import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-route
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
-import { createSwitchedOffHistory } from "./vault-operations/version-history/switched-off-history.js"
+import { createSwitchedOffHistory } from "./vault-operations/version-history/disabled-version-history.js"
 import { createVersionHistory } from "./vault-operations/version-history/version-history.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
