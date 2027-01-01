@@ -146,6 +146,16 @@ npm run eval:search -- --judgment src/__tests__/embedding/fixtures/judgment.json
 folder of its own. Without it, the run uses the eval's default folder and
 replaces the vault copy an earlier eval left there.
 
+`npm run bench` runs the benchmarks in `src/__tests__/benchmarks/`: the
+Markdown parsers indexing runs on each note, and the search index's writes
+and queries, over a synthetic vault that `synthetic-vault.ts` builds the same
+way on every run. The `CodSpeed` workflow (`.github/workflows/codspeed.yml`)
+runs them under [CodSpeed](https://codspeed.io)'s CPU simulation on every
+pull request and push to `main`, and CodSpeed comments on the pull request
+when a benchmark gets faster or slower than on `main`. To upload a run from
+your machine, install the [CodSpeed CLI](https://codspeed.io/docs/cli) and run
+`codspeed run -m simulation -- npm run bench`.
+
 ## Development Modes
 
 Vault Cortex can run in three modes during development:

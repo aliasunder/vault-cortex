@@ -1,0 +1,46 @@
+name: CodSpeed
+
+# Runs npm run bench under CodSpeed's CPU simulation and uploads the results,
+# so every pull request gets a CodSpeed report comparing its benchmarks with
+# main. workflow_dispatch lets CodSpeed start runs on older commits to fill in
+# the history.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: codspeed-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmarks:
+    name: Run benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC authentication with CodSpeed, no upload token needed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # job only runs benchmarks; no git pushes
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+        # Without this, onnxruntime-node's postinstall downloads CUDA binaries on linux/x64
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: simulation
+          run: npm run bench

@@ -83,6 +83,7 @@
     "test:remote-boot": "vitest run --config vitest.remote-boot.config.ts",
     "test:upgrade": "vitest run --config vitest.upgrade.config.ts",
     "test:embedding": "vitest run --config vitest.embedding.config.ts",
+    "bench": "vitest bench --run --config vitest.bench.config.ts",
     "prepare": "husky",
     "render:social-preview": "puppeteer browsers install chrome && tsx scripts/render-social-preview.ts",
     "oracle:body-tags": "tsx scripts/obsidian-tag-oracle.ts",
@@ -140,6 +141,7 @@
   "devDependencies": {
     "@aws-sdk/client-ssm": "3.1195.0",
     "@clack/prompts": "1.9.0",
+    "@codspeed/vitest-plugin": "6.1.1",
     "@eslint/js": "10.0.1",
     "@modelcontextprotocol/client": "2.6.0",
     "@stylistic/eslint-plugin": "6.1.0",
