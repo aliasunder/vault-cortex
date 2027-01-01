@@ -257,6 +257,10 @@ describe("guardImageVaultFolder", () => {
     await mkdir(join(areasFolder, "My Work"), { recursive: true })
     const entryPath = join(areasFolder, "Lost.md")
     await writeFile(entryPath, "Lost with the container.")
+    onTestFinished(async () => {
+      // A guard that missed the entry would leave this folder read-only.
+      await chmod(areasFolder, 0o755)
+    })
     spyOnWarnings()
 
     await expect(
