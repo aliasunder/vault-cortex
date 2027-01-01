@@ -411,6 +411,7 @@ export const startServer = async (): Promise<void> => {
         serverUrl,
         authToken,
         dashboardPassword,
+        // The dashboard's sessions are in oauth.db, which only the OAuth provider opens.
         sessionsStore: oauthProvider.dashboardSessionsStore,
         resolveClientIp,
         logger,

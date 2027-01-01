@@ -43,6 +43,8 @@ export const listDashboardAddresses = (
   if (!firstSection) return []
 
   const findSection = (path: string): OpenedSection | undefined => {
+    // "/sign-ins/x" is the slug "sign-ins" and the sub-path "/x". "/sign-ins" has the
+    // sub-path "/".
     const [, slug, ...pathBelow] = path.split("/")
     const section = sectionsOn.find((candidate) => candidate.slug === slug)
 

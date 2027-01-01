@@ -520,7 +520,8 @@ export default defineConfig(
       },
     ],
   }),
-  // The protocol folders beside dashboard/. mcp-core/ has blocks of its own below.
+  // oauth/, setup/ and uploads/ import only types from dashboard/. mcp-core/ has blocks of
+  // its own below.
   ...["oauth", "setup", "uploads"].flatMap((folder) => {
     return layerImportBlocks({
       files: `src/vault-mcp/${folder}/**/*.ts`,

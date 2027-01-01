@@ -41,7 +41,8 @@ export const createSignInLimiter = ({
     //   through its addresses for a fresh budget on every request.
     keyGenerator: (req: Request) => ipKeyGenerator(resolveClientIp(req)),
     // The default handler sends the 429 silently — log the offender, then
-    // send each limiter's own message unchanged. The query string is
+    // send each limiter's own message unchanged. An object goes out as JSON
+    // for an app, a string as HTML for a browser. The query string is
     // stripped from the logged path (authorize carries client_id/state).
     handler: (
       req: Request,
@@ -54,7 +55,8 @@ export const createSignInLimiter = ({
       logger.warn("oauth_rate_limited", {
         clientIp: resolveClientIp(req),
         path: requestPath,
-        // Tells the share of other sites' pages from the endpoint's own limit.
+        // Tells which limiter refused, because some endpoints also have a
+        // lower limit for other sites' pages (oauth-routes.ts).
         limit: options.limit,
       })
       res.status(options.statusCode).send(options.message)

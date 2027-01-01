@@ -33,7 +33,8 @@ export type DashboardSessions = {
   startSession: (params: { staysSignedIn: boolean }) => DashboardSession
   /** The first of these IDs whose session still counts. Writes nothing. */
   findSession: (sessionIds: ReadonlyArray<string>) => DashboardSession | undefined
-  /** Finds the session as findSession does and writes the use down when it is time to. */
+  /** Finds the session as findSession does and writes the use down when it is time to.
+   *  `useWasWritten` tells the caller to move the browser's end date too. */
   useSession: (
     sessionIds: ReadonlyArray<string>,
     logger: Logger,
@@ -43,8 +44,9 @@ export type DashboardSessions = {
   endAllSessions: () => void
 }
 
-/** How long after the last use that was written down a session still counts. The minute
- *  on top covers uses that came too soon after it to be written down themselves. */
+/** How long a session counts after the last use that was written down. That is its limit
+ *  without use, and one minute more, because a use within a minute of the last one isn't
+ *  written down. */
 export const sessionToLifetimeSeconds = ({
   staysSignedIn,
 }: Pick<DashboardSession, "staysSignedIn">): number => {
@@ -102,14 +104,15 @@ export const createDashboardSessions = ({
     }
   }
 
-  /** Deletes the rows that no longer count, those of an earlier password included. Only a
-   *  sign-in does this. At the server's start, a full disk would stop the whole server for
-   *  rows that open nothing. */
+  /** Deletes the rows past their lifetime, also those written under an earlier password.
+   *  Only a sign-in does this. At the server's start, a full disk would stop the whole
+   *  server for rows that open nothing. */
   const deletePastSessions = (): void => {
     const nowSeconds = DateTime.now().toUnixInteger()
 
     for (const staysSignedIn of [true, false]) {
       const lifetime = sessionToLifetimeSeconds({ staysSignedIn })
+      // `latest` is ahead of now, because secondsSinceLastUse counts in both directions.
       store.deleteSessionsUsedOutside({
         staysSignedIn,
         earliest: nowSeconds - lifetime,

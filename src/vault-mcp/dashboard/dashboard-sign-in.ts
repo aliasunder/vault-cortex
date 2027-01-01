@@ -17,7 +17,8 @@ type Visitor =
 type FormFields = Readonly<Record<string, unknown>>
 
 export type DashboardSignIn = {
-  /** Tells who sent a request, and writes down that their session was used. */
+  /** Tells who sent a request, and writes down that their session was used. The answer then
+   *  carries the session's new end date, or makes the browser forget an ended one. */
   identifyVisitor: (params: { req: Request; res: Response }, requestLogger: Logger) => Visitor
   /** Signs the browser in when the form's password is right, and returns whether it was.
    *  The answer is sent then. */
@@ -27,7 +28,8 @@ export type DashboardSignIn = {
   ) => boolean
   signOutHere: (params: { session: DashboardSession; res: Response }, requestLogger: Logger) => void
   signOutEverywhere: (res: Response, requestLogger: Logger) => void
-  /** Decides only what the limit on wrong passwords applies to. */
+  /** Decides only what the limit on wrong passwords (dashboard-routes.ts) applies to.
+   *  identifyVisitor and signIn check the request again themselves. */
   isExemptFromLimit: (req: Request) => boolean
 }
 
@@ -48,7 +50,8 @@ export const createDashboardSignIn = ({
   transport: SessionTransport
 }): DashboardSignIn => {
   // A dashboard password takes the token's place, so a program that holds the token alone
-  // stays out.
+  // stays out. parseDashboardPassword refuses one with whitespace, which isRightPassword
+  // removes from what was typed.
   const ownerPassword = dashboardPassword ?? authToken
   const passwordIsGuessable = isGuessableToken(ownerPassword)
 

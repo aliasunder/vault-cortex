@@ -15,7 +15,8 @@ import { SESSION_HEADER, STORAGE_SESSION_SCRIPT } from "./utils/storage-session-
 const COOKIE_NAME = "vault_cortex_dashboard"
 
 export type SessionTransport = {
-  /** The session IDs a request carries. Several can come, and at most one of them counts. */
+  /** The session IDs a request carries. Another site on the same host can add one, so several
+   *  can come, and at most one of them counts. */
   readSessionIds: (req: Request) => string[]
   /** Answers a right password: hands the new session to the browser, which then opens the
    *  address it asked for. The answer itself shows no page. Safari sends a form again when
@@ -68,7 +69,8 @@ const createCookieTransport = ({
       if (session.staysSignedIn) sendCookies(res, session)
     },
     clearSession: (res) => {
-      // This answer may carry the cookie with a new end date already.
+      // identifyVisitor may have put the cookie with a new end date on this answer already.
+      // No other cookie is ever on an answer of the dashboard.
       res.removeHeader("Set-Cookie")
 
       for (const path of cookiePaths) {
@@ -86,6 +88,7 @@ const createStorageTransport = (): SessionTransport => {
       const sessionId = headerAsString(req.headers[SESSION_HEADER.toLowerCase()])
       return sessionId ? [sessionId] : []
     },
+    // The pages' script keeps the ID and opens the address again by itself.
     answerSignIn: ({ res, session }) => {
       res.status(204).set(SESSION_HEADER, session.id).end()
     },
@@ -107,6 +110,7 @@ export const createSessionTransport = ({
   /** The addresses the dashboard answers at, each with everything below it. */
   cookiePaths: ReadonlyArray<string>
 }): SessionTransport => {
+  // parsePublicUrl accepts http only for localhost.
   return serverUrl.protocol === "https:"
     ? createCookieTransport({ serverUrl, cookiePaths })
     : createStorageTransport()

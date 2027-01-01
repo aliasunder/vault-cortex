@@ -23,7 +23,8 @@ const renderContentPolicy = ({ style, script }: { style: string; script: string 
     "default-src 'none'",
     `script-src ${script ? inlineTextToHashSource(script) : "'none'"}`,
     `style-src ${inlineTextToHashSource(style)}`,
-    // Only the setup page needs this, to ask /healthz whether the server is ready. Every
+    // The setup page needs this to ask /healthz whether the server is ready, and the
+    // dashboard at http://localhost to fetch its pages (storage-session-script.ts). Every
     // page can carry it, because the browser runs no script but the page's own.
     "connect-src 'self'",
   ]
@@ -36,8 +37,8 @@ const renderContentPolicy = ({ style, script }: { style: string; script: string 
  *  - `style` and `scripts` must be fixed text. The page's content policy allows whatever
  *    they hold, so a request's value in one of them would be allowed too.
  *  - `scripts` is browser code in the order it runs. All of it goes into one `<script>`,
- *    so each script must end with a semicolon, and no two may declare the same top-level
- *    name.
+ *    so each script must end with a semicolon or be a `{…}` block, and no two may declare
+ *    the same top-level name.
  *  - The browser refuses a `<script>`, a `<style>`, a `style` attribute and a handler such
  *    as `onclick` in `headerHtml` and in `bodyHtml`. */
 export const renderPageShell = ({

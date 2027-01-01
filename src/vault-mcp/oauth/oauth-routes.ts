@@ -1,4 +1,5 @@
-/** The OAuth routes: what each path runs, and in which order. */
+/** The OAuth routes: what each path runs, and in which order. /oauth/sign-ins is not one of
+ *  them: the dashboard answers there (dashboard/dashboard-addresses.ts). */
 
 import cors from "cors"
 import express, { Router } from "express"

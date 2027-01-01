@@ -65,9 +65,9 @@ export const SHOW_TOKEN_SCRIPT = `
   });
 `
 
-/** Browser code that makes the tab forget the form that opened this page. A reload
- *  would otherwise send that form again, with everything typed into it, however long
- *  ago. Safari still sends the form on a reload. There the script helps only when the
+/** Browser code that makes the tab forget the form that opened this page. Replacing the
+ *  tab's history entry does that, also with the same address. A reload would otherwise
+ *  send that form again, with everything typed into it, however long ago. Safari still sends the form on a reload. There the script helps only when the
  *  person leaves the page and comes back to it. The address stays whole, because what
  *  stands after its `?` can be a search that a reload has to repeat. */
 export const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.href);`

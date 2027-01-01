@@ -451,6 +451,7 @@ export default $config({
     api.routeUrl("ANY /.well-known/{proxy+}", target("/.well-known/{proxy}"), {
       transform: routeTransform,
     })
+    // Opens the dashboard's former address too, /oauth/sign-ins.
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
       transform: routeTransform,
     })

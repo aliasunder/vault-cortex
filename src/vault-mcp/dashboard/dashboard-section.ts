@@ -26,7 +26,8 @@ export type SectionAnswer =
   | { kind: "invalid_form" }
 
 export type DashboardSection = {
-  /** Its address below /dashboard, such as "sign-ins". */
+  /** Its address below /dashboard, such as "sign-ins". "sign-out" is taken
+   *  (SIGN_OUT_SUB_PATH). */
   slug: string
   /** An address it had before the dashboard, where it still answers. */
   formerPath?: string

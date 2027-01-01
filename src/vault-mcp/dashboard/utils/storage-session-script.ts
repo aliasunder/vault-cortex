@@ -11,9 +11,11 @@ export const SESSION_HEADER = "X-Dashboard-Session"
  *  - An address is always opened without the ID, so the server answers with the sign-in page.
  *    This code then fetches the same address with the ID and writes the whole answer into the
  *    tab. Written, and not put into the page, the answer runs its own script.
- *  - The same code runs again in each written answer. `dashboardIsShown` stays true until the
- *    browser opens an address, and keeps a written answer from fetching itself. The listeners
- *    of a document go when the next one is written.
+ *  - The same code runs again in each written answer, in a block of its own
+ *    (collectPageCode). `dashboardIsShown` stays true until the browser opens an address, and
+ *    keeps a written answer from fetching itself. `document.open()` removes the listeners of
+ *    the page before, those on `window` included
+ *    (https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps).
  *  - The listener for forms has to come after the one that shows a pressed button
  *    (renderPressedButtonScript in http/utils/form-scripts.ts), which stops a second press. */
 export const STORAGE_SESSION_SCRIPT = `
@@ -51,6 +53,8 @@ export const STORAGE_SESSION_SCRIPT = `
     document.body.hidden = true;
     try {
       const answer = await send(location.href);
+      // The answer came from another address, as /dashboard leads to its first section. The
+      // tab goes there, so that it names the page it shows.
       if (answer.redirected) location.replace(answer.url);
       else await show(answer, scrollPosition);
     } catch (error) {
@@ -75,6 +79,8 @@ export const STORAGE_SESSION_SCRIPT = `
         location.assign(answer.url);
         return;
       }
+      // The form posted to another address than the tab's. The tab takes that one, as after a
+      // form that the browser sends itself.
       if (answer.url !== location.origin + location.pathname + location.search) {
         history.replaceState(null, '', answer.url);
       }

@@ -430,6 +430,7 @@ ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
 
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
 
+  // With no app to tick there is nothing to send, so no form stands around the groups.
   if (signIns.length === 0) {
     return `${groupsHtml || "<p>No app is signed in.</p>"}
 <p class="muted">${UNLISTED_APPS_NOTE}</p>`

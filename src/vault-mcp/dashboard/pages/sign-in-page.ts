@@ -30,7 +30,7 @@ export const renderSignInPage = ({
   noScriptHtml,
   reason,
 }: {
-  /** PUBLIC_URL, for the script that leads a visitor there. */
+  /** PUBLIC_URL's origin, for OWN_ADDRESS_SCRIPT (utils/dashboard-html.ts). */
   serverOrigin: string
   noScriptHtml: string
   reason: SignInReason | undefined

@@ -33,8 +33,9 @@ const FORM_LIMIT_BYTES = 16 * 1024
  *  answer a stray "%" in it with a 500. */
 const EVERY_PATH = /^/
 
-/** Chrome opens a page with this header at its top, also after Back. The header is for the
- *  consent page (security-headers.ts), and a long list here has to come back where it was. */
+/** Takes off `Document-Policy`, which securityHeaders sets on every response for the consent
+ *  page. Chrome opens a page with that header at its top, also after Back, and a long list
+ *  here has to come back where it was. */
 const keepScrollPosition: RequestHandler = (_req, res, next) => {
   res.removeHeader("Document-Policy")
   next()
@@ -61,8 +62,8 @@ export const createDashboardRoutes = ({
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
-  // An address in other letters would take the password in vain on https, because a browser
-  // sends a cookie only to the path in the letters it was set for.
+  // A browser sends a cookie only to the path in the letters it was set for. On https a right
+  // password typed at /Dashboard would sign nobody in, so that address answers 404.
   const router = Router({ caseSensitive: true })
   const addresses = listDashboardAddresses(sections)
 
@@ -154,9 +155,10 @@ export const createDashboardRoutes = ({
 
   const createOpenHandler = (address: DashboardAddress): RequestHandler => {
     return async (req, res) => {
-      // refuseOtherSitePages would refuse the sign-in under another name, after the password
-      // had crossed the network. Only the name is checked here, because isOtherSiteRequest
-      // also flags a click on a link in Safari.
+      // A sign-in form sent from here would be refused (refuseOtherSitePages), but only after
+      // its password had crossed the network. That middleware's own check,
+      // isOtherSiteRequest, doesn't fit here, because it also flags a click on a link in
+      // Safari.
       if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
         res.status(403).type("html").send(pages.renderWrongAddress(address))
         return
@@ -164,6 +166,7 @@ export const createDashboardRoutes = ({
       const requestLogger = createRequestLogger(req)
       const visitor = dashboardSignIn.identifyVisitor({ req, res }, requestLogger)
 
+      // A first visit is no error. A 401 tells that the session the browser sent has ended.
       if (visitor.status === "not_signed_in") {
         res.type("html").send(pages.renderSignIn())
         return
@@ -192,7 +195,8 @@ export const createDashboardRoutes = ({
       // Nothing else in a form with a password is carried out.
       if (isSignInForm(formFields)) {
         // Without the origin, and with one slash at its start, so that the answer can lead to
-        // no other server. A browser reads what follows two slashes as a host.
+        // no other server. A browser reads what follows two slashes as a host, and the path
+        // `/dashboard/..//host` parses to `//host`.
         const { pathname, search } = new URL(req.originalUrl, serverUrl)
         const askedAddress = pathname.replace(/^\/+/, "/") + search
         const signedIn = dashboardSignIn.signIn({ formFields, askedAddress, res }, requestLogger)
@@ -218,8 +222,9 @@ export const createDashboardRoutes = ({
   }
 
   // - One count over all addresses, so they don't add up to more tries.
-  // - Each post that is not exempt is counted, and the count is taken back when the answer
-  //   is a success. What stays counted is a wrong password, or a form without a session.
+  // - Each post that is not exempt is counted, and `skipSuccessfulRequests` takes the count
+  //   back when the answer's status is under 400, as it is after a right password. What
+  //   stays counted is a wrong password, or a form without a session.
   // - Someone without the right password gets the same answers whether it is long or short,
   //   so the answers never tell which it is.
   const wrongPasswordLimiter = createSignInLimiter({

@@ -9,7 +9,9 @@ import {
 import { renderPageShell } from "../../http/utils/page-html.js"
 import type { DashboardSection } from "../dashboard-section.js"
 
-/** - The text fields, the buttons, the links of the header and the lines that open a fold
+/** - The look of the frame and of what any section can show: text, forms, values to copy,
+ *    folds. What only one section shows is in that section's own style.
+ *  - The text fields, the buttons, the links of the header and the lines that open a fold
  *    are at least 44px high, so a finger hits them.
  *  - A fold that a link leads to stands out, because one near the page's end can't be
  *    scrolled to the top. */
@@ -110,7 +112,8 @@ export const collectPageCode = ({
 }: {
   sections: ReadonlyArray<DashboardSection>
   /** Browser code that sends the session (session-transport.ts). It goes last, because it
-   *  has to hear of a press after the script that stops a second one. */
+   *  has to hear of a press after the script that stops a second one. The order of the
+   *  other scripts doesn't matter. */
   sessionScripts: ReadonlyArray<string>
 }): PageCode => {
   const scripts = [
@@ -128,7 +131,8 @@ export const collectPageCode = ({
   }
 }
 
-/** What the header of a signed-in owner's page shows. */
+/** What the header of a signed-in owner's page shows. The paths are the server's own fixed
+ *  text, so they go in as they are. */
 export type DashboardHeader = {
   signOutPath: string
   links: ReadonlyArray<{ name: string; path: string; isOpen: boolean }>
