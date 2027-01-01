@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { letterCaseRenamer } from "../letter-case-renamer.js"
 import type { SyncClient } from "../letter-case-renamer.js"
@@ -399,7 +399,7 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "" })
   })
 
-  it("reports another program's file that took the new name before the reservation", async () => {
+  it("asks to check the new name when another program's file took it before the reservation", async () => {
     const { vault, renameSpec, readVaultFiles, findParkedSpecPath } = await setupVault()
     stubRenameWait()
     // The other program's file has the note's size and modified time, so only
@@ -472,7 +472,7 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 
-  it("reports another program's file that replaced the reservation", async () => {
+  it("asks to check the new name when another program's file replaced the reservation", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
     // The second rename gives the new name; before it, another program removes
@@ -538,6 +538,60 @@ describe("renameLetterCase when a step fails", () => {
       'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
     )
     expect(await readVaultFiles()).toEqual({ ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" })
+  })
+
+  it("asks to check the new name when the rename's folder in .vault-cortex-tmp/ is removed during the wait", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders, findParkedSpecPath } =
+      await setupVault()
+    stubRenameWait(async () => {
+      const parkedPath = await findParkedSpecPath()
+
+      if (parkedPath) await actualFs.rm(dirname(parkedPath), { recursive: true })
+    })
+
+    expect(await readFailureMessage(renameSpec())).toBe(
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+    )
+    expect(await readParkingFolders()).toEqual([])
+    expect(await readVaultFiles()).toEqual({})
+  })
+
+  it("names the parked entry when its folder cannot be listed after the put-back fails", async () => {
+    const { vault, renameSpec, readVaultFiles, readParkingFolders, findParkedSpecPath } =
+      await setupVault()
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+    // Another program creates a third spelling, so neither name can be given,
+    // and the listing that would show whether the entry is still parked fails
+    stubRenameWait(async () => {
+      await writeFile(join(vault, "Notes/SPEC.md"), "from another device\n", "utf8")
+      const parkedPath = await findParkedSpecPath()
+
+      if (!parkedPath) throw new Error("the entry was not parked")
+      vi.mocked(readdir).mockImplementation(async (path, options) => {
+        if (String(path) === dirname(parkedPath)) {
+          throw Object.assign(new Error("EIO: i/o error, scandir"), { errno: -5, code: "EIO" })
+        }
+        return actualFs.readdir(path, options)
+      })
+    })
+    onTestFinished(() => vi.mocked(readdir).mockRestore())
+
+    expect(await readFailureMessage(renameSpec())).toBe(
+      'move incomplete: another program created "Notes/SPEC.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    const [parkingFolder] = await readParkingFolders()
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      "could not list a letter-case rename's folder in .vault-cortex-tmp/",
+      {
+        path: `.vault-cortex-tmp/${parkingFolder}/Spec.md`,
+        error: "[Error]: EIO: i/o error, scandir",
+      },
+    )
+    expect(await readVaultFiles()).toEqual({
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
+      "Notes/SPEC.md": "from another device\n",
+    })
   })
 
   it.each([
