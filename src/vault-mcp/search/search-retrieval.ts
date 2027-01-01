@@ -17,6 +17,7 @@ import {
   folderLikePattern,
   IndexIntegrityError,
 } from "./search-helpers.js"
+import { buildLargeTextSnippet, LARGE_TEXT_BYTES } from "./large-text-snippet.js"
 import type { FileContentFtsRow } from "./search-helpers.js"
 import type { VectorHit, SearchResult, HybridSearchResult, SearchFilters } from "./search-index.js"
 import { buildNoteFilterSql, fullTextSearch } from "./search-queries.js"
@@ -49,11 +50,14 @@ const DEFAULT_FILE_LEG_WEIGHT = 0.5
  *  vault_search description quotes it. */
 export const DEEP_MATCH_MAX_TOKEN_GAP = 30
 
-/** The FTS5 query a deep part must satisfy, which the deep search and the reranker's snippet of
- *  the matched part both run. */
+/** The FTS5 query a deep part must satisfy, which the deep search and the snippet of the matched
+ *  part both run. */
 const toDeepMatchQuery = (query: string): string => {
   return sanitizeFtsNearQuery(query, DEEP_MATCH_MAX_TOKEN_GAP)
 }
+
+/** The snippet's length in the reranker's text for a deep part: the longest that FTS5 builds. */
+const DEEP_RERANK_SNIPPET_TOKENS = 64
 
 /** Rows each search leg keeps at most. The vault_search description quotes
  *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
@@ -321,6 +325,25 @@ const scanFileVectors = (
  *  file found only in its deep parts, with the rowid of its best part. */
 type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
 
+/** The snippet of a deep part that the deep search found, from the passage that holds the query's
+ *  words close together. */
+const buildDeepPartSnippet = (
+  context: SearchRetrievalContext,
+  params: { deepPartRowid: number; query: string; snippetTokens: number },
+): string => {
+  const { deepPartRowid, query, snippetTokens } = params
+  const deepPart = context.statements.fileKeywords?.selectDeepPartText.get(deepPartRowid)
+
+  // The deep search found this part in the same read transaction
+  if (!deepPart) throw new Error(`matched deep part has no stored text: ${deepPartRowid}`)
+  return buildLargeTextSnippet({
+    text: deepPart.content,
+    query,
+    snippetTokens,
+    closeMatchQuery: toDeepMatchQuery(query),
+  })
+}
+
 /** Runs the file keyword leg with the folder filter applied in SQL before the limit, mirroring
  *  fullTextSearch, and returns [] when file tools are off:
  *  - the files whose search row matches;
@@ -345,21 +368,51 @@ const searchFileKeywords = (
   // one prepared statement covers both cases instead of needing a second,
   // filter-free one.
   const folderPattern = params.folderPathPattern ?? "%"
+
+  // Reads one file's text at a time, so a search never holds the texts of all its large files
+  const buildSnippetFromStoredText = (path: string): string => {
+    const storedFile = fileKeywords.selectText.get(path)
+
+    if (!storedFile) throw new Error(`matched file has no stored text: ${path}`)
+    return buildLargeTextSnippet({
+      text: storedFile.content,
+      query: params.query,
+      snippetTokens: params.snippetTokens,
+    })
+  }
+
   const searchRowMatches = fileKeywords.searchRows
-    .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
-    .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
+    .all({
+      query: sanitizedQuery,
+      folderPattern,
+      maxSnippetTextBytes: LARGE_TEXT_BYTES,
+      snippetTokens: params.snippetTokens,
+      limit: params.limit,
+    })
+    .map((searchRowMatch) => ({
+      ...searchRowMatch,
+      snippet: searchRowMatch.snippet ?? buildSnippetFromStoredText(searchRowMatch.path),
+      deep_part_rowid: null,
+    }))
 
   // A query some file's search row answers returns only those files. Deep parts serve a lookup no
   // search row answers, such as a ticket deep in an export; searching them for every query would
   // scan every matching part of every large file and add weak matches to precise questions.
   if (searchRowMatches.length > 0) return searchRowMatches
 
-  return fileKeywords.searchDeepParts.all({
+  const deepMatches = fileKeywords.searchDeepParts.all({
     deepQuery: toDeepMatchQuery(params.query),
     folderPattern,
-    snippetTokens: params.snippetTokens,
     limit: params.limit,
   })
+  return deepMatches.map((deepMatch) => ({
+    ...deepMatch,
+    snippet: buildDeepPartSnippet(context, {
+      deepPartRowid: deepMatch.deep_part_rowid,
+      query: params.query,
+      snippetTokens: params.snippetTokens,
+    }),
+  }))
 }
 
 // ── Fusion ────────────────────────────────────────────────────
@@ -466,8 +519,7 @@ type RerankTextParams = {
 /** The text the cross-encoder reads for each candidate, in candidate order. */
 const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextParams): string[] => {
   const rerankKindPrefix = context.ranking?.rerankKindPrefix ?? DEFAULT_RERANK_KIND_PREFIX
-  const { noteVectors, fileKeywords, fileVectors } = context.statements
-  const deepQuery = toDeepMatchQuery(params.query)
+  const { noteVectors, fileVectors } = context.statements
   const noteVectorHitsByPath = new Map(params.noteVectorHits.map((hit) => [hit.path, hit]))
   const fileKeywordRowsByPath = new Map(
     params.fileKeywordRows.map((keywordRow) => [keywordRow.path, keywordRow]),
@@ -484,14 +536,12 @@ const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextPara
     // search-row match
     if (!fileKeywordRow?.deep_part_rowid) return null
 
-    const partSnippet = fileKeywords?.selectDeepRerankSnippet.get(
-      deepQuery,
-      fileKeywordRow.deep_part_rowid,
-    )
-
-    // The keyword leg found this part by the same query in the same read transaction
-    if (!partSnippet) throw new Error(`matched deep part has no snippet: ${path}`)
-    return `${fileKeywordRow.title}\n${partSnippet.snippet}`
+    const partSnippet = buildDeepPartSnippet(context, {
+      deepPartRowid: fileKeywordRow.deep_part_rowid,
+      query: params.query,
+      snippetTokens: DEEP_RERANK_SNIPPET_TOKENS,
+    })
+    return `${fileKeywordRow.title}\n${partSnippet}`
   }
 
   // Cascade through sources to find the best document text for reranking
@@ -529,8 +579,8 @@ const readRerankTexts = (context: SearchRetrievalContext, params: RerankTextPara
   }
 
   return params.candidates.map((result) => {
-    // Each document is cut as every chunk is, because a snippet keeps whole
-    // words and one long word can run past the limit
+    // Each document is cut as every chunk is, because a title, or a snippet
+    // of one long word with its kind prefix, can run past the limit
     const documentText = collectDocumentText(result)
 
     // Kind marker only — the chunk text already opens with the file's
@@ -583,13 +633,16 @@ const runSearchLegs = (
   const skipFileContentLegs = noteFilterSql.hasNoteSpecificFilters || params.fileLegWeight === 0
 
   const noteKeywordLeg = timeStage(() => {
-    return fullTextSearch(context, {
-      query,
-      filters,
-      limit: legRowLimit,
-      snippet_tokens: snippetTokens,
-      include_leading_callout: params.includeLeadingCallout,
-    })
+    return fullTextSearch(
+      { db: context.db, selectNoteText: context.statements.selectNoteText },
+      {
+        query,
+        filters,
+        limit: legRowLimit,
+        snippet_tokens: snippetTokens,
+        include_leading_callout: params.includeLeadingCallout,
+      },
+    )
   })
   const fileKeywordLeg = timeStage(() => {
     if (skipFileContentLegs) return []

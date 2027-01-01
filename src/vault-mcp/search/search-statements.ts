@@ -44,18 +44,29 @@ export type NoteVectorHitRow = { note_path: string; chunk_text: string; distance
 
 type FileVectorHitRow = { file_path: string; chunk_text: string; distance: number }
 
+/** The named parameters of the search over the files' search rows. */
+type FileRowSearchParams = {
+  /** The query as sanitizeFtsQuery writes it. */
+  query: string
+  folderPattern: string
+  maxSnippetTextBytes: number
+  snippetTokens: number
+  limit: number
+}
+
+/** A file whose search row matches. The snippet is null for a text over maxSnippetTextBytes. */
+type FileRowHitRow = Omit<FileContentFtsRow, "snippet"> & { snippet: string | null }
+
 /** The named parameters of the deep-part search. */
 type DeepPartSearchParams = {
   /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
   deepQuery: string
   folderPattern: string
-  snippetTokens: number
   limit: number
 }
 
-/** A file found only in its deep parts: its search row's metadata, a snippet of its best part,
- *  and that part's rowid, which the reranker reads a longer snippet from. */
-type DeepPartHitRow = FileContentFtsRow & { deep_part_rowid: number }
+/** A file found only in its deep parts: its search row's metadata and the rowid of its best part. */
+type DeepPartHitRow = Omit<FileContentFtsRow, "snippet"> & { deep_part_rowid: number }
 
 /** The vector scans over one kind of source, notes or files. */
 type VectorStatements<HitRow> = Readonly<{
@@ -71,20 +82,26 @@ type VectorStatements<HitRow> = Readonly<{
 
 type FileKeywordStatements = Readonly<{
   /** Files whose search row matches. */
-  searchRows: Database.Statement<[number, string, string, number], FileContentFtsRow>
+  searchRows: Database.Statement<[FileRowSearchParams], FileRowHitRow>
+  /** The text of a file's search row. */
+  selectText: Database.Statement<[string], { content: string }>
   /** Files one of whose deep parts satisfies the deep query, each by its best part. It excludes no
    *  file whose search row matches, so the caller runs it only when searchRows returns no file. */
   searchDeepParts: Database.Statement<[DeepPartSearchParams], DeepPartHitRow>
-  /** A fixed-length snippet of one deep part, for the reranker. */
-  selectDeepRerankSnippet: Database.Statement<[string, number], { snippet: string }>
+  /** The text of one deep part, by its rowid. */
+  selectDeepPartText: Database.Statement<[number], { content: string }>
   /** Metadata for a file only its vectors found. */
   selectMetadata: Database.Statement<[string], Omit<FileContentFtsRow, "snippet">>
 }>
+
+/** The text of a note, for the snippet of a large one. */
+export type NoteTextStatement = Database.Statement<[string], { content: string }>
 
 /** A group is null while its feature is off. */
 export type SearchStatements = Readonly<{
   /** Metadata for a note only its vectors found. */
   selectNoteMetadata: Database.Statement<[string], NoteRow>
+  selectNoteText: NoteTextStatement
   noteVectors: VectorStatements<NoteVectorHitRow> | null
   fileKeywords: FileKeywordStatements | null
   fileVectors: VectorStatements<FileVectorHitRow> | null
@@ -156,25 +173,42 @@ const prepareFileVectorStatements = (db: Database.Database): VectorStatements<Fi
 
 const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStatements => {
   return {
-    // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
-    // sees every in-folder match, not just those that rank inside the candidate
-    // window vault-wide; callers bind "%" when no folder filter applies.
+    // Strategy, in two steps:
+    // 1. best_files: the matching files, ranked and cut to the limit. The folder predicate runs
+    //    before ORDER BY/LIMIT, so a folder-scoped search sees every in-folder match, not just
+    //    those that rank inside the candidate window vault-wide. Callers bind "%" when no folder
+    //    filter applies.
+    // 2. The outer query joins the kept files back to the FTS table under the same MATCH, so
+    //    snippet() runs on those only. In one step it would also run on each file that a better
+    //    match pushes out later. file_content is joined through best_files' path, because the FTS
+    //    table's path would look up every matching file again.
     // snippet() takes its column by index, and 2 is the content column.
-    searchRows: db.prepare<[number, string, string, number], FileContentFtsRow>(
-      `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_fts, 2, '', '', '...', ?) as snippet
-       FROM file_content_fts
-       JOIN file_content fc ON fc.path = file_content_fts.path
-       WHERE file_content_fts MATCH ?
-         AND fc.path LIKE ? ESCAPE '\\'
-       ORDER BY rank, fc.path LIMIT ?`,
+    searchRows: db.prepare<[FileRowSearchParams], FileRowHitRow>(
+      `WITH best_files AS (
+         SELECT file_content_fts.rowid AS file_rowid, fc.path AS file_path, rank AS file_rank
+         FROM file_content_fts
+         JOIN file_content fc ON fc.path = file_content_fts.path
+         WHERE file_content_fts MATCH @query
+           AND fc.path LIKE @folderPattern ESCAPE '\\'
+         ORDER BY rank, fc.path LIMIT @limit
+       )
+       SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
+              CASE WHEN octet_length(fc.content) <= @maxSnippetTextBytes
+                   THEN snippet(file_content_fts, 2, '', '', '...', @snippetTokens)
+              END AS snippet
+       FROM best_files
+       JOIN file_content_fts ON file_content_fts.rowid = best_files.file_rowid
+       JOIN file_content fc ON fc.path = best_files.file_path
+       WHERE file_content_fts MATCH @query
+       ORDER BY best_files.file_rank, fc.path`,
     ),
-    // Strategy, in three steps:
+    selectText: db.prepare<[string], { content: string }>(
+      "SELECT content FROM file_content WHERE path = ?",
+    ),
+    // Strategy, in two steps:
     // 1. matched_parts: every deep part in the folder that satisfies the deep query (its terms
     //    close together), numbered within its file from best rank to worst;
-    // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
-    // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
-    //    snippet() runs on those parts only (it costs most on a large row).
+    // 2. the outer query: each file's best part, ranked, the limit counting files, not parts.
     searchDeepParts: db.prepare<[DeepPartSearchParams], DeepPartHitRow>(
       `WITH matched_parts AS (
          SELECT file_content_deep_fts.rowid AS part_rowid, file_content_deep_fts.path AS path,
@@ -186,26 +220,16 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
          FROM file_content_deep_fts
          WHERE file_content_deep_fts MATCH @deepQuery
            AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
-       ),
-       best_parts AS (
-         SELECT part_rowid, path, part_rank FROM matched_parts
-         WHERE part_order = 1
-         ORDER BY part_rank, path LIMIT @limit
        )
        SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_deep_fts, 1, '', '', '...', @snippetTokens) AS snippet,
-              best_parts.part_rowid AS deep_part_rowid
-       FROM best_parts
-       JOIN file_content_deep_fts ON file_content_deep_fts.rowid = best_parts.part_rowid
-       JOIN file_content fc ON fc.path = best_parts.path
-       WHERE file_content_deep_fts MATCH @deepQuery
-       ORDER BY best_parts.part_rank, best_parts.path`,
+              matched_parts.part_rowid AS deep_part_rowid
+       FROM matched_parts
+       JOIN file_content fc ON fc.path = matched_parts.path
+       WHERE matched_parts.part_order = 1
+       ORDER BY matched_parts.part_rank, matched_parts.path LIMIT @limit`,
     ),
-    // 64 words is the longest snippet FTS5 builds, and column 1 is the content column
-    selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
-      `SELECT snippet(file_content_deep_fts, 1, '', '', '...', 64) AS snippet
-       FROM file_content_deep_fts
-       WHERE file_content_deep_fts MATCH ? AND file_content_deep_fts.rowid = ?`,
+    selectDeepPartText: db.prepare<[number], { content: string }>(
+      "SELECT content FROM file_content_deep_fts WHERE rowid = ?",
     ),
     selectMetadata: db.prepare<[string], Omit<FileContentFtsRow, "snippet">>(
       "SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?",
@@ -213,10 +237,14 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
   }
 }
 
+export const prepareNoteTextStatement = (db: Database.Database): NoteTextStatement => {
+  return db.prepare("SELECT content FROM notes WHERE path = ?")
+}
+
 /** Compiles the statements a search runs on this connection. registerSearchExtensions must have run
- *  on it, and the tables of each feature that is on must exist. Two queries are compiled at each
- *  search instead, because their SQL depends on its filters: fullTextSearch's, and the note vector
- *  scan with metadata filters (scanNoteVectors). */
+ *  on it, and the tables of each feature that is on must exist. Two places compile theirs at each
+ *  search instead, because the SQL depends on its filters: fullTextSearch, and the note vector scan
+ *  with metadata filters (scanNoteVectors). */
 export const prepareSearchStatements = (
   db: Database.Database,
   settings: SearchRetrievalSettings,
@@ -224,6 +252,7 @@ export const prepareSearchStatements = (
   const { fileToolsEnabled, embeddingEnabled } = settings
 
   return {
+    selectNoteText: prepareNoteTextStatement(db),
     selectNoteMetadata: db.prepare<[string], NoteRow>(
       `SELECT ${NOTE_METADATA_COLUMNS_SQL} FROM notes WHERE path = ?`,
     ),

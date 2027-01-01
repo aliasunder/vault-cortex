@@ -1491,7 +1491,7 @@ This is a note with many words that should be truncated when using a small snipp
       expect(reranked).toBe(true)
     })
 
-    it("cuts a long snippet to 32,768 code points before the reranker reads it", async () => {
+    it("cuts a long title to 32,768 code points before the reranker reads it", async () => {
       const recordingReranker = {
         rerankPairs: vi.fn((_query: string, documents: readonly string[]) => {
           return Promise.resolve(documents.map(() => 0))
@@ -1501,18 +1501,19 @@ This is a note with many words that should be truncated when using a small snipp
         ":memory:",
         createHybridMockEmbedder(),
         recordingReranker,
+        { fileToolsEnabled: true },
       )
       const noteASourceVersion = rerankIndex.upsertNote(
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
         logger,
       )
       await rerankIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
-      // Not embedded yet, so the reranker reads its keyword snippet, which keeps
-      // the one 50,000-character word whole
+      // A note with no text and no vectors yet, so the reranker reads its title
+      const longTitle = `findmeword ${"z".repeat(50_000)}`
       rerankIndex.upsertNote(
         withBodyTags({
           filePath: "long.md",
-          rawContent: `findmeword ${"z".repeat(50_000)}`,
+          rawContent: `---\ntitle: ${longTitle}\n---\n`,
           fileStat: testStat(2000),
         }),
         logger,
@@ -1522,11 +1523,11 @@ This is a note with many words that should be truncated when using a small snipp
 
       expect(reranked).toBe(true)
       expect(results.map((result) => result.path)).toEqual(["a.md", "long.md"])
-      // The snippet's first 32,768 code points stay, so its query match does too
+      // The text's first 32,768 code points stay, so its query match does too
       expect(recordingReranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("findmeword", [
         // The chunk keeps the body's leading newline after the title prefix
         "Career Goals\n\n\nI aspire to build meaningful products and grow as a technical leader.\nMy targets include shipping a major open source project.",
-        `findmeword ${"z".repeat(50_000)}`.slice(0, 32_768),
+        longTitle.slice(0, 32_768),
       ])
     })
 
@@ -2658,9 +2659,9 @@ describe("hybridSearch — ranking tuning", () => {
       },
       logger,
     )
-    // The file is not embedded, so the reranker reads its keyword snippet,
-    // which keeps the one 50,000-character word whole
-    const longFileContent = `findmeword ${"z".repeat(50_000)}`
+    // The file has no vectors yet, so the reranker reads its snippet, which keeps the one long word
+    // whole and is as long as the limit by itself
+    const longFileContent = `findmeword ${"z".repeat(32_768 - "findmeword ".length)}`
     prefixIndex.upsertNonMdFile("docs/long.txt", longFileContent.length)
     prefixIndex.upsertFileContent(
       {
@@ -3020,6 +3021,30 @@ describe("hybridSearch — files found only in their deep parts", () => {
     ])
   })
 
+  it("gives the reranker each deep-only file's own matched part when several files match", async () => {
+    const reranker = createRecordingReranker()
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(
+      fileIndex,
+      "harbor.csv",
+      `${filler(102_400)}\nzqticket about the harbor crane\n`,
+    )
+    await upsertAndEmbedFile(
+      fileIndex,
+      "orchard.csv",
+      `${filler(102_400)}\nzqticket about the orchard fence\n`,
+    )
+
+    await fileIndex.hybridSearch({ query: "zqticket" }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
+      "harbor\n\nzqticket about the harbor crane\n",
+      "orchard\n\nzqticket about the orchard fence\n",
+    ])
+  })
+
   it("gives the reranker the same deep-part text whatever snippet length the caller asks for", async () => {
     const reranker = createRecordingReranker()
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
@@ -3037,8 +3062,28 @@ describe("hybridSearch — files found only in their deep parts", () => {
     ])
   })
 
+  it("gives the reranker 64 words of a longer matched passage", async () => {
+    const reranker = createRecordingReranker()
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
+    await upsertAndEmbedFile(
+      fileIndex,
+      "deep.csv",
+      `${filler(102_400)}\n${"zqticket ".repeat(100)}\n`,
+    )
+
+    await fileIndex.hybridSearch({ query: "zqticket", snippet_tokens: 1 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
+      `deep\n\n${Array.from({ length: 64 }, () => "zqticket").join(" ")}...`,
+      "alpha\n\nunrelated text with a vector hit",
+    ])
+  })
+
   it("reads the 64-word snippet only for deep-only files among the rerank candidates", async () => {
-    const rerankSnippetCalls = recordStatementCalls("64) AS snippet", "get")
+    const partTextReads = recordStatementCalls("SELECT content FROM file_content_deep_fts", "get")
     const fileIndex = createSearchIndex(
       ":memory:",
       createSameVectorEmbedder(),
@@ -3050,7 +3095,8 @@ describe("hybridSearch — files found only in their deep parts", () => {
 
     await fileIndex.hybridSearch({ query: "zqticket" }, logger)
 
-    expect(rerankSnippetCalls).toHaveLength(1)
+    // One for the result's own snippet, and one for the reranker
+    expect(partTextReads).toHaveLength(2)
   })
 
   it("sees all of a write that lands while the query is embedded", async () => {
@@ -3121,13 +3167,18 @@ describe("hybridSearch — files found only in their deep parts", () => {
   })
 
   it("returns the fused order without reranking when reading the reranker's texts fails", async () => {
-    const poison = installQueryPoison("64) AS snippet")
+    // Only the reranker's text for a file with no vectors reads this statement
+    const poison = installQueryPoison("FROM file_content_chunks WHERE file_path = ?")
     const reranker = createRecordingReranker()
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
       fileToolsEnabled: true,
     })
     await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
-    await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
+    fileIndex.upsertNonMdFile("words.csv", 100)
+    fileIndex.upsertFileContent(
+      { filePath: "words.csv", rawContent: "zqticket in a row", fileStat: testStat(1000) },
+      logger,
+    )
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     onTestFinished(() => warnSpy.mockRestore())
 
@@ -3138,7 +3189,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
     const fused = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
 
     expect({ ...fused, results: fused.results.map((result) => result.path) }).toEqual({
-      results: ["deep.csv", "alpha.csv"],
+      results: ["alpha.csv", "words.csv"],
       search_mode: "hybrid",
       reranked: false,
     })

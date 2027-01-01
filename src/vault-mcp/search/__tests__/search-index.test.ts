@@ -44,6 +44,7 @@ import {
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import {
+  assertLinearGrowth,
   CHILD_DEADLINE_MS as LINEAR_TIMING_CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
   LINEAR_GROWTH_ALLOWANCE,
@@ -1865,6 +1866,63 @@ describe("fullTextSearch", () => {
     expect(results.map(({ path, modified }) => ({ path, modified }))).toEqual([
       { path: "About Me/Principles.md", modified: DateTime.fromMillis(1000).toISO() },
     ])
+  })
+
+  it("builds snippets only for the notes it returns", () => {
+    const matchingNoteCount = 30
+    const pathsBestFirst = Array.from(
+      { length: matchingNoteCount },
+      (_, place) => `logs/tides-${matchingNoteCount - 1 - place}.md`,
+    )
+    const manyNotesIndex = createSearchIndex(":memory:")
+    for (let i = 0; i < matchingNoteCount; i++) {
+      manyNotesIndex.upsertNote(
+        withBodyTags({
+          filePath: `logs/tides-${i}.md`,
+          // - A snippet's cost grows with the square of how often the word occurs, so it far exceeds
+          //   the cost of the match.
+          // - Each note is shorter than the one before and ranks above it, so each is the best
+          //   match so far when the search reaches it.
+          rawContent: `${"high tide ".repeat(1_000)}${"calm ".repeat(200 * (matchingNoteCount - i))}`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+    }
+
+    const [oneNoteMs = 0, everyNoteMs = 0] = measureCpuMedians({
+      sizes: [1, matchingNoteCount],
+      prepareRun: (limit) => () => {
+        const results = manyNotesIndex.fullTextSearch({ query: "tide", limit }, logger)
+        expect(results.map((result) => result.path)).toEqual(pathsBestFirst.slice(0, limit))
+      },
+      rounds: 3,
+    })
+
+    expect(oneNoteMs).toBeLessThan(everyNoteMs / 4)
+  }, 60_000)
+
+  it.each([
+    { label: "the whole text of a 32,768-byte note", bytes: 32_768, snippet: "harbor alpha..." },
+    { label: "the best part of a 32,769-byte note", bytes: 32_769, snippet: "...harbor omega" },
+  ])("takes the snippet from $label", ({ bytes, snippet }) => {
+    // snippet() takes the first of two equal matches. The note's last part is the shortest, so the
+    // keyword ranking puts its match first.
+    const opening = "harbor alpha\n"
+    const ending = "\nharbor omega"
+    const filler = "x ".repeat(bytes).slice(0, bytes - opening.length - ending.length)
+    index.upsertNote(
+      withBodyTags({
+        filePath: "logs/Harbor.md",
+        rawContent: opening + filler + ending,
+        fileStat: testStat(1000, bytes),
+      }),
+      logger,
+    )
+
+    const results = index.fullTextSearch({ query: "harbor", snippet_tokens: 2 }, logger)
+
+    expect(results.map((result) => result.snippet)).toEqual([snippet])
   })
 
   it("respects custom snippet_tokens", () => {
@@ -17920,6 +17978,19 @@ describe("deep parts: a file's text past its search row", () => {
     )
   }
 
+  /** Median main-thread CPU milliseconds of five searches after one warm-up. */
+  const medianSearchCpuMs = async (fileIndex: SearchIndex, query: string): Promise<number> => {
+    const cpuSamples: number[] = []
+    await fileIndex.hybridSearch({ query }, logger)
+    for (let round = 0; round < 5; round += 1) {
+      const start = process.threadCpuUsage()
+      await fileIndex.hybridSearch({ query }, logger)
+      const { user, system } = process.threadCpuUsage(start)
+      cpuSamples.push((user + system) / 1000)
+    }
+    return cpuSamples.toSorted((first, second) => first - second)[2] ?? Number.NaN
+  }
+
   it("finds a phrase past the search row as well as one inside it", async () => {
     const fileIndex = createFileIndex()
     upsertTextFile(
@@ -18024,6 +18095,35 @@ describe("deep parts: a file's text past its search row", () => {
     ])
   })
 
+  it("returns the snippet of the passage that holds the query's words close together", async () => {
+    const fileIndex = createFileIndex()
+    // The first passage ranks better on its words, which lie more than 30 words apart
+    const wordsFarApart = `${"harborword ".repeat(50)}${"garden ".repeat(40)}${"craneword ".repeat(50)}`
+    upsertTextFile(
+      fileIndex,
+      "crane.csv",
+      `${filler(102_400)}\n${wordsFarApart}\n${"garden row\n".repeat(2_000)}harborword and craneword\n`,
+    )
+
+    const { results } = await fileIndex.hybridSearch(
+      { query: "harborword craneword", snippet_tokens: 3 },
+      logger,
+    )
+
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "crane.csv", snippet: "...harborword and craneword\n" },
+    ])
+  })
+
+  it("returns deep matches best rank first", async () => {
+    const fileIndex = createFileIndex()
+    // The weaker match comes first by path
+    upsertTextFile(fileIndex, "a-weak.csv", `${filler(150_000)}\nrankword\n`)
+    upsertTextFile(fileIndex, "b-strong.csv", `${filler(150_000)}\n${"rankword ".repeat(50)}\n`)
+
+    expect(await hybridSearchPaths(fileIndex, "rankword")).toEqual(["b-strong.csv", "a-weak.csv"])
+  })
+
   it("finds a deep match only when the query's words fall within 30 words of each other", async () => {
     const fileIndex = createFileIndex()
     upsertTextFile(
@@ -18090,19 +18190,34 @@ describe("deep parts: a file's text past its search row", () => {
     expect(await hybridSearchPaths(fileIndex, "newword")).toEqual(["shrink.csv"])
   })
 
-  it("snips only the deep part it returns, so a file's search costs about the same at 2 parts and at 40", async () => {
-    /** Median main-thread CPU milliseconds of five searches after one warm-up. */
-    const medianSearchCpuMs = async (fileIndex: SearchIndex): Promise<number> => {
-      const cpuSamples: number[] = []
-      await fileIndex.hybridSearch({ query: "flatword" }, logger)
-      for (let round = 0; round < 5; round += 1) {
-        const start = process.threadCpuUsage()
-        await fileIndex.hybridSearch({ query: "flatword" }, logger)
-        const { user, system } = process.threadCpuUsage(start)
-        cpuSamples.push((user + system) / 1000)
-      }
-      return cpuSamples.toSorted((first, second) => first - second)[2] ?? Number.NaN
+  it("snips a deep part in time that grows with how often the query's words occur, not with its square", async () => {
+    const buildIndexWithWords = (wordCount: number): SearchIndex => {
+      const fileIndex = createFileIndex()
+      // Every part has the same size, so only the number of matches differs
+      const otherWords = filler(99_000 - wordCount * "flatword ".length)
+      upsertTextFile(
+        fileIndex,
+        "flat.csv",
+        `${filler(102_400)}\n${"flatword ".repeat(wordCount)}${otherWords}\n`,
+      )
+      return fileIndex
     }
+    const wordCounts = [1_375, 11_000]
+
+    const medians: number[] = []
+    for (const wordCount of wordCounts) {
+      medians.push(await medianSearchCpuMs(buildIndexWithWords(wordCount), "flatword flatword"))
+    }
+
+    assertLinearGrowth({
+      label: "the snippet of a deep part",
+      sizes: wordCounts,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
+  })
+
+  it("snips only the deep part it returns, so a file's search costs about the same at 2 parts and at 40", async () => {
     // A part full of the searched word makes snippet() on it cost several milliseconds
     const matchingPart = `${"flatword ".repeat(2_000)}\n${filler(82_000)}\n`
     const buildIndexWithParts = (partCount: number): SearchIndex => {
@@ -18111,8 +18226,8 @@ describe("deep parts: a file's text past its search row", () => {
       return fileIndex
     }
 
-    const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2))
-    const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40))
+    const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2), "flatword")
+    const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40), "flatword")
 
     // Snipping every matched part costs about 20 times more at 40 parts than at 2; the bound
     // leaves room for a loaded machine
