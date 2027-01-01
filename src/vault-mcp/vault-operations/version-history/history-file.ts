@@ -62,7 +62,9 @@ const setAsideDamagedFile = (params: { dbPath: string; error: unknown }, logger:
   const copyPath = damagedCopyPath(dbPath)
   removeFiles(databaseFiles(copyPath))
 
-  for (const suffix of DATABASE_FILE_SUFFIXES) {
+  // The database first, because a later run finds the copy only by it. A stop in
+  // between then never leaves a side file of the copy alone.
+  for (const suffix of DATABASE_FILE_SUFFIXES.toReversed()) {
     const filePath = `${dbPath}${suffix}`
 
     if (existsSync(filePath)) renameSync(filePath, `${copyPath}${suffix}`)
