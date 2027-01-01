@@ -601,18 +601,18 @@ describe("history recorder", () => {
       ])
     })
 
-    it("keeps the record when the new text was saved under the old name", async () => {
+    it("keeps the record when another program saves under the old name during a failed letter-case rename", async () => {
       const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
       await writeOutside("plan.md", "first")
       await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
 
+      // A letter-case rename records its move without new content, as the mover does
       const failedMove = startCall("vault_move_note").recordChange(
         {
           change: {
             kind: "moved",
             fullPath: join(vaultPath, "plan.md"),
             newFullPath: join(vaultPath, "Plan.md"),
-            newContent: "second",
           },
           applyChange: async () => {
             await writeOutside("plan.md", "second")
