@@ -59,6 +59,8 @@ import { hybridSearch } from "./hybrid-search.js"
 import { searchTags } from "./tag-queries.js"
 import { listTasks, searchTasks } from "./task-queries.js"
 import { createTaskTagTexts, createTaskTagTextTables } from "./task-tag-texts.js"
+import { createVectorTableCompaction } from "./vector-table-compaction.js"
+import type { VectorTableName } from "./vector-table-compaction.js"
 import { createPdfLaterPagesReader, type PublishedPdf } from "./pdf-later-pages.js"
 import {
   fileTextToIndexedText,
@@ -471,7 +473,10 @@ type StoredVectorLookup = {
  *  its vector without a model call.
  *  - The rows are read at the first lookup. The caller skips a chunk whose text
  *    is unchanged at its own position without looking it up, so a job with no
- *    moved chunks reads no rows.
+ *    changed chunks reads no rows.
+ *  - All rows are read at once, and the caller looks a chunk up before it writes
+ *    any vector. A write overwrites a stored vector in place, so a later read
+ *    could miss the vector of a chunk that moved.
  *  - Vectors the model returns during the job are added, so repeated new text
  *    reaches the model once. */
 const createStoredVectorLookup = (
@@ -493,6 +498,27 @@ const createStoredVectorLookup = (
       loadVectorsByHash().set(hash, vectorBytes)
     },
   }
+}
+
+/** Stores the vector of a chunk whose row was just written, inside that write's transaction.
+ *  - A chunk that had a vector gets the new one in its place. Deleting and inserting would move the
+ *    vector to the newest block and leave its slot in an older block empty, and every search reads
+ *    the empty slots too (vector-table-compaction.ts). */
+const storeVector = (params: {
+  updateVectorStmt: Database.Statement<[Buffer, bigint]>
+  insertVectorStmt: Database.Statement<[bigint, Buffer]>
+  /** Undefined only in its type, because an upsert with RETURNING always gives its row. */
+  chunkRow: { id: number } | undefined
+  vectorBytes: Buffer
+}): void => {
+  const { updateVectorStmt, insertVectorStmt, chunkRow, vectorBytes } = params
+
+  if (!chunkRow) throw new Error("chunk upsert returned no row")
+
+  const vectorKey = BigInt(chunkRow.id)
+  const { changes: updatedVectors } = updateVectorStmt.run(vectorBytes, vectorKey)
+
+  if (updatedVectors === 0) insertVectorStmt.run(vectorKey, vectorBytes)
 }
 
 /** The note's `title` property when it is text, else its file name without `.md`. */
@@ -618,7 +644,7 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
 }
 
 /** Creates the tables that hold embedded text and its vectors, for notes always and for memory
- *  entries and files while their feature is on.
+ *  entries and files while their feature is on, and returns the names of the vector tables.
  *  - When the stored vectors were made with other settings, it drops the tables first, and the
  *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
  *    vector column's width is fixed when its table is created.
@@ -627,7 +653,7 @@ const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
 const createVectorTables = (
   db: Database.Database,
   params: { vectorSettings: VectorSettings; memoryEnabled: boolean; fileToolsEnabled: boolean },
-): void => {
+): VectorTableName[] => {
   const { vectorSettings, memoryEnabled, fileToolsEnabled } = params
   const vectorColumn = `embedding float[${String(vectorSettings.dimensions)}]`
   const currentSettings = serializeVectorSettings(vectorSettings)
@@ -718,6 +744,10 @@ const createVectorTables = (
   // Immediate because the transaction can read before its first write; see the busy_timeout comment
   // where the database opens.
   createTables.immediate()
+
+  const memoryTables: VectorTableName[] = memoryEnabled ? ["memory_entry_vectors"] : []
+  const fileTables: VectorTableName[] = fileToolsEnabled ? ["file_content_vectors"] : []
+  return ["note_vectors", ...memoryTables, ...fileTables]
 }
 
 // ── Startup reads ───────────────────────────────────────────────
@@ -1016,13 +1046,13 @@ export const createSearchIndex = (
 
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.
-  if (embedder) {
-    createVectorTables(db, {
-      vectorSettings: embedder.vectorSettings,
-      memoryEnabled: memoryDir !== undefined,
-      fileToolsEnabled,
-    })
-  }
+  const vectorTableNames = embedder
+    ? createVectorTables(db, {
+        vectorSettings: embedder.vectorSettings,
+        memoryEnabled: memoryDir !== undefined,
+        fileToolsEnabled,
+      })
+    : []
 
   // ── Memory-entry tables (vault_memory_recall) ──────────────────
   // Created whenever a memory dir is configured: the entry rows and their FTS
@@ -1355,20 +1385,19 @@ export const createSearchIndex = (
   }
 
   // ── Vector prepared statements (conditional on embedder) ──────
+  // A changed chunk keeps its row's id, so its new vector can overwrite the old one (storeVector)
   const upsertChunkStmt = embedder
-    ? db.prepare(
-        `INSERT OR REPLACE INTO note_chunks (note_path, chunk_index, chunk_text, content_hash)
-         VALUES (@note_path, @chunk_index, @chunk_text, @content_hash)`,
+    ? db.prepare<unknown[], { id: number }>(
+        `INSERT INTO note_chunks (note_path, chunk_index, chunk_text, content_hash)
+         VALUES (@note_path, @chunk_index, @chunk_text, @content_hash)
+         ON CONFLICT(note_path, chunk_index) DO UPDATE SET
+           chunk_text = excluded.chunk_text, content_hash = excluded.content_hash
+         RETURNING id`,
       )
     : null
   const selectChunkHashesStmt = embedder
     ? db.prepare<unknown[], { chunk_index: number; content_hash: string }>(
         `SELECT chunk_index, content_hash FROM note_chunks WHERE note_path = ?`,
-      )
-    : null
-  const selectChunkIdStmt = embedder
-    ? db.prepare<[string, number], { id: number }>(
-        `SELECT id FROM note_chunks WHERE note_path = ? AND chunk_index = ?`,
       )
     : null
   const deleteStaleChunksStmt = embedder
@@ -1377,10 +1406,10 @@ export const createSearchIndex = (
   /** All vec0 primary-key binds use BigInt to retain INTEGER type;
    * better-sqlite3 binds numbers as REAL, which vec0 rejects on insert. */
   const insertVectorStmt = embedder
-    ? db.prepare(`INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)`)
+    ? db.prepare<[bigint, Buffer]>(`INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)`)
     : null
-  const deleteVectorByChunkIdStmt = embedder
-    ? db.prepare(`DELETE FROM note_vectors WHERE chunk_id = ?`)
+  const updateVectorStmt = embedder
+    ? db.prepare<[Buffer, bigint]>(`UPDATE note_vectors SET embedding = ? WHERE chunk_id = ?`)
     : null
   const deleteVectorsForNoteStmt = embedder
     ? db.prepare(
@@ -1407,9 +1436,12 @@ export const createSearchIndex = (
   // ── File content vector prepared statements (conditional on fileToolsEnabled + embedder) ──
   const fileContentVectorEnabled = fileToolsEnabled && Boolean(embedder)
   const upsertFileChunkStmt = fileContentVectorEnabled
-    ? db.prepare(
-        `INSERT OR REPLACE INTO file_content_chunks (file_path, chunk_index, chunk_text, content_hash)
-         VALUES (@file_path, @chunk_index, @chunk_text, @content_hash)`,
+    ? db.prepare<unknown[], { id: number }>(
+        `INSERT INTO file_content_chunks (file_path, chunk_index, chunk_text, content_hash)
+         VALUES (@file_path, @chunk_index, @chunk_text, @content_hash)
+         ON CONFLICT(file_path, chunk_index) DO UPDATE SET
+           chunk_text = excluded.chunk_text, content_hash = excluded.content_hash
+         RETURNING id`,
       )
     : null
   const selectFileChunkHashesStmt = fileContentVectorEnabled
@@ -1417,19 +1449,18 @@ export const createSearchIndex = (
         `SELECT chunk_index, content_hash FROM file_content_chunks WHERE file_path = ?`,
       )
     : null
-  const selectFileChunkIdStmt = fileContentVectorEnabled
-    ? db.prepare<[string, number], { id: number }>(
-        `SELECT id FROM file_content_chunks WHERE file_path = ? AND chunk_index = ?`,
-      )
-    : null
   const deleteStaleFileChunksStmt = fileContentVectorEnabled
     ? db.prepare(`DELETE FROM file_content_chunks WHERE file_path = ? AND chunk_index >= ?`)
     : null
   const insertFileVectorStmt = fileContentVectorEnabled
-    ? db.prepare(`INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)`)
+    ? db.prepare<[bigint, Buffer]>(
+        `INSERT INTO file_content_vectors (chunk_id, embedding) VALUES (?, ?)`,
+      )
     : null
-  const deleteFileVectorByChunkIdStmt = fileContentVectorEnabled
-    ? db.prepare(`DELETE FROM file_content_vectors WHERE chunk_id = ?`)
+  const updateFileVectorStmt = fileContentVectorEnabled
+    ? db.prepare<[Buffer, bigint]>(
+        `UPDATE file_content_vectors SET embedding = ? WHERE chunk_id = ?`,
+      )
     : null
   const deleteFileVectorsForPathStmt = fileContentVectorEnabled
     ? db.prepare(
@@ -1508,10 +1539,14 @@ export const createSearchIndex = (
       : null
   const insertMemoryVectorStmt =
     memoryDir && embedder
-      ? db.prepare(`INSERT INTO memory_entry_vectors (entry_id, embedding) VALUES (?, ?)`)
+      ? db.prepare<[bigint, Buffer]>(
+          `INSERT INTO memory_entry_vectors (entry_id, embedding) VALUES (?, ?)`,
+        )
       : null
   const deleteMemoryVectorByEntryIdStmt =
-    memoryDir && embedder ? db.prepare(`DELETE FROM memory_entry_vectors WHERE entry_id = ?`) : null
+    memoryDir && embedder
+      ? db.prepare<[bigint]>(`DELETE FROM memory_entry_vectors WHERE entry_id = ?`)
+      : null
   const deleteMemoryVectorsForFileStmt =
     memoryDir && embedder
       ? db.prepare(
@@ -2352,8 +2387,9 @@ export const createSearchIndex = (
    *    file's chunks at a time.
    *  - Only the running job waits on a tool call, so when the foreground wait
    *    times out, one of these jobs' model calls runs, not one per waiting job.
-   *  - embedMemoryEntriesForFile runs outside this queue, so its batches can
-   *    wait and call the model while a job here does. */
+   *  - embedMemoryEntriesForFile and the vector table compaction run outside
+   *    this queue, so a batch of entries or the move of a block can follow the
+   *    model call of a job here. */
   const runEmbeddingJob = <JobResult>(job: () => Promise<JobResult>): Promise<JobResult> => {
     // A promise chain is the queue: each job starts from the one before it.
     // allSettled lets a rejected job release the next one, while the rejection
@@ -2367,6 +2403,12 @@ export const createSearchIndex = (
     db,
     embedder,
     runEmbeddingJob,
+    waitForForegroundWork,
+  })
+
+  const { compactVectorTables } = createVectorTableCompaction({
+    db,
+    tableNames: vectorTableNames,
     waitForForegroundWork,
   })
 
@@ -2413,10 +2455,9 @@ export const createSearchIndex = (
       !embedder ||
       !upsertChunkStmt ||
       !selectChunkHashesStmt ||
-      !selectChunkIdStmt ||
       !deleteStaleChunksStmt ||
       !insertVectorStmt ||
-      !deleteVectorByChunkIdStmt ||
+      !updateVectorStmt ||
       !selectNoteVectorsStmt
     ) {
       return 0
@@ -2470,28 +2511,13 @@ export const createSearchIndex = (
       // chunk upsert and vector insert from permanently marking the chunk
       // as "already embedded" while its vector is missing.
       db.transaction(() => {
-        const existingChunk = selectChunkIdStmt.get(notePath, chunk.index)
-
-        if (existingChunk) {
-          deleteVectorByChunkIdStmt.run(BigInt(existingChunk.id))
-        }
-
-        upsertChunkStmt.run({
+        const chunkRow = upsertChunkStmt.get({
           note_path: notePath,
           chunk_index: chunk.index,
           chunk_text: chunk.text,
           content_hash: hash,
         })
-
-        // INSERT OR REPLACE assigns a new rowid, so the vector must use the replacement's ID.
-        const chunkRow = selectChunkIdStmt.get(notePath, chunk.index)
-
-        if (!chunkRow) {
-          throw new Error(
-            `chunk row missing after upsert: ${notePath} chunk ${String(chunk.index)}`,
-          )
-        }
-        insertVectorStmt.run(BigInt(chunkRow.id), vectorBytes)
+        storeVector({ updateVectorStmt, insertVectorStmt, chunkRow, vectorBytes })
       })()
       embeddedCount++
 
@@ -2608,7 +2634,8 @@ export const createSearchIndex = (
   /** Embed a note's content into vector storage — section-level chunks for
    *  every note, plus entry-level vectors when the note is a memory file.
    *  It then starts the background embedding of every task and tag in the
-   *  vault that still has no vector.
+   *  vault that still has no vector, and the compaction of a vector table
+   *  that holds too many deleted vectors.
    *  No-op when the embedding pipeline is disabled (no embedder provided).
    *  Safe to call unconditionally. */
   const embedNote = async (
@@ -2625,9 +2652,11 @@ export const createSearchIndex = (
       await embedMemoryEntriesForFile({ memoryFile, notePath, sourceVersion }, logger)
     }
 
-    // Not awaited: after an upgrade it embeds every task and tag in the vault, and the file watcher
-    // embeds a path's next write only once this call returns
+    // Not awaited: embedding every task and tag after an upgrade, or compacting a table that has
+    // grown for months, takes minutes, and the file watcher embeds a path's next write only once
+    // embedNote returns
     void taskTagTexts.embedMissingTexts(logger)
+    void compactVectorTables(logger)
   }
 
   /** Embeds a file's indexed text from file_content. The return counts changed
@@ -2648,10 +2677,9 @@ export const createSearchIndex = (
       !selectFileContentForEmbeddingStmt ||
       !upsertFileChunkStmt ||
       !selectFileChunkHashesStmt ||
-      !selectFileChunkIdStmt ||
       !deleteStaleFileChunksStmt ||
       !insertFileVectorStmt ||
-      !deleteFileVectorByChunkIdStmt ||
+      !updateFileVectorStmt ||
       !selectFileVectorsStmt
     ) {
       return 0
@@ -2714,28 +2742,18 @@ export const createSearchIndex = (
       if (!storedVector) storedVectors.remember(hash, vectorBytes)
 
       db.transaction(() => {
-        const existingChunk = selectFileChunkIdStmt.get(filePath, chunk.index)
-
-        if (existingChunk) {
-          deleteFileVectorByChunkIdStmt.run(BigInt(existingChunk.id))
-        }
-
-        upsertFileChunkStmt.run({
+        const chunkRow = upsertFileChunkStmt.get({
           file_path: filePath,
           chunk_index: chunk.index,
           chunk_text: chunk.text,
           content_hash: hash,
         })
-
-        // INSERT OR REPLACE assigns a new rowid, so the vector must use the replacement's ID.
-        const chunkRow = selectFileChunkIdStmt.get(filePath, chunk.index)
-
-        if (!chunkRow) {
-          throw new Error(
-            `file chunk row missing after upsert: ${filePath} chunk ${String(chunk.index)}`,
-          )
-        }
-        insertFileVectorStmt.run(BigInt(chunkRow.id), vectorBytes)
+        storeVector({
+          updateVectorStmt: updateFileVectorStmt,
+          insertVectorStmt: insertFileVectorStmt,
+          chunkRow,
+          vectorBytes,
+        })
       })()
       embeddedCount++
 
@@ -2774,14 +2792,16 @@ export const createSearchIndex = (
 
   /** The watcher's entry point for embedding a file. It drops
    *  embedAndStoreFileChunks' chunk count, so file-watcher's pendingEmbeds map
-   *  holds one promise type for notes and files. Safe to call for any
-   *  file: it does nothing when embedding or file tools are off, for a kind
-   *  search does not embed, or for a file not in the index. */
+   *  holds one promise type for notes and files. It then starts the compaction
+   *  of a vector table that holds too many deleted vectors. Safe to call for
+   *  any file: it embeds nothing when embedding or file tools are off, for a
+   *  kind search does not embed, or for a file not in the index. */
   const embedFileContent = async (
     params: { filePath: string; sourceVersion: symbol },
     logger: Logger,
   ): Promise<void> => {
     await embedAndStoreFileChunks(params, logger)
+    void compactVectorTables(logger)
   }
 
   /** Removes a note's chunks and their vectors, and does nothing when notes are not embedded.
@@ -3027,6 +3047,9 @@ export const createSearchIndex = (
     }
 
     await Promise.all(laterPageReads)
+
+    // With no PDF to read, the pass ends before the server listens, and a compaction would delay that
+    if (params.pdfVersions.size > 0) void compactVectorTables(logger)
 
     logger.info("PDF content pass complete", {
       scheduledFiles: params.pdfVersions.size,
@@ -3771,8 +3794,9 @@ export const createSearchIndex = (
       runBodyTagPass({ notes: reread.notes, bodyTagParser }, logger),
       embedRereadFiles(),
     ])
-    // Also after a failed pass: the other one can have stored new tags
+    // Also after a failed pass: the other pass can have stored new tags or deleted vectors
     void taskTagTexts.embedMissingTexts(logger)
+    void compactVectorTables(logger)
     const failure = passOutcomes.find((outcome) => outcome.status === "rejected")
 
     if (failure) throw failure.reason
