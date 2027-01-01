@@ -20,7 +20,8 @@ const UP_TO_LAST_WORD_BREAK_RE = /^.*[^\p{L}\p{N}\p{M}\p{Co}\p{Cs}]/su
 const LOW_SURROGATE_RE = /^[\uDC00-\uDFFF]/
 
 /** Where the part that begins at `start` ends: after the last line break in its second half, else
- *  between the last two words there, else at the full length without splitting a character. */
+ *  after the last space there, else between the last two words there, else at the full length
+ *  without splitting a character. */
 const findPartEnd = (text: string, start: number): number => {
   const maxEnd = start + SNIPPET_PART_CHARACTERS
 
@@ -31,6 +32,11 @@ const findPartEnd = (text: string, start: number): number => {
   const lastLineBreak = secondHalf.lastIndexOf("\n")
 
   if (lastLineBreak !== -1) return secondHalfStart + lastLineBreak + 1
+
+  // Before a word break, because the search takes a term such as vault-cortex as one phrase
+  const lastSpace = secondHalf.lastIndexOf(" ")
+
+  if (lastSpace !== -1) return secondHalfStart + lastSpace + 1
 
   const upToLastWordBreak = UP_TO_LAST_WORD_BREAK_RE.exec(secondHalf)?.[0]
 

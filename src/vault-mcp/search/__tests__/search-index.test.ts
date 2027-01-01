@@ -18081,6 +18081,35 @@ describe("deep parts: a file's text past its search row", () => {
     ])
   })
 
+  it("returns the snippet of the passage that holds the query's words close together", async () => {
+    const fileIndex = createFileIndex()
+    // The first passage ranks better on its words, which lie more than 30 words apart
+    const wordsFarApart = `${"harborword ".repeat(50)}${"garden ".repeat(40)}${"craneword ".repeat(50)}`
+    upsertTextFile(
+      fileIndex,
+      "crane.csv",
+      `${filler(102_400)}\n${wordsFarApart}\n${"garden row\n".repeat(2_000)}harborword and craneword\n`,
+    )
+
+    const { results } = await fileIndex.hybridSearch(
+      { query: "harborword craneword", snippet_tokens: 3 },
+      logger,
+    )
+
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "crane.csv", snippet: "...harborword and craneword\n" },
+    ])
+  })
+
+  it("returns deep matches best rank first", async () => {
+    const fileIndex = createFileIndex()
+    // The weaker match comes first by path
+    upsertTextFile(fileIndex, "a-weak.csv", `${filler(150_000)}\nrankword\n`)
+    upsertTextFile(fileIndex, "b-strong.csv", `${filler(150_000)}\n${"rankword ".repeat(50)}\n`)
+
+    expect(await hybridSearchPaths(fileIndex, "rankword")).toEqual(["b-strong.csv", "a-weak.csv"])
+  })
+
   it("finds a deep match only when the query's words fall within 30 words of each other", async () => {
     const fileIndex = createFileIndex()
     upsertTextFile(

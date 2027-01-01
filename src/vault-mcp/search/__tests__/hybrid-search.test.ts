@@ -3062,6 +3062,26 @@ describe("hybridSearch — files found only in their deep parts", () => {
     ])
   })
 
+  it("gives the reranker 64 words of a longer matched passage", async () => {
+    const reranker = createRecordingReranker()
+    const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
+      fileToolsEnabled: true,
+    })
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
+    await upsertAndEmbedFile(
+      fileIndex,
+      "deep.csv",
+      `${filler(102_400)}\n${"zqticket ".repeat(100)}\n`,
+    )
+
+    await fileIndex.hybridSearch({ query: "zqticket", snippet_tokens: 1 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
+      `deep\n\n${Array.from({ length: 64 }, () => "zqticket").join(" ")}...`,
+      "alpha\n\nunrelated text with a vector hit",
+    ])
+  })
+
   it("reads the 64-word snippet only for deep-only files among the rerank candidates", async () => {
     const partTextReads = recordStatementCalls("SELECT content FROM file_content_deep_fts", "get")
     const fileIndex = createSearchIndex(

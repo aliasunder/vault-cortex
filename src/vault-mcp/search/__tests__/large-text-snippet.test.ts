@@ -72,6 +72,21 @@ describe("buildLargeTextSnippet", () => {
     expect(foundWords).toEqual(words)
   })
 
+  it("keeps a hyphenated name whole wherever it lies in a line with spaces", () => {
+    const words = "garden water ".repeat(3_000)
+    // Moves the name over the place where the first part ends, one character at a time
+    const nameStarts = Array.from({ length: 40 }, (_, offset) => 8_160 + offset)
+
+    const startsWithoutName = nameStarts.filter((nameStart) => {
+      const text = `${words.slice(0, nameStart - 1)} vault-cortex ${words}`
+      return !buildLargeTextSnippet({ text, query: "vault-cortex", snippetTokens: 5 }).includes(
+        "vault-cortex",
+      )
+    })
+
+    expect(startsWithoutName).toEqual([])
+  })
+
   it("takes the passage that satisfies closeMatchQuery over one that ranks better", () => {
     const text = [
       `${"harbor crane ".repeat(40)}\n`,
@@ -96,7 +111,7 @@ describe("buildLargeTextSnippet", () => {
 
     const snippet = buildLargeTextSnippet({
       text,
-      query: "harbor",
+      query: "harbor lantern",
       snippetTokens: 4,
       closeMatchQuery: "NEAR(harbor crane, 30)",
     })
