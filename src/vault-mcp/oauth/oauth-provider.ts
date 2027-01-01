@@ -19,6 +19,10 @@
  */
 
 import type { OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
+import {
+  createDashboardSessionsStore,
+  type DashboardSessionsStore,
+} from "./db/dashboard-sessions-store.js"
 import { createOAuthDatabase } from "./db/oauth-database.js"
 import { createRefreshTokensStore } from "./db/refresh-tokens-store.js"
 import { createRegistrationsStore, type RegisteredClient } from "./db/registrations-store.js"
@@ -72,6 +76,9 @@ export type OAuthProvider = {
   memberNames: ReadonlyArray<string>
   listSignIns: ActiveSignIns["listSignIns"]
   signOut: ActiveSignIns["signOut"]
+  /** For the owner's dashboard, whose sessions are in the same database. No app's sign-in
+   *  reads them. */
+  dashboardSessionsStore: DashboardSessionsStore
 }
 
 export const createOAuthProvider = ({
@@ -134,5 +141,6 @@ export const createOAuthProvider = ({
     memberNames: memberSecrets.map(({ name }) => name),
     listSignIns: activeSignIns.listSignIns,
     signOut: activeSignIns.signOut,
+    dashboardSessionsStore: createDashboardSessionsStore(db),
   }
 }

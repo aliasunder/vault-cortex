@@ -43,7 +43,8 @@ export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Da
   // revoked_tokens, which holds an access token itself. `revoked_clients` holds a
   // cutoff for each ended sign-in, and its older access tokens are refused.
   // `server_token_fingerprint` tells which MCP_AUTH_TOKEN a refresh token was saved
-  // under (serverTokenFingerprint in sign-ins/active-sign-ins.ts).
+  // under (serverTokenFingerprint in sign-ins/active-sign-ins.ts). The browsers signed in
+  // to the owner's dashboard are in `dashboard_sessions`, apart from every app.
   db.exec(`
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,
@@ -64,6 +65,11 @@ export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Da
     CREATE TABLE IF NOT EXISTS revoked_clients (
       client_id TEXT PRIMARY KEY,
       revoked_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dashboard_sessions (
+      session_key TEXT PRIMARY KEY,
+      stays_signed_in INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL
     );
   `)
 
