@@ -259,14 +259,17 @@ describe("guardImageVaultFolder", () => {
 
   it("stops the start when the image's folder can't be resolved for a reason other than its absence", async () => {
     const imageVaultFolder = await createImageVaultFolder(() => [])
+    const vaultPath = join(imageVaultFolder, "Notes")
+    await mkdir(vaultPath)
     const resolveError = Object.assign(new Error("EACCES: permission denied, realpath"), {
       code: "EACCES",
     })
     vi.mocked(realpath).mockRejectedValueOnce(resolveError)
 
-    await expect(
-      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
-    ).rejects.toBe(resolveError)
+    await expect(guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)).rejects.toBe(
+      resolveError,
+    )
+    expect(realpath).toHaveBeenLastCalledWith(imageVaultFolder)
     expect(readMountPoints).not.toHaveBeenCalled()
   })
 
@@ -427,22 +430,27 @@ describe("guardImageVaultFolder", () => {
   })
 
   it.each([
-    {
-      label: "outside the image, where no folder is named",
-      imageFolderFor: () => undefined,
-    },
+    { label: "outside the image, where no folder is named", imageVaultFolder: undefined },
     {
       label: "in an image built from this one that empties IMAGE_VAULT_FOLDER",
-      imageFolderFor: () => "",
+      imageVaultFolder: "",
     },
-    {
-      label: "when VAULT_PATH names another folder than the image's",
-      imageFolderFor: (folder: string) => join(folder, "..", "other"),
-    },
-  ])("accepts an empty, unmounted folder $label", async ({ imageFolderFor }) => {
+  ])("accepts an empty, unmounted folder $label", async ({ imageVaultFolder }) => {
     const vaultPath = await createImageVaultFolder(() => [])
 
-    await guardImageVaultFolder({ vaultPath, imageVaultFolder: imageFolderFor(vaultPath) }, logger)
+    await guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)
+
+    expect(readMountPoints).not.toHaveBeenCalled()
+  })
+
+  it("accepts an empty, unmounted folder when VAULT_PATH names another folder than the image's", async () => {
+    const vaultPath = await createImageVaultFolder(() => [])
+    // The image's folder exists, so the guard compares the two paths instead of
+    // skipping the check for a removed folder.
+    const imageVaultFolder = join(vaultPath, "..", "other")
+    await mkdir(imageVaultFolder)
+
+    await guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)
 
     expect(readMountPoints).not.toHaveBeenCalled()
   })
