@@ -61,7 +61,7 @@ export const buildServerMetadata = (
   const restoreAvailability = getRestoreAvailability({ isToolEnabled })
 
   if (restoreAvailability.canRestoreVersions) {
-    const restorableChangeText = restoreAvailability.restoresFiles
+    const restorableChangeText = restoreAvailability.canRestoreNonNoteFiles
       ? "a change"
       : "a change to a note"
     sentences.push(

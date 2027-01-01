@@ -160,7 +160,7 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
-const describeNoteDeletion = ({
+const buildNoteDeletionTexts = ({
   config,
   canFindVersions,
   canRestoreVersions,
@@ -1285,7 +1285,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
   )
 
   const restoreAvailability = getRestoreAvailability({ isToolEnabled })
-  const noteDeletionText = describeNoteDeletion({
+  const noteDeletionTexts = buildNoteDeletionTexts({
     config,
     canFindVersions: restoreAvailability.canFindVersions,
     canRestoreVersions: restoreAvailability.canRestoreVersions,
@@ -1301,14 +1301,14 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     TOOL_NAMES.VAULT_DELETE_NOTE,
     {
       title: "Delete Note",
-      description: `${noteDeletionText.opener}
+      description: `${noteDeletionTexts.opener}
 
 Example: vault_delete_note({ path: "Scratch/temp.md" })
 Example: vault_delete_note({ path: "Archive/2024/old.md", prune_empty_folders: true }) — also remove "Archive/2024" (and "Archive") if deleting the note empties them.
 
 When to use: Removing a note you no longer need.${whenToolEnabledText("vault_delete_memory", `\nPrefer vault_delete_memory for removing individual dated entries from ${config.memoryDir}/ memory files.`)}${whenToolEnabledText("vault_move_note", "\nTo relocate a note, use vault_move_note instead.")}${whenToolEnabledText("vault_write_note", "\nTo replace a note's content, use vault_write_note with overwrite: true instead.")}${whenToolEnabledText("vault_delete_file", "\nFor a non-markdown file (a canvas, an image, a PDF), use vault_delete_file.")}
 
-Behavior:${noteDeletionText.trashOutcomeEntries}
+Behavior:${noteDeletionTexts.trashOutcomeEntries}
 - Links to the note from other notes become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -1319,11 +1319,11 @@ Errors:
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-${noteNotFoundErrorEntry}${noteDeletionText.trashMoveErrorEntries}
+${noteNotFoundErrorEntry}${noteDeletionTexts.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the note stays put${noteDeletionText.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
+${FILESYSTEM_ERROR_ENTRY}; the note stays put${noteDeletionTexts.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
 
-Returns: ${noteDeletionText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${noteDeletionTexts.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()

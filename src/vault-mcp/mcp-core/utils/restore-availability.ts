@@ -11,7 +11,7 @@ export type RestoreAvailability = Readonly<{
   canRestoreVersions: boolean
   /** A restore writes a whole file, as vault_write_file does, so it puts back
    *  files other than notes only while that tool is served. */
-  restoresFiles: boolean
+  canRestoreNonNoteFiles: boolean
 }>
 
 export const getRestoreAvailability = ({
@@ -21,6 +21,6 @@ export const getRestoreAvailability = ({
   return {
     canFindVersions,
     canRestoreVersions: canFindVersions && isToolEnabled("vault_restore_version"),
-    restoresFiles: isToolEnabled("vault_write_file"),
+    canRestoreNonNoteFiles: isToolEnabled("vault_write_file"),
   }
 }

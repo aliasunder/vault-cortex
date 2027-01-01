@@ -149,11 +149,11 @@ const formatUploadLink = (link: UploadLink): string => {
 }
 
 /** The parts of vault_delete_file's description that say what becomes of the
- *  file. describeNoteDeletion (vault-crud-tools.ts) states the same outcomes for
+ *  file. buildNoteDeletionTexts (vault-crud-tools.ts) states the same outcomes for
  *  a note, by the same rules. The recovery sentences differ, because Sync keeps
  *  attachment versions for two weeks and this server's version history keeps only
  *  text. */
-const describeFileDeletion = ({
+const buildFileDeletionTexts = ({
   config,
   canFindVersions,
   canRestoreTextFiles,
@@ -219,14 +219,14 @@ export const registerAssetTools = ({
 
   // The texts call an overwrite or a delete final only while no tool can find a
   // version, and offer a restore only while it puts back more than notes
-  const { canFindVersions, canRestoreVersions, restoresFiles } = getRestoreAvailability({
+  const { canFindVersions, canRestoreVersions, canRestoreNonNoteFiles } = getRestoreAvailability({
     isToolEnabled,
   })
-  const canRestoreTextFiles = canRestoreVersions && restoresFiles
-  const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
+  const canRestoreTextFiles = canRestoreVersions && canRestoreNonNoteFiles
+  const overwriteIsPermanentSentence = canFindVersions ? "" : " No tool puts a replaced file back."
   const replacedFileSentence = canRestoreTextFiles
     ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
-    : finalOverwriteSentence
+    : overwriteIsPermanentSentence
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.
@@ -489,7 +489,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  const fileDeletionText = describeFileDeletion({ config, canFindVersions, canRestoreTextFiles })
+  const fileDeletionTexts = buildFileDeletionTexts({ config, canFindVersions, canRestoreTextFiles })
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
@@ -499,14 +499,14 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     TOOL_NAMES.VAULT_DELETE_FILE,
     {
       title: "Delete File",
-      description: `${fileDeletionText.opener}
+      description: `${fileDeletionTexts.opener}
 
 Example: vault_delete_file({ path: "Scratch/draft.canvas" })
 Example: vault_delete_file({ path: "attachments/old-screenshot.png", prune_empty_folders: true }) — also remove "attachments" if deleting the file empties it.
 
 When to use: Removing a canvas, a Base, an image, a PDF or any other non-markdown file you no longer need.${whenToolEnabledText("vault_delete_note", "\nFor .md notes use vault_delete_note.")}${whenToolEnabledText("vault_write_file", "\nTo replace a text file's content, use vault_write_file with overwrite: true instead.")}
 
-Behavior:${fileDeletionText.trashOutcomeEntries}
+Behavior:${fileDeletionTexts.trashOutcomeEntries}
 - Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -517,11 +517,11 @@ Errors:
 - path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-- file not found (a folder is not a file) — ${fileNotFoundRemedy}${fileDeletionText.trashMoveErrorEntries}
+- file not found (a folder is not a file) — ${fileNotFoundRemedy}${fileDeletionTexts.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the file stays put${fileDeletionText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
+${FILESYSTEM_ERROR_ENTRY}; the file stays put${fileDeletionTexts.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
 
-Returns: ${fileDeletionText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()
@@ -569,8 +569,8 @@ Returns: ${fileDeletionText.returns} Notes how many empty folders were pruned wh
   // Only an upload link lets a client place an image or PDF over the text-write
   // limit, so the move refuses to give such a file another kind only while links
   // are served.
-  const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
-  const imageOrPdfKindErrorEntry = uploadLinksServed
+  const isUploadLinkServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
+  const imageOrPdfKindErrorEntry = isUploadLinkServed
     ? `\n- cannot move, an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes keeps an image or PDF extension — end new_path in one, or ask the vault's owner to rename it in Obsidian.`
     : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
@@ -669,7 +669,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
                   ...moveInputs,
                   pruneEmptyFolders,
                   changeRecorder,
-                  ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
+                  ...(isUploadLinkServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
                 },
                 reqLogger,
               )
