@@ -190,13 +190,16 @@ describe("guardImageVaultFolder", () => {
     onTestFinished(() => {
       vi.mocked(access).mockReset()
     })
-    spyOnWarnings()
+    const warnSpy = spyOnWarnings()
 
     await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
 
     expect(access).toHaveBeenCalledWith(imageVaultFolder, constants.W_OK)
     expect(readdir).toHaveBeenCalledWith(imageVaultFolder, { withFileTypes: true })
     expect(await readMode(imageVaultFolder)).toBe(0o755)
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
+      vaultPath: imageVaultFolder,
+    })
   })
 
   it("refuses the start when a writable folder that isn't mounted can't be made read-only", async () => {
