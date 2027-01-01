@@ -85,7 +85,8 @@ src/
       prompts/ # One <name>-prompt module per prompt, and what they share
       utils/ # What tools/, prompts/ and the modules above share
     search/ # SQLite FTS5, hybrid search, file watching, embedding; notably search-row-text (a file's search row and deep parts), task-tag-texts (the stored text of tasks and tags, and their ranking), search-retrieval (a hybrid search's database reads)
-    oauth/ # OAuth 2.1: the provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, owner-page/ the open copies of the owner's sign-ins page and the member secrets it makes
+    oauth/ # OAuth 2.1: the provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, owner-page/ the member secrets the owner makes
+    dashboard/ # The owner's dashboard: dashboard-routes is its entry point, and server.ts hands it its sections, which live in the folder of their subject (the signed-in apps in oauth/)
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token); setup-server is its entry point
     uploads/ # Upload links
 ```
@@ -95,7 +96,7 @@ src/
 The `vault-mcp/` tree is organized in dependency layers — the leaf layer
 `src/utils/` → `obsidian-markdown/` parsers → I/O and use-cases
 (`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`,
-which share `http/`) → `uploads/` → wiring (`server.ts`).
+which share `http/`) → `uploads/` and `dashboard/` → wiring (`server.ts`).
 A module's folder is decided by **what it depends on**, not just its topic:
 
 - **`obsidian-markdown/`** — pure parsers/transforms over Obsidian's file
@@ -180,6 +181,11 @@ A module's folder is decided by **what it depends on**, not just its topic:
   mode). A sibling surface to `oauth/`, not a layer below it: builds on
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
+- **`dashboard/`** — the owner's dashboard: its addresses, its sign-in and the
+  header around each section. It builds on `config.ts`, `src/auth.ts` and
+  `http/`, and keeps its sessions through a store in `oauth/db/`. Only
+  `server.ts` imports it at runtime. A section lives in the folder of its
+  subject and imports the `DashboardSection` type (lint-enforced).
 - **`http/`** — HTTP code any route or entry point can use. It builds on the
   loose files and `utils/` in `src/`, never on a domain folder, `config.ts` or
   `server.ts` (lint-enforced).
