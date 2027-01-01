@@ -626,14 +626,13 @@ the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
 the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
-**With it off,** the text a note had before an agent's change can still be in:
+**With it off,** a note's earlier text can still be in:
 
-- **Obsidian Sync**, when your vault syncs with it: in Obsidian, select the note
-  in the File explorer and choose **Open version history**.
-- **Obsidian's File recovery** (Settings → File recovery → **View**), for a note
-  you edited in Obsidian on this computer in the last 7 days. The last few
-  minutes of your typing can be missing.
-- **A backup of your own**, for any other note.
+- **Obsidian Sync**: select the note in the File explorer and choose **Open
+  version history**.
+- **File recovery** (Settings → File recovery → **View**), for a note you edited
+  in Obsidian on this computer in the last 7 days.
+- **A backup of your own.**
 
 [Deleting notes and files](#deleting-notes-and-files) says how to get a deleted
 note back.
