@@ -33,7 +33,12 @@ const BASE_ENV = {
   EMBEDDING_ENABLED: "false",
 }
 
+// The local image has no sync to wait for, so it is healthy within seconds; the
+// rest leaves room for a loaded CI runner.
 const BOOT_DEADLINE_MS = 60_000
+// Below the config's 30 s test timeout, so a guard that fails to stop the
+// container reports through waitForStopped's message, with the logs, rather
+// than a bare timeout.
 const STOP_DEADLINE_MS = 20_000
 // Two boots of up to BOOT_DEADLINE_MS each.
 const TEST_TIMEOUT_MS = 150_000
