@@ -206,6 +206,29 @@ describe("guardImageVaultFolder", () => {
   })
 
   it.skipIf(runsAsRoot)(
+    "refuses the start when a symlink in the read-only part leads to a writable folder outside every mount",
+    async () => {
+      const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+      await mkdir(join(imageVaultFolder, "Work"))
+      // An image built from this one that keeps a vault folder elsewhere in its own disk.
+      const linkedFolder = join(imageVaultFolder, "..", "kept-elsewhere")
+      await mkdir(linkedFolder, { mode: 0o755 })
+      const linkPath = join(imageVaultFolder, "Notes")
+      await symlink(linkedFolder, linkPath)
+      spyOnWarnings()
+
+      await expect(
+        guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+      ).rejects.toThrow(
+        new Error(
+          `${linkPath} links to ${linkedFolder}, which is not mounted, so a note written there would be lost with the container. In Docker, mount a folder or a volume at ${linkedFolder}, or at the vault folder.`,
+        ),
+      )
+      expect(await readMode(linkedFolder)).toBe(0o755)
+    },
+  )
+
+  it.skipIf(runsAsRoot)(
     "keeps the mounted folder's mode when a symlink outside the mount points to it",
     async () => {
       const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
