@@ -43,6 +43,7 @@ import {
   describeMemberSecretCopied,
   describeNoSuchMember,
   describeRemovalOutcome,
+  describeRemovedLimit,
   describeUnreadMemberLine,
   memberOutcomeSucceeded,
   type ComposeEvidence,
@@ -194,10 +195,10 @@ const warnAboutLoopbackAddress = (
 }
 
 /**
- * The refusal for a MEMBER_SECRETS problem, with where to fix it. The
- * member-secrets rule gives the server's message, which ends without a period.
+ * The refusal for a MEMBER_SECRETS or MEMBER_ACCESS problem, with where to fix
+ * it. The setting's rule gives the server's message, which ends without a period.
  */
-const describeMemberSecretsFix = (params: { problem: string; targetDir: string }): string => {
+const describeMemberSettingFix = (params: { problem: string; targetDir: string }): string => {
   return describeEnvFix({ problem: `${params.problem}.`, targetDir: params.targetDir })
 }
 
@@ -225,7 +226,7 @@ const prepareAddition = (
       return undefined
     case "invalid":
       prompts.error(
-        describeMemberSecretsFix({ problem: addition.message, targetDir: install.targetDir }),
+        describeMemberSettingFix({ problem: addition.message, targetDir: install.targetDir }),
       )
       return undefined
     case "ok":
@@ -481,10 +482,11 @@ export const runMemberAdd = async (
 }
 
 /**
- * `member remove` on a CLI install: deletes every MEMBER_SECRETS entry under
- * the name and re-creates a running container, whose server then ends the
- * sign-ins approved with that secret before it accepts any request. A stopped
- * container is removed before the write instead of started.
+ * `member remove` on a CLI install: deletes every MEMBER_SECRETS and
+ * MEMBER_ACCESS entry under the name.
+ * - A running container is re-created, and its server ends the sign-ins approved
+ *   with that secret before it accepts any request.
+ * - A stopped container is removed before the write instead of started.
  */
 const removeMemberFromCliInstall = async (
   params: { memberName: string; install: CliInstall },
@@ -518,7 +520,7 @@ const removeMemberFromCliInstall = async (
     }
     case "invalid":
       prompts.error(
-        describeMemberSecretsFix({ problem: removal.message, targetDir: install.targetDir }),
+        describeMemberSettingFix({ problem: removal.message, targetDir: install.targetDir }),
       )
       return 1
     case "ok":
@@ -549,6 +551,13 @@ const removeMemberFromCliInstall = async (
   )
 
   if (!changeWritten) return 1
+
+  const { removedAccessEntry } = removal
+
+  if (removedAccessEntry) {
+    prompts.log(describeRemovedLimit({ shownName, access: removedAccessEntry.access }))
+  }
+
   const outcome = await memberChange.apply(containerPlan, deps)
   const outcomeMessage = describeRemovalOutcome({
     outcome,
@@ -628,7 +637,7 @@ export const runMemberList = async (flags: MemberFlags, deps: MemberListDeps): P
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
-    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
+    prompts.error(describeMemberSettingFix({ problem: memberSecretsRead.message, targetDir }))
     return 1
   }
   const { memberSecrets } = memberSecretsRead
@@ -673,7 +682,7 @@ export const runMemberGetSecret = async (
   const memberSecretsRead = parseMemberSecrets(readMemberSecretInputs(envValues))
 
   if (memberSecretsRead.kind === "invalid") {
-    prompts.error(describeMemberSecretsFix({ problem: memberSecretsRead.message, targetDir }))
+    prompts.error(describeMemberSettingFix({ problem: memberSecretsRead.message, targetDir }))
     return 1
   }
   const { memberSecrets } = memberSecretsRead

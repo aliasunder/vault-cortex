@@ -202,12 +202,12 @@ These effects are by design:
 - A move also rewrites links in other notes and canvases, those in protected
   folders included: links to the moved note or file, and links to other files
   that would otherwise start reaching the moved one.
-- A client approved with a member secret has the same access as
-  one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
-  do not narrow them. A member secret approves the consent page only and is
-  never accepted as a bearer token. The member's name appears on the server's
-  log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
-  the agent can override, not verified authorship.
+- A client approved with a member secret has the same access as one approved
+  with `MCP_AUTH_TOKEN`, unless `MEMBER_ACCESS` limits that member (see
+  [Member limits](#member-limits)). A member secret approves the consent page
+  only and is never accepted as a bearer token. The member's name appears on
+  the server's log lines for that client's requests, and `AUTHOR_PROPERTY` is a
+  default the agent can override, not verified authorship.
 
 ### Read-only mode
 
@@ -256,6 +256,30 @@ These are by design:
 - Under Obsidian Sync, a client can create a note or file at the path of one that
   has not reached the server yet, and Sync can then keep only the client's
   ([how to recover a note](./deploy/remote/README.md#create-only-mode)).
+
+### Member limits
+
+`MEMBER_ACCESS` limits a member that `MEMBER_SECRETS` lists. Every client that was
+approved with that member's secret then gets the tools and inputs of
+[read-only mode](#read-only-mode) (`read-only`) or
+[create-only mode](#create-only-mode) (`create-only`), whatever the other clients
+can do:
+
+- The limit is read from the setting when the server starts, never from the token,
+  so it also holds for clients that signed in before it was set.
+- An access token is refused when the server no longer has its sign-in, as after
+  the OAuth database is deleted, because the member behind it is then unknown.
+- The server refuses to start on an entry it can't apply, such as a name
+  `MEMBER_SECRETS` does not list, instead of starting without that limit.
+
+These are by design:
+
+- A client approved with `MCP_AUTH_TOKEN`, or sending it, is not limited. Neither
+  is whoever uses an [upload link](#upload-links) that such a client handed over.
+- A limit covers what a client can write. A limited client reads and searches the
+  whole vault, and can keep the server busy as any client can.
+- A `create-only` client can create a note or a memory file that an unlimited
+  client later reads and follows.
 
 ### TOCTOU race prevention
 

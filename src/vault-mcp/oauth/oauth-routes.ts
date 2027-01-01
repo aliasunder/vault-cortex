@@ -4,7 +4,7 @@ import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
-import type { InstallMethod } from "../config.js"
+import type { InstallMethod, MemberAccessByName } from "../config.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
@@ -32,6 +32,9 @@ type OAuthRoutesOptions = {
   cimdEnabled: boolean
   signInsPageEnabled: boolean
   installMethod: InstallMethod | undefined
+  memberAccessByName: MemberAccessByName
+  /** Whether the server is read-only, for what the sign-ins page says a person can do. */
+  serverIsReadOnly: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -70,6 +73,8 @@ export const createOAuthRoutes = ({
   cimdEnabled,
   signInsPageEnabled,
   installMethod,
+  memberAccessByName,
+  serverIsReadOnly,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -282,6 +287,8 @@ export const createOAuthRoutes = ({
     const signInsPage = createSignInsPageHandlers({
       serverUrl,
       installMethod,
+      memberAccessByName,
+      serverIsReadOnly,
       oauthProvider,
       resolveClientIp,
       logger: routeLogger,

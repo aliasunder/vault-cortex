@@ -1,8 +1,8 @@
-/** What create-only mode leaves on disk. Every write tool is called on a running
- *  server, and the whole vault is compared before and after, because a list of
- *  served tools does not show what happened to the files. The same calls also
- *  run with no permission setting, where each one has to change its file, so a
- *  call that does nothing cannot pass as a refusal. */
+/** What create-only mode, and a member's limit in MEMBER_ACCESS, leave on disk.
+ *  Every write tool is called on a running server, and the whole vault is compared
+ *  before and after, because a list of served tools does not show what happened to
+ *  the files. The same calls also run with no permission setting, where each one
+ *  has to change its file, so a call that does nothing cannot pass as a refusal. */
 
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
@@ -10,11 +10,12 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { ProtocolError } from "@modelcontextprotocol/client"
 import type { Client } from "@modelcontextprotocol/client"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
 import { TOOL_REGISTRY } from "../../vault-mcp/mcp-core/tool-registry.js"
 import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 import { listChangedPaths, readFolderTree } from "../helpers/folder-tree.js"
 import type { FolderTree } from "../helpers/folder-tree.js"
+import { authorize, registerClient } from "./helpers/sign-in.js"
 import {
   callTool,
   createTestClient,
@@ -25,6 +26,7 @@ import {
   toolNames,
   uploadLinkSchema,
 } from "./test-harness.js"
+import type { TestProtocolVersion } from "./test-harness.js"
 
 const NOTE_TEXT = "---\nstatus: open\n---\n## Log\n\n- [ ] First ^first\n\nold text\n"
 const ROWS_TEXT = "a,b\n1,2\n"
@@ -213,6 +215,8 @@ const WRITE_TOOLS = TOOL_REGISTRY.filter((entry) => !entry.annotations.readOnlyH
 )
 
 type PermissionServer = Readonly<{
+  port: number
+  /** Signed in with MCP_AUTH_TOKEN. */
   client: Client
   /** The vault as it was before the server started. */
   treeBeforeStart: FolderTree
@@ -261,6 +265,7 @@ const startPermissionServer = async (env: Record<string, string>): Promise<Permi
   const client = await createTestClient(server.port)
 
   return {
+    port: server.port,
     client,
     treeBeforeStart,
     readTrees: async () => {
@@ -361,55 +366,79 @@ describe("no permission setting", () => {
   )
 })
 
+const refuseOverwriteInput = (tool: string, acceptedInputs: string): string => {
+  return `Input validation error: Invalid arguments for tool ${tool}: unrecognized key "overwrite" (accepted: ${acceptedInputs})`
+}
+
+/** What a tool that creates answers to a call with an `overwrite` input. */
+const OVERWRITE_REFUSALS: ReadonlyMap<string, string> = new Map([
+  [
+    "vault_write_note",
+    refuseOverwriteInput("vault_write_note", "path, body, properties, template"),
+  ],
+  ["vault_write_file", refuseOverwriteInput("vault_write_file", "path, content")],
+  ["vault_get_upload_link", refuseOverwriteInput("vault_get_upload_link", "path")],
+])
+
+/** Calls at paths that exist, each with the refusal it gets. The folder
+ *  `Inbox/shared` is a link to a folder outside the vault. */
+const CREATES_OVER_EXISTING = [
+  {
+    tool: "vault_write_note",
+    args: { path: "Projects/patched.md", body: "text" },
+    answer: '[Error]: note already exists: "Projects/patched.md"',
+  },
+  {
+    tool: "vault_write_note",
+    args: { path: "Projects/patched.md", body: "", template: "Templates/Meeting.md" },
+    answer: '[Error]: note already exists: "Projects/patched.md"',
+  },
+  {
+    tool: "vault_write_note",
+    args: { path: "Inbox/shared/patched.md", body: "text" },
+    answer: '[Error]: note already exists: "Inbox/shared/patched.md"',
+  },
+  {
+    tool: "vault_write_file",
+    args: { path: "Projects/written.csv", content: "c,d\n" },
+    answer: '[Error]: file already exists: "Projects/written.csv"',
+  },
+  {
+    tool: "vault_get_upload_link",
+    args: { path: "Projects/written.csv" },
+    answer: '400 [Error]: file already exists: "Projects/written.csv"\n',
+  },
+]
+
+/** Every call that create-only mode refuses, with the answer it gets. */
+const CREATE_ONLY_REFUSED_CALLS = [
+  ...CHANGING_CALLS.map(({ tool, args }) => {
+    return { tool, args, answer: OVERWRITE_REFUSALS.get(tool) ?? `Tool ${tool} not found` }
+  }),
+  {
+    tool: "vault_write_note",
+    args: { path: "Inbox/unwritten.md", body: "text", overwrite: false },
+    answer: OVERWRITE_REFUSALS.get("vault_write_note"),
+  },
+  ...CREATES_OVER_EXISTING,
+]
+
+/** Makes the calls one at a time, so that none is refused for another one's file
+ *  lock, and returns their answers. */
+const callInTurn = async (
+  client: Client,
+  calls: ReadonlyArray<{ tool: string; args: Record<string, unknown> }>,
+): Promise<string[]> => {
+  const answers: string[] = []
+  for (const { tool, args } of calls) answers.push(await write({ client, tool, args }))
+  return answers
+}
+
 describe("CREATE_ONLY_MODE=true", () => {
   const getServer = sharePermissionServer({
     CREATE_ONLY_MODE: "true",
     UPLOAD_LINKS_ENABLED: "true",
   })
-
-  const refuseOverwriteInput = (tool: string, acceptedInputs: string): string => {
-    return `Input validation error: Invalid arguments for tool ${tool}: unrecognized key "overwrite" (accepted: ${acceptedInputs})`
-  }
-
-  /** What a tool that creates answers to a call with an `overwrite` input. */
-  const OVERWRITE_REFUSALS: ReadonlyMap<string, string> = new Map([
-    [
-      "vault_write_note",
-      refuseOverwriteInput("vault_write_note", "path, body, properties, template"),
-    ],
-    ["vault_write_file", refuseOverwriteInput("vault_write_file", "path, content")],
-    ["vault_get_upload_link", refuseOverwriteInput("vault_get_upload_link", "path")],
-  ])
-
-  /** Calls at paths that exist, each with the refusal it gets. The folder
-   *  `Inbox/shared` is a link to a folder outside the vault. */
-  const CREATES_OVER_EXISTING = [
-    {
-      tool: "vault_write_note",
-      args: { path: "Projects/patched.md", body: "text" },
-      answer: '[Error]: note already exists: "Projects/patched.md"',
-    },
-    {
-      tool: "vault_write_note",
-      args: { path: "Projects/patched.md", body: "", template: "Templates/Meeting.md" },
-      answer: '[Error]: note already exists: "Projects/patched.md"',
-    },
-    {
-      tool: "vault_write_note",
-      args: { path: "Inbox/shared/patched.md", body: "text" },
-      answer: '[Error]: note already exists: "Inbox/shared/patched.md"',
-    },
-    {
-      tool: "vault_write_file",
-      args: { path: "Projects/written.csv", content: "c,d\n" },
-      answer: '[Error]: file already exists: "Projects/written.csv"',
-    },
-    {
-      tool: "vault_get_upload_link",
-      args: { path: "Projects/written.csv" },
-      answer: '400 [Error]: file already exists: "Projects/written.csv"\n',
-    },
-  ]
 
   it("serves the read tools, the three tools that create, and no memory-review", async () => {
     const { client } = getServer()
@@ -427,23 +456,10 @@ describe("CREATE_ONLY_MODE=true", () => {
   it("leaves the vault as it was before the start, whatever is called", async () => {
     const { client, readTrees, treeBeforeStart } = getServer()
     const { outside: outsideBefore } = await readTrees()
-    const refusedCalls = [
-      ...CHANGING_CALLS.map(({ tool, args }) => {
-        return { tool, args, answer: OVERWRITE_REFUSALS.get(tool) ?? `Tool ${tool} not found` }
-      }),
-      {
-        tool: "vault_write_note",
-        args: { path: "Inbox/unwritten.md", body: "text", overwrite: false },
-        answer: OVERWRITE_REFUSALS.get("vault_write_note"),
-      },
-      ...CREATES_OVER_EXISTING,
-    ]
 
-    const answers: string[] = []
-    // One at a time, so that no call is refused for another one's file lock
-    for (const { tool, args } of refusedCalls) answers.push(await write({ client, tool, args }))
+    const answers = await callInTurn(client, CREATE_ONLY_REFUSED_CALLS)
 
-    expect(answers).toEqual(refusedCalls.map(({ answer }) => answer))
+    expect(answers).toEqual(CREATE_ONLY_REFUSED_CALLS.map(({ answer }) => answer))
     expect(await readTrees()).toEqual({ vault: treeBeforeStart, outside: outsideBefore })
   })
 
@@ -502,5 +518,101 @@ describe("CREATE_ONLY_MODE=true", () => {
     expect(listChangedPaths(treesBefore.vault, treesAfter.vault)).toEqual([args.path])
     expect(treesAfter.vault[args.path]).toBe(`file: ${fileText}`)
     expect(treesAfter.outside).toEqual(treesBefore.outside)
+  })
+})
+
+describe("MEMBER_ACCESS", () => {
+  // Fake fixtures, long enough to pass the length check
+  const READER_SECRET = "reader".repeat(6)
+  const ADDER_SECRET = "adder".repeat(7)
+  const WRITER_SECRET = "writer".repeat(6)
+  const getServer = sharePermissionServer({
+    MEMBER_SECRETS: `reader:${READER_SECRET},adder:${ADDER_SECRET},writer:${WRITER_SECRET}`,
+    MEMBER_ACCESS: "reader:read-only,adder:create-only",
+    UPLOAD_LINKS_ENABLED: "true",
+  })
+
+  /** A client of the app that was approved with the secret. */
+  const connectWithSecret = async (
+    secret: string,
+    protocolVersion: TestProtocolVersion = "2025-11-25",
+  ): Promise<Client> => {
+    const { port } = getServer()
+    const registeredClient = await registerClient(port)
+    const tokens = await authorize({ port, client: registeredClient, authToken: secret })
+    const client = await createTestClient(port, { bearer: tokens.access_token, protocolVersion })
+    onTestFinished(() => client.close())
+    return client
+  }
+
+  // The refusals come first, because the tests after them change the same vault
+  it.each([{ protocolVersion: "2025-11-25" }, { protocolVersion: "2026-07-28" }] as const)(
+    "leaves the vault as it was, whatever a read-only member calls on protocol $protocolVersion",
+    async ({ protocolVersion }) => {
+      const { readTrees, treeBeforeStart } = getServer()
+      const { outside: outsideBefore } = await readTrees()
+      const reader = await connectWithSecret(READER_SECRET, protocolVersion)
+      const newNoteCall = { tool: "vault_write_note", args: { path: "Inbox/new.md", body: "text" } }
+      const refusedCalls = [...CHANGING_CALLS, newNoteCall]
+
+      const answers = await callInTurn(reader, refusedCalls)
+
+      expect(answers).toEqual(refusedCalls.map(({ tool }) => `Tool ${tool} not found`))
+      expect(await readTrees()).toEqual({ vault: treeBeforeStart, outside: outsideBefore })
+    },
+  )
+
+  it("refuses every call of a create-only member that changes what exists", async () => {
+    const { readTrees, treeBeforeStart } = getServer()
+    const { outside: outsideBefore } = await readTrees()
+    const adder = await connectWithSecret(ADDER_SECRET)
+
+    const answers = await callInTurn(adder, CREATE_ONLY_REFUSED_CALLS)
+
+    expect(answers).toEqual(CREATE_ONLY_REFUSED_CALLS.map(({ answer }) => answer))
+    expect(await readTrees()).toEqual({ vault: treeBeforeStart, outside: outsideBefore })
+  })
+
+  it("lets a create-only member add a note", async () => {
+    const { readTrees } = getServer()
+    const adder = await connectWithSecret(ADDER_SECRET)
+    const { vault: vaultBefore } = await readTrees()
+
+    const answer = await write({
+      client: adder,
+      tool: "vault_write_note",
+      args: { path: "Inbox/by-adder.md", body: "text" },
+    })
+
+    const { vault: vaultAfter } = await readTrees()
+    expect(answer).toBe("Wrote Inbox/by-adder.md")
+    expect(listChangedPaths(vaultBefore, vaultAfter)).toEqual(["Inbox/by-adder.md"])
+  })
+
+  it.each([
+    {
+      label: "a member it does not name",
+      connect: () => connectWithSecret(WRITER_SECRET),
+      path: "Projects/overwritten.md",
+    },
+    {
+      label: "MCP_AUTH_TOKEN",
+      connect: async () => getServer().client,
+      path: "Projects/patched.md",
+    },
+  ])("does not limit $label", async ({ connect, path }) => {
+    const { readTrees } = getServer()
+    const client = await connect()
+    const { vault: vaultBefore } = await readTrees()
+
+    const answer = await write({
+      client,
+      tool: "vault_write_note",
+      args: { path, body: "replaced", overwrite: true },
+    })
+
+    const { vault: vaultAfter } = await readTrees()
+    expect(answer).toBe(`Wrote ${path}`)
+    expect(listChangedPaths(vaultBefore, vaultAfter)).toEqual([path])
   })
 })

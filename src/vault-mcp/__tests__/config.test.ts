@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { EnvVarError } from "env-var"
-import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
+import { loadConfig, parseMemberAccess, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
 
 const EMPTY_ENV: Record<string, string | undefined> = {}
@@ -452,8 +452,10 @@ describe("loadConfig", () => {
       expect(config.rerankMode).toBe("blended")
     })
 
-    it("rejects an invalid value", () => {
-      expect(() => loadConfig({ RERANK_MODE: "aggressive" })).toThrow(/Invalid option/)
+    it("rejects an invalid value, naming the setting", () => {
+      expect(() => loadConfig({ RERANK_MODE: "aggressive" })).toThrow(
+        new EnvVarError('"RERANK_MODE" should be one of [none, blended]'),
+      )
     })
   })
 
@@ -1423,6 +1425,90 @@ describe("parseMemberSecrets", () => {
   it("refuses two entries sharing a secret", () => {
     expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entries "alice" and "bob" have the same secret'),
+    )
+  })
+})
+
+describe("parseMemberAccess", () => {
+  // Fake fixtures. The parser compares names only.
+  const ALICE_SECRET = "alice".repeat(8)
+  const BOB_SECRET = "bob".repeat(12)
+  const parseForAliceAndBob = (memberAccessSetting: string | undefined) => {
+    return parseMemberAccess({
+      memberAccessSetting,
+      memberSecrets: [
+        { name: "alice", secret: ALICE_SECRET },
+        { name: "bob", secret: BOB_SECRET },
+      ],
+    })
+  }
+
+  it.each([
+    { label: "unset", memberAccessSetting: undefined },
+    { label: "empty, as compose passes an unset setting", memberAccessSetting: "" },
+    { label: "blank", memberAccessSetting: "  " },
+  ])("limits nobody when $label", ({ memberAccessSetting }) => {
+    expect(parseForAliceAndBob(memberAccessSetting)).toEqual(new Map())
+  })
+
+  it("reads each name:access entry, trimming entries and both halves", () => {
+    expect(parseForAliceAndBob(" alice : read-only ,bob:create-only ")).toEqual(
+      new Map([
+        ["alice", "read-only"],
+        ["bob", "create-only"],
+      ]),
+    )
+  })
+
+  it.each([
+    {
+      label: "a list broken after a comma in .env",
+      memberAccessSetting: "alice:read-only,",
+    },
+    { label: "two commas in a row", memberAccessSetting: "alice:read-only,,bob:read-only" },
+  ])("refuses the blank entry of $label", ({ memberAccessSetting }) => {
+    expect(() => parseForAliceAndBob(memberAccessSetting)).toThrow(
+      new Error(
+        'env-var: "MEMBER_ACCESS" entry 2 is empty. Keep all entries on one line, with commas only between them',
+      ),
+    )
+  })
+
+  it.each([
+    { label: "no colon", entry: "bob" },
+    { label: "an access that does not exist", entry: "bob:readonly" },
+    { label: "an access in other letters", entry: "bob:Read-Only" },
+    { label: "no access", entry: "bob:" },
+    { label: "no name", entry: ":read-only" },
+    { label: "a third part", entry: "bob:read-only:Projects" },
+    { label: "a secret in place of the access", entry: `bob:${BOB_SECRET}` },
+    {
+      label: "a secret pasted between the name and the access",
+      entry: `bob:${BOB_SECRET}:read-only`,
+    },
+  ])("refuses an entry with $label, naming its position and not its text", ({ entry }) => {
+    expect(() => parseForAliceAndBob(`alice:read-only,${entry}`)).toThrow(
+      new Error(
+        'env-var: "MEMBER_ACCESS" entry 2 must be in the form name:read-only or name:create-only',
+      ),
+    )
+  })
+
+  it.each([
+    { label: "a misspelled name", name: "alcie" },
+    { label: "a name in other letters", name: "Alice" },
+    { label: "a secret in place of the name", name: ALICE_SECRET },
+  ])("refuses $label, naming its position and not its text", ({ name }) => {
+    expect(() => parseForAliceAndBob(`bob:read-only,${name}:read-only`)).toThrow(
+      new Error(
+        'env-var: "MEMBER_ACCESS" entry 2 has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too',
+      ),
+    )
+  })
+
+  it("refuses a name listed twice, even with the same access", () => {
+    expect(() => parseForAliceAndBob("alice:read-only,bob:read-only,alice:read-only")).toThrow(
+      new Error('env-var: "MEMBER_ACCESS" entry 3 repeats the name of an earlier entry'),
     )
   })
 })

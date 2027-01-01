@@ -59,9 +59,11 @@ services:
       INSTALL_METHOD: compose
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
       PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL to your server's public URL}"
-      # Consent-page secrets for other people who share this vault, and the property
-      # their name fills on the notes they create (see .env.example). Empty is off.
+      # Consent-page secrets for other people who share this vault, the limits on what
+      # they can do, and the property their name fills on the notes they create (see
+      # .env.example). Empty is off.
       MEMBER_SECRETS: ${MEMBER_SECRETS:-}
+      MEMBER_ACCESS: ${MEMBER_ACCESS:-}
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.

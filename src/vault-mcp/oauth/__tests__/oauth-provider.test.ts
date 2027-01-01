@@ -668,7 +668,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("returns correct auth info for a valid JWT", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-123")
     const expiresAt = DateTime.now().plus({ hours: 1 }).toUnixInteger()
     const token = signJwt(
       {
@@ -690,7 +691,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("parses multiple scopes from JWT scope claim", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-456")
     const token = signJwt(
       {
         sub: "client-456",
@@ -707,7 +709,8 @@ describe("verifyAccessToken", () => {
   })
 
   it("returns empty scopes when JWT scope claim is empty", async () => {
-    const { oauth } = await createVerifyTokenTest()
+    const { oauth, db } = await createVerifyTokenTest()
+    seedClient(db, "client-789")
     const token = signJwt(
       {
         sub: "client-789",
@@ -1077,6 +1080,36 @@ describe("OAuth audit logging", () => {
       message: "oauth_token_rejected",
       data: { component: "oauth", reason: "revoked" },
     })
+  })
+
+  it("logs oauth_token_rejected when a token's sign-in is not stored", async () => {
+    const { logs, oauth } = await setupAuditTest()
+    const validJwt = signJwt(
+      {
+        sub: "sign-in-of-a-deleted-database",
+        scope: "vault",
+        exp: DateTime.now().plus({ hours: 1 }).toUnixInteger(),
+        iss: TEST_ISSUER,
+        aud: TEST_AUDIENCE,
+      },
+      AUTH_TOKEN,
+    )
+
+    await expect(oauth.verifyAccessToken(validJwt)).rejects.toStrictEqual(
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
+    )
+
+    expect(logs.filter(({ message }) => message === "oauth_token_rejected")).toEqual([
+      {
+        level: "warn",
+        message: "oauth_token_rejected",
+        data: {
+          component: "oauth",
+          reason: "sign_in_not_stored",
+          signInId: "sign-in-of-a-deleted-database",
+        },
+      },
+    ])
   })
 
   it("logs oauth_consent_approved on consent approval", async () => {
@@ -1616,6 +1649,40 @@ describe("OAuth authorization code expiry", () => {
         data: { component: "oauth", reason: "expired_or_invalid" },
       },
     ])
+  })
+
+  it("purges codes older than ten minutes at the next approval, keeping younger ones", async () => {
+    const { logs, oauth, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    approveConsent(oauth, startAuthFlow(oauth, client))
+    vi.setSystemTime(startedAt + FIVE_MINUTES_MS)
+    const liveCode = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
+    approveConsent(oauth, startAuthFlow(oauth, client))
+
+    const purgeLogs = logs.filter((log) => log.message === "oauth_auth_codes_purged")
+    expect(purgeLogs).toEqual([
+      {
+        level: "info",
+        message: "oauth_auth_codes_purged",
+        data: { component: "oauth", purgedCodeCount: 1 },
+      },
+    ])
+    expect(exchangeAuthorizationCode(oauth, client, liveCode).scope).toBe("vault")
+  })
+
+  it("keeps a code exactly ten minutes old at the next approval", async () => {
+    const { logs, oauth, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    const firstCode = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS)
+    approveConsent(oauth, startAuthFlow(oauth, client))
+
+    const purgeLogs = logs.filter((log) => log.message === "oauth_auth_codes_purged")
+    expect(purgeLogs).toEqual([])
+    expect(exchangeAuthorizationCode(oauth, client, firstCode).scope).toBe("vault")
   })
 })
 
@@ -3314,6 +3381,34 @@ describe("OAuth member secrets", () => {
     }).toEqual({ alice: "alice", owner: undefined, staticBearer: undefined })
   })
 
+  // The row of an app that MCP_AUTH_TOKEN approved holds no name, so a check for a
+  // name in place of the row would sign the owner's own apps out.
+  it.each([
+    { label: "a member", submittedToken: ALICE.secret },
+    { label: "MCP_AUTH_TOKEN", submittedToken: AUTH_TOKEN },
+  ])(
+    "accepts an access token $label approved until its sign-in is gone from the database",
+    async ({ submittedToken }) => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+      const db = openDb(dbPath)
+      const { access_token: accessToken } = signInForTokens({
+        oauth,
+        client: seedClient(db),
+        submittedToken,
+      })
+      const signInId = decodeSignInId(accessToken)
+
+      const acceptedAuthInfo = await oauth.verifyAccessToken(accessToken)
+      db.prepare("DELETE FROM clients WHERE client_id = ?").run(signInId)
+
+      expect(acceptedAuthInfo.clientId).toBe(signInId)
+      await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+        new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
+      )
+    },
+  )
+
   /** Signs in three clients (alice's, bob's and the owner's) on a first boot
    *  that lists both names. */
   const signInThreeClients = async () => {
@@ -3957,6 +4052,110 @@ describe("OAuth sign-ins", () => {
         const firstBoot = bootProvider(dbPath)
         const { accessToken } = signIn(firstBoot, createApp(firstBoot), ALICE.secret)
 
+        const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
+
+        await expect(oauthWithoutAlice.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+    })
+
+    // An app that signed in on a version without signed_in_at has no stamp until it
+    // renews.
+    it("ends the access token of a sign-in without a stamp", async () => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const { app, signInId, accessToken, refreshToken } = signIn(oauth, createApp(oauth))
+      openDb(dbPath)
+        .prepare("UPDATE clients SET signed_in_at = NULL WHERE client_id = ?")
+        .run(signInId)
+
+      oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+      await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+    })
+
+    // An ended sign-in loses its member's name, and a token without a name has full
+    // access, so a member that MEMBER_ACCESS limits would lose the limit.
+    describe("a token minted before the server's clock was set back", () => {
+      it.each([
+        { label: "five minutes", setBackMs: FIVE_MINUTES_MS },
+        { label: "a day", setBackMs: 24 * 60 * 60 * 1000 },
+      ])("is refused after a sign-out, with the clock $label back", async ({ setBackMs }) => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const { app, accessToken, refreshToken } = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - setBackMs)
+        oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+        await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+      })
+
+      // Every read of the clock is a second later than the one before, so the token and
+      // the stamp never share one.
+      it.each([
+        { label: "a sign-in", renews: false },
+        { label: "a renewal", renews: true },
+      ])("is refused when a second passed during $label", async ({ renews }) => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const code = approveSignIn(oauth, DOCUMENT_APP, ALICE.secret)
+        const readsOfTheClock = { count: 0 }
+        const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+          readsOfTheClock.count += 1
+          return signedInAt + readsOfTheClock.count * 1000
+        })
+        const firstTokens = redeem(oauth, DOCUMENT_APP, code)
+        const tokens = renews ? refreshSignIn(oauth, firstTokens) : firstTokens
+        clock.mockRestore()
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
+        oauth.revokeToken({ appId: tokens.app.id, token: tokens.refreshToken })
+
+        await expect(oauth.verifyAccessToken(tokens.accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+
+      it("stays refused after it was revoked by itself, until it expires", async () => {
+        const HOUR_MS = 60 * 60 * 1000
+        const signedInAt = freezeClock()
+        const dbPath = await createOAuthDbPath()
+        const oauth = bootProvider(dbPath)
+        const { app, accessToken } = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - HOUR_MS)
+        oauth.revokeToken({ appId: app.id, token: accessToken })
+        // Six hours after the revocation, and an hour before the token expires. A start
+        // purges the old records.
+        vi.setSystemTime(signedInAt + 5 * HOUR_MS + FIVE_MINUTES_MS)
+        const laterBoot = bootProvider(dbPath)
+
+        await expect(laterBoot.verifyAccessToken(accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+      })
+
+      it("is refused after a sign-out that follows a renewal at the earlier time", async () => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const signedIn = signIn(oauth, createApp(oauth), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
+        const { app, refreshToken } = refreshSignIn(oauth, signedIn)
+        oauth.revokeToken({ appId: app.id, token: refreshToken })
+
+        await expect(oauth.verifyAccessToken(signedIn.accessToken)).rejects.toStrictEqual(
+          TOKEN_REVOKED,
+        )
+      })
+
+      it("is refused after its member is removed", async () => {
+        const signedInAt = freezeClock()
+        const dbPath = await createOAuthDbPath()
+        const firstBoot = bootProvider(dbPath)
+        const { accessToken } = signIn(firstBoot, createApp(firstBoot), ALICE.secret)
+
+        vi.setSystemTime(signedInAt - FIVE_MINUTES_MS)
         const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
 
         await expect(oauthWithoutAlice.verifyAccessToken(accessToken)).rejects.toStrictEqual(

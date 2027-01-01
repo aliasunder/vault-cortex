@@ -128,6 +128,8 @@ describe("OAuth consent token submission", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -342,6 +344,8 @@ describe("OAuth member secret submission", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -501,6 +505,8 @@ describe("OAuth consent body validation", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -629,6 +635,8 @@ describe("OAuth consent audit logging", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -862,6 +870,8 @@ describe("OAuth endpoint rate limiting", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
       resolveClientIp: createClientIpResolver({
@@ -1207,6 +1217,8 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1328,6 +1340,8 @@ describe("OAuth registration body cap", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1428,6 +1442,8 @@ describe("OAuth protected resource metadata", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1562,6 +1578,8 @@ describe("OAuth refresh over HTTP", () => {
       cimdEnabled: true,
       signInsPageEnabled: true,
       installMethod: undefined,
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       resolveClientIp,
       logger,
     })

@@ -10,7 +10,22 @@
  */
 
 import { applyEnvValues } from "./env-edits.js"
-import { parseEnvValues, readEnvAuthToken, readEnvValue, type EnvValues } from "./env-values.js"
+import {
+  parseEnvValues,
+  readEnvAuthToken,
+  readEnvValue,
+  splitCommaSeparatedValues,
+  type EnvValues,
+} from "./env-values.js"
+import {
+  describeMemberAccessProblem,
+  describeUnreadLimitLine,
+  findUnreadLimitLine,
+  formatMemberAccess,
+  isAboutOnePerson,
+  splitMemberAccessEntries,
+  type MemberAccessEntry,
+} from "./member-access.js"
 
 /** A member's name, which their sign-ins are recorded under, and their secret. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
@@ -19,6 +34,7 @@ export type MemberSecretsRead =
   { kind: "ok"; memberSecrets: ReadonlyArray<MemberSecret> } | { kind: "invalid"; message: string }
 
 const MEMBER_SECRETS_SETTING = "MEMBER_SECRETS"
+const MEMBER_ACCESS_SETTING = "MEMBER_ACCESS"
 
 // The server's MIN_UNGUESSABLE_TOKEN_LENGTH. 32 hex characters carry 128 bits.
 const MIN_SECRET_LENGTH = 32
@@ -36,14 +52,6 @@ const INVISIBLE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
 
 /** Matches whitespace, which the consent page removes from a typed token. */
 const WHITESPACE = /\s/
-
-/** Splits at commas as the server's splitCommaSeparatedValues does, trimming each entry and dropping blank ones. */
-const splitEntryTexts = (setting: string): string[] => {
-  return setting
-    .split(",")
-    .map((entryText) => entryText.trim())
-    .filter((entryText) => entryText.length > 0)
-}
 
 type EntrySplit = { kind: "ok"; entry: MemberSecret } | { kind: "invalid"; message: string }
 
@@ -128,7 +136,7 @@ export const splitMemberSecretEntries = (setting: string | undefined): MemberSec
   const memberSecrets: MemberSecret[] = []
 
   // The first entry with no colon ends the split, so this is a plain loop.
-  for (const [index, entryText] of splitEntryTexts(setting).entries()) {
+  for (const [index, entryText] of splitCommaSeparatedValues(setting).entries()) {
     const entrySplit = splitEntryAtColon(entryText, index + 1)
 
     if (entrySplit.kind === "invalid") return entrySplit
@@ -168,7 +176,7 @@ export const parseMemberSecrets = (params: {
   const memberSecrets: MemberSecret[] = []
 
   // The server checks each entry in full before the next one, so this is a plain loop.
-  for (const [index, entryText] of splitEntryTexts(memberSecretsSetting).entries()) {
+  for (const [index, entryText] of splitCommaSeparatedValues(memberSecretsSetting).entries()) {
     const entrySplit = splitEntryAtColon(entryText, index + 1)
 
     if (entrySplit.kind === "invalid") return entrySplit
@@ -231,8 +239,11 @@ export const findRepeatedName = (
 }
 
 /**
- * The .env text with a member added, or why not: the name is already listed,
- * or the current or the new MEMBER_SECRETS is one the server would refuse.
+ * The .env text with a member added, or why not: a line holds limits the server
+ * would not get, the name is already listed, the current or the new MEMBER_SECRETS
+ * is one the server would refuse, or MEMBER_ACCESS is one it would refuse beside the
+ * new list. An entry of MEMBER_ACCESS that already has the new name stays, and
+ * limits them.
  * `memberName` is already trimmed and checked with describeInvalidMemberName.
  */
 export const addMemberToEnv = (params: {
@@ -241,7 +252,13 @@ export const addMemberToEnv = (params: {
   secret: string
 }): MemberAddition => {
   const { envContent, memberName, secret } = params
-  const inputs = readMemberSecretInputs(parseEnvValues(envContent))
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
+
+  if (unreadLimitLineNumber) {
+    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLineNumber) }
+  }
+  const envValues = parseEnvValues(envContent)
+  const inputs = readMemberSecretInputs(envValues)
   const currentRead = parseMemberSecrets(inputs)
 
   if (currentRead.kind === "invalid") return currentRead
@@ -263,6 +280,13 @@ export const addMemberToEnv = (params: {
   })
 
   if (newRead.kind === "invalid") return newRead
+
+  const accessProblem = describeMemberAccessProblem({
+    entries: splitMemberAccessEntries(readEnvValue(envValues, MEMBER_ACCESS_SETTING)),
+    memberNames: newRead.memberSecrets.map(({ name }) => name),
+  })
+
+  if (accessProblem) return { kind: "invalid", message: accessProblem }
   return {
     kind: "ok",
     envContent: applyEnvValues(envContent, { [MEMBER_SECRETS_SETTING]: newSetting }),
@@ -270,7 +294,13 @@ export const addMemberToEnv = (params: {
 }
 
 export type MemberRemoval =
-  | { kind: "ok"; envContent: string }
+  /** `removedAccessEntry` is the member's entry in MEMBER_ACCESS, or undefined when
+   *  they had none. Its access is undefined when the entry sets no valid limit. */
+  | {
+      kind: "ok"
+      envContent: string
+      removedAccessEntry: MemberAccessEntry | undefined
+    }
   | { kind: "not-listed"; listedNames: ReadonlyArray<string> }
   | { kind: "invalid"; message: string }
 
@@ -304,19 +334,27 @@ const describeListedName = (entry: MemberSecret, index: number): string => {
 }
 
 /**
- * The .env text with every entry under `memberName` removed, or why not: no
- * entry has the name, an entry has no colon, or the list left would still be
- * one the server refuses. The current list is only split, not judged, so this
- * can delete the bad entry that keeps a hand-edited server down. A name also
- * matches as toShownMemberName prints it, the only form a user can type for a
- * name holding an invisible character.
+ * The .env text with every entry under `memberName` removed from MEMBER_SECRETS
+ * and MEMBER_ACCESS, or why not: a line holds limits the server would not get, no
+ * entry has the name, an entry of MEMBER_SECRETS has no colon, or what is left
+ * would still be refused by the server.
+ * - The current values are only split, not judged, so this can delete the bad
+ *   entry that keeps a hand-edited server down.
+ * - A name also matches as toShownMemberName prints it, the only form a user can
+ *   type for a name holding an invisible character.
  */
 export const removeMemberFromEnv = (params: {
   envContent: string
   memberName: string
 }): MemberRemoval => {
   const { envContent, memberName } = params
-  const inputs = readMemberSecretInputs(parseEnvValues(envContent))
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
+
+  if (unreadLimitLineNumber) {
+    return { kind: "invalid", message: describeUnreadLimitLine(unreadLimitLineNumber) }
+  }
+  const envValues = parseEnvValues(envContent)
+  const inputs = readMemberSecretInputs(envValues)
   const currentSplit = splitMemberSecretEntries(inputs.memberSecretsSetting)
 
   if (currentSplit.kind === "invalid") return currentSplit
@@ -327,7 +365,20 @@ export const removeMemberFromEnv = (params: {
     .map((entry, index) => ({ entry, position: index + 1 }))
     .filter(({ entry }) => !isNamedMember(entry.name))
 
-  if (keptEntries.length === currentSplit.memberSecrets.length) {
+  const accessEntries = splitMemberAccessEntries(readEnvValue(envValues, MEMBER_ACCESS_SETTING))
+  // An entry that may also hold somebody else's limit stays, and the check below
+  // then refuses it.
+  const limitsOnlyNamedMember = (entry: MemberAccessEntry): boolean => {
+    return isNamedMember(entry.name) && isAboutOnePerson(entry)
+  }
+  const removedAccessEntries = accessEntries.filter(limitsOnlyNamedMember)
+  const keptAccessEntries = accessEntries.filter((entry) => !limitsOnlyNamedMember(entry))
+  const hasSecretEntry = keptEntries.length < currentSplit.memberSecrets.length
+  const hasAccessEntry = removedAccessEntries.length > 0
+
+  const isNamedInAccess = accessEntries.some(({ name }) => isNamedMember(name))
+
+  if (!hasSecretEntry && !isNamedInAccess) {
     return { kind: "not-listed", listedNames: currentSplit.memberSecrets.map(describeListedName) }
   }
   // Each kept entry is checked under its position in .env, the file the refusal
@@ -344,9 +395,23 @@ export const removeMemberFromEnv = (params: {
   })
 
   if (newRead.kind === "invalid") return newRead
+
+  const accessProblem = describeMemberAccessProblem({
+    entries: keptAccessEntries,
+    memberNames: newRead.memberSecrets.map(({ name }) => name),
+  })
+
+  if (accessProblem) return { kind: "invalid", message: accessProblem }
   return {
     kind: "ok",
-    envContent: applyEnvValues(envContent, { [MEMBER_SECRETS_SETTING]: newSetting }),
+    envContent: applyEnvValues(envContent, {
+      // Each setting only when it had an entry to remove, because applyEnvValues
+      // would add an empty line for it to a .env without one.
+      ...(hasSecretEntry ? { [MEMBER_SECRETS_SETTING]: newSetting } : {}),
+      ...(hasAccessEntry ? { [MEMBER_ACCESS_SETTING]: formatMemberAccess(keptAccessEntries) } : {}),
+    }),
+    removedAccessEntry:
+      removedAccessEntries.find(({ access }) => access) ?? removedAccessEntries.at(0),
   }
 }
 

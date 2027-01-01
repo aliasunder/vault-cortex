@@ -14,7 +14,7 @@ import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelconte
 import { createClientIpResolver } from "../../../http/client-ip.js"
 import { createErrorHandler } from "../../../http/middleware/error-handler.js"
 import { logger } from "../../../../logger.js"
-import type { InstallMethod, MemberSecret } from "../../../config.js"
+import type { InstallMethod, MemberAccessByName, MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
 import { fetchPublicJson } from "../../utils/fetch-public-json.js"
@@ -131,6 +131,8 @@ export const startOAuthServer = async ({
   authToken = AUTH_TOKEN,
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
+  memberAccessByName = new Map(),
+  serverIsReadOnly = false,
   cimdEnabled = true,
   signInsPageEnabled = true,
   installMethod,
@@ -139,6 +141,8 @@ export const startOAuthServer = async ({
   authToken?: string
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
+  memberAccessByName?: MemberAccessByName
+  serverIsReadOnly?: boolean
   cimdEnabled?: boolean
   signInsPageEnabled?: boolean
   installMethod?: InstallMethod | undefined
@@ -170,6 +174,8 @@ export const startOAuthServer = async ({
       cimdEnabled,
       signInsPageEnabled,
       installMethod,
+      memberAccessByName,
+      serverIsReadOnly,
       resolveClientIp,
       logger,
     }),

@@ -11,7 +11,7 @@ import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
-import type { VaultConfig } from "../config.js"
+import type { MemberAccess, MemberAccessByName, VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
 import { registerPrompts } from "./prompt-definitions.js"
@@ -52,17 +52,33 @@ type McpServerFactoryOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
+  /** One store for every member. A link keeps the `overwrite` it was made with,
+   *  so a create-only member's link never replaces a file. */
   uploadLinks: UploadLinks
   config: VaultConfig
+  memberAccessByName: MemberAccessByName
 }
 
 export type CreateMcpServer = (params: {
   /** The parent of every tool and prompt logger. */
   logger: Logger
   /** The member name the server's tools act under, or undefined when
-   *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. */
+   *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. The
+   *  name also chooses the config that the tools, prompts and instructions
+   *  are built from. */
   approvedBy: string | undefined
 }) => McpServer
+
+type ServerProfile = Readonly<{
+  config: VaultConfig
+  instructions: string
+  description: string
+}>
+
+/** What a server built from this config tells its client, with the config. */
+const configToServerProfile = (config: VaultConfig): ServerProfile => {
+  return { config, ...buildServerMetadata(config, computeEnabledToolNames(config)) }
+}
 
 export const createMcpServerFactory = ({
   vaultPath,
@@ -70,11 +86,25 @@ export const createMcpServerFactory = ({
   pdfExtractor,
   bodyTagParser,
   uploadLinks,
-  config,
+  config: serverConfig,
+  memberAccessByName,
 }: McpServerFactoryOptions): CreateMcpServer => {
-  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
+  const serverProfile = configToServerProfile(serverConfig)
+
+  // What a limited member gets. Each mode only takes tools and inputs away, so
+  // turning one on never lets a member do more than the server's own modes allow.
+  const profileByAccess: Readonly<Record<MemberAccess, ServerProfile>> = {
+    "read-only": configToServerProfile({ ...serverConfig, readOnlyMode: true }),
+    "create-only": configToServerProfile({ ...serverConfig, createOnlyMode: true }),
+  }
+
+  const findProfile = (approvedBy: string | undefined): ServerProfile => {
+    const access = approvedBy ? memberAccessByName.get(approvedBy) : undefined
+    return access ? profileByAccess[access] : serverProfile
+  }
 
   return ({ logger, approvedBy }) => {
+    const { config, instructions, description } = findProfile(approvedBy)
     const server = new McpServer(
       {
         name: "vault-cortex",

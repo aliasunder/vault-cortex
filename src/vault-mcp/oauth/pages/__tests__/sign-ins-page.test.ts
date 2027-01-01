@@ -9,10 +9,13 @@ type SignInsPage = Parameters<typeof renderSignInsPage>[0]
 type ListedSignIn = SignInsPage["signIns"][number]
 type LastAction = NonNullable<SignInsPage["lastAction"]>
 type InstallMethod = NonNullable<Parameters<typeof renderNewSecretPage>[0]["installMethod"]>
+type MemberAccessByName = SignInsPage["memberAccessByName"]
 
 const LIST = {
   pageId: "page-1",
   memberNames: [],
+  memberAccessByName: new Map(),
+  serverIsReadOnly: false,
   canAddMembers: true,
   showLocalAddressNote: false,
   installMethod: undefined,
@@ -232,9 +235,49 @@ describe("the list of signed-in apps", () => {
     ])
     const mayaGroup = html.slice(html.indexOf("Approved by maya</h2>"))
     expect(mayaGroup).toMatch(
-      /^Approved by maya<\/h2>\s*<p class="muted">No app signed in\.<\/p>\s*<details>\s*<summary>How to remove maya</,
+      /^Approved by maya<\/h2>\s*<p class="muted">Same access as your MCP token\.<\/p>\s*<p class="muted">No app signed in\.<\/p>\s*<details>\s*<summary>How to remove maya</,
     )
   })
+
+  it.each([
+    {
+      label: "while the server allows every change",
+      serverIsReadOnly: false,
+      importerNote: "Can only read, search and add (create-only).",
+    },
+    {
+      label: "while the server is read-only",
+      serverIsReadOnly: true,
+      importerNote:
+        "Can only read and search while the server is read-only. Their own limit is create-only.",
+    },
+  ])(
+    "says under each person's name what their apps can do $label",
+    ({ serverIsReadOnly, importerNote }) => {
+      const html = renderSignInsPage({
+        ...LIST,
+        memberNames: ["sam", "importer", "review-bot"],
+        memberAccessByName: new Map([
+          ["importer", "create-only"],
+          ["review-bot", "read-only"],
+        ]),
+        serverIsReadOnly,
+        signIns: [createSignIn({ approvedBy: "review-bot" })],
+      })
+
+      // The first note of each group stands under its heading
+      const notesByHeading = html.matchAll(
+        /<h2[^>]*>(Approved by [^<]*)<\/h2>\s*<p[^>]*>(.*?)<\/p>/g,
+      )
+      expect([...notesByHeading].map(([, heading, note = ""]) => [heading, toWords(note)])).toEqual(
+        [
+          ["Approved by sam", "Same access as your MCP token."],
+          ["Approved by importer", importerNote],
+          ["Approved by review-bot", "Can only read and search (read-only)."],
+        ],
+      )
+    },
+  )
 
   it("leaves the token's group out when it approved no app", () => {
     const html = renderSignInsPage({
@@ -532,6 +575,7 @@ describe("the list of signed-in apps", () => {
     expect(html).not.toContain("No app is signed in.")
     const notes = [...html.matchAll(/<p class="muted">(.*?)<\/p>/gs)].map(([, note]) => note)
     expect(notes).toEqual([
+      "Same access as your MCP token.",
       "No app signed in.",
       "An app that sends your MCP token itself, such as a script, isn't listed here.",
     ])
@@ -842,6 +886,8 @@ describe("a reload", () => {
         mcpUrl: new URL("https://vault.example/mcp"),
         showLocalAddressNote: false,
         memberNames: [],
+        memberAccessByName: new Map(),
+        serverIsReadOnly: false,
         installMethod: undefined,
       }),
     },
@@ -859,7 +905,7 @@ describe("a reload", () => {
 describe("the parts of the list page that depend on the install", () => {
   const NAME_FORM_WORDS = "Name Create secret"
   const ADD_INTRO =
-    "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
+    "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives the same access to the vault as your MCP token, unless MEMBER_ACCESS limits its name to read-only or create-only. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
   const REMOVE_INTRO = "Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
     "This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Other people sign in again with their own secrets, which stay the same."
@@ -935,6 +981,65 @@ describe("the parts of the list page that depend on the install", () => {
     })
   })
 
+  describe("for a person that MEMBER_ACCESS limits", () => {
+    const renderLimited = ({
+      memberName = "sam",
+      installMethod,
+    }: {
+      memberName?: string
+      installMethod: InstallMethod
+    }): string => {
+      return renderSignInsPage({
+        ...LIST,
+        signIns: [],
+        memberNames: [memberName, "maya"],
+        memberAccessByName: new Map([[memberName, "read-only"]]),
+        installMethod,
+      })
+    }
+
+    it("name both settings in the steps for removing them, and the limit for adding them again", () => {
+      const html = renderLimited({ installMethod: "compose" })
+
+      expect(readFoldWords(html, "How to remove sam")).toBe(
+        `${REMOVE_INTRO} Delete sam and the secret after it from MEMBER_SECRETS in the .env file next to your docker-compose.yml, on the computer that runs the server. Delete sam:read-only from MEMBER_ACCESS there too. If it is the only entry, delete the whole setting. The server doesn't start while that setting names someone who isn't in MEMBER_SECRETS. In that folder, run docker compose up -d. That signs out their apps. If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get the same access as your MCP token.`,
+      )
+    })
+
+    it("name the other people's limits, which a hidden setting does not show", () => {
+      const html = renderSignInsPage({
+        ...LIST,
+        signIns: [],
+        memberNames: ["sam", "maya", "importer"],
+        memberAccessByName: new Map([
+          ["maya", "read-only"],
+          ["sam", "read-only"],
+          ["importer", "create-only"],
+        ]),
+        installMethod: "aws",
+      })
+
+      expect(readFoldWords(html, "How to remove sam")).toContain(
+        "Delete sam:read-only from MEMBER_ACCESS there too. Keep the other entries (maya:read-only, importer:create-only, and any you haven't applied yet).",
+      )
+    })
+
+    it("say what the CLI's command deletes, and the limit for adding them again", () => {
+      const html = renderLimited({ installMethod: "cli" })
+
+      expect(readFoldWords(html, "How to remove sam")).toBe(
+        `${REMOVE_INTRO} ${COMMAND_PLACE}: npx vault-cortex@latest member remove sam Copy It deletes the entry and their limit in MEMBER_ACCESS, restarts the server and signs out their apps. ${DIR_NOTE} If you add sam again, put sam:read-only back in MEMBER_ACCESS too. Without it, they get the same access as your MCP token.`,
+      )
+    })
+
+    it("show markup in their name as text", () => {
+      const html = renderLimited({ memberName: "<i>sam</i>", installMethod: "compose" })
+
+      expect(html).toContain("<code>&lt;i&gt;sam&lt;/i&gt;:read-only</code>")
+      expect(html).not.toContain("<i>")
+    })
+  })
+
   it.each([
     { installMethod: "railway", hidden: "Railway doesn't show a sealed variable" },
     { installMethod: "aws", hidden: "GitHub doesn't show a saved secret" },
@@ -946,7 +1051,7 @@ describe("the parts of the list page that depend on the install", () => {
 
       const removeWords = readFoldWords(html, "How to remove sam")
       expect(removeWords).toContain(
-        `${hidden}, so enter its whole list again. If you no longer have someone's secret, leave them out and make them a new one afterwards.`,
+        `${hidden}, so enter its whole list again. If you no longer have someone's secret, leave them out, with their MEMBER_ACCESS entry if they have one, and make them a new secret afterwards.`,
       )
       expect(removeWords).not.toContain("If it is the only entry")
     },
@@ -1304,10 +1409,17 @@ describe("the page with a new secret", () => {
   /** Matches a value to copy. */
   const COPY_PATTERN = /<div class="copy"><code>([^<]*)<\/code>/g
 
-  const renderFor = (
-    memberNames: ReadonlyArray<string> = [],
-    installMethod?: InstallMethod,
-  ): string => {
+  const renderFor = ({
+    memberNames = [],
+    memberAccessByName = new Map(),
+    serverIsReadOnly = false,
+    installMethod,
+  }: {
+    memberNames?: ReadonlyArray<string>
+    memberAccessByName?: MemberAccessByName
+    serverIsReadOnly?: boolean
+    installMethod?: InstallMethod | undefined
+  } = {}): string => {
     return renderNewSecretPage({
       pageId: "page-1",
       name: "maya",
@@ -1315,6 +1427,8 @@ describe("the page with a new secret", () => {
       mcpUrl: new URL("https://vault.example/mcp"),
       showLocalAddressNote: false,
       memberNames,
+      memberAccessByName,
+      serverIsReadOnly,
       installMethod,
     })
   }
@@ -1322,7 +1436,9 @@ describe("the page with a new secret", () => {
   const OTHER_ENTRIES_HINT =
     "If the setting already has entries, keep them, with a comma between entries. If there is one for maya from an earlier try, replace it."
   const LOST_SECRETS_HINT =
-    "If you no longer have someone's secret, leave them out and make them a new one afterwards."
+    "If you no longer have someone's secret, leave them out, with their <code>MEMBER_ACCESS</code> entry if they have one, and make them a new secret afterwards."
+  const LIMIT_HINT =
+    "maya then has the same access as your MCP token. To limit them, also add <code>maya:read-only</code> (read and search) or <code>maya:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. Keep any entries already there, because anyone left out gets the same access as your MCP token."
 
   it.each<{
     label: string
@@ -1380,14 +1496,14 @@ describe("the page with a new secret", () => {
         'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> another folder, add <code>--dir</code> with that folder.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
     },
   ])("gives the steps of $label", ({ installMethod, place, hint, apply }) => {
-    const html = renderFor([], installMethod)
+    const html = renderFor({ installMethod })
 
     const [, fromSteps = ""] = html.split("<ol>")
     const [settingSteps = ""] = fromSteps.split("<li>Send the person")
     const entryField =
       '<div class="copy"><code>maya:s3cret</code><button type="button" class="secondary" data-copy hidden aria-label="Copy the entry">Copy</button></div>'
     expect(settingSteps.trim().split(/\s+/).join(" ")).toBe(
-      `<li>Add this to <code>MEMBER_SECRETS</code> ${place}. ${entryField} <p class="hint">${hint}</p> </li> <li>${apply}</li>`,
+      `<li>Add this to <code>MEMBER_SECRETS</code> ${place}. ${entryField} <p class="hint">${hint}</p> <p class="hint">${LIMIT_HINT}</p> </li> <li>${apply}</li>`,
     )
   })
 
@@ -1398,13 +1514,13 @@ describe("the page with a new secret", () => {
   })
 
   it("names the entries the setting has to keep", () => {
-    expect(renderFor(["alex", "sam"])).toContain(
+    expect(renderFor({ memberNames: ["alex", "sam"] })).toContain(
       "Keep the entries already there (alex and sam, and any you haven't applied yet), so that it reads <code>alex:…,sam:…,maya:…</code>. Leaving one out signs that person out.",
     )
   })
 
   it("says to keep other entries when the server started with none", () => {
-    expect(renderFor([])).toContain(`<p class="hint">${OTHER_ENTRIES_HINT}</p>`)
+    expect(renderFor()).toContain(`<p class="hint">${OTHER_ENTRIES_HINT}</p>`)
   })
 
   it("says when the person can connect, and what to do with the address and the secret", () => {
@@ -1418,6 +1534,29 @@ describe("the page with a new secret", () => {
     )
   })
 
+  it("names the limits that other people have, which a hidden setting does not show", () => {
+    const html = renderFor({
+      memberNames: ["sam", "importer"],
+      memberAccessByName: new Map([
+        ["sam", "read-only"],
+        ["importer", "create-only"],
+      ]),
+    })
+
+    expect(html).toContain(
+      "Keep the entries already there (<code>sam:read-only</code>, <code>importer:create-only</code>, and any you haven't applied yet), because anyone left out gets the same access as your MCP token.",
+    )
+  })
+
+  it("offers no limit while the server is read-only, because nobody can add then", () => {
+    const html = renderFor({ serverIsReadOnly: true })
+
+    expect(html).toContain(
+      '<p class="hint">maya then has the same access as your MCP token. While the server is read-only, that is only reading and searching.</p>',
+    )
+    expect(html).not.toContain("maya:create-only")
+  })
+
   it.each([
     { label: "says", showLocalAddressNote: true },
     { label: "does not say", showLocalAddressNote: false },
@@ -1429,6 +1568,8 @@ describe("the page with a new secret", () => {
       mcpUrl: new URL("http://localhost:8000/mcp"),
       showLocalAddressNote,
       memberNames: [],
+      memberAccessByName: new Map(),
+      serverIsReadOnly: false,
       installMethod: undefined,
     })
 
@@ -1438,7 +1579,7 @@ describe("the page with a new secret", () => {
   })
 
   it("shows markup in a listed name as text", () => {
-    const html = renderFor(["<i>sam</i>"])
+    const html = renderFor({ memberNames: ["<i>sam</i>"] })
 
     expect(html).toContain("Keep the entries already there (&lt;i&gt;sam&lt;/i&gt;, and any")
     expect(html).not.toContain("<i>")

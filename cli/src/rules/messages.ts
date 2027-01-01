@@ -7,6 +7,7 @@ import { styleText } from "node:util"
 import type { DaemonStatus, InstallFolder, Mode } from "../adapters/docker.js"
 import { readEnvPublicUrl, validatePublicUrl, type EnvValues } from "./env-values.js"
 import { listComposeModes, type ContainerInstall } from "./install-list.js"
+import { UNREAD_LIMIT_REMEDY } from "./member-access.js"
 import { describeHiddenSecret, type HiddenSecretReason } from "./secret-visibility.js"
 
 /**
@@ -613,6 +614,20 @@ export const buildEnvLineRefusedMessage = (params: {
   const { lineNumber, targetDir } = params
   return (
     `Line ${lineNumber} of ${targetDir}/.env must be in the form NAME=value, with no space before the =, for the server to read it.\n` +
+    "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+    "Fix the line, then start the server with:\n" +
+    `  ${vaultCortexCommand("restart", targetDir)}`
+  )
+}
+
+/** The refusal of a start whose .env holds limits on a line the server would not get. */
+export const buildUnreadLimitMessage = (params: {
+  lineNumber: number
+  targetDir: string
+}): string => {
+  const { lineNumber, targetDir } = params
+  return (
+    `The server would not get the limits on line ${lineNumber} of ${targetDir}/.env, so the people and agents on it could have full access. ${UNREAD_LIMIT_REMEDY}.\n` +
     "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
     "Fix the line, then start the server with:\n" +
     `  ${vaultCortexCommand("restart", targetDir)}`

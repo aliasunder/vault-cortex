@@ -31,6 +31,7 @@ import {
   isGuessableToken,
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
+  parseMemberAccess,
   parseMemberSecrets,
   parsePublicUrl,
   type VaultConfig,
@@ -175,6 +176,10 @@ export const startServer = async (): Promise<void> => {
     memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
     authToken,
   })
+  const memberAccessByName = parseMemberAccess({
+    memberAccessSetting: env.get("MEMBER_ACCESS").asString(),
+    memberSecrets,
+  })
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {
@@ -208,6 +213,7 @@ export const startServer = async (): Promise<void> => {
     installMethod: config.installMethod ?? "unknown",
     uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
+    protectedPaths: config.protectedPathsOverride ?? "default",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
     embeddingModel: config.embedderSettings.model,
@@ -224,6 +230,7 @@ export const startServer = async (): Promise<void> => {
     trashRetentionDays: config.trashRetentionDays ?? "none",
     // The count stands in for the list, whose entries hold secrets.
     memberSecretCount: memberSecrets.length,
+    memberAccess: Object.fromEntries(memberAccessByName),
     authorProperty: config.authorProperty,
   })
 
@@ -376,6 +383,8 @@ export const startServer = async (): Promise<void> => {
         cimdEnabled: config.cimdEnabled,
         signInsPageEnabled: config.signInsPageEnabled,
         installMethod: config.installMethod,
+        memberAccessByName,
+        serverIsReadOnly: config.readOnlyMode,
         resolveClientIp,
         logger,
       }),
@@ -429,6 +438,7 @@ export const startServer = async (): Promise<void> => {
         tokenVerifier: oauthProvider,
         resolveApprovedBy: oauthProvider.resolveApprovedBy,
         config,
+        memberAccessByName,
         resolveClientIp,
         failedAuthLimiterEnabled,
       }),

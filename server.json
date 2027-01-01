@@ -208,8 +208,13 @@
         },
         {
           "name": "MEMBER_SECRETS",
-          "description": "Consent-page secrets for other people who share the vault, as name:secret entries separated by commas. A listed secret approves the OAuth consent page in place of MCP_AUTH_TOKEN, and the name goes on that client's log lines. Every person has full vault access.",
+          "description": "Consent-page secrets for other people who share the vault, as name:secret entries separated by commas. A listed secret approves the OAuth consent page in place of MCP_AUTH_TOKEN, and the name goes on that client's log lines. Each person has full vault access unless MEMBER_ACCESS limits them.",
           "isSecret": true,
+          "default": ""
+        },
+        {
+          "name": "MEMBER_ACCESS",
+          "description": "Limits people or agents that MEMBER_SECRETS lists, as name:access entries separated by commas. The access is read-only (read and search) or create-only (also create notes and files, but never change, replace, move or delete one that exists). Anyone it does not name has full access. The server refuses to start on any other access, a comma at the end, a repeated name or a name MEMBER_SECRETS does not list.",
           "default": ""
         },
         {

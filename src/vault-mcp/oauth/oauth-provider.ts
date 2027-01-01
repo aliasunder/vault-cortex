@@ -90,7 +90,13 @@ export const createOAuthProvider = ({
 
   // Each part is passed the parts it calls, so they are built in the reverse of
   // the order a sign-in reaches them.
-  const accessTokens = createAccessTokens({ authToken, serverUrl, revocations, oauthLogger })
+  const accessTokens = createAccessTokens({
+    authToken,
+    serverUrl,
+    signIns,
+    revocations,
+    oauthLogger,
+  })
   const activeSignIns = createActiveSignIns({
     authToken,
     db,

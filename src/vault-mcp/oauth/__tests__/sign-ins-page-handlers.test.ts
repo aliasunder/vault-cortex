@@ -175,6 +175,44 @@ describe("opening the sign-ins page", () => {
     ])
   })
 
+  it("shows the limit that MEMBER_ACCESS sets for a person", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "read-only"]]),
+    })
+
+    const response = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+
+    expect(await response.text()).toContain(
+      '<p class="muted">Can only read and search (<code>read-only</code>).</p>',
+    )
+  })
+
+  it("says on both pages what a person can do while the server is read-only", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "create-only"]]),
+      serverIsReadOnly: true,
+    })
+
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const listHtml = await list.text()
+    const pageId = PAGE_ID_PATTERN.exec(listHtml)?.[1] ?? "(no page ID)"
+    const secretPage = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
+
+    expect(listHtml).toContain(
+      '<p class="muted">Can only read and search while the server is read-only. Their own limit is <code>create-only</code>.</p>',
+    )
+    expect(await secretPage.text()).toContain(
+      "maya then has the same access as your MCP token. While the server is read-only, that is only reading and searching.",
+    )
+  })
+
   it("opens with a token that was copied over two lines", async () => {
     const { post } = await openPage()
 
@@ -451,6 +489,25 @@ describe("making a secret on the page", () => {
       { component: "oauth-routes", clientIp: VISITOR_IP, memberName: "maya" },
     ])
     expect(JSON.stringify(logs)).not.toContain(secret)
+  })
+
+  it("names the limits that MEMBER_ACCESS holds, so that the owner keeps them", async () => {
+    const server = await startOAuthServer({
+      authToken: LONG_TOKEN,
+      memberSecrets: [ALEX],
+      memberAccessByName: new Map([["alex", "read-only"]]),
+    })
+    const list = await server.send({ path: PAGE_PATH, form: { token: LONG_TOKEN } })
+    const pageId = PAGE_ID_PATTERN.exec(await list.text())?.[1] ?? "(no page ID)"
+
+    const response = await server.send({
+      path: PAGE_PATH,
+      form: { page_id: pageId, action: "create_secret", name: "maya" },
+    })
+
+    expect(await response.text()).toContain(
+      "Keep the entries already there (<code>alex:read-only</code> and any you haven't applied yet), because anyone left out gets the same access as your MCP token.",
+    )
   })
 
   it.each([

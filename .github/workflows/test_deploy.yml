@@ -242,6 +242,9 @@ jobs:
           VAULT_NAME: ${{ secrets.VAULT_NAME }}
           VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
           MEMBER_SECRETS: ${{ secrets.MEMBER_SECRETS }}
+          # MEMBER_ACCESS is a secret, because a Variable's value shows in this public
+          # repo's logs, and the entries hold people's names.
+          MEMBER_ACCESS: ${{ secrets.MEMBER_ACCESS }}
           GHCR_USER: ${{ vars.GHCR_USER }}
           EMBEDDING_ENABLED: ${{ vars.EMBEDDING_ENABLED }}
           RERANK_MODE: ${{ vars.RERANK_MODE }}
@@ -288,6 +291,35 @@ jobs:
           SIGN_INS_PAGE_ENABLED: ${{ vars.SIGN_INS_PAGE_ENABLED }}
           UPLOAD_LINKS_ENABLED: ${{ vars.UPLOAD_LINKS_ENABLED }}
         run: |
+          # Compose reads the second line of a value as another variable. A setting over
+          # several lines would lose all but its first one, and nothing would say so: a
+          # tool stays on, a folder unprotected or a member unlimited. Empty lines at the
+          # end of a Secret lose nothing, so they pass. compgen -e lists the exported
+          # variables, and so every setting above.
+          # Compose also reads a quote at the start of a value and a # after a space in its
+          # own way: an open quote takes in the settings after it, and a # cuts the rest off,
+          # also after a closing quote.
+          for setting in $(compgen -e); do
+            value="${!setting}"
+            if [[ "$value" =~ $'\n'[[:space:]]*[^[:space:]] ]]; then
+              echo "::error::$setting must be one line"
+              exit 1
+            fi
+            # Compose skips the spaces before a value.
+            value="${value#"${value%%[![:space:]]*}"}"
+            first_character="${value:0:1}"
+            if [[ "$first_character" == [\"\'] ]]; then
+              one_quoted_value="^$first_character([^$first_character\\\\]|\\\\.)*$first_character[[:space:]]*\$"
+              if [[ ! "$value" =~ $one_quoted_value ]]; then
+                echo "::error::$setting starts with a quote that does not close at the end of the value. Put the whole value in one pair of quotes, of the kind it does not contain"
+                exit 1
+              fi
+            elif [[ "$value" == *" #"* ]]; then
+              echo "::error::$setting holds a # after a space, which Compose reads as a comment. Delete it and the text after it, or put the whole value in quotes"
+              exit 1
+            fi
+          done
+
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
           MCP_AUTH_TOKEN=$MCP_AUTH_TOKEN
@@ -341,6 +373,7 @@ jobs:
           if [ -n "$RERANKER_MODEL" ]; then echo "RERANKER_MODEL=$RERANKER_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$RERANKER_DTYPE" ]; then echo "RERANKER_DTYPE=$RERANKER_DTYPE" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MEMBER_SECRETS" ]; then echo "MEMBER_SECRETS=$MEMBER_SECRETS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$MEMBER_ACCESS" ]; then echo "MEMBER_ACCESS=$MEMBER_ACCESS" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$AUTHOR_PROPERTY" ]; then echo "AUTHOR_PROPERTY=$AUTHOR_PROPERTY" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$SIGN_INS_PAGE_ENABLED" ]; then echo "SIGN_INS_PAGE_ENABLED=$SIGN_INS_PAGE_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi

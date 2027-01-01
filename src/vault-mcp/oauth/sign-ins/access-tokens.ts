@@ -10,6 +10,7 @@ import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../..
 import { signJwt, verifyJwt, type JwtPayload } from "../../../jwt.js"
 import type { Logger } from "../../../logger.js"
 import type { RevocationsStore } from "../db/revocations-store.js"
+import type { SignInsStore } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 
 // 6 hours
@@ -23,7 +24,8 @@ export type AccessTokens = {
   assertResourceIsThisServer: (resource: URL | undefined, appId: string) => void
   issueAccessToken: (signInId: string, scopes: string[]) => string
   /** Checks the signature, expiry, issuer and audience, but not whether the token
-   *  was revoked or its sign-in ended. verifyAccessToken checks those too. */
+   *  was revoked, or its sign-in ended or is not stored. verifyAccessToken checks
+   *  those too. */
   verifyAccessJwt: (token: string) => JwtPayload | null
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   purgeExpiredRevocations: () => void
@@ -34,11 +36,13 @@ export type AccessTokens = {
 export const createAccessTokens = ({
   authToken,
   serverUrl,
+  signIns,
   revocations,
   oauthLogger,
 }: {
   authToken: string
   serverUrl: URL
+  signIns: Pick<SignInsStore, "isStored" | "getLastSignedInAt">
   revocations: RevocationsStore
   oauthLogger: Logger
 }): AccessTokens => {
@@ -98,6 +102,7 @@ export const createAccessTokens = ({
    *  2. the list of revoked tokens
    *  3. the JWT
    *  4. whether the JWT was minted before its sign-in ended
+   *  5. whether its sign-in is stored
    *
    *  Throws the SDK's OAuthError with the code invalid_token, the only error
    *  its requireBearerAuth answers with a 401. */
@@ -131,7 +136,8 @@ export const createAccessTokens = ({
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
 
-    const cutoff = revocations.findSignInCutoff(payload.sub)
+    const signInId = payload.sub
+    const cutoff = revocations.findSignInCutoff(signInId)
 
     // A token without a mint time can't be shown to be newer than the cutoff, so
     // it counts as older.
@@ -144,17 +150,28 @@ export const createAccessTokens = ({
     if (mintedBeforeCutoff) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "sign_in_ended",
-        signInId: payload.sub,
+        signInId,
       })
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
     }
+
+    // The row is gone after the database was deleted or an older backup was
+    // restored. getApprovedBy then finds no name, which means full access, so a
+    // member that MEMBER_ACCESS limits would lose the limit.
+    if (!signIns.isStored(signInId)) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "sign_in_not_stored",
+        signInId,
+      })
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
+    }
     oauthLogger.debug("oauth_token_verified", {
       method: "jwt",
-      signInId: payload.sub,
+      signInId,
     })
     return {
       token,
-      clientId: payload.sub,
+      clientId: signInId,
       scopes: payload.scope ? payload.scope.split(" ") : [],
       expiresAt: payload.exp,
     }
@@ -186,9 +203,13 @@ export const createAccessTokens = ({
     }
   }
 
+  /** Revokes one token. After the server's clock was set back, the token can carry a
+   *  later time than now. Its record then takes that time, or it would be purged
+   *  before the token expires. */
   const revokeAccessToken = (token: string): void => {
     purgeExpiredRevocations()
-    revocations.addRevokedToken(token, DateTime.now().toUnixInteger())
+    const mintedAt = verifyAccessJwt(token)?.iat ?? 0
+    revocations.addRevokedToken(token, Math.max(DateTime.now().toUnixInteger(), mintedAt))
   }
 
   /** Sets a cutoff that refuses every access token issued for a sign-in that is
@@ -197,11 +218,15 @@ export const createAccessTokens = ({
    *    refuses one minted before the cutoff, so the cutoff is the next second. No
    *    later token meets it: an ended sign-in gets no more, and signing in again
    *    makes a new one.
+   *  - After the server's clock was set back, a token can carry a later time than
+   *    now, so the cutoff also lies past the newest time stamped for the sign-in.
    *  - It does not purge expired revocations as revokeAccessToken does, because one
    *    request can end several sign-ins. The boot cleanup (oauth-provider.ts) and
    *    active-sign-ins.ts both purge once before they end any. */
   const revokeAccessTokensOfSignIn = (signInId: string): void => {
-    revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
+    const now = DateTime.now().toUnixInteger()
+    const newestMintTime = Math.max(now, signIns.getLastSignedInAt(signInId) ?? 0)
+    revocations.setSignInCutoff(signInId, newestMintTime + 1)
   }
 
   return {

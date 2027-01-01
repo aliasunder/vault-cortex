@@ -50,6 +50,8 @@ const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0
     ],
     lastAction: undefined,
     memberNames: [],
+    memberAccessByName: new Map([[text, "read-only"]]),
+    serverIsReadOnly: false,
     canAddMembers: true,
     showLocalAddressNote: false,
     installMethod: undefined,
@@ -212,6 +214,8 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
           mcpUrl: new URL(text, "https://vault.example"),
           showLocalAddressNote: true,
           memberNames: [text],
+          memberAccessByName: new Map([[text, "read-only"]]),
+          serverIsReadOnly: false,
           installMethod,
         })
       },
@@ -227,6 +231,8 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
         mcpUrl: new URL(text, "https://vault.example"),
         showLocalAddressNote: false,
         memberNames: [],
+        memberAccessByName: new Map(),
+        serverIsReadOnly: false,
         installMethod: undefined,
       })
     },

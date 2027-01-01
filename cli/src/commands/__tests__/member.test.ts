@@ -534,6 +534,21 @@ describe("runMemberAdd on a running install", () => {
     expect(added.scripted.prints).toEqual([handOff({ name: "María García" })])
   })
 
+  it("keeps a limit that MEMBER_ACCESS already has for the new name", async () => {
+    const { docker } = createMemberDocker({ lookups: [runningCli] })
+
+    const added = await runAdd({
+      envContent: localEnv(`MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=alex:read-only`),
+      docker,
+      fetchFn: fetchOk,
+    })
+
+    expect(added.exitCode).toBe(0)
+    expect(added.envContent).toBe(
+      localEnv(`MEMBER_SECRETS=sam:${SECRET_B},alex:${NEW_SECRET}\nMEMBER_ACCESS=alex:read-only`),
+    )
+  })
+
   it("shows what to send while a remote server waits at its Obsidian Sync sign-in page", async () => {
     const { docker } = createMemberDocker({ lookups: [runningRemote] })
 
@@ -1109,6 +1124,40 @@ describe("runMemberAdd refusals", () => {
     expect(refused.exitCode).toBe(1)
     expect(refused.errors).toEqual([
       `MEMBER_SECRETS entry 1 has a secret shorter than 32 characters. Fix it in ${refused.targetDir}/.env.`,
+    ])
+    expect(refused.envUnchanged).toBe(true)
+  })
+
+  it("refuses when MEMBER_ACCESS is one the server would refuse beside the new list", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const refused = await runRefusedAdd({
+      envContent: localEnv(`MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=sma:read-only`),
+      docker,
+      calls,
+    })
+
+    expect(refused.exitCode).toBe(1)
+    expect(refused.errors).toEqual([
+      `MEMBER_ACCESS entry 1 has a name that MEMBER_SECRETS does not list. If you removed that person or device, delete this entry too. Fix it in ${refused.targetDir}/.env.`,
+    ])
+    expect(refused.envUnchanged).toBe(true)
+  })
+
+  it("refuses while .env holds limits on a line the server would not get", async () => {
+    const { docker, calls } = createMemberDocker({ lookups: [runningCli] })
+
+    const refused = await runRefusedAdd({
+      envContent: localEnv(
+        `MEMBER_SECRETS=sam:${SECRET_B},kim:${SECRET_A}\nMEMBER_ACCESS=sam:read-only\nkim:read-only`,
+      ),
+      docker,
+      calls,
+    })
+
+    expect(refused.exitCode).toBe(1)
+    expect(refused.errors).toEqual([
+      `The server would not get the limits on line 7. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS. Fix it in ${refused.targetDir}/.env.`,
     ])
     expect(refused.envUnchanged).toBe(true)
   })
@@ -1923,6 +1972,184 @@ describe("runMemberRemove", () => {
     ])
   })
 
+  describe("of a member that MEMBER_ACCESS limits", () => {
+    const runRemoveSam = async (
+      memberLines: string,
+      { docker, calls } = createMemberDocker({ lookups: [runningCli] }),
+    ) => {
+      const envContent = localEnv(memberLines)
+      const { targetDir, envFilePath } = makeInstall(envContent)
+      const scripted = createScriptedPrompts()
+      const exitCode = await runMemberRemove(
+        "sam",
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchOk },
+      )
+      return { exitCode, calls, scripted, targetDir, savedEnv: readFileSync(envFilePath, "utf8") }
+    }
+    const RESTARTED = ["lookup:vault-cortex", "rm:vault-cortex", "run:vault-cortex"]
+    const OUTCOME_LOGS = [
+      "Starting container...",
+      "Removed sam from .env, and the server restarted from it: the sign-ins approved with sam's secret ended at that start.",
+    ]
+
+    it("deletes both entries, and says how to limit them again", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS= alex : read-only,sam:create-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(
+        localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=alex : read-only`),
+      )
+      expect(removed.calls).toEqual(RESTARTED)
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get the same access as your MCP token.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    // The owner deleted the secret by hand, and the server no longer starts.
+    it("deletes an entry that only MEMBER_ACCESS still has", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=sam:read-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
+      expect(removed.calls).toEqual(RESTARTED)
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam:read-only from MEMBER_ACCESS. If you add sam again, put sam:read-only back there too. Without it, they get the same access as your MCP token.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    // The owner deleted the whole setting by hand, and the server no longer starts.
+    it("adds no MEMBER_SECRETS line to a .env without one", async () => {
+      const removed = await runRemoveSam("MEMBER_ACCESS=sam:read-only")
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv("MEMBER_ACCESS="))
+    })
+
+    it("deletes every entry of theirs, and names the limit from the one that is well formed", async () => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:readonly,alex:read-only,sam:create-only`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(
+        localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=alex:read-only`),
+      )
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam:create-only from MEMBER_ACCESS. If you add sam again, put sam:create-only back there too. Without it, they get the same access as your MCP token.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    it("does not say their limit is gone when nothing was written", async () => {
+      const memberLines = `MEMBER_SECRETS=sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only`
+      const memberDocker = createMemberDocker({
+        lookups: [exitedCli],
+        overrides: { stopAndRemoveContainer: () => false },
+      })
+
+      const refused = await runRemoveSam(memberLines, memberDocker)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.scripted.errors).toEqual([
+        "Could not remove the container — check: docker rm -f vault-cortex\nNothing was written, so the member is still listed.",
+      ])
+      expect(refused.scripted.logs).toEqual([])
+    })
+
+    it.each([
+      { label: "a misspelled access", entry: "sam:readonly" },
+      { label: "a misspelled access after a space", entry: "sam: readonly" },
+      { label: "no access", entry: "sam" },
+    ])("deletes an entry of theirs with $label, and says that it is gone", async ({ entry }) => {
+      const removed = await runRemoveSam(
+        `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=${entry}`,
+      )
+
+      expect(removed.exitCode).toBe(0)
+      expect(removed.savedEnv).toBe(localEnv(`MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=`))
+      expect(removed.scripted.logs).toEqual([
+        "Removed sam's entry from MEMBER_ACCESS. It limited nothing, because the server does not accept it. If you add sam again, you can limit them with sam:read-only or sam:create-only there. Without a limit, they get the same access as your MCP token.",
+        ...OUTCOME_LOGS,
+      ])
+    })
+
+    it.each([
+      { label: "a space", entry: "sam:read-only alex:create-only" },
+      { label: "a semicolon", entry: "sam:read-only;alex:create-only" },
+      { label: "a word", entry: "sam:read-only and alex" },
+    ])("writes nothing when $label joins their entry with somebody else's", async ({ entry }) => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=${entry}`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 1 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+
+    it("names the joined entry when only MEMBER_ACCESS still has them", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A}\nMEMBER_ACCESS=sam:read-only alex:create-only`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 1 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+
+    it("writes nothing while a second MEMBER_ACCESS line replaces the first", async () => {
+      const memberLines = `MEMBER_ACCESS=alex:read-only\nMEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `The server would not get the limits on line 5. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+
+    it("writes nothing when the server would refuse another entry, named by its place in .env", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only,alex:readonly`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 2 must be in the form name:read-only or name:create-only. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+
+    it("writes nothing when a comma after their entry leaves a blank one, which the server refuses", async () => {
+      const memberLines = `MEMBER_SECRETS=alex:${SECRET_A},sam:${SECRET_B}\nMEMBER_ACCESS=sam:read-only,`
+
+      const refused = await runRemoveSam(memberLines)
+
+      expect(refused.exitCode).toBe(1)
+      expect(refused.savedEnv).toBe(localEnv(memberLines))
+      expect(refused.calls).toEqual(["lookup:vault-cortex"])
+      expect(refused.scripted.errors).toEqual([
+        `MEMBER_ACCESS entry 2 is empty. Keep all entries on one line, with commas only between them. Fix it in ${refused.targetDir}/.env.`,
+      ])
+    })
+  })
+
   it("deletes a bad hand-typed entry the server refuses, and every entry with the name", async () => {
     const { targetDir, envFilePath } = makeInstall(
       localEnv(`MEMBER_SECRETS=alex:short,sam:${SECRET_B},alex:${SECRET_A}`),
@@ -2255,7 +2482,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.envUnchanged).toBe(true)
     expect(calls).toEqual(["lookup:vault-cortex"])
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
   })
@@ -2268,7 +2495,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.exitCode).toBe(1)
     expect(removed.envUnchanged).toBe(true)
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
         "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
         `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,
@@ -2283,7 +2510,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.exitCode).toBe(1)
     expect(removed.envUnchanged).toBe(true)
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart",
     ])
   })
@@ -2310,7 +2537,7 @@ describe("runMemberRemove on a Docker Compose install or without Docker", () => 
     expect(removed.envUnchanged).toBe(true)
     expect(calls).toEqual([])
     expect(removed.scripted.errors).toEqual([
-      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS where your Compose project reads it (its .env in the setup guide), then apply it with docker compose up -d, as its setup guide shows:\n" +
+      "This install is managed by Docker Compose, and the vault-cortex commands can't change a Compose install's server. Nothing was changed. To remove a member, delete their entry from MEMBER_SECRETS, and from MEMBER_ACCESS if they have one there, where your Compose project reads them (its .env in the setup guide). Then apply the change with docker compose up -d, as its setup guide shows:\n" +
         "  https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#restart\n" +
         "If you run this install with the CLI instead (its folder holds a Compose file), start it, then run this command again:\n" +
         `  npx vault-cortex@latest start --dir '${removed.targetDir}'`,

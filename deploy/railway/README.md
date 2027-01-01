@@ -26,7 +26,7 @@ commands on your computer:
 Install Vault Cortex for me on Railway. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Limit one agent](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -364,7 +364,9 @@ its sign-in (an app in use does so about every 6 hours).
   you change it under **Variables** and apply the staged change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
-  then shows that name, and removing the entry signs out only that device.
+  then shows that name, and removing the entry signs out only that device. Claude's
+  web, desktop and mobile connectors count as one device, because they share one
+  sign-in.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -377,24 +379,43 @@ its sign-in (an app in use does so about every 6 hours).
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
-signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
-[Signed-in apps](#signed-in-apps) page.
+signs out only them. Keep `MCP_AUTH_TOKEN` for yourself, because it can also
+sign everyone out on the [Signed-in apps](#signed-in-apps) page.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
 steps it shows.
 
-To remove a person, delete their entry from `MEMBER_SECRETS` under **Variables**
-and apply the staged change. If you sealed the variable, enter the whole list
-again without them. Signing their apps out isn't enough, because their secret
-still works.
+To limit a person or agent, add `MEMBER_ACCESS` under **Variables** with a value
+such as `alex:read-only`, where `alex` is their name in `MEMBER_SECRETS`, and
+apply the staged change. Everyone you don't limit has full access to the vault.
+The remote guide says
+[what each limit allows and how to check it](../remote/#limit-what-a-person-or-agent-can-do).
+
+To remove a person, delete their entry from `MEMBER_SECRETS` under **Variables**,
+and from `MEMBER_ACCESS` if you limited them, and apply the staged change. If you
+sealed a variable, enter its whole list again without them. Signing their apps
+out isn't enough, because their secret still works.
+
+If the server doesn't start after such a change, see
+[Troubleshooting](#troubleshooting).
 
 The remote guide's
 [section on sharing](../remote/#sharing-a-vault-with-several-people) says what
 to send each person and what their names do.
 
 ## Troubleshooting
+
+**The server doesn't start after you changed a setting.** It can't start with a
+setting it can't use, such as a `MEMBER_ACCESS` entry for someone you removed from
+`MEMBER_SECRETS`:
+
+1. Open the deployment's logs and find `failed to start` or `ERROR:`. That line
+   says what is wrong, and usually names the setting. If another entry below quotes
+   it, follow that one instead.
+2. Correct the setting under **Variables**. For someone you removed, delete their
+   entry in `MEMBER_ACCESS` too.
+3. Apply the staged change.
 
 **The setup page shows an error after signing in.** The page tells you
 what went wrong:

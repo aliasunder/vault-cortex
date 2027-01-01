@@ -21,6 +21,7 @@ import {
   stillWaitingLine,
   missingReasonLine,
 } from "../rules/health-wait.js"
+import { findUnreadLimitLine } from "../rules/member-access.js"
 import {
   buildContainerRemovalFailedMessage,
   buildDaemonUnavailableMessage,
@@ -31,6 +32,7 @@ import {
   buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
+  buildUnreadLimitMessage,
   describeComposeFileStart,
   describeComposeInstallRefusal,
   describeOtherStorageRefusal,
@@ -420,7 +422,8 @@ const resolveStartableManager = (
  * The start sequence every command shares, run after the caller has checked
  * that the CLI may re-create the container:
  * 1. refuses a taken host port, or one it can't check, before anything changes;
- * 2. refuses a .env with a line the server can't read, before anything is removed;
+ * 2. refuses a .env with a line the server can't read, or with limits it would not
+ *    get, before anything is removed;
  * 3. takes the quotes off the .env's values in place, refusing when it cannot,
  *    before anything is removed;
  * 4. removes the install's own container (the one the caller checked, by
@@ -450,10 +453,17 @@ const start = async (
 
   // docker run would refuse the file only after the removal, and print the line.
   // Podman takes most such lines, but the server never gets the setting.
-  const refusedLineNumber = findLineDockerRefuses(envFile.read(envFilePath) ?? "")
+  const envContent = envFile.read(envFilePath) ?? ""
+  const refusedLineNumber = findLineDockerRefuses(envContent)
 
   if (refusedLineNumber) {
     prompts.error(buildEnvLineRefusedMessage({ lineNumber: refusedLineNumber, targetDir }))
+    return "not-started"
+  }
+  const unreadLimitLineNumber = findUnreadLimitLine(envContent)
+
+  if (unreadLimitLineNumber) {
+    prompts.error(buildUnreadLimitMessage({ lineNumber: unreadLimitLineNumber, targetDir }))
     return "not-started"
   }
 

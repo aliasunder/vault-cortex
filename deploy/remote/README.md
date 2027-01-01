@@ -23,7 +23,7 @@ commands on your computer:
 Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Create-only](#create-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Create-only](#create-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Limit one agent](#limit-what-a-person-or-agent-can-do) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -830,12 +830,15 @@ and `mirror-remote` (see [Configuration](#configuration)), even with
 `READONLY_MODE=false`. Nothing uploads in those modes, so Obsidian Sync could
 overwrite an agent's edits and keep no copy of them.
 
-**Want one agent to only read while others write?** Set up a second install of
-the same vault, as [Run more than one vault](#run-more-than-one-vault)
-describes, with its own volumes, the same `VAULT_NAME`, and
-`READONLY_MODE=true` in its `.env`. If `init` asks what the install should do,
-choose **Give this install its own name**. Connect that agent to the second
-install only.
+**Want one agent to only read while others write?** Leave this mode off and
+[limit that agent](#limit-what-a-person-or-agent-can-do).
+
+**The agent sends `MCP_AUTH_TOKEN` as a bearer token?** It can't be limited that
+way. Give it a second install of the same vault, as
+[Run more than one vault](#run-more-than-one-vault) describes, with its own
+volumes, the same `VAULT_NAME`, and `READONLY_MODE=true` in its `.env`. If `init`
+asks what the install should do, choose **Give this install its own name**.
+Connect that agent to the second install only.
 
 **Need finer control?** `DISABLED_TOOLS` hides exactly the tools you name,
 comma-separated — e.g. `DISABLED_TOOLS=vault_delete_note,vault_move_note`
@@ -854,9 +857,7 @@ move or delete one that exists, not even one it has just created. To correct or
 delete a note the agent made, use Obsidian.
 
 The mode holds for every client you connect. To limit only one agent, leave the
-mode off here and connect that agent to a second install, set up as
-[Read-only mode](#read-only-mode) describes but with `CREATE_ONLY_MODE=true` in
-place of `READONLY_MODE=true`.
+mode off and [limit that agent](#limit-what-a-person-or-agent-can-do) instead.
 
 **Tasks and memory:** the tools that add a task or a memory entry are hidden,
 because each changes an existing note, and so is `memory-review`, the prompt
@@ -983,6 +984,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 4). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `MEMBER_SECRETS`            | none                                                        | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `MEMBER_ACCESS`             | none                                                        | Limits people or agents that `MEMBER_SECRETS` lists, as `name:access` entries separated by commas (see [Limit what a person or agent can do](#limit-what-a-person-or-agent-can-do)). **Valid values** for the access: `read-only`, `create-only`. Anyone it doesn't name has full access. The server refuses to start on any other access, a comma at the end, a repeated name, or a name `MEMBER_SECRETS` doesn't list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `AUTHOR_PROPERTY`           | none                                                        | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `CIMD_ENABLED`              | `true`                                                      | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when a sign-in keeps ending on a page that says the app's details couldn't be loaded, so that new sign-ins register the client instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SIGN_INS_PAGE_ENABLED`     | `true`                                                      | Serves the page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -1180,7 +1182,9 @@ its sign-in (an app in use does so about every 6 hours).
   [Restart](#restart).
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
-  then shows that name, and removing the entry signs out only that device.
+  then shows that name, and removing the entry signs out only that device. Claude's
+  web, desktop and mobile connectors count as one device, because they share one
+  sign-in.
   [Sharing a vault with several people](#sharing-a-vault-with-several-people)
   has the steps.
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
@@ -1214,8 +1218,10 @@ Adding or removing a person restarts a running server; see
    `MEMBER_SECRETS=alex:<secret>,sam:<secret>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
-To remove a person without the CLI, delete their entry and apply the edit the
-same way. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
+To remove a person without the CLI, delete their entry from `MEMBER_SECRETS`, and
+from `MEMBER_ACCESS` if you [limited them](#limit-what-a-person-or-agent-can-do),
+then apply the edit the same way. With the `MEMBER_ACCESS` entry left in, the server
+won't start. Signing their apps out on the [Signed-in apps](#signed-in-apps) page
 isn't enough, because their secret still works.
 
 Send each person their secret and `<PUBLIC_URL>/mcp` by copy and paste. The
@@ -1225,7 +1231,8 @@ the secret on the consent page.
 
 What the names do and don't do:
 
-- Every person has full access to the vault.
+- Each person has full access to the vault, unless you
+  [limit them](#limit-what-a-person-or-agent-can-do).
 - Each person connects from their own AI account. Two people on one account
   share one sign-in under the name of whoever approved it last, so removing the
   other person leaves it signed in.
@@ -1233,7 +1240,68 @@ What the names do and don't do:
   name of the entry they signed in with. To get a name on your own notes too,
   give yourself an entry and sign your own clients in again with its secret.
 
+## Limit what a person or agent can do
+
+Everyone you [add](#sharing-a-vault-with-several-people) has full access to the
+vault until you limit them, and an agent can be one of them. There are two limits:
+
+| Access        | They can                                 | They can't                                                                                  |
+| ------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `read-only`   | Read and search                          | Create, change, move or delete anything                                                     |
+| `create-only` | Read, search, and create notes and files | Change, replace, move or delete what exists, which includes adding a task or a memory entry |
+
+To limit an agent, for example `review-bot`:
+
+1. [Add the agent](#sharing-a-vault-with-several-people) as you add a person, so
+   that `MEMBER_SECRETS` lists its name.
+2. Add its name to `MEMBER_ACCESS` in your `.env`, as
+   `MEMBER_ACCESS=review-bot:read-only`. Keep all entries on one line, with a comma
+   between them.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart). The limit
+   also holds for apps that were approved with that secret before.
+4. If the agent is connected with `MCP_AUTH_TOKEN` already, sign it out on the
+   [Signed-in apps](#signed-in-apps) page.
+5. Connect the agent, and paste its own secret on the consent page.
+
+**Check the limit:** the [Signed-in apps](#signed-in-apps) page lists the agent's
+app under **Approved by review-bot**, below a line that gives its limit, such as
+**Can only read and search (`read-only`)**.
+
+- If the app is under **Approved with your MCP token**, it has full access. Do
+  steps 4 and 5.
+- If that line is missing or says **Same access as your MCP token**, the server is
+  older than this setting ([Updating](#updating)), or `.env` never reached it (see
+  **Changed `.env`?** under [Restart](#restart)).
+- With the page off, find `config loaded` in the [server logs](#verify). Its
+  `memberAccess` shows `review-bot` with its limit.
+
+**What a limit does not cover:**
+
+- **A client that sends `MCP_AUTH_TOKEN` as a bearer token:** it needs a second
+  install ([Read-only mode](#read-only-mode)), with `READONLY_MODE` or
+  `CREATE_ONLY_MODE` on.
+- **Apps that share one sign-in:** Claude's web, desktop and mobile connectors on
+  one account can't be limited separately. The secret or token used last sets the
+  access for all of them.
+- **A `create-only` agent's new notes:** they can hold instructions that an agent
+  with full access follows.
+- **The server's files:** an agent that can log in to the server or read your
+  `.env` can change the vault directly.
+
+[Create-only mode](#create-only-mode) says what else can still change a note.
+
 ## Troubleshooting
+
+**The server stops, or keeps restarting, after a change in `.env`.** It can't start
+with a setting it can't use, such as a `MEMBER_ACCESS` entry for someone you
+removed from `MEMBER_SECRETS`:
+
+1. Near the end of the [server logs](#verify), find `failed to start` or `ERROR:`.
+   That line says what is wrong, and usually names the setting. If another entry
+   below quotes it, follow that one instead.
+2. Correct the setting in your `.env`. For someone you removed, delete their entry
+   in `MEMBER_ACCESS` too.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
 **The `/setup` page shows an error after signing in.** After a wrong email,
 password or two-factor code, try again on the same page. If the page names

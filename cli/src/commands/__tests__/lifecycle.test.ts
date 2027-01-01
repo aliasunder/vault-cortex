@@ -797,6 +797,30 @@ describe("runRestart", () => {
     expect(recording.calls).toEqual(["inspect:vault-cortex"])
   })
 
+  it("keeps the running container when .env holds limits on a line the server would not get", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\nMEMBER_ACCESS=alex:read-only,\nsam:create-only\n`,
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `The server would not get the limits on line 5 of ${targetDir}/.env, so the people and agents on it could have full access. Put every entry on one line that starts with MEMBER_ACCESS=, with commas between entries, and delete any other line that sets MEMBER_ACCESS.\n` +
+        "Nothing was stopped or removed, so your current server, if any, is still running.\n" +
+        "Fix the line, then start the server with:\n" +
+        `  npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+    expect(recording.calls).toEqual(["inspect:vault-cortex"])
+  })
+
   it("re-creates a remote container without a vault path", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeRemoteEnv(targetDir)

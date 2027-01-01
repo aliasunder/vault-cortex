@@ -39,6 +39,7 @@ import {
   createTestClient,
   callTool,
   textContent,
+  toolNames,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
@@ -1286,7 +1287,7 @@ describe("the sign-ins page", () => {
         cacheControl: "no-store, no-transform",
       })),
     )
-  })
+  }, 60_000)
 
   it("gives the steps of the install that INSTALL_METHOD names", async () => {
     const port = await freePort()
@@ -1307,7 +1308,7 @@ describe("the sign-ins page", () => {
     expect(await secretPage.text()).toContain(
       "<li>In that folder, run <code>docker compose up -d</code>.</li>",
     )
-  })
+  }, 60_000)
 
   it("is gone with SIGN_INS_PAGE_ENABLED=false, while an app signs in and calls the server", async () => {
     const port = await freePort()
@@ -1332,7 +1333,7 @@ describe("the sign-ins page", () => {
     onTestFinished(() => session.close())
     const { tools } = await session.listTools()
     expect(tools.map(({ name }) => name)).toContain("vault_list_notes")
-  })
+  }, 60_000)
 
   it("ends one sign-in at once while another of the same app stays connected", async () => {
     const port = await freePort()
@@ -1390,6 +1391,43 @@ describe("the sign-ins page", () => {
     expect(JSON.parse(textContent(listing))).toEqual(["Projects/alpha.md"])
     const phoneRefresh = await refresh({ port, client, refreshToken: phoneTokens.refresh_token })
     expect(phoneRefresh.status).toBe(200)
+  }, 60_000)
+})
+
+describe("a deleted sign-in database", () => {
+  // The server could no longer tell which member approved the app, so the token of a
+  // limited member would give full access.
+  it("ends the access of an app that signed in, and leaves MCP_AUTH_TOKEN working", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-deleted-db-"))
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+    const port = await freePort()
+    const env = { MCP_AUTH_TOKEN: TOKEN_A, INDEX_DB_PATH: join(dataDir, "search.db") }
+    const before = await startServer(port, env)
+    onTestFinished(before.cleanup)
+    const { access_token: accessToken } = await authorize({
+      port,
+      client: await registerClient(port),
+      authToken: TOKEN_A,
+    })
+    const statusBefore = await mcpStatusWithBearer(port, accessToken)
+    await before.cleanup()
+    await rm(join(dataDir, "oauth.db"))
+
+    const rebootedPort = await freePort()
+    const after = await startServer(rebootedPort, {
+      ...env,
+      PUBLIC_URL: `http://127.0.0.1:${port}`,
+    })
+    onTestFinished(after.cleanup)
+
+    expect(statusBefore).toBe(200)
+    expect(await mcpStatusWithBearer(rebootedPort, accessToken)).toBe(401)
+    // A token refused for another reason, such as its audience, gets a 401 too
+    await vi.waitFor(() => {
+      const refusals = loggedLines({ stdout: after.stdout(), message: "oauth_token_rejected" })
+      expect(refusals.map(({ reason }) => reason)).toEqual(["sign_in_not_stored"])
+    })
+    expect(await mcpStatusWithBearer(rebootedPort, TOKEN_A)).toBe(200)
   }, 60_000)
 })
 
@@ -1474,6 +1512,68 @@ describe("member secrets", () => {
           endedSignInCount: 1,
         },
       ],
+    )
+  }, 60_000)
+
+  it("applies a changed MEMBER_ACCESS to a member's app at the next start, with no new approval", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-access-"))
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+    // Kept over every start, so the access token's audience still matches
+    const publicPort = await freePort()
+    const startWithAccess = async (memberAccess: string) => {
+      const server = await startServer(await freePort(), {
+        MCP_AUTH_TOKEN: TOKEN_A,
+        MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+        MEMBER_ACCESS: memberAccess,
+        INDEX_DB_PATH: join(dataDir, "search.db"),
+        PUBLIC_URL: `http://127.0.0.1:${publicPort}`,
+      })
+      onTestFinished(server.cleanup)
+      return server
+    }
+    /** Whether the token's app is offered a tool that writes, and then stops the server. */
+    const readCanWrite = async (
+      server: Awaited<ReturnType<typeof startServer>>,
+      bearer: string,
+    ): Promise<boolean> => {
+      const client = await createTestClient(server.port, { bearer })
+      onTestFinished(() => client.close())
+      const names = await toolNames(client)
+      await client.close()
+      await server.cleanup()
+      return names.includes("vault_write_note")
+    }
+
+    const unlimitedServer = await startWithAccess("")
+    const { access_token: bearer } = await authorize({
+      port: unlimitedServer.port,
+      client: await registerClient(unlimitedServer.port),
+      authToken: ALICE_SECRET,
+    })
+    const canWriteAtFirst = await readCanWrite(unlimitedServer, bearer)
+    const canWriteWhenLimited = await readCanWrite(await startWithAccess("alice:read-only"), bearer)
+    const canWriteAfterwards = await readCanWrite(await startWithAccess(""), bearer)
+
+    expect([canWriteAtFirst, canWriteWhenLimited, canWriteAfterwards]).toEqual([true, false, true])
+  }, 90_000)
+
+  it("says on the sign-ins page that a create-only person can't add while READONLY_MODE is on", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+      MEMBER_ACCESS: "alice:create-only",
+      READONLY_MODE: "true",
+    })
+    onTestFinished(server.cleanup)
+
+    const openPage = await fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
+      method: "POST",
+      body: new URLSearchParams({ token: TOKEN_A }),
+    })
+
+    expect(await openPage.text()).toContain(
+      "Can only read and search while the server is read-only. Their own limit is <code>create-only</code>.",
     )
   }, 60_000)
 

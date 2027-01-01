@@ -197,6 +197,8 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
+For a member that `MEMBER_ACCESS` limits, the chain runs on a config with read-only or create-only mode turned on ([Member secrets](#auth-oauth-21--defense-in-depth)).
+
 Two more rules hold around the predicate chain:
 
 - **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. The `memory-review` prompt is served only while `vault_update_memory` is. A test disables each tool in turn and checks that no served tool's description or input schema names a tool that is not served.
@@ -1087,7 +1089,8 @@ cryptographic or binding checks. The binding claims
 
 `vault` is the only scope the server advertises. Every new sign-in is granted
 it at authorization time, whatever scope the client requests, so the access
-token and every refresh carry the same authority as the static token.
+token and every refresh carry the static token's scope. A member's
+[`MEMBER_ACCESS` limit](#mcp-tools) is not part of the token.
 
 **Registrations and sign-ins** are rows of the `clients` table in SQLite
 (`/data/oauth.db`), so active clients don't re-authenticate after a deploy:
@@ -1105,11 +1108,12 @@ token and every refresh carry the same authority as the static token.
   keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
   could present. Each works once, and only for the client that made its
   sign-in. A refresh may narrow the scope but never widen it.
-- **Access tokens** — JWTs, checked against the revoked tokens and the ended
-  sign-ins.
-- **Auth codes** — held in memory for 10 minutes and redeemable only by the
-  client they were issued to. Only an approved consent creates one, so they
-  cannot pile up from unauthenticated requests, and no sweep runs.
+- **Access tokens** — JWTs, refused once revoked, or when their sign-in has
+  ended or is not stored.
+- **Auth codes** — valid for 10 minutes, held in memory and redeemable only by
+  the client they were issued to. Only an approved consent creates one, so they
+  cannot pile up from unauthenticated requests, and each approval drops the
+  expired ones.
 - **Consent requests** — held in memory for up to 10 minutes while the page waits
   for the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
@@ -1268,8 +1272,11 @@ a member secret.
   HMAC of the secret with the sign-in.
 - **Revoking:** at boot, every sign-in whose approval matches no entry ends.
 - **Using the name:** the JWT carries no name. The server looks it up when a
-  session starts, or on each request without one, and logs it as `approvedBy`.
-  `AUTHOR_PROPERTY` defaults to it on a new note.
+  session starts, or on each request without one, logs it as `approvedBy` and
+  applies the member's [`MEMBER_ACCESS` limit](#mcp-tools). `AUTHOR_PROPERTY`
+  defaults to it on a new note.
+- **A token whose sign-in is not stored:** refused, because the server finds no
+  name for it, and a sign-in without a name has full access.
 
 ### Optional hardening + customization
 

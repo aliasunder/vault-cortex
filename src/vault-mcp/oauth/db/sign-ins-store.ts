@@ -114,6 +114,8 @@ export type SignInsStore = {
     serverTokenFingerprint: string | undefined
   }) => ReadonlyArray<RenewableSignIn>
   stampSignedInIfStored: (ownerId: string) => boolean
+  getLastSignedInAt: (ownerId: string) => number | undefined
+  isStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
   listMemberApprovals: () => ReadonlyArray<{ ownerId: string } & MemberApproval>
   clearApproval: (ownerId: string) => void
@@ -169,8 +171,13 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
     GROUP BY clients.client_id
     ORDER BY newestExpiresAt DESC, ownerId
   `)
+  // A stamp never moves back when the server's clock does, because ending a sign-in
+  // needs the newest time one of its access tokens can carry.
   const stampSignedInStmt = db.prepare<[number, string]>(
-    "UPDATE clients SET signed_in_at = ? WHERE client_id = ?",
+    "UPDATE clients SET signed_in_at = MAX(COALESCE(signed_in_at, 0), ?) WHERE client_id = ?",
+  )
+  const selectSignedInAtStmt = db.prepare<[string], { signed_in_at: number | null }>(
+    "SELECT signed_in_at FROM clients WHERE client_id = ?",
   )
   const selectApprovedByStmt = db.prepare<[string], { approved_by: string | null }>(
     "SELECT approved_by FROM clients WHERE client_id = ?",
@@ -203,7 +210,7 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       const signedInAt = DateTime.now().toUnixInteger()
       insertSignInStmt.run({
         signInId,
-        // started_at stays, while each renewal overwrites the signed_in_at column.
+        // started_at stays, while each renewal moves the signed_in_at column forward.
         data: JSON.stringify({ app_id: appId, app_name: appName, started_at: signedInAt }),
         signedInAt,
         ...approvalToColumns(approval),
@@ -260,9 +267,18 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
       return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
     },
 
+    /** The newest time the app signed in or renewed at, in Unix seconds, or undefined
+     *  when the row is gone or has no stamp. */
+    getLastSignedInAt: (ownerId) => selectSignedInAtStmt.get(ownerId)?.signed_in_at ?? undefined,
+
+    /** Whether the row a token names is there. A row without a member counts:
+     *  - MCP_AUTH_TOKEN approved it; or
+     *  - the sign-in has ended, and the cutoff refuses its tokens. */
+    isStored: (ownerId) => Boolean(selectRowStmt.get(ownerId)),
+
     /** The name of the member who approved the sign-in, or undefined when
-     *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips
-     *  approved_key because createOAuthProvider, before it returns, clears every
+     *  MCP_AUTH_TOKEN approved it, the sign-in has ended, or no such sign-in is
+     *  stored. It skips approved_key because createOAuthProvider, before it returns, clears every
      *  row whose member secret MEMBER_SECRETS no longer lists. */
     getApprovedBy: (ownerId) => selectApprovedByStmt.get(ownerId)?.approved_by ?? undefined,
 

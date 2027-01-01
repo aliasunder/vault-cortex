@@ -172,7 +172,10 @@ Use `--dir <path>` if your config isn't in `./vault-cortex`.
 ## member
 
 Give each person who shares your vault their own secret for the consent page;
-removing one signs out only them. Every person has full access to the vault.
+removing one signs out only them. Each person has full access to the vault,
+unless `MEMBER_ACCESS` in `.env` limits them
+([local](https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#limit-what-a-person-or-agent-can-do),
+[remote](https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#limit-what-a-person-or-agent-can-do)).
 
 ```bash
 npx vault-cortex@latest member add alex
@@ -184,7 +187,8 @@ npx vault-cortex@latest member list
 `member add` and `member remove` restart a running server. `member add` then
 shows the address and the new secret for you to send, and `member get-secret`
 shows them again. With `--copy`, it copies the secret without showing it
-([what a Linux desktop needs](#get-auth-token)).
+([what a Linux desktop needs](#get-auth-token)). `member remove` also deletes the
+person's entry in `MEMBER_ACCESS`.
 
 A person on another computer needs an `https` address. The setup guide's
 "Sharing a vault with several people"
@@ -199,7 +203,8 @@ apps page
 
 On a [Compose install](#compose-installs), `member add <name> --dir .` saves
 nothing: it shows the `MEMBER_SECRETS` entry to paste into your `.env`. To
-remove a person there, delete their entry by hand, as the guide shows.
+remove a person there, delete that entry, and their entry in `MEMBER_ACCESS` if
+you limited them, as the guide shows.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 

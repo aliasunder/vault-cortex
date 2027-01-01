@@ -8,7 +8,7 @@ import express from "express"
 import type { Request, Response } from "express"
 import { join } from "node:path"
 import env from "env-var"
-import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
+import { loadConfig, parseMemberAccess, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import type { InstallMethod } from "../config.js"
 import { logger } from "../../logger.js"
 import { createClientIpResolver } from "../http/client-ip.js"
@@ -33,9 +33,13 @@ const startSetupServer = (): void => {
   // optional variable surfaces here rather than after the user's sign-in.
   const config = loadConfig()
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Setup mode has no members. The list is parsed only because the full server
-  // refuses to start on a bad one.
-  parseMemberSecrets({ memberSecretsSetting: env.get("MEMBER_SECRETS").asString(), authToken })
+  // Setup mode has no members. Both settings are parsed only because the full
+  // server refuses to start on a bad one.
+  const memberSecrets = parseMemberSecrets({
+    memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
+    authToken,
+  })
+  parseMemberAccess({ memberAccessSetting: env.get("MEMBER_ACCESS").asString(), memberSecrets })
   const port = env.get("PORT").default("8000").asPortNumber()
   // The loopback default keeps a run outside Docker reachable from this
   // machine only. The Dockerfile sets HOST=0.0.0.0 for both images.

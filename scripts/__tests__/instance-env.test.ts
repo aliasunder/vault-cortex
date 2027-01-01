@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs"
-import { describe, it, expect, vi } from "vitest"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { parse as parseYaml } from "yaml"
 import {
   closesPublicPortWithoutOrigin,
@@ -428,5 +431,148 @@ describe("deploy workflows", () => {
 
     expect(releaseStep.env?.BIND_ADDRESS).toBe("${{ vars.BIND_ADDRESS }}")
     expect(releaseStep.run?.split("\n")).toContain(bindAddressLine)
+  })
+
+  // Pinned on its own too: without the line, every limited member has full
+  // access and nothing says so. A Variable would show the names in the logs.
+  it("write MEMBER_ACCESS into the instance .env from its repo Secret", () => {
+    const releaseStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+
+    expect(releaseStep.env?.MEMBER_ACCESS).toBe("${{ secrets.MEMBER_ACCESS }}")
+    expect(releaseStep.run?.split("\n")).toContain(
+      'if [ -n "$MEMBER_ACCESS" ]; then echo "MEMBER_ACCESS=$MEMBER_ACCESS" >> "$RUNNER_TEMP/lightsail.env"; fi',
+    )
+  })
+
+  /** Runs the whole step as Actions does, with one setting set, and returns the
+   *  exit code, what it printed and the setting's lines in the instance .env,
+   *  which a refusal never writes. */
+  const runWriteStep = ({ setting, value }: { setting: string; value: string }) => {
+    const releaseStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+    const runnerTemp = mkdtempSync(join(tmpdir(), "write-env-step-"))
+    onTestFinished(() => rmSync(runnerTemp, { recursive: true, force: true }))
+    const { status, stdout, stderr } = spawnSync("bash", ["-e", "-c", releaseStep.run ?? ""], {
+      env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, [setting]: value },
+      encoding: "utf8",
+    })
+    const envFilePath = join(runnerTemp, "lightsail.env")
+    const envContent = existsSync(envFilePath) ? readFileSync(envFilePath, "utf8") : ""
+    const settingLines = envContent.split("\n").filter((line) => line.startsWith(`${setting}=`))
+    return { status, stdout, stderr, settingLines }
+  }
+
+  // One bash process for each of about 50 settings can pass Vitest's 5 seconds on
+  // a busy machine.
+  it("refuse every setting with one entry per line", { timeout: 30_000 }, () => {
+    const { env = {} } = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+    const settings = Object.keys(env)
+    expect(settings).toContain("MEMBER_ACCESS")
+
+    const outcomes = settings.map((setting) => {
+      return runWriteStep({ setting, value: "first entry,\nsecond entry" })
+    })
+
+    expect(outcomes).toEqual(
+      settings.map((setting) => {
+        return {
+          status: 1,
+          stdout: `::error::${setting} must be one line\n`,
+          stderr: "",
+          settingLines: [],
+        }
+      }),
+    )
+  })
+
+  // The logs of a public repository are public, so the refusal prints no part of
+  // the value.
+  it("refuse a second line that looks like a setting, and name only the real one", () => {
+    const value = "kid:first-secret\nLOG=LEVEL:second-secret\nimporter:third-secret"
+
+    expect(runWriteStep({ setting: "MEMBER_SECRETS", value })).toEqual({
+      status: 1,
+      stdout: "::error::MEMBER_SECRETS must be one line\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  it("refuse a later entry that is indented below an empty line", () => {
+    const value = "kid:read-only,\n\n  importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value })).toEqual({
+      status: 1,
+      stdout: "::error::MEMBER_ACCESS must be one line\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  // Compose reads on past the setting's line until it finds the closing quote, drops
+  // a comment after it, and prints any other text after it in the public log.
+  it.each([
+    { label: "a single quote that never closes", value: "'my laptop" },
+    { label: "a double quote that never closes", value: '"my laptop' },
+    { label: "a space and a quote that never closes", value: ' "my laptop' },
+    { label: "a quote alone", value: '"' },
+    { label: "a quoted part and a comment", value: '"Journal" #1,Archive' },
+    { label: "a quoted part, a comment and a last quote", value: '"Journal" #1,"Archive"' },
+    { label: "two quoted parts", value: '"Journal","Archive"' },
+  ])("refuse a value that starts with $label", ({ value }) => {
+    expect(runWriteStep({ setting: "DEVICE_NAME", value })).toEqual({
+      status: 1,
+      stdout:
+        "::error::DEVICE_NAME starts with a quote that does not close at the end of the value. Put the whole value in one pair of quotes, of the kind it does not contain\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  // Compose reads the rest as a comment, so the second limit would be lost.
+  it("refuse a # after a space outside quotes", () => {
+    const value = "kid:read-only #tablet,importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value })).toEqual({
+      status: 1,
+      stdout:
+        "::error::MEMBER_ACCESS holds a # after a space, which Compose reads as a comment. Delete it and the text after it, or put the whole value in quotes\n",
+      stderr: "",
+      settingLines: [],
+    })
+  })
+
+  it.each([
+    { label: "a # after a space inside quotes", value: "'Work #1,Archive'" },
+    { label: "an escaped quote inside quotes", value: '"Sam\\"s notes"' },
+    { label: "spaces after the closing quote", value: "'Journal'  " },
+    { label: "a # with no space before it", value: "Work#1,Archive" },
+    { label: "a quote inside the value", value: "Sam's notes" },
+  ])("write a value with $label as it is", ({ value }) => {
+    expect(runWriteStep({ setting: "PROTECTED_PATHS", value })).toEqual({
+      status: 0,
+      stdout: "",
+      stderr: "",
+      settingLines: [`PROTECTED_PATHS=${value}`],
+    })
+  })
+
+  it("write a setting whose Secret ends in lines without text", () => {
+    const oneLine = "kid:read-only,importer:create-only"
+
+    expect(runWriteStep({ setting: "MEMBER_ACCESS", value: `${oneLine}\n  \n` })).toEqual({
+      status: 0,
+      stdout: "",
+      stderr: "",
+      settingLines: [`MEMBER_ACCESS=${oneLine}`],
+    })
   })
 })

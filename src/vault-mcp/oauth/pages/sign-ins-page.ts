@@ -5,7 +5,7 @@
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
-import type { InstallMethod } from "../../config.js"
+import type { InstallMethod, MemberAccess, MemberAccessByName } from "../../config.js"
 import {
   FORGET_FORM_SCRIPT,
   renderPressedButtonScript,
@@ -300,9 +300,10 @@ const CLI_DIR_NOTE =
 const ON_THE_SERVER = "on the computer that runs the server"
 
 /** What to do about a hidden list when the other secrets in it are lost. The page can't
- *  make a new one for a name the server still has. */
+ *  make a new one for a name the server still has, and with a left-over MEMBER_ACCESS
+ *  entry the server, and so the page, doesn't start. */
 const LOST_SECRETS_NOTE =
-  "If you no longer have someone's secret, leave them out and make them a new one afterwards."
+  "If you no longer have someone's secret, leave them out, with their <code>MEMBER_ACCESS</code> entry if they have one, and make them a new secret afterwards."
 
 const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): SettingSteps => {
   switch (installMethod) {
@@ -354,8 +355,8 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   }
 }
 
-const formatNames = (names: ReadonlyArray<string>): string => {
-  return new Intl.ListFormat("en").format(names)
+const formatList = (items: ReadonlyArray<string>): string => {
+  return new Intl.ListFormat("en").format(items)
 }
 
 /** The line that opens the steps for removing a person. Other text quotes it. */
@@ -411,17 +412,16 @@ const renderUnknownAppHelp = ({
   return renderFold({ id: UNKNOWN_APP_ID, summary: "Don't know an app?", isOpen, bodyHtml: advice })
 }
 
-/** The steps for changing a setting where the install keeps it. */
+/** The steps for changing one or more settings where the install keeps them. */
 const renderSettingSteps = ({
-  changeHtml,
+  changesHtml,
   applyHtml,
 }: {
-  changeHtml: string
+  changesHtml: ReadonlyArray<string>
   applyHtml: string
 }): string => {
   return `<ol class="short">
-  <li>${changeHtml}</li>
-  <li>${applyHtml}</li>
+  ${[...changesHtml, applyHtml].map((stepHtml) => `<li>${stepHtml}</li>`).join("\n  ")}
 </ol>`
 }
 
@@ -449,25 +449,90 @@ ${commandField}
 <p class="hint">${note} ${CLI_DIR_NOTE}</p>`
 }
 
+/** What a person's apps can do, for under the person's name. It is also how the owner
+ *  sees that MEMBER_ACCESS reached the server. */
+const memberAccessToSentence = ({
+  access,
+  serverIsReadOnly,
+}: {
+  access: MemberAccess | undefined
+  serverIsReadOnly: boolean
+}): string => {
+  switch (access) {
+    case "read-only":
+      return "Can only read and search (<code>read-only</code>)."
+    case "create-only":
+      return serverIsReadOnly
+        ? "Can only read and search while the server is read-only. Their own limit is <code>create-only</code>."
+        : "Can only read, search and add (<code>create-only</code>)."
+    case undefined:
+      return "Same access as your MCP token."
+  }
+}
+
+/** An entry as MEMBER_ACCESS holds it. */
+const renderLimitEntry = ([memberName, access]: readonly [string, MemberAccess]): string => {
+  return `<code>${escapeHtml(`${memberName}:${access}`)}</code>`
+}
+
+/** What removing a person adds when MEMBER_ACCESS limits them, or undefined when
+ *  it does not:
+ *  - a step that follows the MEMBER_SECRETS one, whose place "there" means. It
+ *    names the other entries, because some installs hide a saved setting;
+ *  - what to do when they are added again, which is how a person gets a new
+ *    secret. */
+const renderLimitRemoval = ({
+  memberName,
+  memberAccessByName,
+}: {
+  memberName: string
+  memberAccessByName: MemberAccessByName
+}): { stepHtml: string; addAgainHtml: string } | undefined => {
+  const access = memberAccessByName.get(memberName)
+
+  if (!access) return undefined
+
+  const entryHtml = renderLimitEntry([memberName, access])
+  const otherEntriesHtml = [...memberAccessByName]
+    .filter(([name]) => name !== memberName)
+    .map(renderLimitEntry)
+  const otherEntriesNote =
+    otherEntriesHtml.length > 0
+      ? `Keep the other entries (${formatList([...otherEntriesHtml, "any you haven't applied yet"])}).`
+      : "If it is the only entry, delete the whole setting."
+  return {
+    stepHtml: `Delete ${entryHtml} from <code>MEMBER_ACCESS</code> there too. ${otherEntriesNote} The server doesn't start while that setting names someone who isn't in <code>MEMBER_SECRETS</code>.`,
+    addAgainHtml: `<p>If you add ${escapeHtml(memberName)} again, put ${entryHtml} back in <code>MEMBER_ACCESS</code> too. Without it, they get the same access as your MCP token.</p>`,
+  }
+}
+
 /** How to remove one person, for the end of the list of their apps. */
 const renderRemoveMember = ({
   memberName,
   memberNames,
+  memberAccessByName,
   installMethod,
   isOpen,
 }: {
   memberName: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
   installMethod: InstallMethod | undefined
   isOpen: boolean
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
-  const deleteEntry = `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`
   const otherEntriesNote =
     memberNames.length > 1 ? listNoteHtml : "If it is the only entry, delete the whole setting."
+  const deleteSecretStepHtml = [
+    `Delete ${escapeHtml(memberName)} and the secret after it from <code>MEMBER_SECRETS</code> ${placeHtml}.`,
+    otherEntriesNote,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  const limitRemoval = renderLimitRemoval({ memberName, memberAccessByName })
   const settingSteps = renderSettingSteps({
-    changeHtml: [deleteEntry, otherEntriesNote].filter(Boolean).join(" "),
+    changesHtml: [deleteSecretStepHtml, ...(limitRemoval ? [limitRemoval.stepHtml] : [])],
     applyHtml,
   })
   const editSteps = `${settingSteps}
@@ -481,15 +546,21 @@ const renderRemoveMember = ({
     installMethod === "cli" && isSafeInCommand
       ? renderMemberCommand({
           command: `remove ${quotedName}`,
-          note: "It deletes the entry, restarts the server and signs out their apps.",
+          note: limitRemoval
+            ? "It deletes the entry and their limit in <code>MEMBER_ACCESS</code>, restarts the server and signs out their apps."
+            : "It deletes the entry, restarts the server and signs out their apps.",
         })
       : editSteps
+  const bodyParts = [
+    "<p>Signing out their apps isn't enough, because their secret still works.</p>",
+    steps,
+    limitRemoval?.addAgainHtml,
+  ]
 
   return renderFold({
     summary: escapeHtml(memberNameToRemovalSummary(memberName)),
     isOpen,
-    bodyHtml: `<p>Signing out their apps isn't enough, because their secret still works.</p>
-${steps}`,
+    bodyHtml: bodyParts.filter(Boolean).join("\n"),
   })
 }
 
@@ -527,12 +598,16 @@ const renderSignIns = ({
   signIns,
   pageId,
   memberNames,
+  memberAccessByName,
+  serverIsReadOnly,
   installMethod,
   memberNamesWithOpenSteps,
 }: {
   signIns: ReadonlyArray<ListedSignIn>
   pageId: string
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
+  serverIsReadOnly: boolean
   installMethod: InstallMethod | undefined
   memberNamesWithOpenSteps: ReadonlyArray<string>
 }): string => {
@@ -546,7 +621,7 @@ const renderSignIns = ({
   const ownHeading = groupNames.length > 0 ? "<h2>Approved with your MCP token</h2>\n" : ""
   const ownGroup = ownSignIns.length > 0 ? `${ownHeading}${renderAppRows(ownSignIns)}` : ""
 
-  /** One person's apps, then the steps for removing that person. */
+  /** What one person can do, their apps, then the steps for removing that person. */
   const renderMemberGroup = (memberName: string): string => {
     const memberSignIns = signInsByApprover.get(memberName) ?? []
     const appsHtml =
@@ -554,9 +629,11 @@ const renderSignIns = ({
         ? renderAppRows(memberSignIns)
         : `<p class="muted">No app signed in.</p>`
     const isOpen = memberNamesWithOpenSteps.includes(memberName)
+    const access = memberAccessByName.get(memberName)
     return `<h2 id="${memberNameToGroupId(memberName)}">Approved by ${escapeHtml(memberName)}</h2>
+<p class="muted">${memberAccessToSentence({ access, serverIsReadOnly })}</p>
 ${appsHtml}
-${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
+${renderRemoveMember({ memberName, memberNames, memberAccessByName, installMethod, isOpen })}`
   }
 
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
@@ -592,7 +669,9 @@ const renderChangeToken = ({
     renderSettingSteps({
       // Docker Compose reads a `$` or a leading quote in a .env value as syntax, so the new
       // token is only letters and digits.
-      changeHtml: `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
+      changesHtml: [
+        `Change <code>MCP_AUTH_TOKEN</code> ${placeHtml}. Use at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} new random letters and digits, which a password manager can make.`,
+      ],
       applyHtml,
     })
   const memberNote = hasMembers
@@ -631,10 +710,10 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   })
   const stillApprove =
     approverNames.length > 0
-      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you ${formatNames(removeLinks)}.`
+      ? `${escapeHtml(formatList(approverNames))} can still approve apps, until you ${formatList(removeLinks)}.`
       : ""
   return [
-    `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
+    `Signed out ${escapeHtml(formatList(labelsWithCounts))}.`,
     stillApprove,
     `There is more to do if you <a href="#${LOST_DEVICE_ID}">lost a device</a> or <a href="#${UNKNOWN_APP_ID}">didn't know an app</a>.`,
   ]
@@ -670,6 +749,8 @@ export const renderNewSecretPage = ({
   mcpUrl,
   showLocalAddressNote,
   memberNames,
+  memberAccessByName,
+  serverIsReadOnly,
   installMethod,
 }: {
   pageId: string
@@ -681,6 +762,8 @@ export const renderNewSecretPage = ({
   showLocalAddressNote: boolean
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
+  serverIsReadOnly: boolean
   installMethod: InstallMethod | undefined
 }): string => {
   const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
@@ -688,8 +771,16 @@ export const renderNewSecretPage = ({
   const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
+  const limitEntriesHtml = [...memberAccessByName].map(renderLimitEntry)
+  const otherLimits =
+    limitEntriesHtml.length > 0
+      ? `Keep the entries already there (${formatList([...limitEntriesHtml, "any you haven't applied yet"])})`
+      : "Keep any entries already there"
+  const accessNote = serverIsReadOnly
+    ? `${safeName} then has the same access as your MCP token. While the server is read-only, that is only reading and searching.`
+    : `${safeName} then has the same access as your MCP token. To limit them, also add <code>${safeName}:read-only</code> (read and search) or <code>${safeName}:create-only</code> (read, search and add) to <code>MEMBER_ACCESS</code>, in the same place, with a comma between entries. ${otherLimits}, because anyone left out gets the same access as your MCP token.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
@@ -704,6 +795,7 @@ export const renderNewSecretPage = ({
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
+    <p class="hint">${accessNote}</p>
   </li>
   <li>${applyHtml}</li>
   <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
@@ -805,7 +897,7 @@ ${nameForm}`,
     }),
   ].join("\n")
   const bodyParts = [
-    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
+    `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives the same access to the vault as your MCP token, unless <code>MEMBER_ACCESS</code> limits its name to <code>read-only</code> or <code>create-only</code>. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
       ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
       : "",
@@ -834,6 +926,10 @@ const LOCAL_TIMES_SCRIPT = `
 type SignInsPageParams = AddMemberParams & {
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
+  memberAccessByName: MemberAccessByName
+  /** Whether the server is read-only, through READONLY_MODE or a one-way SYNC_MODE. No one
+   *  can add then, whatever MEMBER_ACCESS says. */
+  serverIsReadOnly: boolean
   signIns: ReadonlyArray<ListedSignIn>
   lastAction?: LastAction | undefined
 }
@@ -849,6 +945,8 @@ export const renderSignInsPage = ({
   lastAction,
   pageId,
   memberNames,
+  memberAccessByName,
+  serverIsReadOnly,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -866,7 +964,7 @@ export const renderSignInsPage = ({
   })
   const lead = [
     "These apps have access to your notes.",
-    hasMembers ? `${formatNames(memberLinks)} can approve apps too.` : "",
+    hasMembers ? `${formatList(memberLinks)} can approve apps too.` : "",
     "If you lost a device, sign out every app that could be on it.",
   ]
     .filter(Boolean)
@@ -882,6 +980,8 @@ export const renderSignInsPage = ({
       signIns,
       pageId,
       memberNames,
+      memberAccessByName,
+      serverIsReadOnly,
       installMethod,
       // A person's secret still works after their app is signed out.
       memberNamesWithOpenSteps: listApprovers(signedOut),
