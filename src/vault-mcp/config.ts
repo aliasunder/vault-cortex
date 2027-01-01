@@ -329,7 +329,7 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
       `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
     )
   }
-  if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+  if (isGuessableToken(secret)) {
     throw new Error(
       `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
@@ -421,7 +421,7 @@ export const parseDashboardPassword = ({
       `${DASHBOARD_PASSWORD_ERROR_PREFIX} has whitespace in it, which the sign-in page removes from a typed password`,
     )
   }
-  if (password.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+  if (isGuessableToken(password)) {
     throw new Error(
       `${DASHBOARD_PASSWORD_ERROR_PREFIX} is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. Docker Compose can leave out part of a value that holds a $ sign.`,
     )
