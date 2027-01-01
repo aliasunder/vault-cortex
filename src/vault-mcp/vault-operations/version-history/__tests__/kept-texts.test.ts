@@ -94,7 +94,8 @@ describe("kept texts", () => {
     expect(wholeText?.stored_bytes).toBeGreaterThan(500_000)
     expect(differences).toHaveLength(24)
     expect(differenceBytes).toBeLessThan(100_000)
-  })
+    // 25 saves of a 1.5 MB text take several seconds on a busy machine
+  }, 30_000)
 
   it("stores a text whole when the base cannot be read", async () => {
     const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()

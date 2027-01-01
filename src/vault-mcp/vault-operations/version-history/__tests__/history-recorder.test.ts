@@ -645,6 +645,26 @@ describe("history recorder", () => {
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
+    it("keeps the record of a new file that was made all the same", async () => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+
+      const failedCreate = startCall().recordChange(
+        {
+          change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "ours" },
+          applyChange: async () => {
+            await writeOutside("Plan.md", "ours")
+            throw failure
+          },
+        },
+        logger,
+      )
+
+      await expect(failedCreate).rejects.toBe(failure)
+      expect(describeHistory("Plan.md")).toEqual([
+        { change: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
+      ])
+    })
+
     it("records no creation when another program made the file first", async () => {
       const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
 
