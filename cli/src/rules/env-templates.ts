@@ -80,9 +80,9 @@ CIMD_ENABLED=true
 # DASHBOARD_PASSWORD=<password>
 
 # The dashboard's page for the signed-in apps. It lists them, signs them out and
-# makes MEMBER_SECRETS entries (default: true). Set to false to turn it off,
-# which turns off the whole dashboard, because it has no other page. Nothing else
-# lists the signed-in apps or signs one out.
+# makes entries to add to MEMBER_SECRETS (default: true). Set to false to turn it
+# off, which turns off the whole dashboard, because it has no other page. Nothing
+# else lists the signed-in apps or signs one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
@@ -380,9 +380,9 @@ CIMD_ENABLED=true
 # DASHBOARD_PASSWORD=<password>
 
 # The dashboard's page for the signed-in apps. It lists them, signs them out and
-# makes MEMBER_SECRETS entries (default: true). Set to false to turn it off,
-# which turns off the whole dashboard, because it has no other page. Nothing else
-# lists the signed-in apps or signs one out.
+# makes entries to add to MEMBER_SECRETS (default: true). Set to false to turn it
+# off, which turns off the whole dashboard, because it has no other page. Nothing
+# else lists the signed-in apps or signs one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and

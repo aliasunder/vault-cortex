@@ -1125,8 +1125,9 @@ the [signed-in apps](#signed-in-apps), sign them out, and add a person or a devi
   stays signed in until 30 days pass without a visit. With the box empty, it is
   signed out after 30 minutes without use. Leave it empty on a shared computer.
 - **To sign out,** press **Sign out** at the top, then choose this browser or
-  every browser. Choose every browser if you lost a device on which you signed in
-  here. Your apps stay signed in either way.
+  every browser, this one included. Your apps stay signed in either way. A lost
+  device takes more steps: see **Lost a device?** under
+  [Signed-in apps](#signed-in-apps).
 
 ### Signed-in apps
 
@@ -1137,10 +1138,12 @@ signed in and when it last renewed its sign-in (an app in use does so about ever
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
   Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
-- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
-  on the page. A token, secret or password saved on the device still works until
-  you change it in your `.env` and apply the edit: see **Changed `.env`?** under
-  [Restart](#restart).
+- **Lost a device?** Open **Lost a device?** on the page and follow its steps in
+  order. They sign out its apps and every browser of the dashboard, and say what
+  else to change. A token, secret or password saved on the device works until you
+  change it in your `.env` and apply the edit: see **Changed `.env`?** under
+  [Restart](#restart). A new `MCP_AUTH_TOKEN` signs out every app and browser, so
+  the devices you still have connect again.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
   then shows that name, and removing the entry signs out only that device.
@@ -1161,7 +1164,7 @@ token, you can keep that program out with a password of the dashboard's own. The
 token then no longer opens the dashboard, and your apps keep working.
 
 1. Make a password of 32 or more random letters and digits, with a password
-   manager or the way you made `MCP_AUTH_TOKEN`.
+   manager or with `openssl rand -hex 32`.
 2. Add it to your `.env` as `DASHBOARD_PASSWORD=<password>`.
 3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
 
