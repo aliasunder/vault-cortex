@@ -31,10 +31,9 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** Creates the file of a deleted path again, and returns the advice on the names
- *  it adds. It gets the permission bits it had, less those carriedMode never gives
- *  a new file. `sourcePath` is a name the vault had, whose characters the new name
- *  may hold. */
+/** The file gets the permission bits it had, less those carriedMode never gives a
+ *  new file. Returns the advice on the names it adds; `sourcePath` is a name the
+ *  vault had, whose characters the new name may hold. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
@@ -117,18 +116,20 @@ const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
-      // The path's newest entry, not the chosen one, says why no file is there. A
-      // file moved away still has its new name, so a copy at its old path is a
-      // second file, whose name gets the ordinary check whichever version it holds
+      // The path's newest entry, not the chosen one, says why no file is there.
+      // Only an entry that left a file at this path shows the vault had the name:
+      // - a file moved away keeps its new name, so a copy here is a second file;
+      // - a move to this path may have failed, so the name may never have existed.
+      // Either way the name gets the ordinary check, whichever version it holds
       const newestVersion = versionHistory.listVersions(path, logger).at(0)
-      const isMovedAway = newestVersion?.change === "moved" && newestVersion.path === path
+      const hadThisName = newestVersion?.path === path && newestVersion.change !== "moved"
 
       const nameAdvisories = await createRestoredFile(
         {
           vaultPath,
           fullPath,
           path,
-          sourcePath: isMovedAway ? undefined : path,
+          sourcePath: hadThisName ? path : undefined,
           text,
           modeBefore: version.modeBefore,
           windowsBindMount,
@@ -139,7 +140,7 @@ const restoreVersion = async (
       logger.info("restored version", { path, operationId, created: true })
 
       // A name the vault had gets no advice, not even on a folder it creates again
-      if (!isMovedAway) return { ...restored, advisories: originAdvisories }
+      if (hadThisName) return { ...restored, advisories: originAdvisories }
       return { ...restored, advisories: [...originAdvisories, ...nameAdvisories] }
     }
 

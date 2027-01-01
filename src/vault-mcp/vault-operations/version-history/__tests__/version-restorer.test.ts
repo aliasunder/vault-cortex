@@ -338,6 +338,21 @@ describe("restoreVersion", () => {
     expect(await readText("C#/Plan.md")).toBe("first")
   })
 
+  it("refuses a colon at a move's destination that somebody deleted outside the server", async () => {
+    const { moveFile, restore, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan: a.md", "first")
+    await moveFile({ oldPath: "Plan: a.md", newPath: "Plan: b.md" })
+    // The history cannot tell this delete from a move that was never made
+    await rm(join(vaultPath, "Plan: b.md"))
+
+    await expect(restore({ path: "Plan: b.md" })).rejects.toThrow(
+      new Error(
+        'EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "Plan: b.md" on every other device; use a name without ":"',
+      ),
+    )
+    expect(existsSync(join(vaultPath, "Plan: b.md"))).toBe(false)
+  })
+
   it("makes a copy at the old path of a moved note, and leaves the moved note", async () => {
     const { moveFile, readText, restore, writeOutside } = await createRestorableVault()
     await writeOutside("Plan.md", "first")
