@@ -20,7 +20,7 @@ export type SessionTransport = {
   /** Answers a right password: hands the new session to the browser, which then opens the
    *  address it asked for. The answer itself shows no page. Safari sends a form again when
    *  the page it led to is reloaded, and this one holds the password. */
-  answerSignIn: (res: Response, session: DashboardSession, askedAddress: string) => void
+  answerSignIn: (params: { res: Response; session: DashboardSession; askedAddress: string }) => void
   /** Moves the end date the browser keeps for a session that is in use. */
   extendSession: (res: Response, session: DashboardSession) => void
   /** Makes the browser forget its session. */
@@ -59,7 +59,7 @@ const createCookieTransport = ({
 
   return {
     readSessionIds: (req) => readCookieValues(req.headers.cookie, cookieName),
-    answerSignIn: (res, session, askedAddress) => {
+    answerSignIn: ({ res, session, askedAddress }) => {
       sendCookies(res, session)
       res.redirect(303, askedAddress)
     },
@@ -86,7 +86,7 @@ const createStorageTransport = (): SessionTransport => {
       const sessionId = headerAsString(req.headers[SESSION_HEADER.toLowerCase()])
       return sessionId ? [sessionId] : []
     },
-    answerSignIn: (res, session) => {
+    answerSignIn: ({ res, session }) => {
       res.status(204).set(SESSION_HEADER, session.id).end()
     },
     // The browser's storage has no end date.

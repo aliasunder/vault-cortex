@@ -39,7 +39,7 @@ const readSignInAnswer = async (publicUrl: string, session: typeof STAYING) => {
     cookiePaths: COOKIE_PATHS,
   })
   const baseUrl = await serveWithMiddleware((_req, res) => {
-    transport.answerSignIn(res, session, "/dashboard/sign-ins?find=plan")
+    transport.answerSignIn({ res, session, askedAddress: "/dashboard/sign-ins?find=plan" })
   })
   const response = await fetch(`${baseUrl}/page`, { redirect: "manual" })
   return {

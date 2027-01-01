@@ -77,7 +77,8 @@ export const createDashboardSignIn = ({
       return false
     }
     const staysSignedIn = formFields.stay_signed_in === "yes"
-    transport.answerSignIn(res, sessions.startSession({ staysSignedIn }), askedAddress)
+    const session = sessions.startSession({ staysSignedIn })
+    transport.answerSignIn({ res, session, askedAddress })
     requestLogger.info("dashboard_signed_in", { staysSignedIn })
     return true
   }

@@ -81,8 +81,12 @@ export const createDashboardRoutes = ({
   /** Answers the signed-in owner with what stands at the address, or with what came of a
    *  form that was sent there. */
   const answerOwner = async (
-    { req, res, address }: DashboardRequest,
-    formFields: SectionRequest["formFields"],
+    {
+      req,
+      res,
+      address,
+      formFields,
+    }: DashboardRequest & { formFields: SectionRequest["formFields"] },
     requestLogger: Logger,
   ): Promise<void> => {
     if (req.path === SIGN_OUT_SUB_PATH) {
@@ -122,8 +126,12 @@ export const createDashboardRoutes = ({
   }
 
   const answerSignOutForm = (
-    { res, address }: DashboardRequest,
-    { action, session }: { action: unknown; session: DashboardSession },
+    {
+      res,
+      address,
+      action,
+      session,
+    }: Omit<DashboardRequest, "req"> & { action: unknown; session: DashboardSession },
     requestLogger: Logger,
   ): void => {
     switch (action) {
@@ -164,7 +172,7 @@ export const createDashboardRoutes = ({
         res.redirect(303, address.leadsTo)
         return
       }
-      await answerOwner({ req, res, address }, undefined, requestLogger)
+      await answerOwner({ req, res, address, formFields: undefined }, requestLogger)
     }
   }
 
@@ -172,7 +180,6 @@ export const createDashboardRoutes = ({
     return async (req, res) => {
       const formFields: Record<string, unknown> = req.body ?? {}
       const requestLogger = createRequestLogger(req)
-      const request = { req, res, address }
 
       // Nothing else in a form with a password is carried out.
       if (isSignInForm(formFields)) {
@@ -193,10 +200,10 @@ export const createDashboardRoutes = ({
       }
       if (req.path === SIGN_OUT_SUB_PATH) {
         const { action } = formFields
-        answerSignOutForm(request, { action, session: visitor.session }, requestLogger)
+        answerSignOutForm({ res, address, action, session: visitor.session }, requestLogger)
         return
       }
-      await answerOwner(request, formFields, requestLogger)
+      await answerOwner({ req, res, address, formFields }, requestLogger)
     }
   }
 
