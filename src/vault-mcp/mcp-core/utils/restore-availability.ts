@@ -5,7 +5,7 @@
 import type { ToolAvailability } from "./tool-availability.js"
 
 export type RestoreAvailability = Readonly<{
-  /** vault_list_versions finds what a call changed. */
+  /** vault_list_versions is served, so an agent can find what a call changed. */
   canFindVersions: boolean
   /** An agent can find a change and put the earlier text back. */
   canRestoreVersions: boolean

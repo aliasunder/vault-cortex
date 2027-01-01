@@ -712,9 +712,10 @@ export const renameToReservedName = async (
   } catch (renameError) {
     // The placeholder goes only when the source is still listed, so a failed
     // write strands no 0-byte file. A network disk can report a failure for a
-    // rename it carried out, and the file at `toPath` is then the only copy,
-    // whatever size a cached lookup reports for it. An empty placeholder left
-    // behind costs nothing.
+    // rename it carried out. The file at `toPath` is then the only copy, and the
+    // size check in removeEmptyReservation cannot protect it, because a cached
+    // lookup can report it as empty. An empty placeholder left behind costs
+    // nothing.
     if (await isSourceStillListed(params.fromPath, logger)) {
       await removeEmptyReservation(params.toPath, logger)
     }
@@ -1482,9 +1483,9 @@ const deleteCanonicalPath = async (
     // .trash/. Only "none" means permanent delete.
     const movesToTrash = params.trashOption !== "none"
 
-    // The trash copy is named as the vault stores the file, as Obsidian names it,
-    // and a failed move to .trash/ finds the source under that name in its
-    // folder's listing
+    // The trash copy takes the name the vault stores the file under, as Obsidian
+    // names its trash copies. A failed move to .trash/ then finds the source in
+    // its folder's listing, which holds only stored names
     const storedRelativePath = storedPath.names.join("/")
     const storedFullPath = join(params.vaultPath, ...storedPath.names)
 
@@ -1496,8 +1497,8 @@ const deleteCanonicalPath = async (
           return undefined
         }
         // The trash path bypasses resolveSafePath because .trash/ is a hidden
-        // path the guard rejects. Safe: `canonicalPath` was already validated
-        // above.
+        // path the guard rejects. Safe: `storedPath` holds the names of the entry
+        // `canonicalPath` opens, and both were checked above.
         return await moveToTrash(
           {
             vaultPath: params.vaultPath,
