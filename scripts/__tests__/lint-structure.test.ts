@@ -476,7 +476,13 @@ describe("baseline", () => {
   })
 
   it("fails --compare-with when one check grows while another shrinks as much", () => {
-    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    const repoRoot = createRepo({
+      [LOOSE_MOVER]: "",
+      [BASELINE_PATH]: JSON.stringify({
+        "complexity-directive": {},
+        "loose-vault-operation": { [LOOSE_MOVER]: 1 },
+      }),
+    })
     const gitRef = commitAll(repoRoot)
     rmSync(join(repoRoot, LOOSE_MOVER))
     writeFiles(repoRoot, { "scripts/run.ts": ONE_DIRECTIVE })
@@ -488,6 +494,19 @@ describe("baseline", () => {
         "✕ scripts/structure-baseline.json [complexity-directive]\n" +
         `  Found: violations listed: 1 now, 0 at ${gitRef}\n` +
         "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+  })
+
+  it("passes --compare-with when only a check the ref's baseline does not name has violations", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    const gitRef = commitAll(repoRoot)
+    writeFiles(repoRoot, { "scripts/run.ts": ONE_DIRECTIVE })
+    const args = ["--update-baseline", "--compare-with", gitRef]
+
+    expect(lintStructure({ repoRoot, args })).toEqual({
+      status: 0,
+      report:
+        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 1, loose-vault-operation 1, capability-folder-root 0",
     })
   })
 

@@ -568,7 +568,7 @@ const describeStaleEntries = ({
   })
 }
 
-const sumCounts = (countByPath: Readonly<Record<string, number>> = {}): number => {
+const sumCounts = (countByPath: Readonly<Record<string, number>>): number => {
   return Object.values(countByPath).reduce((total, count) => total + count, 0)
 }
 
@@ -586,8 +586,13 @@ const describeBaselineGrowth = ({
 
   if (!earlierBaseline) return []
   return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
+    const earlierCountByPath = earlierBaseline[checkName]
+
+    // A check newer than the ref starts with the violations it found when added.
+    if (!earlierCountByPath) return []
+
     const total = sumCounts(countByPath)
-    const earlierTotal = sumCounts(earlierBaseline[checkName])
+    const earlierTotal = sumCounts(earlierCountByPath)
 
     if (total <= earlierTotal) return []
     return [
