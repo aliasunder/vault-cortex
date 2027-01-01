@@ -454,6 +454,15 @@ export default $config({
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
       transform: routeTransform,
     })
+    // The dashboard signs its owner in itself, in a browser, which sends no
+    // bearer token. {proxy+} doesn't match the bare path, so that has a route
+    // of its own.
+    api.routeUrl("ANY /dashboard", target("/dashboard"), {
+      transform: routeTransform,
+    })
+    api.routeUrl("ANY /dashboard/{proxy+}", target("/dashboard/{proxy}"), {
+      transform: routeTransform,
+    })
     // An upload link's one-time code is its credential, sent as a bearer
     // header the Lambda authorizer would refuse. With UPLOAD_LINKS_ENABLED
     // unset the server mounts no /upload, so this route answers 404 there.

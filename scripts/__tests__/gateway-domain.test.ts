@@ -206,6 +206,26 @@ describe("resolveGatewayDomain", () => {
   })
 })
 
+describe("the dashboard's routes in sst.config.ts", () => {
+  // A route without `auth` is open. Without these two, the protected catch-all covers the
+  // dashboard's addresses, and no browser gets to the sign-in page.
+  it.each([
+    { path: "/dashboard", targetPath: "/dashboard" },
+    { path: "/dashboard/{proxy+}", targetPath: "/dashboard/{proxy}" },
+  ])("opens $path to browsers", ({ path, targetPath }) => {
+    const sstConfigLines = readSstConfigLines()
+    const routeLine = `api.routeUrl("ANY ${path}", target("${targetPath}"), {`
+    const routeStart = sstConfigLines.indexOf(routeLine)
+
+    expect(routeStart).toBeGreaterThan(-1)
+    expect(sstConfigLines.slice(routeStart, routeStart + 3)).toEqual([
+      routeLine,
+      "transform: routeTransform,",
+      "})",
+    ])
+  })
+})
+
 describe("resolveGatewayDomain in sst.config.ts", () => {
   const sstConfigLines = readSstConfigLines()
 
@@ -257,7 +277,7 @@ describe("resolveGatewayDomain in sst.config.ts", () => {
     expect(sstConfigLines).toContain(
       "requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },",
     )
-    expect(routeLines).toHaveLength(6)
-    expect(routeTransformLines).toEqual(Array(6).fill("transform: routeTransform,"))
+    expect(routeLines).toHaveLength(8)
+    expect(routeTransformLines).toEqual(Array(8).fill("transform: routeTransform,"))
   })
 })
