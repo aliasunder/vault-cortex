@@ -62,27 +62,6 @@
 
 See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quick-start) for local setup (2 minutes with Docker), one-click hosting on Render or Railway, remote deployment with Obsidian Sync, and MCP client configuration.
 
-## Version History
-
-Ask your agent what changed in the vault today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
-
-- **See what changed** — in one note, in every file a single call touched, or across the vault, newest first. Each change is listed with its time, the tool that made it, the name the app gave, and the member who signed the app in when [several people share the vault](https://github.com/aliasunder/vault-cortex#sharing-a-vault-with-several-people)
-- **Read a note as it was** — the whole text from before any of those changes, to check it or to copy one lost paragraph into the note as it is now
-- **Put the earlier text back** — in one step, for a note that was edited, overwritten or deleted. If you have edited the note in Obsidian since a tool last changed it, the server stops and says so first, so the agent can ask you. Putting a version back is recorded like any other change, so that can be taken back too
-
-**What you can count on:**
-
-- **Every note is covered,** whatever its size, and so is every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
-- **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused and the note stays as it is
-- **Versions are kept for 30 days by default, up to 500 MiB in all,** with the oldest removed first. They live on the server, outside your vault, so they never sync to your devices or show up in search
-- **It works with or without Obsidian Sync.** With Sync, [its own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and the edits you make yourself
-
-Set `VERSION_HISTORY_ENABLED=false` to hide the version tools and keep no new versions. The [local](https://github.com/aliasunder/vault-cortex/tree/main/deploy/local/README.md#version-history) and [remote](https://github.com/aliasunder/vault-cortex/tree/main/deploy/remote/README.md#version-history) guides say how to keep versions for longer, give them more space, or delete them.
-
-See [ARCHITECTURE.md → Version history](https://github.com/aliasunder/vault-cortex/blob/main/ARCHITECTURE.md#version-history) for how a change is recorded, stored and put back.
-
----
-
 ## Tools
 
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
