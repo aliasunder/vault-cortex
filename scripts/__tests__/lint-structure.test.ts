@@ -1,0 +1,478 @@
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { describe, expect, it, onTestFinished } from "vitest"
+import { lintStructure } from "../lint-structure.js"
+
+const BASELINE_PATH = "scripts/structure-baseline.json"
+
+/** The report of a run that finds nothing and has an empty baseline. */
+const CLEAN_RESULT = {
+  status: 0,
+  report:
+    "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 0, capability-folder-root 0",
+}
+
+const TEST_SUPPORT_ADVICE =
+  "  Rule: Under __tests__/, a file that is not a test sits in helpers/ or fixtures/\n" +
+  "  Fix: move it to __tests__/helpers/ (a module a test imports or runs) or __tests__/fixtures/ (data the code under test reads)"
+
+const SINGLE_USE_ADVICE =
+  "  Rule: A utils/ file has two or more production importers\n" +
+  "  Fix: used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic"
+
+const SINGLE_DOMAIN_ADVICE =
+  "  Rule: A src/utils/ file has importers in two or more domains\n" +
+  "  Fix: used by one domain: move it to that domain's utils/ (or its one file)"
+
+const COMPLEXITY_ADVICE =
+  "  Rule: No function turns off ESLint's complexity rule\n" +
+  "  Fix: split the function; never add a disable"
+
+const LOOSE_FILE_ADVICE =
+  "  Rule: vault-operations/ holds folders, not files\n" + "  Fix: put it in a capability folder"
+
+const CAPABILITY_ROOT_ADVICE =
+  "  Rule: A capability folder's root holds operation files and the contract files scripts/lint-structure.ts names\n" +
+  "  Fix: name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject"
+
+const writeFiles = (repoRoot: string, files: Readonly<Record<string, string>>): void => {
+  for (const [path, content] of Object.entries(files)) {
+    const fullPath = join(repoRoot, path)
+    mkdirSync(dirname(fullPath), { recursive: true })
+    writeFileSync(fullPath, content)
+  }
+}
+
+const createRepo = (files: Readonly<Record<string, string>>): string => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "vault-cortex-lint-structure-"))
+  onTestFinished(() => rmSync(repoRoot, { recursive: true, force: true }))
+  writeFiles(repoRoot, files)
+  return repoRoot
+}
+
+const lintFiles = (files: Readonly<Record<string, string>>): { status: number; report: string } => {
+  return lintStructure({ repoRoot: createRepo(files), args: [] })
+}
+
+/** Commits every file of the repo and returns the commit's SHA. */
+const commitAll = (repoRoot: string): string => {
+  // The commit must not depend on the developer's own git settings or hooks.
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "Fixture",
+    GIT_AUTHOR_EMAIL: "fixture@example.com",
+    GIT_COMMITTER_NAME: "Fixture",
+    GIT_COMMITTER_EMAIL: "fixture@example.com",
+  }
+  const runGit = (gitArgs: ReadonlyArray<string>): string => {
+    return execFileSync("git", gitArgs, { cwd: repoRoot, env, encoding: "utf-8", stdio: "pipe" })
+  }
+  runGit(["init", "--quiet"])
+  runGit(["add", "--all"])
+  runGit(["commit", "--quiet", "--message", "fixture"])
+  return runGit(["rev-parse", "HEAD"]).trim()
+}
+
+describe("test support placement", () => {
+  it("reports a support file directly in a __tests__/ folder", () => {
+    expect(lintFiles({ "src/vault-mcp/setup/__tests__/fake-api.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/setup/__tests__/fake-api.ts [test-support-placement]\n" +
+        "  Found: a test support file among the tests\n" +
+        TEST_SUPPORT_ADVICE,
+    })
+  })
+
+  it("reports a support file beside the tests of a tier folder", () => {
+    expect(lintFiles({ "cli/src/__tests__/integration/pty-harness.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ cli/src/__tests__/integration/pty-harness.ts [test-support-placement]\n" +
+        "  Found: a test support file among the tests\n" +
+        TEST_SUPPORT_ADVICE,
+    })
+  })
+
+  it("accepts tests, and support files in helpers/, fixtures/ and __snapshots__/", () => {
+    const result = lintFiles({
+      "src/vault-mcp/setup/__tests__/setup-server.test.ts": "",
+      "src/vault-mcp/setup/__tests__/helpers/fake-api.ts": "",
+      "src/vault-mcp/setup/__tests__/__snapshots__/pages/setup.txt": "",
+      "cli/src/__tests__/integration/fixtures/docker": "",
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("single-use helpers", () => {
+  it("reports a utils/ file with one production importer, whatever tests and their helpers import", () => {
+    const result = lintFiles({
+      "src/vault-mcp/oauth/utils/public-address.ts": "",
+      "src/vault-mcp/oauth/utils/__tests__/public-address.test.ts":
+        'import "../public-address.js"\n',
+      "src/vault-mcp/oauth/__tests__/helpers/fake-address.ts":
+        'import "../../utils/public-address.js"\n',
+      "src/vault-mcp/oauth/token-handler.ts": 'import "./utils/public-address.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/oauth/utils/public-address.ts [single-use-helper]\n" +
+        "  Found: imported by src/vault-mcp/oauth/token-handler.ts\n" +
+        SINGLE_USE_ADVICE,
+    })
+  })
+
+  it("accepts a utils/ file with two importers, counting a type import and a re-export", () => {
+    const result = lintFiles({
+      "src/vault-mcp/oauth/utils/public-address.ts": "export type PublicAddress = string\n",
+      "src/vault-mcp/oauth/token-handler.ts":
+        'import type { PublicAddress } from "./utils/public-address.js"\n',
+      "src/vault-mcp/oauth/apps/app-address.ts":
+        'export type { PublicAddress } from "../utils/public-address.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("reports a utils/ file nothing imports", () => {
+    expect(lintFiles({ "src/utils/other-worker.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/other-worker.ts [single-use-helper]\n" +
+        "  Found: imported by no production file\n" +
+        SINGLE_USE_ADVICE,
+    })
+  })
+
+  it("accepts the worker entry and the standalone primitives on the named list", () => {
+    const result = lintFiles({
+      "src/utils/glob-filter-worker.ts": "",
+      "src/utils/levenshtein-distance.ts": "",
+      "src/utils/map-with-concurrency.ts": "",
+      "src/vault-mcp/search/search-index.ts":
+        'import "../../utils/levenshtein-distance.js"\nimport "../../utils/map-with-concurrency.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("single-domain helpers", () => {
+  it("reports a src/utils/ file whose importers all sit in one domain", () => {
+    const result = lintFiles({
+      "src/utils/group-by-size.ts": "",
+      "src/vault-mcp/search/chunker.ts": 'import "../../utils/group-by-size.js"\n',
+      "src/vault-mcp/search/db/rows.ts": 'import "../../../utils/group-by-size.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/group-by-size.ts [single-domain-helper]\n" +
+        "  Found: imported only from src/vault-mcp/search/\n" +
+        SINGLE_DOMAIN_ADVICE,
+    })
+  })
+
+  it("accepts importers in two domains, and counts the wiring files as a domain", () => {
+    const result = lintFiles({
+      "src/utils/group-by-size.ts": "",
+      "src/utils/describe-error.ts": "",
+      "src/vault-mcp/search/chunker.ts":
+        'import "../../utils/group-by-size.js"\nimport "../../utils/describe-error.js"\n',
+      "src/vault-mcp/http/listen.ts": 'import "../../utils/group-by-size.js"\n',
+      "src/vault-mcp/server.ts": 'import "../utils/describe-error.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("accepts a helper that only other src/utils/ files import", () => {
+    const importHelper = 'import "./is-record.js"\n'
+    const importAll = 'import "./first.js"\nimport "./second.js"\n'
+    const result = lintFiles({
+      "src/utils/is-record.ts": "",
+      "src/utils/first.ts": importHelper,
+      "src/utils/second.ts": importHelper,
+      "src/vault-mcp/search/chunker.ts": importAll.replaceAll("./", "../../utils/"),
+      "src/vault-mcp/http/listen.ts": importAll.replaceAll("./", "../../utils/"),
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("complexity directives", () => {
+  it.each([
+    { label: "for the next line", comment: "// eslint-disable-next-line complexity" },
+    { label: "with a reason", comment: "// eslint-disable-next-line complexity -- split it" },
+    { label: "among other rules", comment: "// eslint-disable-next-line max-depth, complexity" },
+    { label: "for the rest of the file", comment: "/* eslint-disable complexity */" },
+    { label: "for every rule", comment: "/* eslint-disable */" },
+  ])("reports a directive $label", ({ comment }) => {
+    const text = `const limit = 20\n${comment}\nexport const run = () => limit\n`
+    expect(lintFiles({ "src/vault-mcp/search/run.ts": text })).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/search/run.ts [complexity-directive]\n" +
+        "  Found: a complexity directive on line 2\n" +
+        COMPLEXITY_ADVICE,
+    })
+  })
+
+  it("reports a directive on the line it applies to, inside a function in scripts/", () => {
+    const text = "const run = () => {\n  return 1 // eslint-disable-line complexity\n}\n"
+    expect(lintFiles({ "scripts/run.ts": text })).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/run.ts [complexity-directive]\n" +
+        "  Found: a complexity directive on line 2\n" +
+        COMPLEXITY_ADVICE,
+    })
+  })
+
+  it.each([
+    {
+      label: "a comment that mentions the directive",
+      text: "// A long function carries `eslint-disable-next-line complexity`.\n",
+    },
+    {
+      label: "a string that holds the directive",
+      text: 'const directive = "// eslint-disable-next-line complexity"\n',
+    },
+    {
+      label: "a template string that holds the directive",
+      text: "const directive = `\n// eslint-disable-next-line complexity\n`\n",
+    },
+    {
+      label: "a directive whose reason names the rule",
+      text: "// eslint-disable-next-line max-depth -- not for complexity\n",
+    },
+    {
+      label: "a whole-file directive in a line comment, which ESLint ignores",
+      text: "// eslint-disable complexity\n",
+    },
+  ])("accepts $label", ({ text }) => {
+    expect(lintFiles({ "eslint.config.ts": text })).toEqual(CLEAN_RESULT)
+  })
+
+  it("accepts the directives of the remark port on the named list", () => {
+    const text = "// eslint-disable-next-line complexity\nexport const list = () => 1\n"
+    const result = lintFiles({ "src/vault-mcp/obsidian-markdown/remark-ports/list.ts": text })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("loose files in vault-operations/", () => {
+  it("reports a module at the root of vault-operations/", () => {
+    expect(lintFiles({ "src/vault-mcp/vault-operations/mover.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/vault-operations/mover.ts [loose-vault-operation]\n" +
+        "  Found: a loose file at the root of vault-operations/\n" +
+        LOOSE_FILE_ADVICE,
+    })
+  })
+
+  it("accepts a module in a folder of vault-operations/", () => {
+    const result = lintFiles({ "src/vault-mcp/vault-operations/moves/move-note.ts": "" })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("capability folder root", () => {
+  const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
+
+  it.each([
+    {
+      label: "whose function has another name",
+      text: "export const restore = () => 1\n",
+      found: "exports restore, not the one function restoreVersion",
+    },
+    {
+      label: "with a second function",
+      text: "export const restoreVersion = () => 1\nexport const readVersion = () => 2\n",
+      found: "exports restoreVersion, readVersion, not the one function restoreVersion",
+    },
+    {
+      label: "that exports a value under the operation's name",
+      text: "export const restoreVersion = { run: () => 1 }\n",
+      found: "exports restoreVersion, not the one function restoreVersion",
+    },
+    {
+      label: "that re-exports the function of another file",
+      text: 'export { restoreVersion } from "./lookup/restore.js"\n',
+      found: "exports restoreVersion, not the one function restoreVersion",
+    },
+    {
+      label: "that exports only types",
+      text: "export type RestoreResult = { path: string }\n",
+      found: "exports nothing at runtime, not the one function restoreVersion",
+    },
+  ])("reports a root file $label", ({ text, found }) => {
+    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual({
+      status: 1,
+      report:
+        `✕ ${HISTORY_FOLDER}/restore-version.ts [capability-folder-root]\n` +
+        `  Found: ${found}\n` +
+        CAPABILITY_ROOT_ADVICE,
+    })
+  })
+
+  it("accepts an operation file with type exports beside its function", () => {
+    const text =
+      "type RestoreScope = { path: string }\n" +
+      "export type RestoreResult = { path: string }\n" +
+      "export type { RestoreScope }\n" +
+      "export const restoreVersion = async () => 1\n"
+    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
+  })
+
+  it("accepts the folder's contract files and the files of its subfolders", () => {
+    const severalExports = "export const first = () => 1\nexport const second = 2\n"
+    const result = lintFiles({
+      [`${HISTORY_FOLDER}/version-history.ts`]: severalExports,
+      [`${HISTORY_FOLDER}/disabled-version-history.ts`]: severalExports,
+      [`${HISTORY_FOLDER}/change-recorder.ts`]: severalExports,
+      [`${HISTORY_FOLDER}/file-state.ts`]: severalExports,
+      [`${HISTORY_FOLDER}/db/versions-store.ts`]: severalExports,
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("baseline", () => {
+  const LOOSE_MOVER = "src/vault-mcp/vault-operations/mover.ts"
+  const LOOSE_PATCHER = "src/vault-mcp/vault-operations/vault-patcher.ts"
+  const ONE_DIRECTIVE = "// eslint-disable-next-line complexity\nexport const run = () => 1\n"
+  const MOVER_BASELINE = JSON.stringify({ "loose-vault-operation": { [LOOSE_MOVER]: 1 } })
+  const TWO_FILE_BASELINE = JSON.stringify({
+    "loose-vault-operation": { [LOOSE_MOVER]: 1, [LOOSE_PATCHER]: 1 },
+  })
+
+  it("accepts a violation it lists and reports the one it does not", () => {
+    const files = { [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE }
+    expect(lintFiles(files)).toEqual({
+      status: 0,
+      report:
+        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 1, capability-folder-root 0",
+    })
+    expect(lintFiles({ ...files, [LOOSE_PATCHER]: "" })).toEqual({
+      status: 1,
+      report:
+        `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
+        "  Found: a loose file at the root of vault-operations/\n" +
+        LOOSE_FILE_ADVICE,
+    })
+  })
+
+  it("reports a second complexity directive in a file it lists with one", () => {
+    const result = lintFiles({
+      "scripts/run.ts": ONE_DIRECTIVE.repeat(2),
+      [BASELINE_PATH]: JSON.stringify({ "complexity-directive": { "scripts/run.ts": 1 } }),
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/run.ts [complexity-directive]\n" +
+        "  Found: a complexity directive on line 1; a complexity directive on line 3 (the baseline allows 1)\n" +
+        COMPLEXITY_ADVICE,
+    })
+  })
+
+  it("reports an entry whose violation is gone", () => {
+    const result = lintFiles({ [LOOSE_MOVER]: "", [BASELINE_PATH]: TWO_FILE_BASELINE })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
+        "  Found: fewer violations than scripts/structure-baseline.json lists\n" +
+        "  Fixed: remove it with npm run lint:structure -- --update-baseline",
+    })
+  })
+
+  it("is written in a fixed order by --update-baseline, and the same run then passes", () => {
+    const repoRoot = createRepo({
+      [BASELINE_PATH]: "{}",
+      [LOOSE_PATCHER]: "",
+      [LOOSE_MOVER]: "",
+      "scripts/run.ts": ONE_DIRECTIVE.repeat(2),
+    })
+    const { status } = lintStructure({ repoRoot, args: ["--update-baseline"] })
+
+    expect(status).toBe(0)
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(`{
+  "test-support-placement": {},
+  "single-use-helper": {},
+  "single-domain-helper": {},
+  "complexity-directive": {
+    "scripts/run.ts": 2
+  },
+  "loose-vault-operation": {
+    "${LOOSE_MOVER}": 1,
+    "${LOOSE_PATCHER}": 1
+  },
+  "capability-folder-root": {}
+}
+`)
+  })
+
+  it("fails --compare-with when it lists more than it did at the ref", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    const gitRef = commitAll(repoRoot)
+    writeFiles(repoRoot, { [LOOSE_PATCHER]: "", [BASELINE_PATH]: TWO_FILE_BASELINE })
+
+    expect(lintStructure({ repoRoot, args: [] }).status).toBe(0)
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual({
+      status: 1,
+      report:
+        `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
+        `  Found: more violations in scripts/structure-baseline.json than at ${gitRef}\n` +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+  })
+
+  it("passes --compare-with when it lists less than it did at the ref", () => {
+    const repoRoot = createRepo({
+      [LOOSE_MOVER]: "",
+      [LOOSE_PATCHER]: "",
+      [BASELINE_PATH]: TWO_FILE_BASELINE,
+    })
+    const gitRef = commitAll(repoRoot)
+    rmSync(join(repoRoot, LOOSE_PATCHER))
+    writeFiles(repoRoot, { [BASELINE_PATH]: MOVER_BASELINE })
+
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(0)
+  })
+
+  it("passes --compare-with when the ref has no baseline", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "" })
+    const gitRef = commitAll(repoRoot)
+    writeFiles(repoRoot, { [BASELINE_PATH]: MOVER_BASELINE })
+
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(0)
+  })
+
+  it("throws when git cannot resolve the --compare-with ref", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    commitAll(repoRoot)
+
+    expect(() => lintStructure({ repoRoot, args: ["--compare-with", "origin/main"] })).toThrow(
+      "fatal: Not a valid object name origin/main",
+    )
+  })
+})
+
+it("checks the whole tree when lint-staged passes the staged files", () => {
+  const repoRoot = createRepo({ "README.md": "", "src/vault-mcp/vault-operations/mover.ts": "" })
+  const result = lintStructure({ repoRoot, args: [join(repoRoot, "README.md")] })
+
+  expect(result).toEqual({
+    status: 1,
+    report:
+      "✕ src/vault-mcp/vault-operations/mover.ts [loose-vault-operation]\n" +
+      "  Found: a loose file at the root of vault-operations/\n" +
+      LOOSE_FILE_ADVICE,
+  })
+})

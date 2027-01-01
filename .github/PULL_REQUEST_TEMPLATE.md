@@ -14,7 +14,7 @@
 
 ## Checklist
 
-- [ ] The pre-commit hook passed: typecheck, knip, and ESLint, Prettier, markdownlint and ShellCheck on the staged files
+- [ ] The pre-commit hook passed: typecheck, knip and the structure check on the whole repo, and ESLint, Prettier, markdownlint and ShellCheck on the staged files
 - [ ] `npm test` passes
 - [ ] `npm run build` succeeds
 - [ ] If this adds a feature, the description links the feature request it came from

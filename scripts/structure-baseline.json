@@ -1,0 +1,74 @@
+{
+  "test-support-placement": {
+    "cli/src/__tests__/command-stubs.ts": 1,
+    "cli/src/__tests__/integration/pty-harness.ts": 1,
+    "src/__tests__/docker/docker-harness.ts": 1,
+    "src/__tests__/integration/test-harness.ts": 1,
+    "src/__tests__/runs-as-root.ts": 1,
+    "src/vault-mcp/mcp-core/prompts/__tests__/prompt-test-harness.ts": 1,
+    "src/vault-mcp/obsidian-markdown/__tests__/pdf-fixture.ts": 1,
+    "src/vault-mcp/search/__tests__/body-tag-test-helpers.ts": 1,
+    "src/vault-mcp/setup/__tests__/fake-obsidian-api.ts": 1
+  },
+  "single-use-helper": {
+    "src/utils/activity-tracker.ts": 1,
+    "src/utils/binary-file-format.ts": 1,
+    "src/utils/glob-filter.ts": 1,
+    "src/utils/group-by-size.ts": 1,
+    "src/utils/read-mount-points.ts": 1,
+    "src/vault-mcp/oauth/utils/fetch-public-json.ts": 1,
+    "src/vault-mcp/oauth/utils/public-address.ts": 1,
+    "src/vault-mcp/vault-operations/version-history/utils/text-compression.ts": 1
+  },
+  "single-domain-helper": {
+    "src/utils/activity-tracker.ts": 1,
+    "src/utils/assert-no-control-characters.ts": 1,
+    "src/utils/binary-file-format.ts": 1,
+    "src/utils/file-write-lock.ts": 1,
+    "src/utils/find-first-index.ts": 1,
+    "src/utils/glob-filter.ts": 1,
+    "src/utils/group-by-size.ts": 1,
+    "src/utils/read-mount-points.ts": 1,
+    "src/utils/restartable-worker.ts": 1
+  },
+  "complexity-directive": {
+    "scripts/generate-dockerhub-readme.ts": 1,
+    "src/vault-mcp/__tests__/init-first-sync.test.ts": 1,
+    "src/vault-mcp/mcp-core/prompts/daily-review-prompt.ts": 1,
+    "src/vault-mcp/search/search-index.ts": 2,
+    "src/vault-mcp/search/search-queries.ts": 1,
+    "src/vault-mcp/vault-operations/task-mutations.ts": 2
+  },
+  "loose-vault-operation": {
+    "src/vault-mcp/vault-operations/asset-operations.ts": 1,
+    "src/vault-mcp/vault-operations/asset-text.ts": 1,
+    "src/vault-mcp/vault-operations/client-text-limit.ts": 1,
+    "src/vault-mcp/vault-operations/daily-notes.ts": 1,
+    "src/vault-mcp/vault-operations/delete-options.ts": 1,
+    "src/vault-mcp/vault-operations/image-vault-folder.ts": 1,
+    "src/vault-mcp/vault-operations/letter-case-renamer.ts": 1,
+    "src/vault-mcp/vault-operations/memory-store.ts": 1,
+    "src/vault-mcp/vault-operations/mover.ts": 1,
+    "src/vault-mcp/vault-operations/note-templates.ts": 1,
+    "src/vault-mcp/vault-operations/pdf-extraction-child.ts": 1,
+    "src/vault-mcp/vault-operations/pdf-extraction-protocol.ts": 1,
+    "src/vault-mcp/vault-operations/pdf-extraction-requests.ts": 1,
+    "src/vault-mcp/vault-operations/pdf-extractor.ts": 1,
+    "src/vault-mcp/vault-operations/pdf-page-images.ts": 1,
+    "src/vault-mcp/vault-operations/server-folders.ts": 1,
+    "src/vault-mcp/vault-operations/stored-path.ts": 1,
+    "src/vault-mcp/vault-operations/sync-client-record.ts": 1,
+    "src/vault-mcp/vault-operations/tag-renamer.ts": 1,
+    "src/vault-mcp/vault-operations/task-format-config.ts": 1,
+    "src/vault-mcp/vault-operations/task-mutations.ts": 1,
+    "src/vault-mcp/vault-operations/template-config.ts": 1,
+    "src/vault-mcp/vault-operations/trash-config.ts": 1,
+    "src/vault-mcp/vault-operations/trash-sweeper.ts": 1,
+    "src/vault-mcp/vault-operations/vault-filesystem.ts": 1,
+    "src/vault-mcp/vault-operations/vault-folder-config.ts": 1,
+    "src/vault-mcp/vault-operations/vault-patcher.ts": 1
+  },
+  "capability-folder-root": {
+    "src/vault-mcp/vault-operations/version-history/list-versions.ts": 1
+  }
+}

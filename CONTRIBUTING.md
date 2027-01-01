@@ -53,8 +53,14 @@ to get started.
    Run the same npm checks as CI's `checks` job with:
 
    ```bash
-   npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
+   npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run lint:structure && npm run knip && npm test && npm run build
    ```
+
+   `npm run lint:structure` checks where files sit and how many files use a
+   helper. `scripts/structure-baseline.json` lists the violations from before the
+   check. After you fix one, remove its entry with
+   `npm run lint:structure -- --update-baseline`. CI fails when the file lists
+   more than it does on `main`.
 
    After a change to the Lambda authorizer or a module it imports, switch your
    shell to Node 24, the version the Lambda runs, and run its tests:
@@ -283,8 +289,9 @@ removed setting, also walk [Environment variables](#environment-variables).
    `refactor/`, `chore/`)
 2. **Keep PRs focused** — one logical change per PR
 3. **Check before pushing** — every commit runs the pre-commit hook: the
-   typecheck, knip, and ESLint, Prettier, markdownlint and ShellCheck on
-   the staged files. Before pushing, run the two checks it leaves out:
+   typecheck, knip and the structure check on the whole repo, and ESLint,
+   Prettier, markdownlint and ShellCheck on the staged files. Before pushing,
+   run the two checks it leaves out:
 
    ```bash
    npm test && npm run build
@@ -310,9 +317,9 @@ removed setting, also walk [Environment variables](#environment-variables).
 6. **Required checks must pass** — the `main` ruleset requires these;
    each blocks the merge and the finding details are in its job log:
    - `pr-title` — the PR title starts with a type (step 4)
-   - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
-     build, then the Lambda authorizer's tests on Node 24, the version the
-     Lambda runs
+   - `checks` — prettier, lint, markdownlint, lint:shell, lint:structure,
+     knip, test, and build, then the Lambda authorizer's tests on Node 24, the
+     version the Lambda runs
    - `cli-smoke (22)` / `cli-smoke (24)` / `cli-smoke (26)` — builds the
      CLI and runs `init` on the engines floor (22.12), on Node 24 and on
      Node 26, catching APIs too new for the CLI's `engines` range;

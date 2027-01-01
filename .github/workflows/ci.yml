@@ -62,6 +62,13 @@ jobs:
 
       - run: npm run lint:shell
 
+      # The checkout above is shallow and fetches only the commit under test, so
+      # main's baseline comes from this fetch. The repo is public: no sign-in needed.
+      - name: Check the source structure, and that its baseline only shrinks
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          npm run lint:structure -- --compare-with origin/main
+
       - run: npm run knip
 
       - run: npm test
