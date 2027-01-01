@@ -13,20 +13,20 @@ import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
 import type { VersionsStore } from "./versions-store.js"
 
-/** How long a whole text serves as the base of later ones. A base outlives its
- *  own operation while a difference needs it, so this is also how much longer
- *  than the retention time a text can stay. */
+/** How long a whole text serves as the base of later ones.
+ *  - A base outlives its own operation while a difference needs it.
+ *  - So this is also how much longer than the retention time a text can stay. */
 const BASE_TEXT_LIFETIME = { hours: 24 }
 
-/** A text whose difference is larger than this part of it is stored whole
- *  instead. Each later difference to the same base would be about as large, so
- *  four of them would take more room than a new base, which compresses to about a
- *  third of the text. */
+/** A text whose difference is larger than this part of it is stored whole.
+ *  - Each later difference to the same base would be about as large.
+ *  - Four of them would take more room than a new base, which compresses to about
+ *    a third of the text. */
 const MAX_DIFFERENCE_SHARE = 0.1
 
-/** zstd's settings for a difference, which it makes by using the base text as its
- *  dictionary
- *  (https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine).
+/** zstd's settings for a difference.
+ *  - zstd makes it by using the base text as its dictionary
+ *    (https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine).
  *  - zstd's default tables index only the last megabyte or so of a dictionary.
  *    Tables of 2^20 entries index about 8 MB, so a small edit to a text of
  *    several megabytes stays a small difference.
@@ -69,9 +69,10 @@ const rebuildTextFromDifference = (params: {
   return zstdDecompressSync(params.difference, { dictionary: params.baseText })
 }
 
-/** Returns null when the text has to be stored whole: no whole text of the path
- *  is recent enough, the two have little in common, or the whole one cannot be
- *  read. */
+/** Returns null when the text has to be stored whole:
+ *  - no whole text of the path is recent enough;
+ *  - the two texts have little in common;
+ *  - the whole one cannot be used as a base. */
 const buildDifferenceOrNull = (
   { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,
@@ -80,17 +81,28 @@ const buildDifferenceOrNull = (
   const base = store.findNewestWholeText({ path, keptSince })
 
   if (!base) return null
-  try {
-    const baseText = decompressWholeText(base.data)
-    const data = compressAsDifference({ text: bytes, baseText })
-    return data.length <= bytes.length * MAX_DIFFERENCE_SHARE ? { baseId: base.textId, data } : null
-  } catch (error) {
-    logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
-      path,
-      error: describeError(error),
-    })
-    return null
+
+  /** Runs one step that needs the base, and returns null when the step fails. */
+  const runBaseStepOrNull = (step: () => Buffer): Buffer | null => {
+    try {
+      return step()
+    } catch (error) {
+      logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
+        path,
+        error: describeError(error),
+      })
+      return null
+    }
   }
+
+  const baseText = runBaseStepOrNull(() => decompressWholeText(base.data))
+
+  if (!baseText) return null
+  const data = runBaseStepOrNull(() => compressAsDifference({ text: bytes, baseText }))
+
+  if (!data) return null
+  const savesRoom = data.length <= bytes.length * MAX_DIFFERENCE_SHARE
+  return savesRoom ? { baseId: base.textId, data } : null
 }
 
 const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { textId: number } => {

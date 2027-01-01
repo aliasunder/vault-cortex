@@ -1,6 +1,6 @@
-/** Version history: the earlier text of each note and text file the server
- *  changes, kept in history.db outside the vault.
- *  - Each tool call gets a recorder, which keeps a file's text just before the
+/** Builds version history: the earlier text of each note and text file the server
+ *  changes, stored in history.db outside the vault.
+ *  - Each tool call gets a recorder, which stores a file's text just before the
  *    call changes it (history-change-recorder.ts).
  *  - A version is named by a path and an operation. It is the text the file at
  *    that path had before that operation.
@@ -11,12 +11,12 @@ import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
 import type { ChangeRecorder } from "./change-recorder.js"
 import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
-import { contentFingerprint } from "./file-state.js"
-import { historyRetention } from "./retention/history-retention.js"
+import { earlierTextStorage } from "./db/earlier-text-storage.js"
 import { openHistoryDatabase } from "./db/history-database.js"
+import { contentFingerprint } from "./file-state.js"
 import { createHistoryChangeRecorder } from "./recording/history-change-recorder.js"
 import type { OperationSource } from "./recording/history-change-recorder.js"
-import { earlierTextStorage } from "./db/earlier-text-storage.js"
+import { historyRetention } from "./retention/history-retention.js"
 
 /** What an operation did to one file. */
 type FileChange =
@@ -24,12 +24,12 @@ type FileChange =
   | Readonly<{ changeKind: "moved"; path: string; newPath: string }>
 
 /** One entry of a file's history: the operation, what it did to the file, and
- *  the text the file had before. `path` is the one from before the operation, or
- *  a created file's own path. */
+ *  the text the file had before.
+ *  - `path` is the one from before the operation, or a created file's own path. */
 export type FileVersion = FileChange &
   Readonly<{
     operation: Operation
-    /** Null when no earlier text is kept: the operation created the file, or the
+    /** Null when no earlier text is stored: the operation created the file, or the
      *  file is an image, a PDF, another file that is no text, or too large. */
     earlierText: Readonly<{ textId: number; byteLength: number }> | null
     /** The file's permission bits before the operation. */
@@ -45,9 +45,10 @@ export type OperationSummary = Operation &
   }>
 
 export type VersionHistory = {
-  /** A recorder for one tool call. The changes it records form one operation,
-   *  which is stored with the first of them, so a call that changes nothing
-   *  leaves none. */
+  /** A recorder for one tool call.
+   *  - The changes it records form one operation.
+   *  - The operation is stored with the first of them, so a call that changes
+   *    nothing leaves none. */
   startRecorder: (source: OperationSource) => ChangeRecorder
   /** The history of a vault-relative path, newest first: the changes made at the
    *  path, and for a file that was moved there, its changes from before. */
@@ -64,9 +65,9 @@ export type VersionHistory = {
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
   readEarlierText: (textId: number, logger: Logger) => Buffer
   /** True when nobody has changed the file at a path in Obsidian or elsewhere
-   *  since the server's newest recorded change. Its fingerprint is then the one
-   *  that change left, or the one from before a change that was recorded and
-   *  never applied. */
+   *  since the server's newest recorded change. Its fingerprint is then one of:
+   *  - the one that change left;
+   *  - the one from before a change that was recorded and never applied. */
   isUnchangedSinceLastRecord: (
     params: { path: string; fingerprint: string },
     logger: Logger,
@@ -137,9 +138,10 @@ export const createVersionHistory = (
     )
   })
 
-  /** Runs a read. An error of SQLite leaves as an error of the server's disk,
-   *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
-   *  every SQLITE_ error as one of the search index. */
+  /** Runs a read.
+   *  - An error of SQLite leaves as an error of the server's disk.
+   *  - remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) would explain it
+   *    as one of the search index, as it does every SQLITE_ error. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     try {
       return historyDatabase.runOnStore(work, readLogger)

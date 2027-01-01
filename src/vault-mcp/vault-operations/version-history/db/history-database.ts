@@ -1,6 +1,7 @@
-/** Holds history.db open, and starts a new one when it can no longer be read.
- *  Without the second part, one damaged file would refuse every write to the
- *  vault until somebody with access to the disk removed it. */
+/** Holds a usable history.db open.
+ *  - A file that can no longer be read is set aside, and a new one started.
+ *  - Otherwise one damaged file would refuse every write to the vault until
+ *    somebody with access to the disk removed it. */
 
 import { existsSync, renameSync, rmSync, statSync } from "node:fs"
 import { join, parse } from "node:path"
@@ -10,9 +11,9 @@ import type { Logger } from "../../../../logger.js"
 import { createVersionsStore, UnknownHistoryLayoutError } from "./versions-store.js"
 import type { VersionsStore } from "./versions-store.js"
 
-/** SQLite keeps recent writes in two files beside the database. The database
- *  itself comes last, because a later run looks only for it: a removal that fails
- *  on a side file is then tried again. */
+/** The database and the two files beside it where SQLite keeps recent writes.
+ *  - The database itself comes last, because a later run looks only for it.
+ *  - A deletion that fails on a side file is then tried again. */
 const DATABASE_FILE_SUFFIXES = ["-wal", "-shm", ""] as const
 
 export type HistoryDatabase = {
@@ -45,9 +46,12 @@ const deleteFiles = (paths: readonly string[]): void => {
   for (const path of paths) rmSync(path, { force: true })
 }
 
-/** True for a file SQLite cannot read as a database, for one that ends too early,
- *  and for one with a layout another version of the server wrote. A full disk or a
- *  missing permission is none of these. */
+/** True for the errors after which a new file has to be started:
+ *  - SQLite cannot read the file as a database;
+ *  - the file ends too early;
+ *  - another version of the server wrote it with a layout of its own.
+ *
+ *  A full disk or a missing permission is none of these. */
 export const isUnusableHistoryDatabaseError = (error: unknown): boolean => {
   if (error instanceof UnknownHistoryLayoutError) return true
   if (!isErrnoException(error)) return false

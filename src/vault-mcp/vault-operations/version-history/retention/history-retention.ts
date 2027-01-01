@@ -1,6 +1,8 @@
-/** Removes old operations from version history, by age and by the room the file
- *  takes. An operation leaves with everything it changed, because part of one
- *  could not be undone. */
+/** Removes old operations from version history.
+ *  - An operation expires by its age, or is pruned when history.db is over its
+ *    size limit.
+ *  - It leaves with everything it changed, because part of one could not be
+ *    undone. */
 
 import { setImmediate as waitForNextTurn } from "node:timers/promises"
 import { DateTime, Duration } from "luxon"
@@ -13,20 +15,22 @@ import type { HistoryDatabase } from "../db/history-database.js"
  *  time by up to a day. */
 const RETENTION_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 
-/** How many operations a pass removes before it gives their room back to the
- *  disk. SQLite gives back all freed room in one step, and for most of a 500 MB
- *  file that step holds up every request for more than four seconds. */
+/** How many operations a pass removes before it gives their room back to the disk.
+ *  - SQLite gives back all freed room in one step.
+ *  - For most of a 500 MB file, that step holds up every request for more than
+ *    four seconds. */
 const OPERATIONS_PER_SPACE_RELEASE = 100
 
-/** How many operations one change prunes at most. After the limit was lowered a
- *  lot, or for a large text after many small ones, a change would otherwise remove
- *  a long backlog by itself and hold up every request for seconds. */
+/** How many operations one change prunes at most.
+ *  - A large text after many small ones, or a limit that was lowered a lot,
+ *    leaves a long backlog.
+ *  - Removing all of it in one change would hold up every request for seconds. */
 const MAX_OPERATIONS_PRUNED_PER_CHANGE = 100
 
 /** Removes the oldest operation when it started before the cutoff, if one is given,
- *  or the file is over its limit. The one that made the newest change leaves only by
- *  its age, so the last change can be taken back even when its texts are larger than
- *  the limit. */
+ *  or the file is over its size limit.
+ *  - The operation of the newest change leaves only by its age, so the last change
+ *    can be taken back even when its texts are larger than the limit. */
 const removeOldestOperationIfPastLimits = (
   store: VersionsStore,
   limits: { cutoff?: number; maxBytes: number },
@@ -59,8 +63,9 @@ const pruneOperationsOverSizeLimit = (
 }
 
 /** Removes the operations past the retention time or over the size limit, then
- *  gives the room back to the disk. Operations go one by one with a turn of the
- *  event loop in between, so a long pass never holds up a request. */
+ *  gives the room back to the disk.
+ *  - Operations go one by one with a turn of the event loop in between, so a long
+ *    pass never holds up a request. */
 const runRetentionPass = async (
   params: { historyDatabase: HistoryDatabase; retentionDays: number; maxBytes: number },
   logger: Logger,
@@ -100,8 +105,10 @@ const runRetentionPass = async (
 }
 
 /** Returns a function that runs a retention pass, unless one that it started
- *  still runs. A pass that fails is logged. A change calls it when it could not
- *  prune enough by itself, and scheduleDailyRetention calls it each day. */
+ *  still runs.
+ *  - A pass that fails is logged.
+ *  - A change calls the function when it could not prune enough by itself, and
+ *    scheduleDailyRetention calls it each day. */
 const createRetentionRunner = (
   runPass: (logger: Logger) => Promise<void>,
 ): ((logger: Logger) => Promise<void>) => {

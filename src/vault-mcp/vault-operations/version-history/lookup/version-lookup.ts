@@ -50,7 +50,6 @@ export const getVersionOrThrow = (
   return version
 }
 
-/** Reads the text a file had before an operation. */
 export const readVersionText = (
   params: { versionHistory: VersionHistory; version: FileVersion },
   logger: Logger,

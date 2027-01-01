@@ -1,5 +1,5 @@
-/** Puts an earlier text of a file back in the vault. The text it replaces is
- *  recorded like that of any other change, so a restore can be taken back. */
+/** Puts an earlier text of a file back in the vault, as a recorded change that can
+ *  itself be taken back. */
 
 import { lstatOrNull } from "../../../utils/fs.js"
 import { isErrnoException } from "../../../utils/is-errno-exception.js"
@@ -35,9 +35,11 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** The file gets the permission bits it had, less those carriedMode never gives a
- *  new file. `sourcePath` is a name the vault had, whose characters the new name
- *  may hold. */
+/** Creates the file with the earlier text.
+ *  - It gets the permission bits it had, less those carriedMode never gives a new
+ *    file.
+ *  - `sourcePath` is a name the vault had, whose characters the new name may
+ *    hold. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
@@ -93,7 +95,7 @@ const buildOriginAdvisories = (path: string, version: FileVersion): string[] => 
 /** Puts back the text a file had before an operation, at the path the caller
  *  names. It checks in this order:
  *  1. A missing file is created again.
- *  2. A file whose current text could not be kept is never replaced.
+ *  2. A file whose current text could not be stored is never replaced.
  *  3. A file that has the text already is left as it is.
  *  4. A file that somebody changed outside the server is replaced only with
  *     `overwrite`. */
@@ -154,7 +156,7 @@ export const restoreVersion = async (
     }
 
     if (currentState.kind === "unversioned") {
-      // The text of a note is always kept, so only a folder can be in its way. The
+      // The text of a note is always stored, so only a folder can be in its way. The
       // name is judged as readFileState judges it, by the spelling opened
       const obstacle = fullPath.endsWith(".md")
         ? "a folder has this name now"

@@ -1,7 +1,7 @@
-/** The tables of history.db and every statement that reads or writes them.
+/** Holds the tables of history.db and every statement that reads or writes them.
  *  - `operations` holds one row per tool call that changed the vault.
  *  - `changes` holds one row per file such a call changed, in the order the
- *    changes were made.
+ *    changes were applied.
  *  - `texts` holds the earlier texts, each compressed whole or as its difference
  *    to a whole one. */
 
@@ -34,7 +34,7 @@ type Change = Readonly<{
   pathBefore: string | null
   /** Null when the operation deleted the file. */
   pathAfter: string | null
-  /** The text the file had before; null when none is kept. */
+  /** The text the file had before; null when none is stored. */
   textId: number | null
   /** The file's permission bits before the change; null when it did not exist. */
   modeBefore: number | null
@@ -48,20 +48,21 @@ export type RecordedChange = Change &
   Operation &
   Readonly<{ changeId: number; earlierBytes: number | null }>
 
-/** A kept text as it is stored: whole, or with the whole text it differs
- *  from. */
+/** An earlier text as its row holds it: whole, or as a difference with the whole
+ *  text it differs from. */
 type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buffer | null }>
 
 export type VersionsStore = {
-  /** Runs `work` in one transaction, so that all its writes are kept or none. */
+  /** Either all the writes of `work` are saved or none. */
   runInTransaction: <T>(work: () => T) => T
   /** Does nothing when the operation has a row. */
   addOperation: (operation: Operation) => void
   /** Returns the change's ID, which rises with each change. */
   addChange: (change: Change) => number
-  /** Removes a change of an operation, with its text and the operation when
-   *  nothing else needs them. Both IDs have to match, because change IDs start
-   *  again when a damaged file is replaced. */
+  /** Removes a change of an operation.
+   *  - Its text and the operation go too when nothing else needs them.
+   *  - Both IDs have to match, because change IDs start again when a damaged file
+   *    is replaced. */
   removeChange: (params: { changeId: number; operationId: string }) => void
   addText: (text: {
     baseId: number | null
@@ -70,7 +71,7 @@ export type VersionsStore = {
     data: Uint8Array
   }) => number
   findStoredText: (textId: number) => StoredText | undefined
-  /** The newest whole text kept for a path, unless it is older than `keptSince`. */
+  /** The newest whole text stored for a path, unless it is older than `keptSince`. */
   findNewestWholeText: (params: {
     path: string
     keptSince: number
@@ -81,15 +82,16 @@ export type VersionsStore = {
    *  there, its changes from before the move. */
   listChangesOfPath: (path: string) => RecordedChange[]
   /** The first change of each file an operation changed, in the order they were
-   *  made. Only a letter-case rename changes a file twice: it renames the note,
-   *  then edits its links at the new name. */
+   *  applied.
+   *  - Only a letter-case rename changes a file twice.
+   *  - It renames the note, then edits its links at the new name. */
   listFirstChangePerFile: (params: { operationId: string; notesOnly: boolean }) => RecordedChange[]
   /** The newest operations first. With `notesOnly`, only those that changed a
    *  note. */
   listOperations: (params: { limit: number; notesOnly: boolean }) => Operation[]
   countOperations: (params: { notesOnly: boolean }) => number
   findOldestOperation: () => Operation | undefined
-  /** The operation that made the newest change. */
+  /** The operation the newest change belongs to. */
   findNewestChangeOperationId: () => string | undefined
   /** Removes an operation with its changes, and each text that no other text
    *  or change needs any more. */
@@ -329,10 +331,12 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       AND NOT EXISTS (SELECT 1 FROM texts AS differences WHERE differences.base_id = @textId)
   `)
 
-  /** Follows a file back through its moves. Each move into a path adds a span: the
-   *  path the file came from, up to that move. Each change of a path is read once,
-   *  however many moves lead there. Otherwise a note that was moved back and forth
-   *  a few thousand times would hold up every request for seconds. */
+  /** Follows a file back through its moves.
+   *  - Each move into a path adds a span: the path the file came from, up to that
+   *    move.
+   *  - Each change of a path is read once, however many moves lead there.
+   *    Otherwise a note that was moved back and forth a few thousand times would
+   *    hold up every request for seconds. */
   const listChangesOfPath = (path: string): RecordedChange[] => {
     const changesById = new Map<number, RecordedChange>()
     // For each path, the change ID up to which its changes have been read
@@ -362,9 +366,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     return Number(db.pragma(pragma, { simple: true }))
   }
 
-  /** Deletes a text whose change is gone. Its whole text goes with it when this
-   *  was the last difference that needed it, because that text's own change can
-   *  have left earlier. */
+  /** Deletes a text whose change is gone.
+   *  - The whole text it differs from goes with it when no other difference needs
+   *    that one.
+   *  - The change of that whole text can have left earlier. */
   const deleteTextIfUnused = (textId: number): void => {
     const baseId = selectBaseIdStmt.get(textId)
     deleteTextIfUnusedStmt.run({ textId })

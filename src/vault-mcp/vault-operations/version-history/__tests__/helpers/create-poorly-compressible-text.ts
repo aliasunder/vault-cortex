@@ -1,6 +1,7 @@
 /** Text whose lines never repeat, so a compressor finds little to save within it.
- *  The words come from a linear congruential generator, so every run gets the
- *  same text (https://en.wikipedia.org/wiki/Linear_congruential_generator). */
+ *  - The words come from a linear congruential generator
+ *    (https://en.wikipedia.org/wiki/Linear_congruential_generator).
+ *  - Every run gets the same text. */
 export const createPoorlyCompressibleText = (lineCount: number, firstSeed = 1): string => {
   // Each word follows from the one before it
   let seed = firstSeed

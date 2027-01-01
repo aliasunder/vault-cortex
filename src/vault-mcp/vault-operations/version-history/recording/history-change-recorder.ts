@@ -1,5 +1,5 @@
-/** Builds the recorder a tool call gets. It keeps a file's text just before the
- *  call changes the file, and refuses the change when the text cannot be kept. */
+/** Builds the recorder that stores a file's text just before a tool call changes
+ *  the file, and refuses the change when the text cannot be stored. */
 
 import { randomUUID } from "node:crypto"
 import { relative } from "node:path"
@@ -59,7 +59,7 @@ const getStateFingerprint = (state: FileState): string | null => {
 /** Works out the two paths of a change and the fingerprint of what it leaves.
  *  - `path` is the one the vault stores, so a second spelling of it on a disk
  *    that ignores letter case lands in the same history. A file that does not
- *    exist yet keeps the spelling the caller sent.
+ *    exist yet has the spelling the caller sent.
  *  - A move's new path is taken as asked. On such a disk a new spelling still
  *    opens the old entry, so looking it up would return the old name. */
 const readPlannedChange = async (params: {
@@ -135,7 +135,13 @@ const mustKeepRecordOfFailedChange = async (params: {
   return getStateFingerprint(stateNow) !== stateBefore.fingerprint
 }
 
-export const createHistoryChangeRecorder = (params: {
+export const createHistoryChangeRecorder = ({
+  vaultRoot,
+  historyDatabase,
+  maxBytes,
+  runRetention,
+  source,
+}: {
   vaultRoot: string
   historyDatabase: HistoryDatabase
   maxBytes: number
@@ -143,17 +149,16 @@ export const createHistoryChangeRecorder = (params: {
   runRetention: (logger: Logger) => Promise<void>
   source: OperationSource
 }): ChangeRecorder => {
-  const { vaultRoot, historyDatabase, maxBytes, runRetention, source } = params
   const toolCallOperation = createOperation(source)
 
   // Each path this call has changed, with the fingerprint of what was there before
   const fingerprintsBeforeChange = new Map<string, string | null>()
 
-  /** Removes the oldest operations past the size limit, never the change's own. The
-   *  change's text is stored by then, so a failure here never refuses the change,
-   *  and the next change tries again. Damage is thrown on, because
-   *  HistoryDatabase.runOnStore then starts a new file and writes the change's
-   *  record there. */
+  /** Removes the oldest operations past the size limit, never the change's own.
+   *  - The change's text is stored by then, so a failure here never refuses the
+   *    change, and the next change tries again.
+   *  - Damage is thrown on, because HistoryDatabase.runOnStore then starts a new
+   *    file and writes the change's record there. */
   const pruneWithoutRefusingChange = (
     store: VersionsStore,
     logger: Logger,
@@ -202,10 +207,12 @@ export const createHistoryChangeRecorder = (params: {
     })
   }
 
-  /** Stores the record of a change, then prunes old operations over the size limit,
-   *  and starts a retention pass when more have to go. When the record cannot be
-   *  written, only a file with a text to lose stops the change. For any other file,
-   *  such as a new one, `changeId` is null and the change has no record. */
+  /** Stores the record of a change, then prunes old operations over the size
+   *  limit, and starts a retention pass when more have to go.
+   *  - When the record cannot be written, a file with a text to lose stops the
+   *    change.
+   *  - For any other file, such as a new one, `changeId` is null and the change
+   *    has no record. */
   const storeChangeRecord = (
     params: { operation: Operation; plannedChange: PlannedChange },
     logger: Logger,
@@ -236,21 +243,36 @@ export const createHistoryChangeRecorder = (params: {
   }
 
   /** Removes the record of a change that threw, unless the change was applied
-   *  anyway. The caller gets the change's own error, so a failure here is only
-   *  logged. */
+   *  anyway.
+   *  - The caller gets the change's own error, so a failure here is only logged.
+   *  - When the file cannot be read to see what the change left, the record
+   *    stays. */
   const removeRecordUnlessChangeApplied = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
   ): Promise<void> => {
     const { changeId, operationId, plannedChange } = params
-    try {
-      if (await mustKeepRecordOfFailedChange({ vaultRoot, plannedChange })) return
-      historyDatabase.runOnStore((store) => store.removeChange({ changeId, operationId }), logger)
-    } catch (error) {
+    const warnRecordNotRemoved = (error: unknown): void => {
       logger.warn("the record of a change that failed could not be removed", {
         path: plannedChange.path,
         error: describeError(error),
       })
+    }
+
+    const canRemoveRecord = async (): Promise<boolean> => {
+      try {
+        return !(await mustKeepRecordOfFailedChange({ vaultRoot, plannedChange }))
+      } catch (error) {
+        warnRecordNotRemoved(error)
+        return false
+      }
+    }
+
+    if (!(await canRemoveRecord())) return
+    try {
+      historyDatabase.runOnStore((store) => store.removeChange({ changeId, operationId }), logger)
+    } catch (error) {
+      warnRecordNotRemoved(error)
     }
   }
 

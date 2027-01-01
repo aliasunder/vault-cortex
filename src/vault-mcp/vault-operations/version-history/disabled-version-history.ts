@@ -1,5 +1,6 @@
-/** The history of a server with VERSION_HISTORY_ENABLED=false. It records nothing,
- *  no tool reads it, and what an earlier start kept still expires. */
+/** Stands in for version history while VERSION_HISTORY_ENABLED=false.
+ *  - It records nothing, and no tool reads it.
+ *  - What an earlier start stored still expires. */
 
 import { describeError } from "../../../utils/describe-error.js"
 import type { Logger } from "../../../logger.js"
@@ -9,9 +10,11 @@ import type { HistoryDatabase } from "./db/history-database.js"
 import { historyRetention } from "./retention/history-retention.js"
 import type { VersionHistory } from "./version-history.js"
 
-/** Opens what an earlier start kept, so that it expires. A file that cannot be
- *  opened is left alone, because switching the history off is the way out when it
- *  fails, and must not stop the server's start. */
+/** Opens what an earlier start stored, so that it expires. Null when there is
+ *  nothing to open.
+ *  - A file that cannot be opened is left alone.
+ *  - Switching the history off is the way out when it fails, so it must not stop
+ *    the server's start. */
 const openForRetentionOrNull = (dbPath: string, logger: Logger): HistoryDatabase | null => {
   if (!hasHistoryDatabaseFiles(dbPath)) return null
 
