@@ -346,6 +346,27 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readParkingFolders()).toEqual([])
   })
 
+  it("goes on when the disk reports a failure for the new name it gave and the parked name still opens", async () => {
+    const { vault, renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(renameAndReportFailure)
+    // A Docker Desktop mount keeps opening the parked name, looked up before the
+    // rename, while its listing already shows the name gone
+    const newFullPath = join(vault, "Notes/spec.md")
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      const opensMovedEntry = isParkedSpecPath(String(path)) && existsSync(newFullPath)
+      return actualFs.lstat(opensMovedEntry ? newFullPath : path, options)
+    })
+    onTestFinished(() => vi.mocked(lstat).mockRestore())
+
+    await renameSpec({ hardLinksSupported: false })
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
   it("reports a failure when the parked entry is gone and the new name was not made", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()

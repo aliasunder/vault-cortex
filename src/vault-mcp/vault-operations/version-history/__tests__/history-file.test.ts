@@ -1,5 +1,5 @@
-import { describe, expect, it, onTestFinished } from "vitest"
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -11,6 +11,11 @@ import type { HistoryFile } from "../history-file.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 import { createVariedText } from "./helpers/create-varied-text.js"
 import { cutFileShort, damageFile } from "./helpers/damage-file.js"
+
+// Pass-through spies, so a test can make one rename fail as a disk would
+vi.mock("node:fs", { spy: true })
+
+const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs")
 
 const createDbPath = async (): Promise<string> => {
   const folderPath = await mkdtemp(join(tmpdir(), "history-file-"))
@@ -126,6 +131,32 @@ describe("history file", () => {
     expect(existsSync(`${copyPath}-wal`)).toBe(true)
     expect(existsSync(`${copyPath}-shm`)).toBe(true)
     expect(countOperations(historyFile)).toBe(1)
+  })
+
+  it("moves no side file out of the way when the damaged database cannot be moved", async () => {
+    const dbPath = await createDbPath()
+    const historyFile = openHistoryFile(dbPath, logger)
+    addOperation(historyFile, "before the damage")
+    // While another program has the database open, closing it here leaves both files
+    const otherProgram = new Database(dbPath)
+    onTestFinished(() => {
+      otherProgram.close()
+    })
+    otherProgram.prepare("SELECT * FROM operations").all()
+    damageFile(dbPath)
+    const renameFailure = new Error("EIO: i/o error, rename")
+    vi.mocked(renameSync).mockImplementation((oldPath, newPath) => {
+      if (String(oldPath) === dbPath) throw renameFailure
+      actualFs.renameSync(oldPath, newPath)
+    })
+    onTestFinished(() => vi.mocked(renameSync).mockRestore())
+
+    expect(() => countOperations(historyFile)).toThrow(renameFailure)
+    expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
+      "history.db",
+      "history.db-shm",
+      "history.db-wal",
+    ])
   })
 
   it("keeps the text of the change that found the damage", async () => {

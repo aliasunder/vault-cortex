@@ -4807,7 +4807,7 @@ describe("version history settings", () => {
     const findRestoreLine = (linePrefix: string) => {
       return restoreLines.find((line) => line.startsWith(linePrefix))
     }
-    const [readOpener] = describeTool(env, "vault_read_version").split("\n")
+    const readLines = describeTool(env, "vault_read_version").split("\n")
     const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
 
     expect(restoreLines[0]).toBe(
@@ -4822,8 +4822,11 @@ describe("version history settings", () => {
     expect(findRestoreLine("- no earlier text")).toBe(
       "- no earlier text — the operation created the note; use an operation that vault_list_versions shows with earlier_bytes",
     )
-    expect(readOpener).toBe(
+    expect(readLines[0]).toBe(
       "Read the text a note or text file had just before one operation changed, moved or deleted it.",
+    )
+    expect(readLines.find((line) => line.startsWith("- no earlier text"))).toBe(
+      "- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes",
     )
     expect(deleteFileOpener).toBe(
       "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",

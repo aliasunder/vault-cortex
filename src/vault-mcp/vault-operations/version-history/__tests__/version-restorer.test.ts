@@ -196,6 +196,21 @@ describe("restoreVersion", () => {
     expect(await readText("Plan.md")).toBe("first")
   })
 
+  it("gives a note its old name with a colon again when it was deleted outside the server after an edit", async () => {
+    const { readText, restore, save, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan: draft.md", "first")
+    await save("Plan: draft.md", "second")
+    await rm(join(vaultPath, "Plan: draft.md"))
+
+    expect(await restore({ path: "Plan: draft.md" })).toEqual({
+      path: "Plan: draft.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [],
+    })
+    expect(await readText("Plan: draft.md")).toBe("first")
+  })
+
   it("restores a text file that is no note", async () => {
     const { readText, restore, save, writeOutside } = await createRestorableVault()
     await writeOutside("Map.canvas", '{"nodes":[]}')
