@@ -6,20 +6,22 @@ import { collectPageCode, renderDashboardShell } from "../dashboard-html.js"
 /** Matches the page's content policy, capturing its text. */
 const POLICY_PATTERN = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
 
-/** Matches the page's script, capturing its text. */
-const SCRIPT_PATTERN = /<script>(.*)<\/script>/s
-
 const PAGE_CODE = collectPageCode({ sections: [], sessionScripts: [] })
 
 const renderPage = (bodyHtml: string): string => {
   return renderDashboardShell({ title: "A page", bodyHtml, pageCode: PAGE_CODE })
 }
 
+/** The text of the page's one script. */
+const readScript = (html: string): string => {
+  const start = html.indexOf("<script>") + "<script>".length
+  return html.slice(start, html.lastIndexOf("</script>"))
+}
+
 /** Runs the scripts that every page carries, in a stand-in for the browser. */
 const runPageScripts = (browserGlobals: object): void => {
   const pageDocument = Object.assign(new EventTarget(), { querySelector: () => null })
-  const [, script = ""] = SCRIPT_PATTERN.exec(renderPage("")) ?? []
-  runInNewContext(script, {
+  runInNewContext(readScript(renderPage("")), {
     document: pageDocument,
     window: new EventTarget(),
     history: { replaceState: () => undefined },

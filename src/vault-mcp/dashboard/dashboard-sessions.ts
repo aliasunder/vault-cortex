@@ -1,7 +1,7 @@
 /** Starts, checks and ends the sessions of the browsers that are signed in to the
  *  dashboard. They are in the database, so a browser stays signed in over a restart. */
 
-import { createHmac, randomBytes } from "node:crypto"
+import { createHmac, randomBytes, scryptSync } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
@@ -22,10 +22,11 @@ const SHORT_IDLE_LIMIT_S = 30 * 60
 // minute.
 const USE_WRITE_INTERVAL_S = 60
 
-// Hashed under MCP_AUTH_TOKEN together with DASHBOARD_PASSWORD to make the sessions' own
-// key. It equals none of the other labels hashed under that token (active-sign-ins.ts and
-// member-approvals.ts in oauth/sign-ins/).
-const SESSION_KEY_LABEL = "dashboard-sessions:"
+// Keeps the sessions' key apart from anything else that is made from the same secrets.
+const SESSIONS_KEY_SALT = "dashboard-sessions"
+
+// As long as the SHA-256 digests it keys.
+const SESSIONS_KEY_BYTES = 32
 
 export type DashboardSession = { id: string; staysSignedIn: boolean }
 
@@ -71,10 +72,13 @@ export const createDashboardSessions = ({
   dashboardPassword: string | undefined
 }): DashboardSessions => {
   // No row matches under another key, so a new token or a new password signs every browser
-  // out.
-  const sessionsHmacKey = createHmac("sha256", authToken)
-    .update(SESSION_KEY_LABEL + (dashboardPassword ?? ""))
-    .digest()
+  // out. scrypt is slow on purpose, because an owner can have made up the password. It runs
+  // once for each start and takes tens of milliseconds. JSON keeps the two secrets apart.
+  const sessionsHmacKey = scryptSync(
+    JSON.stringify([authToken, dashboardPassword ?? ""]),
+    SESSIONS_KEY_SALT,
+    SESSIONS_KEY_BYTES,
+  )
 
   /** What a row holds in place of the ID, so a copy of the database signs nobody in. */
   const sessionIdToStorageKey = (sessionId: string): string => {
