@@ -116,6 +116,7 @@ graph TB
             VAULT_FS[("/vault<br/>SOURCE OF TRUTH")]
             MCP_SERVER["MCP server :8000<br/>MCP streamable-http"]
             SQLITE[("SQLite\nFTS5 + sqlite-vec")]
+            HISTORY[("history.db<br/>earlier text, 30 days")]
             WATCHER["chokidar watcher"]
             PDF_READER["PDF child<br/>PDF text, page images, image decoding<br/>+ deferred indexing"]
         end
@@ -135,6 +136,7 @@ graph TB
     WATCHER -->|index + embed| SQLITE
     MCP_SERVER -->|read/write| VAULT_FS
     MCP_SERVER -->|FTS5 + vector| SQLITE
+    MCP_SERVER -->|earlier text before each change| HISTORY
     MCP_SERVER -->|read requests| PDF_READER
     WATCHER -->|index requests after listen| PDF_READER
     PDF_READER -->|bounded file read| VAULT_FS
@@ -149,7 +151,7 @@ graph TB
 
 **Read:** MCP client → API Gateway (TLS + auth) → MCP server → filesystem or SQLite → response.
 
-**Write:** MCP client → API Gateway → MCP server → filesystem write → the sync service detects → Obsidian Sync propagates. Watcher also updates SQLite index.
+**Write:** MCP client → API Gateway → MCP server → the file's current text kept in `history.db` → filesystem write → the sync service detects → Obsidian Sync propagates. Watcher also updates SQLite index.
 
 **Sync (from apps):** Obsidian app → Obsidian Sync → the sync service → `/vault/` → watcher → SQLite. Now searchable via MCP.
 
@@ -621,6 +623,44 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 The server keeps the text a file had before each change a tool makes to it (`vault-operations/version-history/`). One tool call is one **operation**, with an ID, the time, the tool, the member who approved the sign-in and the client's own name. A version is named by a path and an operation: it is the text of that path just before that operation. So the ID that names one note's version also names everything a tag rename or a move did.
 
+**A change and its restore:**
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant T as Tool
+    participant R as Recorder
+    participant H as history.db
+    participant V as Vault
+
+    Note over A,V: An edit
+    A->>T: vault_replace_in_note
+    T->>R: the change, before it is made
+    R->>V: read the file as it is now
+    R->>H: one transaction with the operation, the change and the text<br/>(whole, or a zstd difference to the day's whole text)
+    alt the text cannot be kept, as on a full disk
+        R-->>T: refuse
+        T-->>A: error, and the file is unchanged
+    else kept
+        R->>V: make the change (temp file, then rename)
+        Note over R,V: a change that fails and was not made<br/>has its record removed
+        T-->>A: the tool's answer
+    end
+
+    Note over A,V: Putting it back
+    A->>T: vault_list_versions
+    T->>H: the path's changes, newest first
+    T-->>A: operation IDs, with tool, app and time
+    A->>T: vault_restore_version(path, operation_id)
+    T->>H: the earlier bytes (whole text, plus a difference)
+    T->>R: the restore, a change of its own
+    R->>H: keep the text it replaces
+    R->>V: write the earlier bytes
+    T-->>A: restored
+
+    Note over H: Once a day and after a change, the oldest operations<br/>expire whole, by age and by size
+```
+
 **Recording.** Each tool call gets a recorder, a required parameter of every function that changes the vault ([AGENTS.md → Adding a new tool](./AGENTS.md#adding-a-new-tool) has the steps). The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
 
 **What is kept.**
@@ -634,7 +674,8 @@ The server keeps the text a file had before each change a tool makes to it (`vau
 **Prior art.**
 
 - **The records are an undo log.** A database keeps the earlier image of each row a transaction changes ([InnoDB's undo logs](https://dev.mysql.com/doc/refman/8.4/en/innodb-undo-logs.html)); here a tool call is the transaction and a file the row.
-- **The storage mixes whole texts and differences, as Mercurial's [revlog](https://www.mercurial-scm.org/wiki/Revlog) does.** zstd makes each difference with the whole text as its dictionary ([Zstandard as a patching engine](https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine)). A revlog takes each difference to the version before; here each is to the day's whole text, so removing a version never rewrites another.
+- **The storage mixes whole texts and differences, as Mercurial's [revlog](https://www.mercurial-scm.org/wiki/Revlog) does.** A revlog takes each difference to the version before; here each is to the day's whole text, so removing a version never rewrites another.
+- **Each difference is made the way zstd patches a file.** zstd compresses the text with the whole text as its dictionary ([Zstandard as a patching engine](https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine)).
 
 **Expiry.** The oldest operation expires first, with everything it changed, because half an operation could not be undone. Expiry overwrites what it removes and returns the space to the disk. It also runs in read-only mode.
 
