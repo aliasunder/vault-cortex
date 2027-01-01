@@ -572,7 +572,9 @@ client by its /56):
 `/dashboard` is for the server's owner. It lists the signed-in apps, signs them
 out, and makes `MEMBER_SECRETS` entries. The same page also answers at
 `/oauth/sign-ins`, which is deprecated. `SIGN_INS_PAGE_ENABLED=false` removes it,
-and both addresses answer 404. Its protections:
+and both addresses answer 404.
+
+Signing in:
 
 - **One password opens it** — `DASHBOARD_PASSWORD` when it is set, otherwise
   `MCP_AUTH_TOKEN`, compared in constant time. A member secret never does
@@ -585,27 +587,31 @@ and both addresses answer 404. Its protections:
   they learn no app, no person and no page that is on
 - **Forms from another origin are refused** — another port of the same computer
   included
+
+Staying signed in:
+
 - **A sign-in ends** — after 30 minutes without use (30 days where the owner ticked
   "Stay signed in on this browser"), by signing out one browser or all of them, and
   with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`
-- **`oauth.db` holds only an HMAC of a sign-in's ID** — so a copy of the file signs
-  nobody in. An older copy put back in its place can sign a browser in again
+- **`oauth.db` holds only an HMAC of its ID** — so a copy of the file signs nobody
+  in. An older copy put back in its place can sign a browser in again
   ([RECOVERY.md](./RECOVERY.md#auth-implications-after-any-restore))
-- **A new member secret is shown once** — neither saved nor logged
 
 By design:
 
-- **`DASHBOARD_PASSWORD` keeps out a program that holds only `MCP_AUTH_TOKEN`** — one
-  that can read the server's settings reads the password there
+- **`DASHBOARD_PASSWORD` keeps out only a program that can't read the server's
+  settings**
 - **A signed-in browser works for whoever has it** — it can sign out every app, those
   approved with a member secret included. It can't approve an app, and shows no
-  token, no password and no member secret in use. A secret made there opens nothing
-  until it is in the server's settings
+  secret in use. A member secret made there opens nothing until it is in the server's
+  settings
 - **On `https`, a service on another port of the same host name can get the sign-in** —
-  it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), and browsers send a cookie
-  to every port. That service gets it once the owner opens a page there
+  it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), which browsers send to
+  every port
 - **On `http://localhost`, a program that later runs on the same port can get it** —
-  the browser keeps it in its storage for that port, where scripts can read it
+  it is in the browser's storage for that port
+
+A new member secret is shown once, neither saved nor logged.
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
