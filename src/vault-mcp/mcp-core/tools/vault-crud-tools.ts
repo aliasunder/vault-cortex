@@ -17,7 +17,7 @@ import type { DisplacedLeadingContent } from "../../vault-operations/vault-patch
 import { pageTextByLines } from "../../obsidian-markdown/lines.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
-import { describeRestoreAvailability } from "../utils/restore-availability.js"
+import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
@@ -1284,11 +1284,11 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     },
   )
 
-  const restoreAvailability = describeRestoreAvailability({ isToolEnabled })
+  const restoreAvailability = getRestoreAvailability({ isToolEnabled })
   const noteDeletionText = describeNoteDeletion({
     config,
     canFindVersions: restoreAvailability.canFindVersions,
-    canRestoreVersions: restoreAvailability.canTakeBackChanges,
+    canRestoreVersions: restoreAvailability.canRestoreVersions,
   })
 
   // A memory entry has a tool of its own; a daily note has none, so its remedy

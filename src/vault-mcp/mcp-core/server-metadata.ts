@@ -5,7 +5,7 @@ import type { VaultConfig } from "../config.js"
 import { TOOL_REGISTRY } from "./tool-registry.js"
 import type { ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
-import { describeRestoreAvailability } from "./utils/restore-availability.js"
+import { getRestoreAvailability } from "./utils/restore-availability.js"
 
 /** Metadata names only served tools; memory and search framing follow config. */
 export const buildServerMetadata = (
@@ -58,7 +58,7 @@ export const buildServerMetadata = (
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
   }
 
-  if (describeRestoreAvailability({ isToolEnabled }).canTakeBackChanges) {
+  if (getRestoreAvailability({ isToolEnabled }).canRestoreVersions) {
     sentences.push(
       "To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
     )

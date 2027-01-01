@@ -8,19 +8,19 @@ export type RestoreAvailability = Readonly<{
   /** vault_list_versions finds what a call changed. */
   canFindVersions: boolean
   /** An agent can find a change and put the earlier text back. */
-  canTakeBackChanges: boolean
+  canRestoreVersions: boolean
   /** A restore writes a whole file, as vault_write_file does, so it puts back
    *  files other than notes only while that tool is served. */
   restoresFiles: boolean
 }>
 
-export const describeRestoreAvailability = ({
+export const getRestoreAvailability = ({
   isToolEnabled,
 }: Pick<ToolAvailability, "isToolEnabled">): RestoreAvailability => {
   const canFindVersions = isToolEnabled("vault_list_versions")
   return {
     canFindVersions,
-    canTakeBackChanges: canFindVersions && isToolEnabled("vault_restore_version"),
+    canRestoreVersions: canFindVersions && isToolEnabled("vault_restore_version"),
     restoresFiles: isToolEnabled("vault_write_file"),
   }
 }

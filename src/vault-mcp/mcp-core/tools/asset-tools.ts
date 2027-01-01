@@ -16,7 +16,7 @@ import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
-import { describeRestoreAvailability } from "../utils/restore-availability.js"
+import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -219,10 +219,10 @@ export const registerAssetTools = ({
 
   // The texts call an overwrite or a delete final only while no tool can find a
   // version, and offer a restore only while it puts back more than notes
-  const { canFindVersions, canTakeBackChanges, restoresFiles } = describeRestoreAvailability({
+  const { canFindVersions, canRestoreVersions, restoresFiles } = getRestoreAvailability({
     isToolEnabled,
   })
-  const canRestoreTextFiles = canTakeBackChanges && restoresFiles
+  const canRestoreTextFiles = canRestoreVersions && restoresFiles
   const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
   const replacedFileSentence = canRestoreTextFiles
     ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
