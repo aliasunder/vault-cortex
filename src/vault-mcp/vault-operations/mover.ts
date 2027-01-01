@@ -1014,8 +1014,9 @@ type CommitParams = {
  *    fails for any reason but a taken name), a writer outside the server that
  *    replaces the destination in the instant before the publish is
  *    overwritten.
- *  Returns how many of the note's own links it rewrote, or 0 for a file. No note
- *  or file is written when it throws. */
+ *  Returns how many of the note's own links it rewrote, or 0 for a file. When it
+ *  throws, the old note or file is as it was, and a disk that reported a false
+ *  failure can have created the new one. */
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
   const { oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
 
