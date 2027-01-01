@@ -6,12 +6,15 @@ import { DateTime } from "luxon"
 import type { InstallMethod } from "../../../../config.js"
 import { renderClosedRequestPage } from "../../../../oauth/pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "../../../../oauth/pages/consent-page.js"
+import {
+  renderOwnerTokenPage,
+  renderWrongAddressPage,
+} from "../../../../oauth/pages/owner-token-page.js"
 import { renderRefusedRequestPage } from "../../../../oauth/pages/refused-request-page.js"
 import {
   renderNewSecretPage,
   renderSignInsPage,
-  renderSignInsTokenPage,
-  renderWrongAddressPage,
+  SIGN_INS_PAGE,
 } from "../../../../oauth/pages/sign-ins-page.js"
 import { renderUnknownClientPage } from "../../../../oauth/pages/unknown-client-page.js"
 import {
@@ -135,15 +138,15 @@ const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
 const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
   {
     label: "signed-in apps, before the token",
-    render: (text) => renderSignInsTokenPage({ pageAddress: text }),
+    render: (text) => renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress: text }),
   },
   {
     label: "signed-in apps, after a wrong token",
-    render: (text) => renderSignInsTokenPage({ pageAddress: text, error: text }),
+    render: (text) => renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress: text, error: text }),
   },
   {
     label: "signed-in apps at another address",
-    render: (text) => renderWrongAddressPage(text),
+    render: (text) => renderWrongAddressPage({ title: SIGN_INS_PAGE.title, pageAddress: text }),
   },
   {
     label: "signed-in apps, the empty list",

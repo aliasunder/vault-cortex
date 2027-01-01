@@ -2,7 +2,8 @@ import { runInNewContext } from "node:vm"
 import { createFormScriptHarness } from "../../../http/utils/__tests__/helpers/form-script-harness.js"
 import { DateTime, Settings } from "luxon"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { renderNewSecretPage, renderSignInsPage, renderSignInsTokenPage } from "../sign-ins-page.js"
+import { renderOwnerTokenPage } from "../owner-token-page.js"
+import { renderNewSecretPage, renderSignInsPage, SIGN_INS_PAGE } from "../sign-ins-page.js"
 import { readDeclarations } from "./helpers/read-declarations.js"
 
 type SignInsPage = Parameters<typeof renderSignInsPage>[0]
@@ -19,6 +20,10 @@ const LIST = {
 }
 
 const PAGE_ADDRESS = "https://vault.example/oauth/sign-ins"
+
+const renderSignInsTokenPage = (params: { pageAddress: string; error?: string }): string => {
+  return renderOwnerTokenPage({ ...SIGN_INS_PAGE, ...params })
+}
 
 /** 9:00 AM on March 1, 2026, in UTC. */
 const MARCH_FIRST = DateTime.fromISO("2026-03-01T09:00:00Z", { zone: "utc" })

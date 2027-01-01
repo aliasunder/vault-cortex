@@ -13,12 +13,11 @@ import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-req
 import type { OAuthProvider } from "./oauth-provider.js"
 import { createMemberSecret } from "./owner-page/new-member-secret.js"
 import { createOpenPages, OPEN_PAGE_MINUTES } from "./owner-page/open-pages.js"
+import { renderOwnerTokenPage, renderWrongAddressPage } from "./pages/owner-token-page.js"
 import {
   renderNewSecretPage,
   renderSignInsPage,
-  renderSignInsTokenPage,
-  renderWrongAddressPage,
-  SIGN_INS_PAGE_PATH,
+  SIGN_INS_PAGE,
   type LastAction,
 } from "./pages/sign-ins-page.js"
 
@@ -51,7 +50,7 @@ export const createSignInsPageHandlers = ({
   logger: Logger
 }): SignInsPageHandlers => {
   const openPages = createOpenPages()
-  const pageAddress = new URL(SIGN_INS_PAGE_PATH, serverUrl).href
+  const pageAddress = new URL(SIGN_INS_PAGE.path, serverUrl).href
   const showLocalAddressNote = isLoopbackHostname(serverUrl.hostname)
 
   const isRightToken = (typedToken: unknown): boolean => {
@@ -62,7 +61,10 @@ export const createSignInsPageHandlers = ({
   /** Answers a wrong token or the ID of a page that is not open. wrongTokenLimiter
    *  (oauth-routes.ts) counts the answers with an error status. */
   const refuseToOpen = (res: Response, error: string): void => {
-    res.status(403).type("html").send(renderSignInsTokenPage({ pageAddress, error }))
+    res
+      .status(403)
+      .type("html")
+      .send(renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress, error }))
   }
 
   /** The open page with the sign-ins as they are now. */
@@ -144,10 +146,13 @@ export const createSignInsPageHandlers = ({
     // name, after the token had crossed the network. Only the name is checked here,
     // because isOtherSiteRequest also flags a click on a link in Safari.
     if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
-      res.status(403).type("html").send(renderWrongAddressPage(pageAddress))
+      res
+        .status(403)
+        .type("html")
+        .send(renderWrongAddressPage({ title: SIGN_INS_PAGE.title, pageAddress }))
       return
     }
-    res.type("html").send(renderSignInsTokenPage({ pageAddress }))
+    res.type("html").send(renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress }))
   }
 
   const answerForm: RequestHandler = (req, res) => {
@@ -202,7 +207,8 @@ export const createSignInsPageHandlers = ({
     return isRightToken(token) && !oauthProvider.serverTokenIsGuessable
   }
 
-  const tooManyWrongTokensPage = renderSignInsTokenPage({
+  const tooManyWrongTokensPage = renderOwnerTokenPage({
+    ...SIGN_INS_PAGE,
     pageAddress,
     error: "Too many wrong tokens. Wait a minute, then try again.",
   })

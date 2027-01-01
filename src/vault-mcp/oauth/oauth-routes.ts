@@ -16,7 +16,7 @@ import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { renderRefusedRequestPage } from "./pages/refused-request-page.js"
-import { SIGN_INS_PAGE_PATH } from "./pages/sign-ins-page.js"
+import { SIGN_INS_PAGE } from "./pages/sign-ins-page.js"
 import { createRegisterHandler } from "./register-handler.js"
 import { createSignInsPageHandlers } from "./sign-ins-page-handlers.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
@@ -299,11 +299,11 @@ export const createOAuthRoutes = ({
       message: signInsPage.tooManyWrongTokensPage,
     })
 
-    router.use(SIGN_INS_PAGE_PATH, forbidCachingAndRewriting, ownerPageHeaders)
+    router.use(SIGN_INS_PAGE.path, forbidCachingAndRewriting, ownerPageHeaders)
     // Not limited, so the token field always loads.
-    router.get(SIGN_INS_PAGE_PATH, signInsPage.showTokenForm)
+    router.get(SIGN_INS_PAGE.path, signInsPage.showTokenForm)
     router.post(
-      SIGN_INS_PAGE_PATH,
+      SIGN_INS_PAGE.path,
       refuseOtherSitePages,
       // Before the limiter, which reads the form to tell which requests it must let
       // through.
