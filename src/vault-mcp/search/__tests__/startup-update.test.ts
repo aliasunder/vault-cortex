@@ -142,6 +142,39 @@ const openDatabase = (dbPath: string): Database.Database => {
   return database
 }
 
+/** Moves each vector of a table into a block of its own that is empty otherwise, as deletions can
+ *  leave it. */
+const spreadVectorsOverBlocks = (
+  dbPath: string,
+  tableName: "note_vectors" | "file_content_vectors",
+) => {
+  const database = openDatabase(dbPath)
+  const storedVectors = database.prepare<[], { chunk_id: number; embedding: Buffer }>(
+    `SELECT chunk_id, embedding FROM ${tableName} ORDER BY chunk_id`,
+  )
+  const insertVector = database.prepare(
+    `INSERT INTO ${tableName} (chunk_id, embedding) VALUES (?, ?)`,
+  )
+  const deleteVector = database.prepare(`DELETE FROM ${tableName} WHERE chunk_id = ?`)
+  const firstOtherKey = 1_000_000
+  database.transaction(() => {
+    for (const [blockIndex, { chunk_id, embedding }] of storedVectors.all().entries()) {
+      deleteVector.run(BigInt(chunk_id))
+      insertVector.run(BigInt(chunk_id), embedding)
+      for (let slot = 1; slot < 1_024; slot++) {
+        insertVector.run(BigInt(firstOtherKey + blockIndex * 1_024 + slot), embedding)
+      }
+    }
+    database.prepare(`DELETE FROM ${tableName} WHERE chunk_id >= ?`).run(BigInt(firstOtherKey))
+  })()
+  return {
+    readStoredVectors: () => storedVectors.all(),
+    countBlocks: (): unknown => {
+      return database.prepare(`SELECT COUNT(*) FROM ${tableName}_chunks`).pluck().get()
+    },
+  }
+}
+
 const searchPaths = (index: SearchIndex, query: string): string[] => {
   return index.fullTextSearch({ query }, logger).map((result) => result.path)
 }
@@ -1063,32 +1096,7 @@ describe("the re-read pass", () => {
       "four.md": "fourthquartz",
     })
     await startAndFinish(vault)
-    const database = openDatabase(vault.dbPath)
-    const storedVectors = database.prepare<[], { chunk_id: number; embedding: Buffer }>(
-      "SELECT chunk_id, embedding FROM note_vectors ORDER BY chunk_id",
-    )
-    const insertVector = database.prepare(
-      "INSERT INTO note_vectors (chunk_id, embedding) VALUES (?, ?)",
-    )
-    const deleteVector = database.prepare("DELETE FROM note_vectors WHERE chunk_id = ?")
-    const firstOtherKey = 1_000_000
-    database.transaction(() => {
-      for (const [blockIndex, { chunk_id, embedding }] of storedVectors.all().entries()) {
-        deleteVector.run(BigInt(chunk_id))
-        insertVector.run(BigInt(chunk_id), embedding)
-        for (let slot = 1; slot < 1_024; slot++) {
-          insertVector.run(BigInt(firstOtherKey + blockIndex * 1_024 + slot), embedding)
-        }
-      }
-      database.prepare("DELETE FROM note_vectors WHERE chunk_id >= ?").run(BigInt(firstOtherKey))
-    })()
-    return {
-      vault,
-      readStoredVectors: () => storedVectors.all(),
-      countBlocks: (): unknown => {
-        return database.prepare("SELECT COUNT(*) FROM note_vectors_chunks").pluck().get()
-      },
-    }
+    return { vault, ...spreadVectorsOverBlocks(vault.dbPath, "note_vectors") }
   }
 
   it("compacts a vector table that deletions left almost empty, with no note edited", async () => {
@@ -1720,6 +1728,31 @@ describe("a kept PDF", () => {
     })
 
     expect(firstPageReads).toEqual(["new.pdf", "paper.pdf"])
+  })
+
+  it("has its vector table compacted after the PDF pass, before any file is read again", async () => {
+    const vault = await createVault({
+      "one.pdf": "%PDF-1.4 stand-in",
+      "two.pdf": "%PDF-1.4 stand-in",
+      "three.pdf": "%PDF-1.4 stand-in",
+      "four.pdf": "%PDF-1.4 stand-in",
+    })
+    await startAndFinish(vault, { pdfExtractor: extractAmber })
+    const { readStoredVectors, countBlocks } = spreadVectorsOverBlocks(
+      vault.dbPath,
+      "file_content_vectors",
+    )
+    const vectorsBefore = readStoredVectors()
+    expect(countBlocks()).toBe(4)
+
+    const { update } = await startServer(vault, { pdfExtractor: extractAmber })
+    await update.pdfPass
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+    expect(readStoredVectors()).toEqual(vectorsBefore)
   })
 
   it.skipIf(runsAsRoot)(

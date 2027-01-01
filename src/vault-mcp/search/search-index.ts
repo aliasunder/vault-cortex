@@ -3047,6 +3047,7 @@ export const createSearchIndex = (
     }
 
     await Promise.all(laterPageReads)
+    void compactVectorTables(logger)
 
     logger.info("PDF content pass complete", {
       scheduledFiles: params.pdfVersions.size,
