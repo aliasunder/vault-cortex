@@ -498,9 +498,9 @@ const removeTempFile = async (tmpPath: string, logger: Logger): Promise<void> =>
   }
 }
 
-/** Removes the empty file that reserved a name, after the rename onto it failed.
- *  A file with content stays. A network disk can report a failure for a rename it
- *  carried out, and that file is then the only copy. */
+/** Removes the empty file that reserved a name, after a rename onto it failed
+ *  while its source is still listed. A file with content stays, because another
+ *  program may have replaced the placeholder. */
 const removeEmptyReservation = async (reservedPath: string, logger: Logger): Promise<void> => {
   try {
     const reservedStats = await lstatOrNull(reservedPath)
@@ -710,12 +710,12 @@ export const renameToReservedName = async (
   try {
     await rename(params.fromPath, params.toPath)
   } catch (renameError) {
-    // The placeholder goes only when the source is still listed, so a failed
+    // The placeholder goes when the source is still listed, so an ordinary failed
     // write strands no 0-byte file. A network disk can report a failure for a
     // rename it carried out. The file at `toPath` is then the only copy, and the
     // size check in removeEmptyReservation cannot protect it, because a cached
-    // lookup can report it as empty. An empty placeholder left behind costs
-    // nothing.
+    // lookup can report it as empty. A placeholder kept when the listing fails
+    // stays as an empty file at `toPath`: a retried create finds the name taken.
     if (await isSourceStillListed(params.fromPath, logger)) {
       await removeEmptyReservation(params.toPath, logger)
     }
