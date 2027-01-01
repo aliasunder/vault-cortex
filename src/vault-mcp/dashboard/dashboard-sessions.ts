@@ -102,7 +102,9 @@ export const createDashboardSessions = ({
     }
   }
 
-  /** Deletes the rows that no longer count, those of an earlier password included. */
+  /** Deletes the rows that no longer count, those of an earlier password included. Only a
+   *  sign-in does this. At the server's start, a full disk would stop the whole server for
+   *  rows that open nothing. */
   const deletePastSessions = (): void => {
     const nowSeconds = DateTime.now().toUnixInteger()
 
@@ -115,8 +117,6 @@ export const createDashboardSessions = ({
       })
     }
   }
-
-  deletePastSessions()
 
   return {
     startSession: ({ staysSignedIn }) => {

@@ -202,15 +202,7 @@ describe("what ends a session", () => {
     expect(changed.findSession([session.id])).toBeUndefined()
   })
 
-  it.each([
-    { label: "a start", trigger: (db: Database.Database) => startSessions({ db }) },
-    {
-      label: "a sign-in",
-      trigger: (_db: Database.Database, sessions: ReturnType<typeof createDashboardSessions>) => {
-        sessions.endSession(sessions.startSession({ staysSignedIn: true }))
-      },
-    },
-  ])("$label removes the rows past their limit, and no other", ({ trigger }) => {
+  it("a sign-in removes the rows past their limit, and no other", () => {
     const { db, sessions, readRows } = startSessions()
     sessions.startSession({ staysSignedIn: false })
     const stayingSession = sessions.startSession({ staysSignedIn: true })
@@ -224,7 +216,7 @@ describe("what ends a session", () => {
     vi.setSystemTime(SIGNED_IN_AT + DAY_MS)
     expect(readRows()).toHaveLength(3)
 
-    trigger(db, sessions)
+    sessions.endSession(sessions.startSession({ staysSignedIn: true }))
 
     expect(readRows()).toEqual([
       {
@@ -265,6 +257,20 @@ describe("the sessions' IDs", () => {
 })
 
 describe("a full disk", () => {
+  it("does not stop the server's start, with a row past its limit in the database", () => {
+    const { db, sessions, readRows } = startSessions()
+    sessions.startSession({ staysSignedIn: false })
+    db.exec(`
+      CREATE TRIGGER disk_is_full BEFORE DELETE ON dashboard_sessions
+      BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END
+    `)
+    vi.setSystemTime(SIGNED_IN_AT + DAY_MS)
+
+    startSessions({ db })
+
+    expect(readRows()).toHaveLength(1)
+  })
+
   it("keeps a signed-in browser signed in, with a line in the log", () => {
     const logs: LogCall[] = []
     const { db, sessions } = startSessions()
