@@ -865,8 +865,8 @@ without a warning.
 A delete skips the vault's trash, and it syncs to your other devices like a
 delete made in Obsidian. There are two ways to get a deleted note or file back:
 
-- **Ask your agent** to put back a note or text file it deleted
-  ([Version history](#version-history)).
+- **Ask your agent**, while version history is on, to put back a note or text
+  file it deleted ([Version history](#version-history)).
 - **Use Obsidian Sync's version history** (Settings → Sync → Deleted files) for
   anything Sync uploaded. It keeps a deleted note for 1 month on Sync Standard
   and 12 months on Sync Plus, and a deleted attachment for two weeks on either
@@ -895,10 +895,11 @@ the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
 the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
-**With it off,** Obsidian Sync's version history takes an agent's change back:
-in Obsidian, select the note in the File explorer and choose **Open version
-history**. Sync keeps a note's versions for a month on the Standard plan and a
-year on Plus.
+**With it off,** Obsidian Sync's version history takes back an agent's change
+to a note: in Obsidian, select the note in the File explorer and choose **Open
+version history**. Sync keeps a note's versions for a month on the Standard plan
+and a year on Plus. [Deleting notes and files](#deleting-notes-and-files) says
+how to get a deleted note back.
 
 **Removed something private from a note?** Its text stays in the versions until
 they expire. You can delete every version now, and your search index and your
@@ -913,9 +914,10 @@ If you gave the install its own name, use that name instead of `vault-cortex`.
 With a single volume, replace `/data` with `/persist/data`, or with the `data`
 folder under your own `STORAGE_ROOT`.
 
-**On a one-click host, or with no shell?** Set `VERSION_HISTORY_RETENTION_DAYS=1`
-instead, which works with version history off too. Versions older than a day are
-deleted when the server restarts, and the rest within two days.
+**On a one-click host, or with no shell?** Set
+`VERSION_HISTORY_RETENTION_DAYS=1` instead, which works with version history
+off too. Versions older than a day are deleted when the server restarts, and
+the rest within two days.
 
 ## Daily notes
 

@@ -601,9 +601,9 @@ links), for notes and for other files alike:
 - **"Permanently delete"** — the note or file is removed, with no copy in
   `.trash`.
 
-To restore a trashed note or file, move it out of `.trash` by hand. Your agent
-can also put back a note or text file it deleted, under any of the three settings
-([Version history](#version-history)).
+To restore a trashed note or file, move it out of `.trash` by hand. While
+version history is on, your agent can also put back a note or text file it
+deleted, under any of the three settings ([Version history](#version-history)).
 
 ## Version history
 
@@ -625,9 +625,11 @@ the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
 **With it off,** the server keeps no copy of an agent's change. When your vault
-syncs with Obsidian Sync, its version history takes a change back: in
-Obsidian, select the note in the File explorer and choose **Open version
+syncs with Obsidian Sync, Sync's version history takes back a change to a note:
+in Obsidian, select the note in the File explorer and choose **Open version
 history**. Without Sync, only a backup of your own can.
+[Deleting notes and files](#deleting-notes-and-files) says how to get a deleted
+note back.
 
 **Removed something private from a note?** Its text stays in the versions until
 they expire. You can delete every version now, and your search index and your
