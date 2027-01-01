@@ -1266,12 +1266,11 @@ result above its competitors. `npm test` skips them; run
 
 Every server release runs them before it tags. Pull-request CI runs them
 only when a PR changes `src/__tests__/embedding/`,
-`vitest.embedding.config.ts` or `embedding_tests.yml`, so run them yourself
-before merging:
-
-- a change to `src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
-  `src/__tests__/integration/test-harness.ts`;
-- a bump of `@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+`vitest.embedding.config.ts`, `embedding_tests.yml` or the root
+`package-lock.json`, as every bump of `@huggingface/transformers`,
+`sqlite-vec` or `better-sqlite3` does. Run them yourself before merging a
+change to `src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
+`src/__tests__/integration/test-harness.ts`.
 
 Ranking regressions live in `fixtures/judgment.json`, in the schema the
 search eval (`npm run eval:search`) reads. At each of the limits 20, 5
