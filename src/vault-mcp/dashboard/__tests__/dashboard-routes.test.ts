@@ -179,6 +179,7 @@ describe("signing in to the dashboard", () => {
     { target: `${SIGN_INS}?find=a%26b&page=2`, location: `${SIGN_INS}?find=a%26b&page=2` },
     { target: "/oauth/sign-ins", location: "/oauth/sign-ins" },
     { target: "http://other.example/dashboard/x", location: "/dashboard/x" },
+    { target: "/dashboard/..//other.example/x", location: "/other.example/x" },
   ])("leads from $target to this server's own address", async ({ target, location }) => {
     const { baseUrl } = await startDashboardServer()
     const { hostname, port } = new URL(baseUrl)

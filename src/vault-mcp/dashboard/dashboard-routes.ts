@@ -183,9 +183,10 @@ export const createDashboardRoutes = ({
 
       // Nothing else in a form with a password is carried out.
       if (isSignInForm(formFields)) {
-        // Without the origin, so that the answer can lead to no other server.
+        // Without the origin, and with one slash at its start, so that the answer can lead to
+        // no other server. A browser reads what follows two slashes as a host.
         const { pathname, search } = new URL(req.originalUrl, serverUrl)
-        const askedAddress = pathname + search
+        const askedAddress = pathname.replace(/^\/+/, "/") + search
 
         if (!signIn.signIn({ formFields, askedAddress, res }, requestLogger)) {
           res.status(403).type("html").send(pages.renderSignIn("wrong_password"))
