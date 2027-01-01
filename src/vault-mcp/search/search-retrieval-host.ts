@@ -16,7 +16,8 @@ import type { SearchRetrievalSettings } from "./search-statements.js"
 
 export type SearchRetrievalHost = { retrieve: RetrieveSearchCandidates }
 
-/** One search's reads, as the worker receives them. */
+/** One search's reads, as the worker receives them. A Buffer posted to a thread arrives there as a
+ *  plain Uint8Array. */
 export type RetrievalRequest = {
   params: Omit<SearchRetrievalParams, "queryEmbedding"> & { queryEmbedding: Uint8Array | null }
 }
@@ -39,8 +40,14 @@ const isRetrievalReply = (message: unknown): message is RetrievalReply => {
  *  apart from other errors, as they do for one thrown on this thread. */
 const fromRetrievalError = ({ name, message, code }: RetrievalError): Error => {
   if (name === "IndexIntegrityError") return new IndexIntegrityError(message)
-  return Object.assign(new Error(message), { name }, code ? { code } : {})
+
+  const errorFields = code ? { name, code } : { name }
+  return Object.assign(new Error(message), errorFields)
 }
+
+/** How long a search may have waited and still run when its turn comes. Its caller has most likely
+ *  given up by then, because the MCP SDK's client stops waiting after 60 s by default. */
+const MAX_QUEUE_WAIT_MS = 60_000
 
 const WORKER_ENTRY = siblingModuleUrl({
   name: "search-retrieval-worker",
@@ -52,13 +59,15 @@ const WORKER_ENTRY = siblingModuleUrl({
  * reads a slow disk or a large index never blocks the main thread. The other searches wait their
  * turn, because a second worker would fill a page cache of its own and read from the same disk.
  * - The worker starts at the first search, by which time the index database must exist.
+ * - A search that has waited more than MAX_QUEUE_WAIT_MS when its turn comes is rejected without
+ *   reading, so that searches nobody waits for do not hold up the ones after them.
  * - An error the retrieval throws, and a SQLite error that keeps the worker from opening the index,
  *   reject that search with the same name, message and `code`.
  * - When the worker otherwise fails to start, crashes or exits, the search it was serving rejects
  *   with an error that names no path on the server, and the cause is logged. The next search gets a
  *   fresh worker. A search never reads on the main thread instead.
- * - The host never stops the worker. The end of the process does, after waiting for a running
- *   SQLite query.
+ * - The host never stops the worker. The worker does not keep the process from exiting, but the
+ *   exit waits for a running SQLite query.
  */
 export const createSearchRetrievalHost = (params: {
   indexDbPath: string
@@ -74,7 +83,7 @@ export const createSearchRetrievalHost = (params: {
 
   /** The error for a search whose worker is gone. The caller's client sees its message, so the
    *  cause goes to the log. */
-  const reportWorkerFailure = (
+  const createWorkerFailureError = (
     failure: { message: string; cause: string },
     logger: Logger,
   ): Error => {
@@ -87,10 +96,10 @@ export const createSearchRetrievalHost = (params: {
       return await getReadyWorker()
     } catch (error) {
       // The tool layer picks its advice about the index by this code (coded-error-remedy.ts). Node
-      // keeps the code of an error the worker throws, though not of one it posts.
+      // keeps the code of an error the worker throws.
       if (isErrnoException(error) && error.code.startsWith("SQLITE_")) throw error
 
-      throw reportWorkerFailure(
+      throw createWorkerFailureError(
         { message: "search worker failed to start", cause: describeError(error) },
         logger,
       )
@@ -109,12 +118,12 @@ export const createSearchRetrievalHost = (params: {
       case "failed":
         throw fromRetrievalError(requestEnd.error)
       case "crashed":
-        throw reportWorkerFailure(
+        throw createWorkerFailureError(
           { message: stoppedMessage, cause: describeError(requestEnd.error) },
           logger,
         )
       case "exited":
-        throw reportWorkerFailure(
+        throw createWorkerFailureError(
           { message: stoppedMessage, cause: `worker exited with code ${requestEnd.exitCode}` },
           logger,
         )
@@ -125,6 +134,15 @@ export const createSearchRetrievalHost = (params: {
     const queuedAtMs = performance.now()
 
     const runInTurn = async (): Promise<SearchRetrieval & { queueMs: number }> => {
+      const waitForTurnMs = Math.round(performance.now() - queuedAtMs)
+
+      if (waitForTurnMs > MAX_QUEUE_WAIT_MS) {
+        logger.warn("search not run after a long wait", { queueMs: waitForTurnMs })
+        throw new Error(
+          `the search was not run, because it waited more than ${MAX_QUEUE_WAIT_MS / 1000} s behind other searches`,
+        )
+      }
+
       const readyWorker = await getWorkerForSearch(logger)
       const queueMs = Math.round(performance.now() - queuedAtMs)
 
@@ -135,6 +153,7 @@ export const createSearchRetrievalHost = (params: {
       const requestEnd = await requestFromWorker({
         readyWorker,
         request,
+        // Requests to this worker never overlap, so any retrieval reply answers this one
         isReply: isRetrievalReply,
       })
       return { ...toRetrieval(requestEnd, logger), queueMs }

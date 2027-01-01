@@ -175,6 +175,82 @@ describe("createSearchRetrievalHost", () => {
     expect(queuedRetrieval.queueMs).toBeGreaterThan(slowRetrieval.timings.noteKeywordMs)
   })
 
+  it("refuses a search that waited over a minute without reading for it, and runs the one after it", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, SLOW_NOTE)
+    const host = createTestHost(indexDbPath)
+    const slowParams = await toRetrievalParams(SLOW_SEARCH)
+    const quickParams = await toRetrievalParams({ query: "slowword" })
+    // A folder of its own tells the refused search's request from the other quick ones
+    const refusedParams = await toRetrievalParams({
+      query: "slowword",
+      filters: { folder: "none" },
+    })
+    await host.retrieve(quickParams, logger)
+    const { postMessage } = latestWorker()
+    const refusedLogger = { ...logger, warn: vi.fn() }
+    // Stands still between the moves, so the wait is exactly what the test sets
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000)
+    onTestFinished(() => clock.mockRestore())
+
+    const slowSearch = host.retrieve(slowParams, logger)
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2))
+    const refusedSearch = host.retrieve(refusedParams, refusedLogger)
+    clock.mockReturnValue(61_001)
+    const laterSearch = host.retrieve(quickParams, logger)
+
+    await expect(refusedSearch).rejects.toThrow(
+      new Error("the search was not run, because it waited more than 60 s behind other searches"),
+    )
+    const answeredRetrievals = await Promise.all([slowSearch, laterSearch])
+    expect(
+      answeredRetrievals.map(({ candidates }) => candidates.map((candidate) => candidate.path)),
+    ).toEqual([["slow.md"], ["slow.md"]])
+    // The quick search that started the worker, the slow one and the later one
+    expect(postMessage).toHaveBeenCalledTimes(3)
+    expect(postMessage).toHaveBeenLastCalledWith({ params: quickParams })
+    expect(refusedLogger.warn).toHaveBeenCalledExactlyOnceWith("search not run after a long wait", {
+      queueMs: 60_001,
+    })
+  })
+
+  it("runs a search that waited exactly a minute", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, BREAD_NOTE)
+    const host = createTestHost(indexDbPath)
+    const params = await toRetrievalParams({ query: "dough" })
+    await host.retrieve(params, logger)
+    // Stands still between the moves, so the wait is exactly what the test sets
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000)
+    onTestFinished(() => clock.mockRestore())
+
+    const firstSearch = host.retrieve(params, logger)
+    const waitingSearch = host.retrieve(params, logger)
+    clock.mockReturnValue(61_000)
+
+    await firstSearch
+    const waited = await waitingSearch
+    expect(waited.queueMs).toBe(60_000)
+    expect(waited.candidates.map((candidate) => candidate.path)).toEqual(["bread.md"])
+  })
+
+  it("runs a search that waited over a minute only for its worker to start", async () => {
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexNote(index, BREAD_NOTE)
+    const host = createTestHost(indexDbPath)
+    const params = await toRetrievalParams({ query: "dough" })
+    // Jumps once the host has started the worker, so only the start takes over a minute
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => (vi.mocked(Worker).mock.calls.length === 0 ? 1_000 : 62_000))
+    onTestFinished(() => clock.mockRestore())
+
+    const retrieval = await host.retrieve(params, logger)
+
+    expect(retrieval.queueMs).toBe(61_000)
+    expect(retrieval.candidates.map((candidate) => candidate.path)).toEqual(["bread.md"])
+  })
+
   it("finds a note that was indexed after the search before", async () => {
     const { index, indexDbPath } = await createFileBackedIndex()
     await indexNote(index, BREAD_NOTE)
