@@ -151,7 +151,7 @@ type SettingSteps = {
   tokenStepsHtml?: string
   /** What the owner types: a line with the setting's name, as in an `.env` file, or its
    *  value alone, where the host has a field of its own for the name. */
-  typedAs: "line" | "value" | "value or line"
+  typedAs: "line" | "value" | "value_or_line"
 }
 
 const ROTATE_TOKEN_GUIDE_URL =
@@ -201,7 +201,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>`,
         listNoteHtml: `GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
         tokenStepsHtml: `<p>It is kept in several places. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a>.</p>`,
-        typedAs: "value or line",
+        typedAs: "value_or_line",
       }
     case "cli":
       return {
@@ -232,15 +232,16 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
 /** Shows how the setting for the members reads with these entries. Docker Compose takes a
  *  line that holds only an entry as a setting of that name, and reports no error. */
 const renderMembersSetting = (entries: string, typedAs: SettingSteps["typedAs"]): string => {
-  const value = `<code>${escapeHtml(entries)}</code>`
-  const line = `<code>${escapeHtml(`MEMBER_SECRETS=${entries}`)}</code>`
+  const valueHtml = `<code>${escapeHtml(entries)}</code>`
+  const lineHtml = `<code>${escapeHtml(`MEMBER_SECRETS=${entries}`)}</code>`
+
   switch (typedAs) {
     case "value":
-      return value
+      return valueHtml
     case "line":
-      return line
-    case "value or line":
-      return `${value}, and in the <code>.env</code> file ${line}`
+      return lineHtml
+    case "value_or_line":
+      return `${valueHtml}, and in the <code>.env</code> file ${lineHtml}`
   }
 }
 
