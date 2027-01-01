@@ -108,6 +108,19 @@ describe("opening an address at http://localhost", () => {
     await vi.waitFor(() => expect(tab.broughtIntoView).toEqual([position]))
   })
 
+  // With "manual", Back after a link to a part of the page would leave the view at that part.
+  it("leaves it to the browser to scroll between the parts of one page", async () => {
+    const tab = openFakeTab({
+      sharedStorage: { [SESSION_KEY]: "abc" },
+      answer: () => ({ html: "the view" }),
+    })
+    await vi.waitFor(() => expect(tab.shown).toHaveLength(1))
+
+    tab.runScripts()
+
+    expect(tab.history.scrollRestoration).toBe("auto")
+  })
+
   it("keeps the scroll position when the tab leaves, and not before the view is shown", async () => {
     const tab = openFakeTab({
       sharedStorage: { [SESSION_KEY]: "abc" },

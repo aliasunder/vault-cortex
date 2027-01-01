@@ -99,7 +99,6 @@ export const STORAGE_SESSION_SCRIPT = `
   });
 
   // A written document has no position of its own for the browser to keep.
-  history.scrollRestoration = 'manual';
   window.addEventListener('pagehide', () => {
     if (window.dashboardIsShown) sessionStorage.setItem(buildScrollKey(), String(window.scrollY));
   });

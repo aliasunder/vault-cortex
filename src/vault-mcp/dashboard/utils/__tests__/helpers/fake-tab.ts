@@ -63,6 +63,12 @@ export const openFakeTab = ({
   const localStorage = createStorage(sharedStorage)
   const requests: Array<{ method: string; address: string; headers: object; fields?: unknown }> = []
   const navigations: string[] = []
+  const history = {
+    scrollRestoration: "auto",
+    replaceState: (_state: unknown, _title: string, target: string) => {
+      navigations.push(`address becomes ${target}`)
+    },
+  }
   const shown: string[] = []
   /** Where the script scrolled to, and "field" when it put the cursor in the field. */
   const broughtIntoView: Array<number | "field"> = []
@@ -122,12 +128,7 @@ export const openFakeTab = ({
       assign: (target: string) => navigations.push(`assign ${target}`),
       reload: () => navigations.push("reload"),
     },
-    history: {
-      scrollRestoration: "auto",
-      replaceState: (_state: unknown, _title: string, target: string) => {
-        navigations.push(`address becomes ${target}`)
-      },
-    },
+    history,
     performance: { getEntriesByType: () => [{ type: visit }] },
     fetch: fetchAnswer,
     URLSearchParams,
@@ -170,6 +171,7 @@ export const openFakeTab = ({
   return {
     requests,
     navigations,
+    history,
     shown,
     broughtIntoView,
     pageDocument,
