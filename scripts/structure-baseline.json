@@ -17,8 +17,7 @@
     "src/utils/group-by-size.ts": 1,
     "src/utils/read-mount-points.ts": 1,
     "src/vault-mcp/oauth/utils/fetch-public-json.ts": 1,
-    "src/vault-mcp/oauth/utils/public-address.ts": 1,
-    "src/vault-mcp/vault-operations/version-history/utils/text-compression.ts": 1
+    "src/vault-mcp/oauth/utils/public-address.ts": 1
   },
   "single-domain-helper": {
     "src/utils/activity-tracker.ts": 1,
@@ -68,7 +67,5 @@
     "src/vault-mcp/vault-operations/vault-folder-config.ts": 1,
     "src/vault-mcp/vault-operations/vault-patcher.ts": 1
   },
-  "capability-folder-root": {
-    "src/vault-mcp/vault-operations/version-history/list-versions.ts": 1
-  }
+  "capability-folder-root": {}
 }
