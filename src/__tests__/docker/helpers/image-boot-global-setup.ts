@@ -211,9 +211,11 @@ export const prepareImages = async (params: {
   repositoryRoot: string
 }): Promise<{ remote: PreparedImage; local: PreparedImage }> => {
   for (const { variableName, buildCommand } of Object.values(SUPPLIED_IMAGE_SETTINGS)) {
-    const image = process.env[variableName]
+    const suppliedImage = process.env[variableName]
 
-    if (image) await assertSuppliedImagePresent({ image, variableName, buildCommand })
+    if (suppliedImage) {
+      await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildCommand })
+    }
   }
 
   const remote = await prepareImage({ ...params, target: "remote" })

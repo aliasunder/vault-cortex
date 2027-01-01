@@ -106,18 +106,18 @@ export const guardImageVaultFolder = async (
   if (!isAtOrBelow({ path: realVaultPath, folderPath: imageVaultFolder })) return
 
   const allMountPoints = await readMountPoints()
-  const mountPoints = allMountPoints.filter((mountPoint) => {
+  const imageFolderMountPoints = allMountPoints.filter((mountPoint) => {
     return isAtOrBelow({ path: mountPoint, folderPath: imageVaultFolder })
   })
 
-  const isVaultMounted = mountPoints.some((mountPoint) => {
+  const isVaultMounted = imageFolderMountPoints.some((mountPoint) => {
     return isAtOrBelow({ path: realVaultPath, folderPath: mountPoint })
   })
 
   // Checked first, because a mounted folder is the user's own and its mode must never change.
   if (isVaultMounted) return
 
-  const hasMountBelow = mountPoints.some((mountPoint) => {
+  const hasMountBelow = imageFolderMountPoints.some((mountPoint) => {
     return isAtOrBelow({ path: mountPoint, folderPath: realVaultPath })
   })
 
@@ -131,7 +131,10 @@ export const guardImageVaultFolder = async (
     "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container",
     { vaultPath },
   )
-  await makeUnmountedFoldersReadOnly({ folderPath: realVaultPath, mountPoints })
+  await makeUnmountedFoldersReadOnly({
+    folderPath: realVaultPath,
+    mountPoints: imageFolderMountPoints,
+  })
 
   if (await isWritable(realVaultPath)) {
     logger.warn(

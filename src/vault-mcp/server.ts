@@ -500,8 +500,8 @@ export const startServer = async (): Promise<void> => {
 const isEntryPoint = resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)
 
 if (isEntryPoint) {
-  startServer().catch((err) => {
-    logger.error("failed to start server", describeErrorForLog(err))
+  startServer().catch((error) => {
+    logger.error("failed to start server", describeErrorForLog(error))
     process.exit(1)
   })
 }

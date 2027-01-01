@@ -590,8 +590,8 @@ export const startContainer = async (name: string): Promise<void> => {
  *  mount (absolute host path) — Docker treats a source without a leading
  *  slash as a volume name. */
 const findNamedVolume = (spec: string): string | undefined => {
-  const source = spec.split(":")[0] ?? ""
-  return source.startsWith("/") ? undefined : source
+  if (spec.startsWith("/")) return undefined
+  return spec.split(":")[0]
 }
 
 /** The loopback port Docker assigned to the container's MCP port. */
