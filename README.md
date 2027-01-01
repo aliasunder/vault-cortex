@@ -476,7 +476,7 @@ Two methods:
 
 Access tokens are bound to your server's URL, so a token minted for one `PUBLIC_URL` is never accepted by a server with another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
 
-To sign out one app and keep the others connected, open `/oauth/sign-ins` on your server with your `MCP_AUTH_TOKEN`. When a laptop goes missing, the page says what else to change. `SIGN_INS_PAGE_ENABLED=false` turns the page off.
+As the server's owner, you have a dashboard at `/dashboard`. It lists the signed-in apps, signs out one while the others stay connected, and says what else to change when a laptop goes missing. It opens with your `MCP_AUTH_TOKEN`, or with a `DASHBOARD_PASSWORD` in its place, which keeps out an agent that holds the token. `SIGN_INS_PAGE_ENABLED=false` turns it off. The [local](./deploy/local/README.md#vault-cortex-dashboard), [remote](./deploy/remote/README.md#vault-cortex-dashboard), [Render](./deploy/render/README.md#vault-cortex-dashboard) and [Railway](./deploy/railway/README.md#vault-cortex-dashboard) guides say how to sign in and out.
 
 See [ARCHITECTURE.md → Auth](./ARCHITECTURE.md#auth-oauth-21--defense-in-depth) for the full flow diagram.
 

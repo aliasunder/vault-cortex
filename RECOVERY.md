@@ -244,8 +244,14 @@ downtime.
   [Signed-in apps page](./deploy/remote/README.md#signed-in-apps), so only a new
   `MCP_AUTH_TOKEN` stops its JWT sooner.
 - **What you ended or changed since the snapshot** comes back: apps you signed
-  out, and the old `MCP_AUTH_TOKEN` and `MEMBER_SECRETS`. Deploy again to write
-  the current values, then sign those apps out again.
+  out, and the old `MCP_AUTH_TOKEN`, `MEMBER_SECRETS` and `DASHBOARD_PASSWORD`.
+  Deploy again to write the current values, then sign those apps out again.
+- **A browser you signed out of the
+  [dashboard](./deploy/remote/README.md#vault-cortex-dashboard) from another one,**
+  such as the one on a lost laptop, can be signed in again. To end that, open the
+  dashboard, press **Sign out** and choose every browser. If you changed
+  `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD` since the snapshot, the deploy with the
+  current value ends it too.
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has

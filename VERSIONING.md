@@ -74,9 +74,10 @@ These change only in a major release:
   `/home/obsidian/.config` for Sync state in `:remote`, or one
   `STORAGE_ROOT` volume), the `PUID`/`PGID` settings of the `:remote`
   image, and the HTTP routes: `/mcp`, `/healthz`, `/setup`, `/upload` (with
-  `UPLOAD_LINKS_ENABLED`), and the OAuth
-  routes `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/decide`,
-  `/oauth/sign-ins` and the `/.well-known/` discovery documents
+  `UPLOAD_LINKS_ENABLED`), the owner's dashboard (`/dashboard` and
+  `/dashboard/sign-ins`, and the deprecated `/oauth/sign-ins`), and the OAuth
+  routes `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/decide` and the
+  `/.well-known/` discovery documents
 - **CLI** — command names, flags, the files `init` writes and where it
   writes them, and the minimum Node.js version
 - **Vault conventions the server reads and writes** — memory files (dated
@@ -106,20 +107,28 @@ These may change in any release:
     `EMBEDDING_PASSAGE_PREFIX` change together with the default embedding model
   - `RERANKER_MODEL` and `RERANKER_DTYPE` change with the default reranker
 - Log format and log fields
+- What the dashboard's pages say, and its addresses below the ones listed as
+  covered or with something after a `?`
 - Internal module layout and the search index's schema. The server updates
   the index's schema itself when it starts, so a schema change needs nothing
   from you
 
 ## How a covered part is retired
 
-No retirement is in progress; when one starts, the release notes say so.
+When a retirement starts, the release notes say so. One is in progress:
+
+| Deprecated        | Replacement           | Works until            |
+| ----------------- | --------------------- | ---------------------- |
+| `/oauth/sign-ins` | `/dashboard/sign-ins` | The next major release |
+
 When a covered part (a tool, parameter, setting, flag, route, tag, path or
 convention) has to go:
 
 1. Its replacement ships first.
 2. The old form keeps working, and its tool description, its row in each
-   configuration table that lists it, or its `--help` text says it is deprecated
-   and names the replacement. The release notes say the same.
+   configuration table that lists it, its `--help` text, or the page it opens
+   says it is deprecated and names the replacement. The release notes say the
+   same.
 3. Both forms stay available for at least one minor release after the one
    that deprecates the old form.
 4. The old form is removed in the next major release, listed under
