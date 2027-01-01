@@ -59,8 +59,9 @@ to get started.
    `npm run lint:structure` checks where files sit and how many files use a
    helper. `scripts/structure-baseline.json` lists the violations from before the
    check. After you fix one, remove its entry with
-   `npm run lint:structure -- --update-baseline`. CI fails when the file lists
-   more than it does on `main`.
+   `npm run lint:structure -- --update-baseline`. CI compares the file with the
+   one in the commit your pull request merges into, and fails when yours lists
+   more violations of any check.
 
    After a change to the Lambda authorizer or a module it imports, switch your
    shell to Node 24, the version the Lambda runs, and run its tests:

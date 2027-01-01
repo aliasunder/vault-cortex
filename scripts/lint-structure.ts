@@ -7,7 +7,8 @@
  * - `--update-baseline` rewrites that file from the files as they are now.
  * - `--compare-with <git ref>` also fails when the baseline lists more
  *   violations of a check than it does at that ref. It compares totals, not
- *   files, so a listed file can move. CI compares with main.
+ *   files, so a listed file can move. CI compares with the commit a pull
+ *   request merges into.
  * - File arguments (lint-staged passes every staged file) are ignored: one
  *   file's change can move the importer count of any other, so every run reads
  *   the whole tree.
