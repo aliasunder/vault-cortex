@@ -307,7 +307,7 @@ const toOperationName = (path: string): string => {
   return [firstWord, ...capitalizedWords].join("")
 }
 
-const findCapabilityRootStrays = (tree: SourceTree): Violation[] => {
+const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
   return CAPABILITY_FOLDERS.flatMap(({ folder, contractFiles }) => {
     const rootFiles = [...tree.textByPath].filter(([path]) => {
       return dirname(path) === folder && isProductionFile(path)
@@ -369,7 +369,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
     name: "capability-folder-root",
     rule: "A capability folder's root holds operation files and the contract files scripts/lint-structure.ts names",
     fix: "name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject",
-    findViolations: findCapabilityRootStrays,
+    findViolations: findMisplacedCapabilityRootFiles,
   },
 ]
 
@@ -437,9 +437,9 @@ const readSourceTree = (repoRoot: string): SourceTree => {
     })
   const importsByImportedPath = Map.groupBy(imports, ({ importedPath }) => importedPath)
   const importersByPath = new Map(
-    [...importsByImportedPath].map(([importedPath, itsImports]) => [
+    [...importsByImportedPath].map(([importedPath, importsOfPath]) => [
       importedPath,
-      itsImports.map(({ importerPath }) => importerPath),
+      importsOfPath.map(({ importerPath }) => importerPath),
     ]),
   )
   return { paths, textByPath, importersByPath }
@@ -481,7 +481,10 @@ const readBaselineAtRef = ({
   return parseBaseline(runGit(["show", `${gitRef}:${BASELINE_PATH}`]))
 }
 
-type CheckResult = Readonly<{ check: StructureCheck; violations: ReadonlyArray<Violation> }>
+type CheckResult = Readonly<{
+  check: StructureCheck
+  violationsByPath: ReadonlyMap<string, ReadonlyArray<Violation>>
+}>
 
 /** How many violations of a check the named list allows in a file. */
 const countAllowedViolations = (checkName: CheckName, path: string): number => {
@@ -498,22 +501,47 @@ const countAllowedViolations = (checkName: CheckName, path: string): number => {
 const runChecks = (tree: SourceTree): CheckResult[] => {
   return STRUCTURE_CHECKS.map((check) => {
     const violationsByPath = Map.groupBy(check.findViolations(tree), ({ path }) => path)
-    const violations = [...violationsByPath].flatMap(([path, itsViolations]) => {
-      return itsViolations.length > countAllowedViolations(check.name, path) ? itsViolations : []
+    const filesOverAllowance = [...violationsByPath].filter(([path, violationsInFile]) => {
+      return violationsInFile.length > countAllowedViolations(check.name, path)
     })
-    return { check, violations }
+    return { check, violationsByPath: new Map(filesOverAllowance) }
   })
 }
 
 const countViolations = (results: ReadonlyArray<CheckResult>): ViolationCounts => {
   return Object.fromEntries(
-    results.map(({ check, violations }) => {
-      const violationsByPath = Map.groupBy(violations, ({ path }) => path)
-      const countByPath = [...violationsByPath].map(([path, itsViolations]) => {
-        return [path, itsViolations.length] as const
+    results.map(({ check, violationsByPath }) => {
+      const countByPath = [...violationsByPath].map(([path, violationsInFile]) => {
+        return [path, violationsInFile.length] as const
       })
       return [check.name, Object.fromEntries(countByPath)]
     }),
+  )
+}
+
+const describeViolationsInFile = ({
+  check,
+  path,
+  violationsInFile,
+  baselineCount,
+}: {
+  check: StructureCheck
+  path: string
+  violationsInFile: ReadonlyArray<Violation>
+  baselineCount: number
+}): string => {
+  const found = violationsInFile.map((violation) => violation.found).join("; ")
+  const namedListCount = countAllowedViolations(check.name, path)
+  const allowances = [
+    baselineCount > 0 && ` (the baseline allows ${baselineCount})`,
+    namedListCount > 0 && ` (the named list allows ${namedListCount})`,
+  ]
+  const allowance = allowances.filter(Boolean).join("")
+  return (
+    `✕ ${path} [${check.name}]\n` +
+    `  Found: ${found}${allowance}\n` +
+    `  Rule: ${check.rule}\n` +
+    `  Fix: ${check.fix}`
   )
 }
 
@@ -524,26 +552,12 @@ const describeNewViolations = ({
   results: ReadonlyArray<CheckResult>
   baseline: ViolationCounts
 }): string[] => {
-  return results.flatMap(({ check, violations }) => {
-    const violationsByPath = Map.groupBy(violations, ({ path }) => path)
-    return [...violationsByPath].flatMap(([path, itsViolations]) => {
+  return results.flatMap(({ check, violationsByPath }) => {
+    return [...violationsByPath].flatMap(([path, violationsInFile]) => {
       const baselineCount = baseline[check.name]?.[path] ?? 0
 
-      if (itsViolations.length <= baselineCount) return []
-
-      const found = itsViolations.map((violation) => violation.found).join("; ")
-      const namedListCount = countAllowedViolations(check.name, path)
-      const allowances = [
-        baselineCount > 0 && ` (the baseline allows ${baselineCount})`,
-        namedListCount > 0 && ` (the named list allows ${namedListCount})`,
-      ]
-      const allowance = allowances.filter(Boolean).join("")
-      return [
-        `✕ ${path} [${check.name}]\n` +
-          `  Found: ${found}${allowance}\n` +
-          `  Rule: ${check.rule}\n` +
-          `  Fix: ${check.fix}`,
-      ]
+      if (violationsInFile.length <= baselineCount) return []
+      return [describeViolationsInFile({ check, path, violationsInFile, baselineCount })]
     })
   })
 }
@@ -634,7 +648,9 @@ export const lintStructure = ({
 
   if (problems.length > 0) return { status: 1, report: problems.join("\n\n") }
 
-  const checkTotals = results.map(({ check, violations }) => `${check.name} ${violations.length}`)
+  const checkTotals = Object.entries(violationCounts).map(([checkName, countByPath]) => {
+    return `${checkName} ${sumCounts(countByPath)}`
+  })
   return {
     status: 0,
     report: `✓ No new structure violations. In the baseline: ${checkTotals.join(", ")}`,
