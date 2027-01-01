@@ -18,7 +18,8 @@ const PERMISSIONS_WITHOUT_WRITE = 0o7555
 
 const isAtOrBelow = (params: { path: string; folderPath: string }): boolean => {
   const { path, folderPath } = params
-  return path === folderPath || path.startsWith(`${folderPath}/`)
+  const folderPrefix = folderPath.endsWith("/") ? folderPath : `${folderPath}/`
+  return path === folderPath || path.startsWith(folderPrefix)
 }
 
 /** False when the folder's mode shuts this process out (EACCES) or its disk is
@@ -107,9 +108,10 @@ export const guardImageVaultFolder = async (
 
   if (!isAtOrBelow({ path: realVaultPath, folderPath: imageFolderPath })) return
 
-  // Every mount counts, one above the image's folder included. The container's
-  // root `/` never matches, because isAtOrBelow would compare against "//".
-  const mountPoints = await readMountPoints()
+  // Every mount counts, one above the image's folder included, except the
+  // container's root `/`, which is the container's own disk.
+  const allMountPoints = await readMountPoints()
+  const mountPoints = allMountPoints.filter((mountPoint) => mountPoint !== "/")
   const isVaultMounted = mountPoints.some((mountPoint) => {
     return isAtOrBelow({ path: realVaultPath, folderPath: mountPoint })
   })
@@ -137,7 +139,7 @@ export const guardImageVaultFolder = async (
   // the container's own disk.
   if (await isWritable(realVaultPath)) {
     throw new Error(
-      `Only folders below ${vaultPath} are mounted, and the server runs as root, which can write outside them, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at ${vaultPath}.`,
+      `Only folders below ${vaultPath} are mounted, and the server can still write outside them, as root can, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at ${vaultPath}.`,
     )
   }
 }

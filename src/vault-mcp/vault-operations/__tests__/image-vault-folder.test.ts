@@ -237,13 +237,21 @@ describe("guardImageVaultFolder", () => {
       guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
     ).rejects.toThrow(
       new Error(
-        `Only folders below ${imageVaultFolder} are mounted, and the server runs as root, which can write outside them, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at ${imageVaultFolder}.`,
+        `Only folders below ${imageVaultFolder} are mounted, and the server can still write outside them, as root can, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at ${imageVaultFolder}.`,
       ),
     )
     expect(await readMode(imageVaultFolder)).toBe(0o555)
     expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
       vaultPath: imageVaultFolder,
     })
+  })
+
+  it("refuses a vault with nothing mounted when IMAGE_VAULT_FOLDER is the container's root", async () => {
+    const vaultPath = await createImageVaultFolder(() => [])
+
+    await expect(
+      guardImageVaultFolder({ vaultPath, imageVaultFolder: "/" }, logger),
+    ).rejects.toThrow(expectedRefusal(vaultPath))
   })
 
   it("refuses the image's folder with nothing mounted at it when IMAGE_VAULT_FOLDER ends in a slash", async () => {

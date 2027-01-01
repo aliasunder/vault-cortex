@@ -34,14 +34,14 @@ declare module "vitest" {
 
 export const suppliedImage = ({
   variableName,
-  buildCommand,
+  buildInstruction,
 }: {
   variableName: string
-  buildCommand: string
+  buildInstruction: string
 }): string => {
   const image = process.env[variableName]
 
-  if (!image) throw new Error(`${variableName} is required. Build it with ${buildCommand}`)
+  if (!image) throw new Error(`${variableName} is required. Build it with ${buildInstruction}`)
   return image
 }
 

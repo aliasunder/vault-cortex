@@ -1509,7 +1509,8 @@ The image creates `/vault` for the server's user, because Docker gives a new,
 empty volume the owner of the image's folder at that path. The server refuses
 to start on that folder while nothing is mounted at or below it, because notes
 written there would be lost with the container. When only folders below it are
-mounted, the server makes the rest of `/vault` read-only.
+mounted, the server makes the rest of `/vault` read-only, and refuses to start
+as root, which writes through read-only modes.
 
 ### Docker runtime hardening
 

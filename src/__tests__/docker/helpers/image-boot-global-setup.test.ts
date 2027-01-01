@@ -97,7 +97,7 @@ describe("assertSuppliedImagePresent", () => {
       assertSuppliedImagePresent({
         image: IMAGE,
         variableName: "REMOTE_IMAGE",
-        buildCommand: "npm run build:remote-image",
+        buildInstruction: "npm run build:remote-image",
       }),
     ).resolves.toBeUndefined()
   })
@@ -116,7 +116,7 @@ describe("assertSuppliedImagePresent", () => {
       assertSuppliedImagePresent({
         image: missingImage,
         variableName: "REMOTE_IMAGE",
-        buildCommand: "npm run build:remote-image",
+        buildInstruction: "npm run build:remote-image",
       }),
     ).rejects.toThrow(
       new Error(

@@ -36,17 +36,17 @@ export const printLine = (line: string): void => {
   console.log(line)
 }
 
-/** The variable that names an image the caller built, and the command that
- *  builds it, for each Dockerfile target. The command names its tag, because the
+/** The variable that names an image the caller built, and how to build it,
+ *  for each Dockerfile target. The instruction names the tag it builds, because the
  *  variable may name another one. */
 export const SUPPLIED_IMAGE_SETTINGS = {
   remote: {
     variableName: "REMOTE_IMAGE",
-    buildCommand: "npm run build:remote-image, which tags vault-cortex:remote-ci",
+    buildInstruction: "npm run build:remote-image, which tags vault-cortex:remote-ci",
   },
   local: {
     variableName: "LOCAL_IMAGE",
-    buildCommand: "npm run build:local-image, which tags vault-cortex:local-ci",
+    buildInstruction: "npm run build:local-image, which tags vault-cortex:local-ci",
   },
 } as const
 
@@ -78,11 +78,11 @@ const buildRunImage = async ({
 export const assertSuppliedImagePresent = async ({
   image,
   variableName,
-  buildCommand,
+  buildInstruction,
 }: {
   image: string
   variableName: string
-  buildCommand: string
+  buildInstruction: string
 }): Promise<void> => {
   const inspection = await docker(["image", "inspect", image])
 
@@ -90,7 +90,7 @@ export const assertSuppliedImagePresent = async ({
     // The message carries Docker's error, which tells a missing image apart
     // from a stopped daemon.
     throw new Error(
-      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. Build it with: ${buildCommand}`,
+      `${variableName} names ${image}, which Docker cannot inspect: ${inspection.stderr.trim()}. Build it with: ${buildInstruction}`,
     )
   }
 }
@@ -217,11 +217,11 @@ export const prepareImages = async (params: {
   runId: string
   repositoryRoot: string
 }): Promise<{ remote: PreparedImage; local: PreparedImage }> => {
-  for (const { variableName, buildCommand } of Object.values(SUPPLIED_IMAGE_SETTINGS)) {
+  for (const { variableName, buildInstruction } of Object.values(SUPPLIED_IMAGE_SETTINGS)) {
     const suppliedImage = process.env[variableName]
 
     if (suppliedImage) {
-      await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildCommand })
+      await assertSuppliedImagePresent({ image: suppliedImage, variableName, buildInstruction })
     }
   }
 

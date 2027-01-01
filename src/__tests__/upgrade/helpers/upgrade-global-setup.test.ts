@@ -40,7 +40,7 @@ describe("suppliedImage", () => {
     expect(() => {
       return suppliedImage({
         variableName: "LOCAL_IMAGE",
-        buildCommand: "npm run build:local-image",
+        buildInstruction: "npm run build:local-image",
       })
     }).toThrow(new Error("LOCAL_IMAGE is required. Build it with npm run build:local-image"))
   })
@@ -49,7 +49,10 @@ describe("suppliedImage", () => {
     vi.stubEnv("REMOTE_IMAGE", "vault-cortex:candidate")
 
     expect(
-      suppliedImage({ variableName: "REMOTE_IMAGE", buildCommand: "npm run build:remote-image" }),
+      suppliedImage({
+        variableName: "REMOTE_IMAGE",
+        buildInstruction: "npm run build:remote-image",
+      }),
     ).toBe("vault-cortex:candidate")
   })
 })
