@@ -493,7 +493,8 @@ describe("renameLetterCase when a step fails", () => {
 
   it.each([
     { label: "an i/o error", code: "EIO", errno: -5 },
-    // A network disk that sends the request again answers the second one so
+    // A network disk that sends the request again answers the retry with EEXIST,
+    // because the first request made the link
     { label: "EEXIST", code: "EEXIST", errno: -17 },
   ])("goes on when the disk reports $label for a hard link it made", async ({ code, errno }) => {
     const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()

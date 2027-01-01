@@ -174,7 +174,7 @@ Errors:
 ${servedFilesWording.pathErrorEntries}
 
 Returns: JSON, always with total (the full count before limit).
-- With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself, not checked); path when the file had another one before the change, and new_path for a move.
+- With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself); path when the file had another one before the change, and new_path for a move.
 - With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.
 - With no path or operation_id: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
       inputSchema: {
