@@ -157,7 +157,7 @@ export const createHistoryChangeRecorder = ({
   historyDatabase: HistoryDatabase
   maxBytes: number
   /** Called when a change could not prune the history to its limit by itself. */
-  runRetention: (logger: Logger) => Promise<void>
+  runRetention: (logger: Logger) => Promise<unknown>
   source: OperationSource
 }): ChangeRecorder => {
   const toolCallOperation = createOperation(source)

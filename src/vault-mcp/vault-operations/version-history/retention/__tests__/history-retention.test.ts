@@ -327,16 +327,16 @@ describe("history retention", () => {
 
 describe("createRetentionRunner", () => {
   it("starts no second pass while one runs, and starts one again afterwards", async () => {
-    const firstRun = Promise.withResolvers<undefined>()
+    const firstRun = Promise.withResolvers<{ needsNextRun: boolean }>()
     const runPass = vi.fn(() => firstRun.promise)
     const runRetention = historyRetention.createRetentionRunner(runPass)
 
     const firstStart = runRetention(logger)
-    await runRetention(logger)
+    expect(await runRetention(logger)).toEqual({ needsNextRun: true })
     expect(runPass).toHaveBeenCalledTimes(1)
 
-    firstRun.resolve(undefined)
-    await firstStart
+    firstRun.resolve({ needsNextRun: false })
+    expect(await firstStart).toEqual({ needsNextRun: false })
     await runRetention(logger)
     expect(runPass).toHaveBeenCalledTimes(2)
   })
@@ -346,8 +346,8 @@ describe("createRetentionRunner", () => {
     const runPass = vi.fn(() => Promise.reject(new Error("database or disk is full")))
     const runRetention = historyRetention.createRetentionRunner(runPass)
 
-    await runRetention({ ...logger, error })
-    await runRetention({ ...logger, error })
+    expect(await runRetention({ ...logger, error })).toEqual({ needsNextRun: true })
+    expect(await runRetention({ ...logger, error })).toEqual({ needsNextRun: true })
 
     expect(runPass).toHaveBeenCalledTimes(2)
     expect(error).toHaveBeenCalledTimes(2)

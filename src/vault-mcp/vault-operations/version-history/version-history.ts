@@ -142,6 +142,7 @@ export const createVersionHistory = (
       { historyDatabase, retentionDays, maxBytes },
       retentionLogger,
     )
+    return { needsNextRun: true }
   })
 
   /** Runs a read.
@@ -220,10 +221,7 @@ export const createVersionHistory = (
     readEarlierText,
     isUnchangedSinceLastRecord,
     startRetentionSchedule: (retentionLogger) => {
-      historyRetention.scheduleDailyRetention({
-        runRetention: () => runRetention(retentionLogger),
-        shouldScheduleNextRun: () => true,
-      })
+      historyRetention.scheduleDailyRetention(runRetention, retentionLogger)
     },
   }
 }

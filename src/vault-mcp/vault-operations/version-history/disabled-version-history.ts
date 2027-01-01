@@ -49,23 +49,16 @@ export const createDisabledVersionHistory = (
     startRetentionSchedule: (retentionLogger) => {
       if (!historyDatabase) return
 
-      // Set once nothing is left to expire. A pass that failed leaves it as it is,
-      // so that the next day tries again
-      let isHistoryDeleted = false
-      const runRetention = historyRetention.createRetentionRunner(async () => {
+      const runRetention = historyRetention.createRetentionRunner(async (passLogger) => {
         const { hasOperationsLeft } = await historyRetention.runRetentionPass(
           { historyDatabase, retentionDays, maxBytes },
-          retentionLogger,
+          passLogger,
         )
 
-        if (hasOperationsLeft) return
-        historyDatabase.closeAndDeleteFiles()
-        isHistoryDeleted = true
+        if (!hasOperationsLeft) historyDatabase.closeAndDeleteFiles()
+        return { needsNextRun: hasOperationsLeft }
       })
-      historyRetention.scheduleDailyRetention({
-        runRetention: () => runRetention(retentionLogger),
-        shouldScheduleNextRun: () => !isHistoryDeleted,
-      })
+      historyRetention.scheduleDailyRetention(runRetention, retentionLogger)
     },
   }
 }

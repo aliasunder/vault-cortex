@@ -104,24 +104,27 @@ const runRetentionPass = async (
   return { hasOperationsLeft: Boolean(oldestOperation) }
 }
 
+/** Runs a retention pass, and says whether the daily schedule has to go on. */
+type RetentionRun = (logger: Logger) => Promise<{ needsNextRun: boolean }>
+
 /** Returns a function that runs a retention pass, unless one that it started
  *  still runs.
- *  - A pass that fails is logged.
+ *  - A pass that fails is logged. It needs a next run, and so does a call that was
+ *    skipped.
  *  - A change calls the function when it could not prune enough by itself, and
  *    scheduleDailyRetention calls it each day. */
-const createRetentionRunner = (
-  runPass: (logger: Logger) => Promise<void>,
-): ((logger: Logger) => Promise<void>) => {
+const createRetentionRunner = (runPass: RetentionRun): RetentionRun => {
   // Set while a pass runs, so that many large changes in a row start only one
   let isRunning = false
 
   return async (logger) => {
-    if (isRunning) return
+    if (isRunning) return { needsNextRun: true }
     isRunning = true
     try {
-      await runPass(logger)
+      return await runPass(logger)
     } catch (error) {
       logger.error("version history expiry failed", { error: describeError(error) })
+      return { needsNextRun: true }
     } finally {
       isRunning = false
     }
@@ -129,18 +132,13 @@ const createRetentionRunner = (
 }
 
 /** Starts a retention pass now, and again each day while one is needed. */
-const scheduleDailyRetention = (params: {
-  runRetention: () => Promise<void>
-  shouldScheduleNextRun: () => boolean
-}): void => {
-  const { runRetention, shouldScheduleNextRun } = params
-
+const scheduleDailyRetention = (runRetention: RetentionRun, logger: Logger): void => {
   // A timeout chain and not setInterval, so a slow run never overlaps the next.
   // The timer never keeps the process alive.
   const runAndReschedule = async (): Promise<void> => {
-    await runRetention()
+    const { needsNextRun } = await runRetention(logger)
 
-    if (shouldScheduleNextRun()) {
+    if (needsNextRun) {
       setTimeout(() => void runAndReschedule(), RETENTION_INTERVAL_MS).unref()
     }
   }
