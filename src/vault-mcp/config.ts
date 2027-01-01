@@ -1,7 +1,7 @@
 /** The settings the rest of the server reads, validated and typed once by
- *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
- *  points, server.ts and setup-server.ts, read their own connection settings
- *  and apply those parsers to them. */
+ *  loadConfig, and the MEMBER_SECRETS, DASHBOARD_PASSWORD and PUBLIC_URL parsers.
+ *  The entry points, server.ts and setup-server.ts, read their own connection
+ *  settings and apply those parsers to them. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -358,6 +358,47 @@ export const parseMemberSecrets = ({
   return memberSecrets
 }
 
+const DASHBOARD_PASSWORD_ERROR_PREFIX = 'env-var: "DASHBOARD_PASSWORD"'
+
+/**
+ * Parses DASHBOARD_PASSWORD, which opens the owner's dashboard in place of `authToken`.
+ * An unset or blank value is undefined. No refusal shows the value. Refused are:
+ * - whitespace inside it, which the sign-in page removes from a typed password;
+ * - fewer than MIN_UNGUESSABLE_TOKEN_LENGTH characters, so that the limit on wrong
+ *   passwords never has to keep the owner out with a right one;
+ * - `authToken` or a member's secret, which an app or another person holds.
+ */
+export const parseDashboardPassword = ({
+  dashboardPasswordSetting,
+  authToken,
+  memberSecrets,
+}: {
+  dashboardPasswordSetting: string | undefined
+  authToken: string
+  memberSecrets: ReadonlyArray<MemberSecret>
+}): string | undefined => {
+  const password = dashboardPasswordSetting?.trim()
+
+  if (!password) return undefined
+  if (removeTypedTokenWhitespace(password) !== password) {
+    throw new Error(
+      `${DASHBOARD_PASSWORD_ERROR_PREFIX} has whitespace in it, which the sign-in page removes from a typed password`,
+    )
+  }
+  if (password.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+    throw new Error(
+      `${DASHBOARD_PASSWORD_ERROR_PREFIX} is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. Docker Compose can leave out part of a value that holds a $ sign.`,
+    )
+  }
+  if (password === removeTypedTokenWhitespace(authToken)) {
+    throw new Error(`${DASHBOARD_PASSWORD_ERROR_PREFIX} is the same as MCP_AUTH_TOKEN`)
+  }
+  if (memberSecrets.some(({ secret }) => secret === password)) {
+    throw new Error(`${DASHBOARD_PASSWORD_ERROR_PREFIX} is the same as a secret in MEMBER_SECRETS`)
+  }
+  return password
+}
+
 /** Parses PUBLIC_URL, the address clients sign in through and every token and
  *  discovery document names. Clients that send MCP_AUTH_TOKEN can use any
  *  address that reaches the server.
@@ -469,9 +510,9 @@ export type VaultConfig = Readonly<{
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
    *  already made keep working either way. Set via CIMD_ENABLED. */
   cimdEnabled: boolean
-  /** When false, /oauth/sign-ins answers 404, so nobody can list the signed-in apps,
-   *  sign one out or make a member secret in a browser. Signing in works the same
-   *  either way. Set via SIGN_INS_PAGE_ENABLED. */
+  /** When false, the dashboard has no section for the signed-in apps and /oauth/sign-ins
+   *  answers 404, so nobody can list those apps, sign one out or make a member secret in
+   *  a browser. Signing in works the same either way. Set via SIGN_INS_PAGE_ENABLED. */
   signInsPageEnabled: boolean
   installMethod: InstallMethod | undefined
   /** Number of proxy hops trusted when deriving the client IP from

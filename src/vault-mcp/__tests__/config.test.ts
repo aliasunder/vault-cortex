@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { EnvVarError } from "env-var"
-import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
+import {
+  loadConfig,
+  parseDashboardPassword,
+  parseMemberSecrets,
+  parsePublicUrl,
+} from "../config.js"
 import { logger } from "../../logger.js"
 
 const EMPTY_ENV: Record<string, string | undefined> = {}
@@ -1401,6 +1406,69 @@ describe("parseMemberSecrets", () => {
     expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entries "alice" and "bob" have the same secret'),
     )
+  })
+})
+
+describe("parseDashboardPassword", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const OWNER_TOKEN = "owner".repeat(8)
+  const ALICE_SECRET = "alice".repeat(8)
+  const parsePassword = (dashboardPasswordSetting: string | undefined) => {
+    return parseDashboardPassword({
+      dashboardPasswordSetting,
+      authToken: OWNER_TOKEN,
+      memberSecrets: [{ name: "alice", secret: ALICE_SECRET }],
+    })
+  }
+
+  it.each([
+    { label: "unset", setting: undefined },
+    { label: "empty, as compose passes an unset setting", setting: "" },
+    { label: "blank", setting: "  " },
+  ])("is undefined when $label", ({ setting }) => {
+    expect(parsePassword(setting)).toBeUndefined()
+  })
+
+  it.each([
+    { label: "64 hex characters", password: "0123456789abcdef".repeat(4) },
+    { label: "base64 with an equals sign at its end", password: `${"aB3+/xYz".repeat(5)}aBc=` },
+    { label: "exactly 32 characters", password: "a".repeat(32) },
+  ])("takes $label, without the spaces around it", ({ password }) => {
+    expect(parsePassword(` ${password} `)).toBe(password)
+  })
+
+  it.each([
+    {
+      label: "31 characters",
+      setting: "a".repeat(31),
+      reason:
+        "is shorter than 32 characters. Docker Compose can leave out part of a value that holds a $ sign.",
+    },
+    {
+      label: "a space inside",
+      setting: `${"a".repeat(20)} ${"b".repeat(20)}`,
+      reason: "has whitespace in it, which the sign-in page removes from a typed password",
+    },
+    { label: "the token's value", setting: OWNER_TOKEN, reason: "is the same as MCP_AUTH_TOKEN" },
+    {
+      label: "a member's secret",
+      setting: ALICE_SECRET,
+      reason: "is the same as a secret in MEMBER_SECRETS",
+    },
+  ])("refuses $label without showing it", ({ setting, reason }) => {
+    expect(() => parsePassword(setting)).toThrow(
+      new Error(`env-var: "DASHBOARD_PASSWORD" ${reason}`),
+    )
+  })
+
+  it("refuses the token's value when the token holds whitespace", () => {
+    expect(() => {
+      parseDashboardPassword({
+        dashboardPasswordSetting: OWNER_TOKEN,
+        authToken: `${OWNER_TOKEN.slice(0, 20)} ${OWNER_TOKEN.slice(20)}`,
+        memberSecrets: [],
+      })
+    }).toThrow(new Error('env-var: "DASHBOARD_PASSWORD" is the same as MCP_AUTH_TOKEN'))
   })
 })
 

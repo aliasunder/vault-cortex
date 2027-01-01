@@ -33,6 +33,7 @@ import {
   isGuessableToken,
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
+  parseDashboardPassword,
   parseMemberSecrets,
   parsePublicUrl,
   type VaultConfig,
@@ -187,12 +188,17 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Read here, not in loadConfig, because each member's secret is compared with
-  // MCP_AUTH_TOKEN, and neither setting may enter VaultConfig, which every tool
-  // group receives.
+  // Read here, not in loadConfig, because these secrets are compared with MCP_AUTH_TOKEN
+  // and with each other, and none of the three settings may enter VaultConfig, which
+  // every tool group receives.
   const memberSecrets = parseMemberSecrets({
     memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
     authToken,
+  })
+  const dashboardPassword = parseDashboardPassword({
+    dashboardPasswordSetting: env.get("DASHBOARD_PASSWORD").asString(),
+    authToken,
+    memberSecrets,
   })
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
@@ -242,6 +248,7 @@ export const startServer = async (): Promise<void> => {
     trashRetentionDays: config.trashRetentionDays ?? "none",
     // The count stands in for the list, whose entries hold secrets.
     memberSecretCount: memberSecrets.length,
+    dashboardPasswordIsSet: dashboardPassword !== undefined,
     authorProperty: config.authorProperty,
   })
 

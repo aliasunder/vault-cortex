@@ -246,6 +246,36 @@ describe("startServer", () => {
       expect(createSearchModels).not.toHaveBeenCalled()
     })
 
+    it("refuses to start when the dashboard password is a member's secret", async () => {
+      await stubStartupEnvironment()
+      vi.stubEnv("MCP_AUTH_TOKEN", OWNER_TOKEN)
+      vi.stubEnv("MEMBER_SECRETS", `alice:${ALICE_SECRET}`)
+      vi.stubEnv("DASHBOARD_PASSWORD", ALICE_SECRET)
+
+      await expect(startServer()).rejects.toThrow(
+        new Error('env-var: "DASHBOARD_PASSWORD" is the same as a secret in MEMBER_SECRETS'),
+      )
+      expect(createSearchModels).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      {
+        label: "a dashboard password",
+        sharingEnv: { DASHBOARD_PASSWORD: BOB_SECRET },
+        isSet: true,
+      },
+      { label: "a blank one", sharingEnv: { DASHBOARD_PASSWORD: "" }, isSet: false },
+    ])("logs whether $label is set, and never its value", async ({ sharingEnv, isSet }) => {
+      const { infoSpy } = await startUntilSearchModels(sharingEnv)
+
+      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+        "config loaded",
+        // The other settings on the line are not this test's concern.
+        expect.objectContaining({ dashboardPasswordIsSet: isSet }),
+      )
+      expect(JSON.stringify(infoSpy.mock.calls)).not.toContain(BOB_SECRET)
+    })
+
     it("logs no member secrets and no author property when both are unset", async () => {
       const { infoSpy } = await startUntilSearchModels({})
 
