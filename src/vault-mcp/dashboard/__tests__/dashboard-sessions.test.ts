@@ -44,20 +44,15 @@ const startSessions = ({
 
 describe("how long a session lasts", () => {
   it.each([
-    { label: "ticked, 30 days", staysSignedIn: true, limitMs: 30 * DAY_MS, tooLateMs: 31 * DAY_MS },
-    {
-      label: "not ticked, 30 minutes",
-      staysSignedIn: false,
-      limitMs: 30 * MINUTE_MS,
-      tooLateMs: 32 * MINUTE_MS,
-    },
-  ])("$label after the last use", ({ staysSignedIn, limitMs, tooLateMs }) => {
+    { label: "ticked, 30 days", staysSignedIn: true, limitMs: 30 * DAY_MS },
+    { label: "not ticked, 30 minutes", staysSignedIn: false, limitMs: 30 * MINUTE_MS },
+  ])("$label after the last use", ({ staysSignedIn, limitMs }) => {
     const { sessions } = startSessions()
     const session = sessions.startSession({ staysSignedIn })
 
     vi.setSystemTime(SIGNED_IN_AT + limitMs)
     const atTheLimit = sessions.findSession([session.id])
-    vi.setSystemTime(SIGNED_IN_AT + tooLateMs)
+    vi.setSystemTime(SIGNED_IN_AT + limitMs + 2 * MINUTE_MS)
     const tooLate = sessions.findSession([session.id])
 
     expect({ atTheLimit, tooLate }).toEqual({ atTheLimit: session, tooLate: undefined })

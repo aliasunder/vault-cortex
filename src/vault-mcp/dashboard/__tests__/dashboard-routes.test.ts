@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 import type { InstallMethod } from "../../config.js"
 import type { DashboardSection, SectionRequest } from "../dashboard-section.js"
+import { STORAGE_SESSION_SCRIPT } from "../utils/storage-session-script.js"
 import {
   ALEX,
   HTTPS_URL,
@@ -272,8 +273,34 @@ describe("what a visitor sees before signing in", () => {
 
     const html = await (await server.send({ path: SIGN_INS })).text()
 
+    expect(html).toContain('name="password"')
     expect(["Laptop App", "alex", "Signed-in apps"].filter((name) => html.includes(name))).toEqual(
       [],
+    )
+  })
+
+  // The page's script reads that origin, to move a visitor off another address before a
+  // password is typed there.
+  it("names the server's own origin on every answer that asks for the password", async () => {
+    const browser = openBrowser(await startDashboardServer())
+    const responses = [await browser.open(SIGN_INS)]
+
+    for (const _attempt of Array.from({ length: 6 })) {
+      const wrongPassword = { password: "wrong" }
+      responses.push(await browser.post(SIGN_INS, wrongPassword, { clientIp: VISITOR_IP }))
+    }
+
+    const answers = await Promise.all(
+      responses.map(async (response) => ({
+        status: response.status,
+        origin: / data-server-origin="([^"]*)"/.exec(await response.text())?.[1],
+      })),
+    )
+    expect(answers).toEqual(
+      [200, 403, 403, 403, 403, 403, 429].map((status) => ({
+        status,
+        origin: "https://vault.example",
+      })),
     )
   })
 
@@ -350,6 +377,30 @@ describe("the two ways a browser keeps its session", () => {
     expect(answers.map(({ status }) => status)).toEqual([204, 200, 303, 404, 200])
     expect(answers.flatMap(({ headers }) => headers.getSetCookie())).toEqual([])
     expect(await readPage(withCookie)).toEqual(signInPage({ status: 200 }))
+  })
+
+  it.each([
+    {
+      way: "on https no page needs a script for it",
+      serverUrl: HTTPS_URL,
+      noScriptText: undefined,
+    },
+    {
+      way: "at http://localhost the page brings the script, and says so to a browser without scripts",
+      serverUrl: LOCAL_URL,
+      noScriptText:
+        "The dashboard needs JavaScript at this address. Turn it on in your browser, then reload this page.",
+    },
+  ])("$way", async ({ serverUrl, noScriptText }) => {
+    const server = await startDashboardServer({ serverUrl })
+
+    const html = await (await server.send({ path: SIGN_INS })).text()
+
+    expect(html).toContain('name="password"')
+    expect({
+      bringsScript: html.includes(STORAGE_SESSION_SCRIPT),
+      noScriptText: /<noscript><div class="error">([^<]*)<\/div><\/noscript>/.exec(html)?.[1],
+    }).toEqual({ bringsScript: serverUrl === LOCAL_URL, noScriptText })
   })
 
   it("a false cookie that is sent first keeps nobody out", async () => {
@@ -491,7 +542,7 @@ describe.each([
     expect(await readPage(await laptop.open(SIGN_INS))).toEqual(signInPage({ status: 200 }))
   })
 
-  it("refuses a form that names neither button", async () => {
+  it("refuses a form that names neither button, and keeps the browser signed in", async () => {
     const browser = openBrowser(await startDashboardServer({ serverUrl }))
     await browser.signIn(SIGN_INS)
 
@@ -501,7 +552,7 @@ describe.each([
       status: 400,
       body: "Invalid form submission.",
     })
-    expect((await browser.open(SIGN_INS)).status).toBe(200)
+    expect(await readPage(await browser.open(SIGN_INS))).toEqual(SIGN_INS_PAGE)
   })
 })
 
@@ -578,7 +629,7 @@ describe("a form and the session it comes with", () => {
     }
     expect(bodies).toEqual([refusal, refusal])
     expect(requests).toEqual([])
-    expect((await browser.open("/dashboard/notes")).status).toBe(200)
+    expect((await readPage(await browser.open("/dashboard/notes"))).heading).toBe("Notes at /")
   })
 
   // The order of the checks: first where the form comes from, then its size, then the limit.
@@ -795,6 +846,23 @@ describe("the addresses of the dashboard", () => {
       status: 303,
       location: "/dashboard/days",
     })
+  })
+
+  it("take no form at /dashboard itself, and pass none on to the first section", async () => {
+    const { section, requests } = createNotesSection()
+    const browser = openBrowser(await startDashboardServer({ moreSections: [section] }))
+    await browser.signIn("/dashboard/notes")
+    requests.length = 0
+
+    const answer = await browser.post("/dashboard", { action: "restore" })
+
+    expect(await readPage(answer)).toEqual({
+      status: 404,
+      asksForPassword: false,
+      message: undefined,
+      heading: "Nothing at this address",
+    })
+    expect(requests).toEqual([])
   })
 
   it("show what was asked for after signing in there, with what stands after the question mark", async () => {

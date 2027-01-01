@@ -68,6 +68,18 @@ describe("the pages of one dashboard", () => {
   })
 })
 
+describe("a reload", () => {
+  it("sends the form that opened the page no second time", () => {
+    const replaceState = vi.fn()
+    const href = "https://vault.example/dashboard/sign-ins?find=plan"
+
+    runPageScripts({ history: { replaceState }, location: { href } })
+
+    // A browser forgets the form of an entry that is replaced, address unchanged.
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", href)
+  })
+})
+
 describe("a page the browser brings back from its memory", () => {
   it.each([
     { label: "is asked for again", persisted: true, reloads: 1 },
