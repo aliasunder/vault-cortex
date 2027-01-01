@@ -297,7 +297,7 @@ describe("history retention", () => {
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
     expect(error).toHaveBeenCalledTimes(1)
     expect(error).toHaveBeenCalledWith("version history expiry failed", {
-      error: expect.stringContaining("Path is a directory"),
+      error: `[SystemError]: Path is a directory: rm returned EISDIR (is a directory) ${copyPath}`,
     })
     expect(info).not.toHaveBeenCalled()
 

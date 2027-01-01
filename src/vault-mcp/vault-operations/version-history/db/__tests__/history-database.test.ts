@@ -262,7 +262,15 @@ describe("history database", () => {
     // A folder without write permission keeps its files from being deleted
     chmodSync(dirname(dbPath), 0o555)
 
-    expect(() => historyDatabase.closeAndDeleteFiles()).toThrow("EACCES")
+    const walPath = `${dbPath}-wal`
+    expect(() => historyDatabase.closeAndDeleteFiles()).toThrow(
+      Object.assign(new Error(`EACCES, Permission denied: '${walPath}'`), {
+        errno: 13,
+        code: "EACCES",
+        syscall: "rm",
+        path: walPath,
+      }),
+    )
     chmodSync(dirname(dbPath), 0o755)
 
     expect(countOperations(historyDatabase)).toBe(1)
