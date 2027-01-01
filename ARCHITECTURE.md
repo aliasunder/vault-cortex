@@ -657,7 +657,7 @@ Both models can be replaced, for a vault that is not in English. A replacement d
 1. **Note FTS5** keyword search (`fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-   - The snippet of a note over 100 KiB comes from its best-matching part (`large-note-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
+   - The snippet of a note over 100 KiB comes from its best-matching passage (`large-note-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
 2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active):
    - When no file's search row matches, the leg returns the files whose [deep parts](#files) do
 3. **Note vector search** — query embedding → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note

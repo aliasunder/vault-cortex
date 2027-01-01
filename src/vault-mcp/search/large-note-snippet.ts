@@ -1,15 +1,14 @@
 import Database from "better-sqlite3"
-import { sanitizeFtsQueryAnyTerm } from "./fts-query.js"
-import { buildSnippetFromChunkText } from "./search-helpers.js"
+import { sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "./fts-query.js"
 import { MAX_SEARCH_ROW_TEXT_BYTES } from "./search-row-text.js"
 
 /** A note over this size gets its snippet from buildLargeNoteSnippet, because the cost of FTS5's
- *  snippet() grows with the square of how often the query's words occur in a row. It equals the size
- *  of a file's search row, so no snippet costs more than a file's. */
+ *  snippet() grows with the square of how often the query's words occur in the text. It equals the
+ *  size of a file's search row, so no snippet costs more than a file's. */
 export const LARGE_NOTE_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
-/** Small enough that a part full of the query's words still takes a few milliseconds, and far longer
- *  than the longest snippet, which is 64 words. */
+/** Small enough that a part full of the query's words takes tens of milliseconds at most, and far
+ *  longer than the longest snippet, which is 64 words. */
 const SNIPPET_PART_CHARACTERS = 8_192
 
 const LOW_SURROGATE_RE = /^[\uDC00-\uDFFF]/
@@ -48,7 +47,8 @@ const splitIntoParts = (text: string): string[] => {
 /** A snippet of a large note, in time that grows with the note's size and not with its square.
  *  - The note's parts go into a keyword table of their own, in memory, with the tokenizer of
  *    notes_fts, and the snippet comes from the part that matches the query best.
- *  - Any content word of the query can match, because the words can lie in different parts.
+ *  - Any content word of the query can match, because the words can lie in different parts. A query
+ *    of common words alone has none, so there all of them must match.
  *  - With no match in the text, as for a note found by its title, it is the start of the note. */
 export const buildLargeNoteSnippet = (params: {
   noteText: string
@@ -65,16 +65,20 @@ export const buildLargeNoteSnippet = (params: {
       for (const part of splitIntoParts(noteText)) insertPartStmt.run(part)
     })()
 
-    const bestPart = partsDb
-      .prepare<[number, string], { snippet: string }>(
-        `SELECT snippet(parts, 0, '', '', '...', ?) AS snippet
-         FROM parts WHERE parts MATCH ?
-         ORDER BY rank, rowid LIMIT 1`,
-      )
-      .get(snippetTokens, sanitizeFtsQueryAnyTerm(query))
+    const bestPartStmt = partsDb.prepare<[number, string], { snippet: string }>(
+      `SELECT snippet(parts, 0, '', '', '...', ?) AS snippet
+       FROM parts WHERE parts MATCH ?
+       ORDER BY rank, rowid LIMIT 1`,
+    )
+    const openingStmt = partsDb.prepare<[number], { snippet: string }>(
+      "SELECT snippet(parts, 0, '', '', '...', ?) AS snippet FROM parts WHERE rowid = 1",
+    )
 
-    if (bestPart) return bestPart.snippet
-    return buildSnippetFromChunkText(noteText.slice(0, SNIPPET_PART_CHARACTERS), snippetTokens)
+    const snippetRow =
+      bestPartStmt.get(snippetTokens, sanitizeFtsQueryAnyTerm(query)) ??
+      bestPartStmt.get(snippetTokens, sanitizeFtsQuery(query)) ??
+      openingStmt.get(snippetTokens)
+    return snippetRow?.snippet ?? ""
   } finally {
     partsDb.close()
   }

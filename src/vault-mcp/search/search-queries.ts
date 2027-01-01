@@ -290,12 +290,14 @@ export const fullTextSearch = (
   const nameLookupText = toNameLookupText(params.query)
 
   // Positional parameters bind in the order they appear in the SQL text:
-  // best_notes' name text, WHERE clause and LIMIT, then the outer MATCH.
+  // best_notes' name text, WHERE clause and LIMIT, then the outer query's size
+  // limit for snippet() and its MATCH.
   const queryParams = [
     nameLookupText,
     sanitizedQuery,
     ...noteFilterSql.parameters,
     limit,
+    LARGE_NOTE_BYTES,
     sanitizedQuery,
   ]
 
@@ -314,7 +316,7 @@ export const fullTextSearch = (
   // aliases. snippet() takes its column by index, and 2 is the content column.
   //
   // snippetTokens is interpolated as a coerced number rather than bound, so
-  // queryParams lists every bound parameter. LARGE_NOTE_BYTES is a constant.
+  // queryParams lists every bound parameter.
   const sql = `
     WITH best_notes AS (
       SELECT notes_fts.rowid as note_rowid, n.path as note_path, rank as note_rank,
@@ -326,10 +328,9 @@ export const fullTextSearch = (
       LIMIT ?
     )
     SELECT n.path, n.title,
-           n.bytes > ${LARGE_NOTE_BYTES} as is_large_note,
-           CASE WHEN n.bytes > ${LARGE_NOTE_BYTES} THEN notes_fts.content
-                ELSE snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)})
-           END as snippet_source,
+           CASE WHEN n.bytes <= ?
+                THEN snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)})
+           END as snippet,
            best_notes.is_exact_name,
            best_notes.note_rank * -1 as rank_score,
            n.tags, n.body_tags, n.folder, n.type, n.created, n.mtime,
@@ -352,9 +353,8 @@ export const fullTextSearch = (
         NoteRow,
         "path" | "title" | "tags" | "body_tags" | "folder" | "type" | "created" | "mtime" | "bytes"
       > & {
-        is_large_note: number
-        /** The snippet, or the whole text of a large note, which buildLargeNoteSnippet cuts it from. */
-        snippet_source: string
+        /** Null for a large note, whose snippet buildLargeNoteSnippet cuts from its stored text. */
+        snippet: string | null
         is_exact_name: number
         rank_score: number
         leading_callout?: string | null
@@ -374,18 +374,28 @@ export const fullTextSearch = (
     -Infinity,
   )
 
+  // Reads one note's text at a time. Selected in the query above, the texts of all
+  // kept large notes would be in memory together.
+  const selectNoteTextStmt = context.db.prepare<[string], { content: string }>(
+    "SELECT content FROM notes WHERE path = ?",
+  )
+  const buildSnippetFromStoredText = (path: string): string => {
+    const storedNote = selectNoteTextStmt.get(path)
+
+    if (!storedNote) throw new Error(`matched note has no stored text: ${path}`)
+    return buildLargeNoteSnippet({
+      noteText: storedNote.content,
+      query: params.query,
+      snippetTokens,
+    })
+  }
+
   return rows.map((noteRow) => {
     const score = noteRow.is_exact_name ? noteRow.rank_score + bestRankScore : noteRow.rank_score
 
     return noteRowToSearchResult({
       row: noteRow,
-      snippet: noteRow.is_large_note
-        ? buildLargeNoteSnippet({
-            noteText: noteRow.snippet_source,
-            query: params.query,
-            snippetTokens,
-          })
-        : noteRow.snippet_source,
+      snippet: noteRow.snippet ?? buildSnippetFromStoredText(noteRow.path),
       // The result contract caps scores at four significant digits; SQL ranks
       // at full precision, so returned scores can tie without reordering hits
       score: Number(score.toPrecision(4)),

@@ -1901,37 +1901,27 @@ describe("fullTextSearch", () => {
     expect(oneNoteMs).toBeLessThan(everyNoteMs / 4)
   }, 60_000)
 
-  it("takes a snippet from the note's best part only when the note is over 102,400 bytes", () => {
-    const opening = "First line\nsecond line\n"
-    const notes = [
-      { filePath: "logs/Largest whole.md", bytes: 102_400 },
-      { filePath: "logs/Smallest large.md", bytes: 102_401 },
-    ]
-    for (const { filePath, bytes } of notes) {
-      index.upsertNote(
-        withBodyTags({
-          filePath,
-          rawContent: opening + "x ".repeat(bytes).slice(0, bytes - opening.length),
-          fileStat: testStat(1000, bytes),
-        }),
-        logger,
-      )
-    }
+  it.each([
+    { label: "the whole text of a 102,400-byte note", bytes: 102_400, snippet: "harbor alpha..." },
+    { label: "the best part of a 102,401-byte note", bytes: 102_401, snippet: "...harbor omega" },
+  ])("takes the snippet from $label", ({ bytes, snippet }) => {
+    // snippet() takes the first of two equal matches. The note's last part is the shortest, so the
+    // keyword ranking puts its match first.
+    const opening = "harbor alpha\n"
+    const ending = "\nharbor omega"
+    const filler = "x ".repeat(bytes).slice(0, bytes - opening.length - ending.length)
+    index.upsertNote(
+      withBodyTags({
+        filePath: "logs/Harbor.md",
+        rawContent: opening + filler + ending,
+        fileStat: testStat(1000, bytes),
+      }),
+      logger,
+    )
 
-    const snippetFor = (query: string) => {
-      return index
-        .fullTextSearch({ query, snippet_tokens: 4 }, logger)
-        .map(({ path, snippet }) => ({ path, snippet }))
-    }
+    const results = index.fullTextSearch({ query: "harbor", snippet_tokens: 2 }, logger)
 
-    // A match in the title alone gives the start of the text. snippet() keeps its line break, and
-    // buildLargeNoteSnippet joins its words.
-    expect(snippetFor("whole")).toEqual([
-      { path: "logs/Largest whole.md", snippet: "First line\nsecond line..." },
-    ])
-    expect(snippetFor("large")).toEqual([
-      { path: "logs/Smallest large.md", snippet: "First line second line..." },
-    ])
+    expect(results.map((result) => result.snippet)).toEqual([snippet])
   })
 
   it("respects custom snippet_tokens", () => {

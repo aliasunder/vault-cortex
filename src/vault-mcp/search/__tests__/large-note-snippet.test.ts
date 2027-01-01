@@ -44,16 +44,37 @@ describe("buildLargeNoteSnippet", () => {
 
     const snippet = buildLargeNoteSnippet({ noteText, query, snippetTokens: 5 })
 
-    expect(snippet).toBe("First line of the note....")
+    expect(snippet).toBe("First line of the note...")
   })
 
   it("finds a word in a text with no line break or space, and splits no emoji", () => {
-    const noteText = `${"🌊".repeat(20_000)} harbor ${"🌊".repeat(20_000)}`
+    // The leading letter puts every full-length cut inside an emoji
+    const noteText = `x${"🌊".repeat(20_000)} harbor ${"🌊".repeat(20_000)}`
 
     const snippet = buildLargeNoteSnippet({ noteText, query: "harbor", snippetTokens: 5 })
 
     expect(snippet).toContain("harbor")
-    expect(snippet.isWellFormed()).toBe(true)
+    // SQLite gives back half an emoji as U+FFFD
+    expect(snippet).not.toContain("\uFFFD")
+  })
+
+  it("finds every word, so none is lost where the note is cut", () => {
+    const words = Array.from({ length: 1_500 }, (_, index) => `word${index}`)
+    const noteText = words.join(" ")
+
+    const foundWords = words.filter((word) => {
+      return buildLargeNoteSnippet({ noteText, query: word, snippetTokens: 1 }).includes(word)
+    })
+
+    expect(foundWords).toEqual(words)
+  })
+
+  it("finds a common word when the query holds nothing else", () => {
+    const noteText = `${plainLines(3_000)}Will signs for us.\n${plainLines(3_000)}`
+
+    const snippet = buildLargeNoteSnippet({ noteText, query: "Will", snippetTokens: 4 })
+
+    expect(snippet).toBe("...today.\nWill signs for...")
   })
 
   it("takes time that grows with the note's size, not with its square", () => {
