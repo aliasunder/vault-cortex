@@ -764,6 +764,19 @@ describe("the addresses of the dashboard", () => {
     expect(formerAddress.status).toBe(404)
   })
 
+  it("are gone in other letters, where a browser would not send the cookie", async () => {
+    const { baseUrl } = await startDashboardServer()
+
+    const statuses = await Promise.all(
+      ["/Dashboard", "/DASHBOARD/sign-ins", "/OAuth/sign-ins"].map(async (path) => {
+        const response = await fetch(baseUrl + path)
+        return response.status
+      }),
+    )
+
+    expect(statuses).toEqual([404, 404, 404])
+  })
+
   it("lead from /dashboard to the first section that is on", async () => {
     const browser = openBrowser(
       await startDashboardServer({

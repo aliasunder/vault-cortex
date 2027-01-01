@@ -4,12 +4,9 @@ import { openFakeTab, SESSION_KEY } from "./helpers/fake-tab.js"
 const SCROLL_KEY = "vault-cortex-dashboard-scroll /dashboard/sign-ins"
 
 describe("opening an address at http://localhost", () => {
-  it.each([
-    { label: "the tab's own storage", stored: { tabStorage: { [SESSION_KEY]: "abc" } } },
-    { label: "the storage of all tabs", stored: { sharedStorage: { [SESSION_KEY]: "abc" } } },
-  ])("fetches it with the ID from $label and shows the whole answer", async ({ stored }) => {
+  it("fetches it with the stored ID and shows the whole answer", async () => {
     const tab = openFakeTab({
-      ...stored,
+      sharedStorage: { [SESSION_KEY]: "abc" },
       address: "/dashboard/sign-ins?find=plan",
       answer: () => ({ html: "<!DOCTYPE html>the view" }),
     })
@@ -37,7 +34,7 @@ describe("opening an address at http://localhost", () => {
   // The answer carries this script too, and could be the sign-in page again.
   it("does not fetch an answer again that it has just shown", async () => {
     const tab = openFakeTab({
-      tabStorage: { [SESSION_KEY]: "abc" },
+      sharedStorage: { [SESSION_KEY]: "abc" },
       answer: () => ({ html: "the view" }),
     })
     await vi.waitFor(() => expect(tab.shown).toHaveLength(1))
@@ -56,27 +53,28 @@ describe("opening an address at http://localhost", () => {
     await vi.waitFor(() => expect(tab.shown).toEqual(["the sign-in page"]))
     tab.runScripts()
 
-    expect(tab.readStoredIds()).toEqual({ tab: undefined, shared: undefined })
+    expect(tab.readStoredId()).toBeNull()
     expect(tab.requests).toHaveLength(1)
   })
 
   it("keeps an ID that another tab stored while the old one was refused", async () => {
-    const sharedStorage = { [SESSION_KEY]: "new" }
     const tab = openFakeTab({
-      tabStorage: { [SESSION_KEY]: "old" },
-      sharedStorage,
+      sharedStorage: { [SESSION_KEY]: "old" },
       answer: () => ({ session: "" }),
     })
+    // The request with the old ID is on its way.
+    tab.storeIdInAnotherTab("new")
 
     await vi.waitFor(() => expect(tab.shown).toHaveLength(1))
 
-    expect(tab.readStoredIds()).toEqual({ tab: undefined, shared: "new" })
+    expect(tab.requests.map(({ headers }) => headers)).toEqual([{ "X-Dashboard-Session": "old" }])
+    expect(tab.readStoredId()).toBe("new")
   })
 
   it("goes to the address an answer names, in place of the one it opened", async () => {
     const tab = openFakeTab({
       address: "/dashboard",
-      tabStorage: { [SESSION_KEY]: "abc" },
+      sharedStorage: { [SESSION_KEY]: "abc" },
       answer: () => ({ html: "the view", redirectedTo: "/dashboard/sign-ins" }),
     })
 
@@ -87,7 +85,7 @@ describe("opening an address at http://localhost", () => {
   })
 
   it("leaves the sign-in page in view when the server can't be reached", async () => {
-    const tab = openFakeTab({ tabStorage: { [SESSION_KEY]: "abc" } })
+    const tab = openFakeTab({ sharedStorage: { [SESSION_KEY]: "abc" } })
 
     await vi.waitFor(() => expect(tab.pageDocument.body.hidden).toBe(false))
 
@@ -102,7 +100,8 @@ describe("opening an address at http://localhost", () => {
   ] as const)("scrolls to $position after $visit", async ({ visit, position }) => {
     const tab = openFakeTab({
       visit,
-      tabStorage: { [SESSION_KEY]: "abc", [SCROLL_KEY]: "1200" },
+      sharedStorage: { [SESSION_KEY]: "abc" },
+      tabStorage: { [SCROLL_KEY]: "1200" },
       answer: () => ({ html: "the view" }),
     })
 
@@ -111,7 +110,8 @@ describe("opening an address at http://localhost", () => {
 
   it("keeps the scroll position when the tab leaves, and not before the view is shown", async () => {
     const tab = openFakeTab({
-      tabStorage: { [SESSION_KEY]: "abc", [SCROLL_KEY]: "1200" },
+      sharedStorage: { [SESSION_KEY]: "abc" },
+      tabStorage: { [SCROLL_KEY]: "1200" },
       answer: () => ({ html: "the view" }),
     })
 
@@ -128,7 +128,7 @@ describe("opening an address at http://localhost", () => {
 describe("sending a form at http://localhost", () => {
   it("sends the fields, the pressed button and the ID, and shows the answer at its top", async () => {
     const tab = openFakeTab({
-      tabStorage: { [SESSION_KEY]: "abc" },
+      sharedStorage: { [SESSION_KEY]: "abc" },
       answer: ({ address }) => ({ html: `answer of ${address}` }),
     })
     await vi.waitFor(() => expect(tab.shown).toHaveLength(1))
@@ -168,25 +168,17 @@ describe("sending a form at http://localhost", () => {
   })
 
   it.each([
+    { label: "with an empty box", fields: [["password", "typed"]] },
     {
-      label: "for the tab alone",
-      fields: [["password", "typed"]],
-      stored: { tab: "new", shared: undefined },
-    },
-    {
-      label: "for every tab when the box is ticked",
+      label: "with a ticked box",
       fields: [
         ["password", "typed"],
         ["stay_signed_in", "yes"],
       ],
-      stored: { tab: undefined, shared: "new" },
     },
-  ])("keeps a new session's ID $label, and opens the address with it", async (testCase) => {
-    const { fields, stored } = testCase
+  ])("keeps a new session's ID for every tab $label, and opens the address", async ({ fields }) => {
     const tab = openFakeTab({
       address: "/dashboard/sign-ins?find=plan",
-      // An ID of each kind, left from before.
-      tabStorage: { [SESSION_KEY]: "old" },
       sharedStorage: { [SESSION_KEY]: "old" },
       answer: ({ method, sessionId }) => {
         return method === "POST" ? { session: "new" } : { html: `opened with ${sessionId}` }
@@ -197,7 +189,7 @@ describe("sending a form at http://localhost", () => {
     tab.pressButton({ fields })()
     await vi.waitFor(() => expect(tab.shown).toEqual(["opened with old", "opened with new"]))
 
-    expect(tab.readStoredIds()).toEqual(stored)
+    expect(tab.readStoredId()).toBe("new")
     // The form names no address, so it goes to the one that was asked for.
     const requestedAddresses = tab.requests.map(({ method, address }) => `${method} ${address}`)
     expect(requestedAddresses).toEqual([

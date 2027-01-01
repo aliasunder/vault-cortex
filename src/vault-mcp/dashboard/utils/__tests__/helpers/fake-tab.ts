@@ -176,10 +176,9 @@ export const openFakeTab = ({
     pageWindow,
     runScripts,
     pressButton,
-    readStoredIds: () => ({
-      tab: sessionStorage.readAll()[SESSION_KEY],
-      shared: localStorage.readAll()[SESSION_KEY],
-    }),
+    readStoredId: () => localStorage.getItem(SESSION_KEY),
+    /** Signs in again in another tab of the same browser. */
+    storeIdInAnotherTab: (sessionId: string) => localStorage.setItem(SESSION_KEY, sessionId),
     readTabStorage: sessionStorage.readAll,
   }
 }

@@ -61,7 +61,9 @@ export const createDashboardRoutes = ({
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
-  const router = Router()
+  // An address in other letters would take the password in vain on https, because a browser
+  // sends a cookie only to the path in the letters it was set for.
+  const router = Router({ caseSensitive: true })
   const addresses = listDashboardAddresses(sections)
 
   if (addresses.length === 0) return router

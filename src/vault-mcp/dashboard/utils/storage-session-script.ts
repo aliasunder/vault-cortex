@@ -6,7 +6,9 @@
  *  empty value says that the one sent no longer counts. */
 export const SESSION_HEADER = "X-Dashboard-Session"
 
-/** - An address is always opened without the ID, so the server answers with the sign-in page.
+/** - The ID is in the storage that all tabs share, also for a short session, so that signing
+ *    out in one tab signs the whole browser out. The server ends a short session by itself.
+ *  - An address is always opened without the ID, so the server answers with the sign-in page.
  *    This code then fetches the same address with the ID and writes the whole answer into the
  *    tab. Written, and not put into the page, the answer runs its own script.
  *  - The same code runs again in each written answer. `dashboardIsShown` stays true until the
@@ -16,8 +18,7 @@ export const SESSION_HEADER = "X-Dashboard-Session"
  *    (renderPressedButtonScript in http/utils/form-scripts.ts), which stops a second press. */
 export const STORAGE_SESSION_SCRIPT = `
   const sessionKey = 'vault-cortex-dashboard-session';
-  const stores = [sessionStorage, localStorage];
-  const readSessionId = () => sessionStorage.getItem(sessionKey) ?? localStorage.getItem(sessionKey);
+  const readSessionId = () => localStorage.getItem(sessionKey);
   const toScrollKey = () => 'vault-cortex-dashboard-scroll ' + location.pathname + location.search;
 
   const send = async (address, options) => {
@@ -26,11 +27,9 @@ export const STORAGE_SESSION_SCRIPT = `
       ...options,
       headers: sentId ? { '${SESSION_HEADER}': sentId } : {},
     });
-    if (answer.headers.get('${SESSION_HEADER}') === '') {
-      // Another tab may have signed in again meanwhile, and its new ID has to stay.
-      for (const store of stores) {
-        if (store.getItem(sessionKey) === sentId) store.removeItem(sessionKey);
-      }
+    // Another tab may have signed in again meanwhile, and its new ID has to stay.
+    if (answer.headers.get('${SESSION_HEADER}') === '' && readSessionId() === sentId) {
+      localStorage.removeItem(sessionKey);
     }
     return answer;
   };
@@ -68,8 +67,7 @@ export const STORAGE_SESSION_SCRIPT = `
       const answer = await send(address, { method: 'POST', body: fields });
       const newId = answer.headers.get('${SESSION_HEADER}');
       if (newId) {
-        for (const store of stores) store.removeItem(sessionKey);
-        (fields.has('stay_signed_in') ? localStorage : sessionStorage).setItem(sessionKey, newId);
+        localStorage.setItem(sessionKey, newId);
         await openAddress(0);
         return;
       }
