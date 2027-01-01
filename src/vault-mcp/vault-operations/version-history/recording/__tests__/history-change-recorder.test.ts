@@ -23,21 +23,21 @@ import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../../__tests__/helpers/capture-rejection.js"
 import { stubFolderListing } from "../../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../../change-recorder.js"
-import { MAX_KEPT_FILE_BYTES } from "../../file-state.js"
-import { openHistoryFile } from "../../db/history-database.js"
-import type { HistoryFile } from "../../db/history-database.js"
-import { createHistoryRecorder } from "../history-change-recorder.js"
+import { MAX_VERSIONED_FILE_BYTES } from "../../file-state.js"
+import { openHistoryDatabase } from "../../db/history-database.js"
+import type { HistoryDatabase } from "../../db/history-database.js"
+import { createHistoryChangeRecorder } from "../history-change-recorder.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 
-/** For a recorder in a test that never needs an expiry. */
-const startExpiry = (): Promise<void> => Promise.resolve()
+/** For a recorder in a test that never needs a retention pass. */
+const runRetention = (): Promise<void> => Promise.resolve()
 
-const createFailingHistoryFile = (error: Error): HistoryFile => ({
-  run: () => {
+const createFailingHistoryDatabase = (error: Error): HistoryDatabase => ({
+  runOnStore: () => {
     throw error
   },
-  removeDamagedCopyBefore: () => {},
-  remove: () => {},
+  removeDamagedCopyWrittenBefore: () => {},
+  closeAndDeleteFiles: () => {},
 })
 
 /** Makes a file open under a second letter case and be listed under the stored one
@@ -54,10 +54,10 @@ const openUnderBothNames = async (params: {
   stubFolderListing({ folderPath: vaultPath, listedNames: [storedName] })
 }
 
-describe("history recorder", () => {
+describe("history change recorder", () => {
   it("records an edit with its text, its source and its time", async () => {
-    const { history, save, writeOutside, vaultPath } = await createTestHistory()
-    await writeOutside("Projects/Plan.md", "first")
+    const { history, saveFile, writeOutsideServer, vaultPath } = await createTestHistory()
+    await writeOutsideServer("Projects/Plan.md", "first")
     await chmod(join(vaultPath, "Projects/Plan.md"), 0o640)
     const callTime = DateTime.fromISO("2026-01-10T12:00:00Z")
     vi.useFakeTimers({ toFake: ["Date"], now: callTime.toJSDate() })
@@ -70,11 +70,11 @@ describe("history recorder", () => {
       app: "claude-ai",
     })
 
-    await save("Projects/Plan.md", "second", recorder)
+    await saveFile("Projects/Plan.md", "second", recorder)
 
-    expect(history.listVersions("Projects/Plan.md", logger)).toEqual([
+    expect(history.listFileVersions("Projects/Plan.md", logger)).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "Projects/Plan.md",
         operation: {
           operationId: expect.stringMatching(UUID_PATTERN),
@@ -83,34 +83,34 @@ describe("history recorder", () => {
           member: "sam",
           app: "claude-ai",
         },
-        earlierText: { textId: 1, bytes: 5 },
+        earlierText: { textId: 1, byteLength: 5 },
         modeBefore: 0o640,
       },
     ])
-    expect(history.readText(1, logger).toString()).toBe("first")
+    expect(history.readEarlierText(1, logger).toString()).toBe("first")
   })
 
   it("cuts a long app name", async () => {
-    const { history, save } = await createTestHistory()
+    const { history, saveFile } = await createTestHistory()
     const recorder = history.startRecorder({
       tool: "vault_write_note",
       member: undefined,
       app: "a".repeat(150),
     })
 
-    await save("Plan.md", "text", recorder)
+    await saveFile("Plan.md", "text", recorder)
 
-    expect(history.listVersions("Plan.md", logger)[0]?.operation.app).toBe("a".repeat(100))
+    expect(history.listFileVersions("Plan.md", logger)[0]?.operation.app).toBe("a".repeat(100))
   })
 
   it("records a created file without an earlier text", async () => {
-    const { history, save } = await createTestHistory()
+    const { history, saveFile } = await createTestHistory()
 
-    await save("Plan.md", "first")
+    await saveFile("Plan.md", "first")
 
-    expect(history.listVersions("Plan.md", logger)).toEqual([
+    expect(history.listFileVersions("Plan.md", logger)).toEqual([
       {
-        change: "created",
+        changeKind: "created",
         path: "Plan.md",
         operation: {
           operationId: expect.stringMatching(UUID_PATTERN),
@@ -126,99 +126,99 @@ describe("history recorder", () => {
   })
 
   it("records nothing when a save leaves the file as it is", async () => {
-    const { history, save, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "same")
+    const { history, saveFile, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "same")
 
-    await save("Plan.md", "same")
+    await saveFile("Plan.md", "same")
 
-    expect(history.listOperations({ limit: 20, notesOnly: false }, logger)).toEqual({
+    expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger)).toEqual({
       operations: [],
       total: 0,
     })
   })
 
   it("keeps a deleted note's text", async () => {
-    const { deleteFile, describeHistory, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "gone")
+    const { deleteFile, describeHistory, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "gone")
 
     await deleteFile("Plan.md")
 
     expect(describeHistory("Plan.md")).toEqual([
-      { change: "deleted", path: "Plan.md", tool: "vault_delete_note", earlierText: "gone" },
+      { changeKind: "deleted", path: "Plan.md", tool: "vault_delete_note", earlierText: "gone" },
     ])
   })
 
   it("keeps a note with bytes that are not UTF-8 as they are", async () => {
-    const { history, save, writeOutside } = await createTestHistory()
+    const { history, saveFile, writeOutsideServer } = await createTestHistory()
     const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0d, 0x0a])
-    await writeOutside("Plan.md", bytes)
+    await writeOutsideServer("Plan.md", bytes)
 
-    await save("Plan.md", "café\n")
+    await saveFile("Plan.md", "café\n")
 
-    expect(history.readText(1, logger)).toEqual(bytes)
+    expect(history.readEarlierText(1, logger)).toEqual(bytes)
   })
 
   it("keeps a note of any size, and another text file only up to the limit", async () => {
-    const { history, save, writeOutside } = await createTestHistory()
-    const largeText = "x".repeat(MAX_KEPT_FILE_BYTES + 1)
-    await writeOutside("Large.md", largeText)
-    await writeOutside("large.csv", largeText)
-    await writeOutside("fits.csv", largeText.slice(1))
+    const { history, saveFile, writeOutsideServer } = await createTestHistory()
+    const largeText = "x".repeat(MAX_VERSIONED_FILE_BYTES + 1)
+    await writeOutsideServer("Large.md", largeText)
+    await writeOutsideServer("large.csv", largeText)
+    await writeOutsideServer("fits.csv", largeText.slice(1))
 
-    await save("Large.md", "small")
-    await save("large.csv", "small")
-    await save("fits.csv", "small")
+    await saveFile("Large.md", "small")
+    await saveFile("large.csv", "small")
+    await saveFile("fits.csv", "small")
 
-    const readEarlierBytes = (path: string): number | undefined => {
-      return history.listVersions(path, logger)[0]?.earlierText?.bytes
+    const getEarlierByteLength = (path: string): number | undefined => {
+      return history.listFileVersions(path, logger)[0]?.earlierText?.byteLength
     }
-    expect(readEarlierBytes("Large.md")).toBe(MAX_KEPT_FILE_BYTES + 1)
-    expect(readEarlierBytes("large.csv")).toBeUndefined()
-    expect(readEarlierBytes("fits.csv")).toBe(MAX_KEPT_FILE_BYTES)
+    expect(getEarlierByteLength("Large.md")).toBe(MAX_VERSIONED_FILE_BYTES + 1)
+    expect(getEarlierByteLength("large.csv")).toBeUndefined()
+    expect(getEarlierByteLength("fits.csv")).toBe(MAX_VERSIONED_FILE_BYTES)
   })
 
   it("records a file that is no text without its bytes", async () => {
-    const { describeHistory, save, writeOutside } = await createTestHistory()
-    await writeOutside("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
+    const { describeHistory, saveFile, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
 
-    await save("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x02]))
+    await saveFile("photo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x02]))
 
     expect(describeHistory("photo.png")).toEqual([
-      { change: "edited", path: "photo.png", tool: "vault_write_note", earlierText: null },
+      { changeKind: "edited", path: "photo.png", tool: "vault_write_note", earlierText: null },
     ])
   })
 
   it("follows a symlinked note to the text it shows", async () => {
-    const { readEarlierTexts, save, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Real.md", "through the link")
+    const { readEarlierTexts, saveFile, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Real.md", "through the link")
     await symlink(join(vaultPath, "Real.md"), join(vaultPath, "Linked.md"))
 
-    await save("Linked.md", "new")
+    await saveFile("Linked.md", "new")
 
     expect(readEarlierTexts("Linked.md")).toEqual(["through the link"])
   })
 
   it("keeps an edit through a second spelling in the history of the stored name", async () => {
-    const { describeHistory, save, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "first")
+    const { describeHistory, saveFile, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "first")
     await openUnderBothNames({ vaultPath, storedName: "Plan.md", otherName: "plan.md" })
 
-    await save("plan.md", "second")
+    await saveFile("plan.md", "second")
 
     expect(describeHistory("Plan.md")).toEqual([
-      { change: "edited", path: "Plan.md", tool: "vault_write_note", earlierText: "first" },
+      { changeKind: "edited", path: "Plan.md", tool: "vault_write_note", earlierText: "first" },
     ])
   })
 
   it("leaves the file as it is when its text cannot be kept", async () => {
-    const { vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "first")
+    const { vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "first")
     const saveWith = (error: Error): Promise<unknown> => {
-      const recorder = createHistoryRecorder({
+      const recorder = createHistoryChangeRecorder({
         vaultRoot: vaultPath,
-        historyFile: createFailingHistoryFile(error),
+        historyDatabase: createFailingHistoryDatabase(error),
         maxBytes: 500_000_000,
-        startExpiry,
+        runRetention,
         source: { tool: "vault_write_note", member: undefined, app: undefined },
       })
       const fullPath = join(vaultPath, "Plan.md")
@@ -253,91 +253,103 @@ describe("history recorder", () => {
   })
 
   it("makes a change whose text is kept when older versions cannot be removed", async () => {
-    const { dbPath, history, readEarlierTexts, save, vaultPath, writeOutside } =
+    const { dbPath, history, readEarlierTexts, saveFile, vaultPath, writeOutsideServer } =
       await createTestHistory()
-    await writeOutside("Old.md", "old")
-    await save("Old.md", "new")
-    await writeOutside("Plan.md", "first")
-    const historyFile = openHistoryFile(dbPath, logger)
+    await writeOutsideServer("Old.md", "old")
+    await saveFile("Old.md", "new")
+    await writeOutsideServer("Plan.md", "first")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
     const removeOperation = vi.fn(() => {
       throw new Database.SqliteError("database or disk is full", "SQLITE_FULL")
     })
-    const recorder = createHistoryRecorder({
+    const recorder = createHistoryChangeRecorder({
       vaultRoot: vaultPath,
-      historyFile: {
-        ...historyFile,
-        run: (work, workLogger) => {
-          return historyFile.run((store) => work({ ...store, removeOperation }), workLogger)
+      historyDatabase: {
+        ...historyDatabase,
+        runOnStore: (work, workLogger) => {
+          return historyDatabase.runOnStore(
+            (store) => work({ ...store, removeOperation }),
+            workLogger,
+          )
         },
       },
       maxBytes: 1,
-      startExpiry,
+      runRetention,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
 
-    await save("Plan.md", "second", recorder)
+    await saveFile("Plan.md", "second", recorder)
 
     expect(removeOperation).toHaveBeenCalledTimes(1)
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("second")
     expect(readEarlierTexts("Plan.md")).toEqual(["first"])
-    expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
+    expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
   })
 
-  it("starts no expiry when removing the oldest operation was all it could do", async () => {
-    const { dbPath, history, save, startCall, vaultPath } = await createTestHistory()
-    await save("Old.md", "text", startCall("old create"))
-    const startExpiry = vi.fn(() => Promise.resolve())
-    const recorder = createHistoryRecorder({
+  it("starts no retention pass when removing the oldest operation was all it could do", async () => {
+    const { dbPath, history, saveFile, startCall, vaultPath } = await createTestHistory()
+    await saveFile("Old.md", "text", startCall("old create"))
+    const runRetention = vi.fn(() => Promise.resolve())
+    const recorder = createHistoryChangeRecorder({
       vaultRoot: vaultPath,
-      historyFile: openHistoryFile(dbPath, logger),
+      historyDatabase: openHistoryDatabase(dbPath, logger),
       maxBytes: 1,
-      startExpiry,
+      runRetention,
       source: { tool: "new create", member: undefined, app: undefined },
     })
 
-    await save("New.md", "text", recorder)
+    await saveFile("New.md", "text", recorder)
 
-    const { operations } = history.listOperations({ limit: 20, notesOnly: false }, logger)
+    const { operations } = history.listRecentOperations({ limit: 20, notesOnly: false }, logger)
     expect(operations.map(({ tool }) => tool)).toEqual(["new create"])
-    expect(startExpiry).not.toHaveBeenCalled()
+    expect(runRetention).not.toHaveBeenCalled()
   })
 
   it("keeps the change's text in a new file when making room finds the old one damaged", async () => {
-    const { dbPath, vaultPath, writeOutside, save } = await createTestHistory()
-    await writeOutside("Old.md", "old")
-    await save("Old.md", "new")
-    await writeOutside("Plan.md", "first")
-    const historyFile = openHistoryFile(dbPath, logger)
+    const { dbPath, vaultPath, writeOutsideServer, saveFile } = await createTestHistory()
+    await writeOutsideServer("Old.md", "old")
+    await saveFile("Old.md", "new")
+    await writeOutsideServer("Plan.md", "first")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
     const removeOperation = vi.fn(() => {
       throw new Database.SqliteError("database disk image is malformed", "SQLITE_CORRUPT")
     })
-    const recorder = createHistoryRecorder({
+    const recorder = createHistoryChangeRecorder({
       vaultRoot: vaultPath,
-      historyFile: {
-        ...historyFile,
-        run: (work, workLogger) => {
-          return historyFile.run((store) => work({ ...store, removeOperation }), workLogger)
+      historyDatabase: {
+        ...historyDatabase,
+        runOnStore: (work, workLogger) => {
+          return historyDatabase.runOnStore(
+            (store) => work({ ...store, removeOperation }),
+            workLogger,
+          )
         },
       },
       maxBytes: 1,
-      startExpiry,
+      runRetention,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
 
-    await save("Plan.md", "second", recorder)
+    await saveFile("Plan.md", "second", recorder)
 
     expect(removeOperation).toHaveBeenCalledTimes(1)
-    const changes = historyFile.run((store) => store.listChangesOfPath("Plan.md"), logger)
+    const changes = historyDatabase.runOnStore(
+      (store) => store.listChangesOfPath("Plan.md"),
+      logger,
+    )
     expect(changes.map(({ earlierBytes }) => earlierBytes)).toEqual([5])
-    expect(historyFile.run((store) => store.countOperations({ notesOnly: false }), logger)).toBe(1)
+    expect(
+      historyDatabase.runOnStore((store) => store.countOperations({ notesOnly: false }), logger),
+    ).toBe(1)
   })
 
   it.skipIf(runsAsRoot)(
     "deletes a file it may not read without its text, and refuses such a note",
     async () => {
-      const { deleteFile, describeHistory, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("private.csv", "a,b")
-      await writeOutside("Private.md", "secret")
+      const { deleteFile, describeHistory, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("private.csv", "a,b")
+      await writeOutsideServer("Private.md", "secret")
       await chmod(join(vaultPath, "private.csv"), 0o000)
       await chmod(join(vaultPath, "Private.md"), 0o000)
 
@@ -346,23 +358,28 @@ describe("history recorder", () => {
 
       expect(refusal).toMatchObject({ code: "EACCES", syscall: "open" })
       expect(describeHistory("private.csv")).toEqual([
-        { change: "deleted", path: "private.csv", tool: "vault_delete_note", earlierText: null },
+        {
+          changeKind: "deleted",
+          path: "private.csv",
+          tool: "vault_delete_note",
+          earlierText: null,
+        },
       ])
       expect(await readdir(vaultPath)).toEqual(["Private.md"])
     },
   )
 
   it("lets a change go ahead that loses no text when it cannot be recorded", async () => {
-    const { vaultPath, writeOutside } = await createTestHistory()
+    const { vaultPath, writeOutsideServer } = await createTestHistory()
     const imageBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00])
-    await writeOutside("dot.png", imageBytes)
-    const recorder = createHistoryRecorder({
+    await writeOutsideServer("dot.png", imageBytes)
+    const recorder = createHistoryChangeRecorder({
       vaultRoot: vaultPath,
-      historyFile: createFailingHistoryFile(
+      historyDatabase: createFailingHistoryDatabase(
         new Database.SqliteError("database or disk is full", "SQLITE_FULL"),
       ),
       maxBytes: 500_000_000,
-      startExpiry,
+      runRetention,
       source: { tool: "vault_write_note", member: undefined, app: undefined },
     })
     const newNotePath = join(vaultPath, "New.md")
@@ -387,8 +404,8 @@ describe("history recorder", () => {
     const failure = new Error("EIO: the rename failed")
 
     it("takes the record back when the file is as it was", async () => {
-      const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Plan.md", "first")
+      const { history, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
+      await writeOutsideServer("Plan.md", "first")
 
       const failedSave = startCall().recordChange(
         {
@@ -399,16 +416,16 @@ describe("history recorder", () => {
       )
 
       await expect(failedSave).rejects.toBe(failure)
-      expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
     it("keeps the records of the files the call changed before the one that failed", async () => {
-      const { describeHistory, save, startCall, vaultPath, writeOutside } =
+      const { describeHistory, saveFile, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutside("A.md", "a")
-      await writeOutside("B.md", "b")
+      await writeOutsideServer("A.md", "a")
+      await writeOutsideServer("B.md", "b")
       const recorder = startCall("vault_rename_tag")
-      await save("A.md", "a2", recorder)
+      await saveFile("A.md", "a2", recorder)
 
       const failedSave = recorder.recordChange(
         {
@@ -420,28 +437,31 @@ describe("history recorder", () => {
 
       await expect(failedSave).rejects.toBe(failure)
       expect(describeHistory("A.md")).toEqual([
-        { change: "edited", path: "A.md", tool: "vault_rename_tag", earlierText: "a" },
+        { changeKind: "edited", path: "A.md", tool: "vault_rename_tag", earlierText: "a" },
       ])
       expect(describeHistory("B.md")).toEqual([])
     })
 
     it("throws the change's own error when its record cannot be taken back", async () => {
-      const { dbPath, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Plan.md", "first")
-      const historyFile = openHistoryFile(dbPath, logger)
+      const { dbPath, vaultPath, writeOutsideServer } = await createTestHistory()
+      await writeOutsideServer("Plan.md", "first")
+      const historyDatabase = openHistoryDatabase(dbPath, logger)
       const removeChange = vi.fn(() => {
         throw new Database.SqliteError("database or disk is full", "SQLITE_FULL")
       })
-      const recorder = createHistoryRecorder({
+      const recorder = createHistoryChangeRecorder({
         vaultRoot: vaultPath,
-        historyFile: {
-          ...historyFile,
-          run: (work, workLogger) => {
-            return historyFile.run((store) => work({ ...store, removeChange }), workLogger)
+        historyDatabase: {
+          ...historyDatabase,
+          runOnStore: (work, workLogger) => {
+            return historyDatabase.runOnStore(
+              (store) => work({ ...store, removeChange }),
+              workLogger,
+            )
           },
         },
         maxBytes: 500_000_000,
-        startExpiry,
+        runRetention,
         source: { tool: "vault_write_note", member: undefined, app: undefined },
       })
 
@@ -458,9 +478,9 @@ describe("history recorder", () => {
     })
 
     it("keeps the text again when the same call tries the change once more", async () => {
-      const { readEarlierTexts, save, startCall, vaultPath, writeOutside } =
+      const { readEarlierTexts, saveFile, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutside("Plan.md", "first")
+      await writeOutsideServer("Plan.md", "first")
       const recorder = startCall()
       const failedSave = recorder.recordChange(
         {
@@ -471,20 +491,21 @@ describe("history recorder", () => {
       )
       await expect(failedSave).rejects.toBe(failure)
 
-      await save("Plan.md", "second", recorder)
+      await saveFile("Plan.md", "second", recorder)
 
       expect(readEarlierTexts("Plan.md")).toEqual(["first"])
     })
 
     it("keeps the record when the file was changed all the same", async () => {
-      const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Plan.md", "first")
+      const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("Plan.md", "first")
 
       const failedSave = startCall().recordChange(
         {
           change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "second" },
           applyChange: async () => {
-            await writeOutside("Plan.md", "second")
+            await writeOutsideServer("Plan.md", "second")
             throw failure
           },
         },
@@ -496,8 +517,9 @@ describe("history recorder", () => {
     })
 
     it("keeps the record when the file left its path", async () => {
-      const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Plan.md", "first")
+      const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("Plan.md", "first")
       const fullPath = join(vaultPath, "Plan.md")
 
       const failedDelete = startCall().recordChange(
@@ -516,8 +538,9 @@ describe("history recorder", () => {
     })
 
     it("keeps the record of a move whose new file was made all the same", async () => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Old.md", "[[a]]")
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("Old.md", "[[a]]")
 
       const failedMove = startCall("vault_move_note").recordChange(
         {
@@ -528,7 +551,7 @@ describe("history recorder", () => {
             newContent: "[[b]]",
           },
           applyChange: async () => {
-            await writeOutside("New.md", "[[b]]")
+            await writeOutsideServer("New.md", "[[b]]")
             throw failure
           },
         },
@@ -538,7 +561,7 @@ describe("history recorder", () => {
       await expect(failedMove).rejects.toBe(failure)
       expect(describeHistory("New.md")).toEqual([
         {
-          change: "moved",
+          changeKind: "moved",
           path: "Old.md",
           newPath: "New.md",
           tool: "vault_move_note",
@@ -548,8 +571,9 @@ describe("history recorder", () => {
     })
 
     it("takes the record of a letter-case rename back when the file still has its old name", async () => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("plan.md", "text")
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("plan.md", "text")
       await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
 
       const failedRename = startCall("vault_move_note").recordChange(
@@ -569,8 +593,9 @@ describe("history recorder", () => {
     })
 
     it("keeps the record of a letter-case rename that was made all the same", async () => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("plan.md", "text")
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("plan.md", "text")
       const fullPath = join(vaultPath, "plan.md")
       const newFullPath = join(vaultPath, "Plan.md")
 
@@ -592,7 +617,7 @@ describe("history recorder", () => {
       await expect(failedRename).rejects.toBe(failure)
       expect(describeHistory("Plan.md")).toEqual([
         {
-          change: "moved",
+          changeKind: "moved",
           path: "plan.md",
           newPath: "Plan.md",
           tool: "vault_move_note",
@@ -602,8 +627,9 @@ describe("history recorder", () => {
     })
 
     it("keeps the record when another program saves under the old name during a failed letter-case rename", async () => {
-      const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("plan.md", "first")
+      const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("plan.md", "first")
       await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
 
       // A letter-case rename records its move without new content, as the mover does
@@ -615,7 +641,7 @@ describe("history recorder", () => {
             newFullPath: join(vaultPath, "Plan.md"),
           },
           applyChange: async () => {
-            await writeOutside("plan.md", "second")
+            await writeOutsideServer("plan.md", "second")
             throw failure
           },
         },
@@ -642,17 +668,18 @@ describe("history recorder", () => {
       )
 
       await expect(failedMove).rejects.toBe(failure)
-      expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
     it("keeps the record of a new file that was made all the same", async () => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
 
       const failedCreate = startCall().recordChange(
         {
           change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "ours" },
           applyChange: async () => {
-            await writeOutside("Plan.md", "ours")
+            await writeOutsideServer("Plan.md", "ours")
             throw failure
           },
         },
@@ -661,18 +688,18 @@ describe("history recorder", () => {
 
       await expect(failedCreate).rejects.toBe(failure)
       expect(describeHistory("Plan.md")).toEqual([
-        { change: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
+        { changeKind: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
       ])
     })
 
     it("records no creation when another program made the file first", async () => {
-      const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const { history, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
 
       const failedCreate = startCall().recordChange(
         {
           change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "ours" },
           applyChange: async () => {
-            await writeOutside("Plan.md", "from another device")
+            await writeOutsideServer("Plan.md", "from another device")
             throw failure
           },
         },
@@ -680,15 +707,15 @@ describe("history recorder", () => {
       )
 
       await expect(failedCreate).rejects.toBe(failure)
-      expect(history.listVersions("Plan.md", logger)).toEqual([])
+      expect(history.listFileVersions("Plan.md", logger)).toEqual([])
     })
   })
 
   describe("a move", () => {
     it("records both paths, and the old file's removal only once", async () => {
-      const { history, readEarlierTexts, startCall, vaultPath, writeOutside } =
+      const { history, readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutside("Old.md", "[[a]]")
+      await writeOutsideServer("Old.md", "[[a]]")
       const recorder = startCall("vault_move_note")
       const oldFullPath = join(vaultPath, "Old.md")
       const newFullPath = join(vaultPath, "New.md")
@@ -708,7 +735,10 @@ describe("history recorder", () => {
         logger,
       )
 
-      const { operations, total } = history.listOperations({ limit: 20, notesOnly: false }, logger)
+      const { operations, total } = history.listRecentOperations(
+        { limit: 20, notesOnly: false },
+        logger,
+      )
       expect(total).toBe(1)
       const files = history.listOperationFiles(
         { operationId: operations[0]?.operationId ?? "", notesOnly: false },
@@ -716,11 +746,11 @@ describe("history recorder", () => {
       )
       expect(files).toEqual([
         {
-          change: "moved",
+          changeKind: "moved",
           path: "Old.md",
           newPath: "New.md",
           operation: files[0]?.operation,
-          earlierText: { textId: 1, bytes: 5 },
+          earlierText: { textId: 1, byteLength: 5 },
           modeBefore: 0o644,
         },
       ])
@@ -728,9 +758,9 @@ describe("history recorder", () => {
     })
 
     it("keeps a text that landed at the old path during the move, as an operation of its own", async () => {
-      const { history, readEarlierTexts, startCall, vaultPath, writeOutside } =
+      const { history, readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutside("Old.md", "moved text")
+      await writeOutsideServer("Old.md", "moved text")
       const recorder = startCall("vault_move_note")
       const oldFullPath = join(vaultPath, "Old.md")
       const newFullPath = join(vaultPath, "New.md")
@@ -742,7 +772,7 @@ describe("history recorder", () => {
         },
         logger,
       )
-      await writeOutside("Old.md", "edited on the phone")
+      await writeOutsideServer("Old.md", "edited on the phone")
       await recorder.recordChange(
         {
           change: { kind: "deleted", fullPath: oldFullPath },
@@ -753,13 +783,13 @@ describe("history recorder", () => {
 
       expect(readEarlierTexts("Old.md")).toEqual(["edited on the phone", "moved text"])
       expect(readEarlierTexts("New.md")).toEqual(["moved text"])
-      expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
     })
 
     it("records no delete when another program removed the old file during the move", async () => {
-      const { describeHistory, moveFile, startCall, vaultPath, writeOutside } =
+      const { describeHistory, moveFile, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutside("Old.md", "moved text")
+      await writeOutsideServer("Old.md", "moved text")
       const recorder = startCall("vault_move_note")
       const oldFullPath = join(vaultPath, "Old.md")
       await moveFile({ oldPath: "Old.md", newPath: "New.md" }, recorder)
@@ -775,7 +805,7 @@ describe("history recorder", () => {
       await expect(failedDelete).rejects.toMatchObject({ code: "ENOENT", syscall: "unlink" })
       expect(describeHistory("Old.md")).toEqual([
         {
-          change: "moved",
+          changeKind: "moved",
           path: "Old.md",
           newPath: "New.md",
           tool: "vault_move_note",
@@ -785,8 +815,9 @@ describe("history recorder", () => {
     })
 
     it("sees a later change to a moved image, which it does not read", async () => {
-      const { isAsLastRecorded, startCall, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("photo.png", Buffer.from([0x89, 0x50, 0x00]))
+      const { isUnchangedSinceLastRecord, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
+      await writeOutsideServer("photo.png", Buffer.from([0x89, 0x50, 0x00]))
       const oldFullPath = join(vaultPath, "photo.png")
       const newFullPath = join(vaultPath, "picture.png")
 
@@ -801,21 +832,21 @@ describe("history recorder", () => {
         logger,
       )
 
-      expect(await isAsLastRecorded("picture.png")).toBe(true)
-      await writeOutside("picture.png", Buffer.from([0x89, 0x50, 0x00, 0x01]))
-      expect(await isAsLastRecorded("picture.png")).toBe(false)
+      expect(await isUnchangedSinceLastRecord("picture.png")).toBe(true)
+      await writeOutsideServer("picture.png", Buffer.from([0x89, 0x50, 0x00, 0x01]))
+      expect(await isUnchangedSinceLastRecord("picture.png")).toBe(false)
     })
 
     it("records a letter-case rename under the spelling that was asked for", async () => {
-      const { describeHistory, moveFile, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("plan.md", "text")
+      const { describeHistory, moveFile, vaultPath, writeOutsideServer } = await createTestHistory()
+      await writeOutsideServer("plan.md", "text")
       await openUnderBothNames({ vaultPath, storedName: "plan.md", otherName: "Plan.md" })
 
       await moveFile({ oldPath: "plan.md", newPath: "Plan.md" })
 
       expect(describeHistory("Plan.md")).toEqual([
         {
-          change: "moved",
+          changeKind: "moved",
           path: "plan.md",
           newPath: "Plan.md",
           tool: "vault_move_note",

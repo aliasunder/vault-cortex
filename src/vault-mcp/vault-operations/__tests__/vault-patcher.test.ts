@@ -6493,16 +6493,21 @@ describe("version history", () => {
       },
     },
   ])("$label keeps the note's earlier text", async ({ edit }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Plan.md", NOTE)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Plan.md", NOTE)
 
     await edit({ vaultPath, path: "Plan.md", changeRecorder: startCall("the_edit_tool") })
 
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).not.toBe(NOTE)
     expect(describeHistory("Plan.md")).toEqual([
-      { change: "edited", path: "Plan.md", tool: "the_edit_tool", earlierText: NOTE },
+      { changeKind: "edited", path: "Plan.md", tool: "the_edit_tool", earlierText: NOTE },
     ])
-    expect(await isAsLastRecorded("Plan.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Plan.md")).toBe(true)
   })
 })

@@ -8706,10 +8706,16 @@ describe("version history", () => {
   }
 
   it("keeps the moved note's and each linking note's earlier text under one operation", async () => {
-    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Plan.md", "See [[Plan#Goals]].\n")
-    await writeOutside("Home.md", "[[Plan]]\n")
+    const {
+      describeHistory,
+      history,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "See [[Plan#Goals]].\n")
+    await writeOutsideServer("Home.md", "[[Plan]]\n")
 
     await moveRecorded({
       vaultPath,
@@ -8721,7 +8727,7 @@ describe("version history", () => {
     })
 
     const movedVersion = {
-      change: "moved",
+      changeKind: "moved",
       path: "Plan.md",
       newPath: "Work/Roadmap.md",
       tool: "vault_move_note",
@@ -8730,21 +8736,26 @@ describe("version history", () => {
     expect(describeHistory("Work/Roadmap.md")).toEqual([movedVersion])
     expect(describeHistory("Plan.md")).toEqual([movedVersion])
     expect(describeHistory("Home.md")).toEqual([
-      { change: "edited", path: "Home.md", tool: "vault_move_note", earlierText: "[[Plan]]\n" },
+      { changeKind: "edited", path: "Home.md", tool: "vault_move_note", earlierText: "[[Plan]]\n" },
     ])
-    expect(await isAsLastRecorded("Work/Roadmap.md")).toBe(true)
-    expect(await isAsLastRecorded("Home.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Work/Roadmap.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Home.md")).toBe(true)
     expect(
       history
-        .listOperations({ limit: 20, notesOnly: false }, createLoggerMock())
+        .listRecentOperations({ limit: 20, notesOnly: false }, createLoggerMock())
         .operations.map(({ firstPaths, fileCount }) => ({ firstPaths, fileCount })),
     ).toEqual([{ firstPaths: ["Work/Roadmap.md", "Home.md"], fileCount: 2 }])
   })
 
   it("records a moved image, whose bytes are not kept", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("photo.png", BINARY_BYTES)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("photo.png", BINARY_BYTES)
 
     await moveRecorded({
       vaultPath,
@@ -8757,20 +8768,26 @@ describe("version history", () => {
 
     expect(describeHistory("pictures/photo.png")).toEqual([
       {
-        change: "moved",
+        changeKind: "moved",
         path: "photo.png",
         newPath: "pictures/photo.png",
         tool: "vault_move_file",
         earlierText: null,
       },
     ])
-    expect(await isAsLastRecorded("pictures/photo.png")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("pictures/photo.png")).toBe(true)
   })
 
   it("records a letter-case rename once, with the text from before its links changed", async () => {
-    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Foo.md", "Self [[Foo]].\n")
+    const {
+      describeHistory,
+      history,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Foo.md", "Self [[Foo]].\n")
     // A disk that ignores letter case opens the note under both spellings
     stubRenameWait()
     stubLstatAliases(new Map([[join(vaultPath, "foo.md"), join(vaultPath, "Foo.md")]]))
@@ -8787,25 +8804,25 @@ describe("version history", () => {
     expect(await readFile(join(vaultPath, "foo.md"), "utf8")).toBe("Self [[foo]].\n")
     expect(describeHistory("foo.md")).toEqual([
       {
-        change: "moved",
+        changeKind: "moved",
         path: "Foo.md",
         newPath: "foo.md",
         tool: "vault_move_note",
         earlierText: "Self [[Foo]].\n",
       },
     ])
-    expect(await isAsLastRecorded("foo.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("foo.md")).toBe(true)
     const operationId =
-      history.listVersions("foo.md", createLoggerMock())[0]?.operation.operationId ?? ""
+      history.listFileVersions("foo.md", createLoggerMock())[0]?.operation.operationId ?? ""
     const files = history.listOperationFiles({ operationId, notesOnly: false }, createLoggerMock())
-    expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
-      { change: "moved", path: "Foo.md" },
+    expect(files.map(({ changeKind, path }) => ({ changeKind, path }))).toEqual([
+      { changeKind: "moved", path: "Foo.md" },
     ])
   })
 
   it("says why a renamed note keeps its old links when its text cannot be kept", async () => {
-    const { vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Foo.md", "Self [[Foo]].\n")
+    const { vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Foo.md", "Self [[Foo]].\n")
     stubRenameWait()
     stubLstatAliases(new Map([[join(vaultPath, "foo.md"), join(vaultPath, "Foo.md")]]))
 
@@ -8826,13 +8843,13 @@ describe("version history", () => {
   })
 
   it("keeps a text that reaches the old path while the move runs", async () => {
-    const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "first\n")
-    await writeOutside("Home.md", "[[Plan]]\n")
+    const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "first\n")
+    await writeOutsideServer("Home.md", "[[Plan]]\n")
     const actualVaultFilesystem =
       await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
     vi.mocked(atomicWriteFile).mockImplementationOnce(async (...args) => {
-      await writeOutside("Plan.md", "from another device\n")
+      await writeOutsideServer("Plan.md", "from another device\n")
       return actualVaultFilesystem.atomicWriteFile(...args)
     })
 
@@ -8871,9 +8888,9 @@ describe("version history", () => {
   ])(
     "says why it stopped when the text of $label cannot be kept",
     async ({ refusedKind, message, filesLeft }) => {
-      const { vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("Plan.md", "first\n")
-      await writeOutside("Home.md", "[[Plan]]\n")
+      const { vaultPath, writeOutsideServer } = await createTestHistory()
+      await writeOutsideServer("Plan.md", "first\n")
+      await writeOutsideServer("Home.md", "[[Plan]]\n")
 
       await expect(
         moveRecorded({

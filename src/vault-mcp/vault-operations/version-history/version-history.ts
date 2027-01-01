@@ -12,20 +12,16 @@ import type { Logger } from "../../../logger.js"
 import type { ChangeRecorder } from "./change-recorder.js"
 import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
 import { contentFingerprint } from "./file-state.js"
-import {
-  createExpiryStarter,
-  removeExpiredOperations,
-  startDailyExpiry,
-} from "./retention/history-retention.js"
-import { openHistoryFile } from "./db/history-database.js"
-import { createHistoryRecorder } from "./recording/history-change-recorder.js"
+import { historyRetention } from "./retention/history-retention.js"
+import { openHistoryDatabase } from "./db/history-database.js"
+import { createHistoryChangeRecorder } from "./recording/history-change-recorder.js"
 import type { OperationSource } from "./recording/history-change-recorder.js"
-import { keptTexts } from "./db/earlier-text-storage.js"
+import { earlierTextStorage } from "./db/earlier-text-storage.js"
 
 /** What an operation did to one file. */
 type FileChange =
-  | Readonly<{ change: "created" | "edited" | "deleted"; path: string }>
-  | Readonly<{ change: "moved"; path: string; newPath: string }>
+  | Readonly<{ changeKind: "created" | "edited" | "deleted"; path: string }>
+  | Readonly<{ changeKind: "moved"; path: string; newPath: string }>
 
 /** One entry of a file's history: the operation, what it did to the file, and
  *  the text the file had before. `path` is the one from before the operation, or
@@ -35,7 +31,7 @@ export type FileVersion = FileChange &
     operation: Operation
     /** Null when no earlier text is kept: the operation created the file, or the
      *  file is an image, a PDF, another file that is no text, or too large. */
-    earlierText: Readonly<{ textId: number; bytes: number }> | null
+    earlierText: Readonly<{ textId: number; byteLength: number }> | null
     /** The file's permission bits before the operation. */
     modeBefore: number | null
   }>
@@ -58,45 +54,49 @@ export type VersionHistory = {
   startRecorder: (source: OperationSource) => ChangeRecorder
   /** The history of a vault-relative path, newest first: the changes made at the
    *  path, and for a file that was moved there, its changes from before. */
-  listVersions: (path: string, logger: Logger) => FileVersion[]
+  listFileVersions: (path: string, logger: Logger) => FileVersion[]
   /** What one operation did to each file, in the order it was done. */
   listOperationFiles: (
     params: { operationId: string; notesOnly: boolean },
     logger: Logger,
   ) => FileVersion[]
   /** The newest operations in the vault, and how many there are in all. */
-  listOperations: (
+  listRecentOperations: (
     params: { limit: number; notesOnly: boolean },
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
-  readText: (textId: number, logger: Logger) => Buffer
+  readEarlierText: (textId: number, logger: Logger) => Buffer
   /** True when nobody has changed the file at a path in Obsidian or elsewhere
    *  since the server's newest recorded change. Its fingerprint is then the one
    *  that change left, or the one from before a change that was recorded and
-   *  never made. */
-  isAsLastRecorded: (params: { path: string; fingerprint: string }, logger: Logger) => boolean
+   *  never applied. */
+  isUnchangedSinceLastRecord: (
+    params: { path: string; fingerprint: string },
+    logger: Logger,
+  ) => boolean
   /** Removes expired operations now and once a day. */
-  startExpirySchedule: (logger: Logger) => void
+  startRetentionSchedule: (logger: Logger) => void
 }
 
-const describeFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): FileChange => {
+const toFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): FileChange => {
   if (pathBefore && pathAfter) {
     return pathBefore === pathAfter
-      ? { change: "edited", path: pathBefore }
-      : { change: "moved", path: pathBefore, newPath: pathAfter }
+      ? { changeKind: "edited", path: pathBefore }
+      : { changeKind: "moved", path: pathBefore, newPath: pathAfter }
   }
-  if (pathBefore) return { change: "deleted", path: pathBefore }
-  if (pathAfter) return { change: "created", path: pathAfter }
+  if (pathBefore) return { changeKind: "deleted", path: pathBefore }
+  if (pathAfter) return { changeKind: "created", path: pathAfter }
   throw new Error(`version history: change ${changeId} names no path`)
 }
 
-const toFileVersion = (recorded: RecordedChange): FileVersion => {
-  const { operationId, startedAt, tool, member, app, textId, earlierBytes, modeBefore } = recorded
+const toFileVersion = (recordedChange: RecordedChange): FileVersion => {
+  const { operationId, startedAt, tool, member, app, textId, earlierBytes, modeBefore } =
+    recordedChange
   const hasEarlierText = textId !== null && earlierBytes !== null
   return {
-    ...describeFileChange(recorded),
+    ...toFileChange(recordedChange),
     operation: { operationId, startedAt, tool, member, app },
-    earlierText: hasEarlierText ? { textId, bytes: earlierBytes } : null,
+    earlierText: hasEarlierText ? { textId, byteLength: earlierBytes } : null,
     modeBefore,
   }
 }
@@ -124,27 +124,28 @@ const pickOneChangePerOperation = (
   })
 }
 
-/** Builds version history over the vault at `vaultPath`. createSwitchedOffHistory
- *  stands in for it while the setting is off. */
+/** Builds version history over the vault at `vaultPath`.
+ *  createDisabledVersionHistory stands in for it while the setting is off. */
 export const createVersionHistory = (
   params: { vaultPath: string; dbPath: string; retentionDays: number; maxBytes: number },
   logger: Logger,
 ): VersionHistory => {
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
-  const historyFile = openHistoryFile(dbPath, logger)
-  const runExpiry = async (expiryLogger: Logger): Promise<void> => {
-    await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
-  }
-
-  const startExpiry = createExpiryStarter(runExpiry)
+  const historyDatabase = openHistoryDatabase(dbPath, logger)
+  const runRetention = historyRetention.createRetentionRunner(async (retentionLogger) => {
+    await historyRetention.runRetentionPass(
+      { historyDatabase, retentionDays, maxBytes },
+      retentionLogger,
+    )
+  })
 
   /** Runs a read. An error of SQLite leaves as an error of the server's disk,
    *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
    *  every SQLITE_ error as one of the search index. */
   const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
     try {
-      return historyFile.run(work, readLogger)
+      return historyDatabase.runOnStore(work, readLogger)
     } catch (error) {
       readLogger.error("version history could not be read", { error: describeError(error) })
       throw new Error(
@@ -154,15 +155,15 @@ export const createVersionHistory = (
     }
   }
 
-  const readText: VersionHistory["readText"] = (textId, readLogger) => {
-    return readHistory((store) => keptTexts.readText(store, textId), readLogger)
+  const readEarlierText: VersionHistory["readEarlierText"] = (textId, readLogger) => {
+    return readHistory((store) => earlierTextStorage.readEarlierText(store, textId), readLogger)
   }
 
-  const isAsLastRecorded: VersionHistory["isAsLastRecorded"] = (
+  const isUnchangedSinceLastRecord: VersionHistory["isUnchangedSinceLastRecord"] = (
     { path, fingerprint },
     readLogger,
   ) => {
-    const newestChange = readHistory((store) => store.findNewestChangeAt(path), readLogger)
+    const newestChange = readHistory((store) => store.findNewestChangeAtPath(path), readLogger)
 
     if (!newestChange) return false
 
@@ -170,18 +171,24 @@ export const createVersionHistory = (
 
     if (pathAfter === path && resultFingerprint === fingerprint) return true
 
-    // The newest change can have a record without having been made: the server
+    // The newest change can have a record without having been applied: the server
     // stopped in between, or a move failed halfway and left the old file. The
     // file then still has the text from before that change.
     if (pathBefore !== path || textId === null) return false
-    return contentFingerprint(readText(textId, readLogger)) === fingerprint
+    return contentFingerprint(readEarlierText(textId, readLogger)) === fingerprint
   }
 
   return {
     startRecorder: (source) => {
-      return createHistoryRecorder({ vaultRoot, historyFile, maxBytes, startExpiry, source })
+      return createHistoryChangeRecorder({
+        vaultRoot,
+        historyDatabase,
+        maxBytes,
+        runRetention,
+        source,
+      })
     },
-    listVersions: (path, readLogger) => {
+    listFileVersions: (path, readLogger) => {
       const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)
       return pickOneChangePerOperation(changes, path).map(toFileVersion)
     },
@@ -189,7 +196,7 @@ export const createVersionHistory = (
       const changes = readHistory((store) => store.listFirstChangePerFile(listParams), readLogger)
       return changes.map(toFileVersion)
     },
-    listOperations: (listParams, readLogger) => {
+    listRecentOperations: (listParams, readLogger) => {
       return readHistory((store) => {
         const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
@@ -203,10 +210,13 @@ export const createVersionHistory = (
         return { operations, total: store.countOperations(listParams) }
       }, readLogger)
     },
-    readText,
-    isAsLastRecorded,
-    startExpirySchedule: (expiryLogger) => {
-      startDailyExpiry({ startExpiry: () => startExpiry(expiryLogger), isNeededAgain: () => true })
+    readEarlierText,
+    isUnchangedSinceLastRecord,
+    startRetentionSchedule: (retentionLogger) => {
+      historyRetention.scheduleDailyRetention({
+        runRetention: () => runRetention(retentionLogger),
+        shouldScheduleNextRun: () => true,
+      })
     },
   }
 }

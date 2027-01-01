@@ -2,7 +2,7 @@ import * as fc from "fast-check"
 import { expect, it } from "vitest"
 import { logger } from "../../../../../logger.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
-import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
+import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
 
 const BYTE_ORDER_MARK = Buffer.from([0xef, 0xbb, 0xbf])
 
@@ -29,7 +29,7 @@ const startArbitrary = fc
     startsWithByteOrderMark: fc.boolean(),
   })
   .map(({ lineCount, lineBreak, startsWithByteOrderMark }) => {
-    const text = Buffer.from(createVariedText(lineCount).replaceAll("\n", lineBreak))
+    const text = Buffer.from(createPoorlyCompressibleText(lineCount).replaceAll("\n", lineBreak))
     return startsWithByteOrderMark ? Buffer.concat([BYTE_ORDER_MARK, text]) : text
   })
 
@@ -39,8 +39,8 @@ it("reads back every version of a note byte for byte, whatever the edits", async
       startArbitrary,
       fc.array(editArbitrary, { minLength: 1, maxLength: 12 }),
       async (startBytes, edits) => {
-        const { history, save, writeOutside } = await createTestHistory()
-        await writeOutside("Plan.md", startBytes)
+        const { history, saveFile, writeOutsideServer } = await createTestHistory()
+        await writeOutsideServer("Plan.md", startBytes)
         // Each edit starts from the bytes the one before it left
         const savedBytes: Buffer[] = [startBytes]
 
@@ -52,14 +52,14 @@ it("reads back every version of a note byte for byte, whatever the edits", async
             insertedBytes,
             currentBytes.subarray(editStart + removedBytes),
           ])
-          await save("Plan.md", editedBytes)
+          await saveFile("Plan.md", editedBytes)
           // A save that changes nothing leaves no version
           if (!editedBytes.equals(currentBytes)) savedBytes.push(editedBytes)
         }
 
-        const versions = history.listVersions("Plan.md", logger).toReversed()
+        const versions = history.listFileVersions("Plan.md", logger).toReversed()
         const readBytes = versions.map(({ earlierText }) => {
-          return earlierText ? history.readText(earlierText.textId, logger) : null
+          return earlierText ? history.readEarlierText(earlierText.textId, logger) : null
         })
         // The last bytes are in the file, not in a version
         expect(readBytes).toEqual(savedBytes.slice(0, -1))

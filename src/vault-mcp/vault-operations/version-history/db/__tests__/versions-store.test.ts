@@ -49,7 +49,7 @@ describe("removeChange", () => {
     store.removeChange({ changeId, operationId: "failed edit" })
 
     expect(store.listChangesOfPath("Plan.md")).toEqual([])
-    expect(store.readText(textId)).toBeUndefined()
+    expect(store.findStoredText(textId)).toBeUndefined()
     expect(store.findOldestOperation()).toBeUndefined()
   })
 
@@ -73,7 +73,7 @@ describe("listChangesOfPath", () => {
       const store = stores[sizes.indexOf(moveCount)]
 
       if (!store) throw new Error(`no store for ${moveCount} moves`)
-      store.inTransaction(() => {
+      store.runInTransaction(() => {
         for (const index of Array.from({ length: moveCount }).keys()) {
           const [pathBefore, pathAfter] = index % 2 === 0 ? ["A.md", "B.md"] : ["B.md", "A.md"]
           const operationId = `move ${index}`

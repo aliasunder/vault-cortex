@@ -49,7 +49,7 @@ describe("readFileState", () => {
       const { mtimeNs } = await stat(fullPath, { bigint: true })
 
       expect(await readFileState(fullPath)).toEqual({
-        kind: "other",
+        kind: "unversioned",
         mode: 0o640,
         fingerprint: `stat:3:${mtimeNs}`,
       })

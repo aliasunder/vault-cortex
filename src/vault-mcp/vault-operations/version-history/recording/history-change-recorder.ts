@@ -14,15 +14,15 @@ import type { ChangeRecorder, VaultChange } from "../change-recorder.js"
 import type { Operation, VersionsStore } from "../db/versions-store.js"
 import { contentFingerprint, readFileState } from "../file-state.js"
 import type { FileState } from "../file-state.js"
-import { removeOperationsOverLimit } from "../retention/history-retention.js"
-import { isDamagedFileError } from "../db/history-database.js"
-import type { HistoryFile } from "../db/history-database.js"
-import { keptTexts } from "../db/earlier-text-storage.js"
+import { historyRetention } from "../retention/history-retention.js"
+import { isUnusableHistoryDatabaseError } from "../db/history-database.js"
+import type { HistoryDatabase } from "../db/history-database.js"
+import { earlierTextStorage } from "../db/earlier-text-storage.js"
 
 /** An app chooses its own name, so its length is cut. */
 const MAX_APP_NAME_CODE_POINTS = 100
 
-/** Who makes the changes a recorder keeps. */
+/** Who makes the changes a recorder records. */
 export type OperationSource = Readonly<{
   tool: string
   /** The member who approved the app's sign-in; undefined for MCP_AUTH_TOKEN. */
@@ -62,7 +62,7 @@ const getStateFingerprint = (state: FileState): string | null => {
  *    exist yet keeps the spelling the caller sent.
  *  - A move's new path is taken as asked. On such a disk a new spelling still
  *    opens the old entry, so looking it up would return the old name. */
-const planChange = async (params: {
+const readPlannedChange = async (params: {
   vaultRoot: string
   change: VaultChange
 }): Promise<PlannedChange> => {
@@ -97,15 +97,16 @@ const planChange = async (params: {
   }
 }
 
-/** Whether a change that threw was made all the same. A network disk can report a
- *  failure for a rename it carried out, and the record then holds the only copy
- *  of the earlier text.
+/** Whether the record of a change that threw has to stay, because it may hold the
+ *  only copy of the earlier text.
+ *  - True when the change was applied all the same: a network disk can report a
+ *    failure for a rename it carried out.
  *  - Also true when the old path no longer holds the earlier text, whoever
- *    changed it, because the record may then hold the only copy too.
- *  - A new file whose text is not kept, such as an image, always reads as not
- *    made, because its record holds another kind of fingerprint. No text is lost
- *    with it. */
-const wasMadeAnyway = async (params: {
+ *    changed it.
+ *  - Always false for a new file whose text is not stored, such as an image,
+ *    because its record holds another kind of fingerprint. No text is lost with
+ *    it. */
+const mustKeepRecordOfFailedChange = async (params: {
   vaultRoot: string
   plannedChange: PlannedChange
 }): Promise<boolean> => {
@@ -123,7 +124,7 @@ const wasMadeAnyway = async (params: {
   if (holdsResult) {
     // On a disk that ignores letter case, a file that kept its old name opens
     // under the new spelling too, so finding it there does not show that the
-    // rename was made
+    // rename was applied
     const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: resultPath })
     const hasOldName = storedPath.names.join("/") === pathBefore
 
@@ -134,86 +135,92 @@ const wasMadeAnyway = async (params: {
   return getStateFingerprint(stateNow) !== stateBefore.fingerprint
 }
 
-export const createHistoryRecorder = (params: {
+export const createHistoryChangeRecorder = (params: {
   vaultRoot: string
-  historyFile: HistoryFile
+  historyDatabase: HistoryDatabase
   maxBytes: number
-  /** Called when a change could not bring the file within its limit. */
-  startExpiry: (logger: Logger) => Promise<void>
+  /** Called when a change could not prune the history to its limit by itself. */
+  runRetention: (logger: Logger) => Promise<void>
   source: OperationSource
 }): ChangeRecorder => {
-  const { vaultRoot, historyFile, maxBytes, startExpiry, source } = params
-  const callOperation = createOperation(source)
+  const { vaultRoot, historyDatabase, maxBytes, runRetention, source } = params
+  const toolCallOperation = createOperation(source)
 
   // Each path this call has changed, with the fingerprint of what was there before
   const fingerprintsBeforeChange = new Map<string, string | null>()
 
-  /** Removes the oldest operations past the size limit, never the change's own, and
-   *  returns whether an expiry has to remove more. The change's text is kept by
-   *  then, so a failure here never refuses the change, and the next change tries
-   *  again. Damage is thrown on, because HistoryFile.run then starts a new file and writes the
-   *  change's record there. */
-  const makeRoom = (store: VersionsStore, logger: Logger): boolean => {
+  /** Removes the oldest operations past the size limit, never the change's own. The
+   *  change's text is stored by then, so a failure here never refuses the change,
+   *  and the next change tries again. Damage is thrown on, because
+   *  HistoryDatabase.runOnStore then starts a new file and writes the change's
+   *  record there. */
+  const pruneWithoutRefusingChange = (
+    store: VersionsStore,
+    logger: Logger,
+  ): { needsRetentionPass: boolean } => {
     try {
-      return removeOperationsOverLimit(store, maxBytes)
+      const { isStillOverLimit } = historyRetention.pruneOperationsOverSizeLimit(store, maxBytes)
+      return { needsRetentionPass: isStillOverLimit }
     } catch (error) {
-      if (isDamagedFileError(error)) throw error
+      if (isUnusableHistoryDatabaseError(error)) throw error
       logger.warn(
         "version history is over its size limit, and its oldest versions could not be removed",
         { error: describeError(error) },
       )
-      return false
+      return { needsRetentionPass: false }
     }
   }
 
-  /** Writes the change's row and the file's text together, and returns the row's
-   *  ID. */
-  const writeRecord = (
+  /** Writes the change's row and the file's text together. */
+  const insertChangeRecord = (
     params: { store: VersionsStore; operation: Operation; plannedChange: PlannedChange },
     logger: Logger,
-  ): number => {
+  ): { changeId: number } => {
     const { store, operation, plannedChange } = params
     const { stateBefore, path, pathBefore, pathAfter, resultFingerprint } = plannedChange
 
-    return store.inTransaction(() => {
+    return store.runInTransaction(() => {
       const now = DateTime.now().toMillis()
-      const textId =
+      const storedText =
         stateBefore.kind === "text"
-          ? keptTexts.keepText({ store, path, bytes: stateBefore.bytes, now }, logger)
+          ? earlierTextStorage.storeEarlierText(
+              { store, path, bytes: stateBefore.bytes, now },
+              logger,
+            )
           : null
       const modeBefore = stateBefore.kind === "absent" ? null : stateBefore.mode
       store.addOperation(operation)
-      return store.addChange({
+      const changeId = store.addChange({
         operationId: operation.operationId,
         pathBefore,
         pathAfter,
-        textId,
+        textId: storedText?.textId ?? null,
         modeBefore,
         resultFingerprint,
       })
+      return { changeId }
     })
   }
 
-  /** Keeps the record of a change, then removes old operations over the size limit,
-   *  and starts an expiry when more have to go. Returns the ID of the change's row.
-   *  When the record cannot be written, only a file with a text to lose stops the
-   *  change. For any other file, such as a new one, null is returned and the change
-   *  has no record. */
-  const keepChange = (
+  /** Stores the record of a change, then prunes old operations over the size limit,
+   *  and starts a retention pass when more have to go. When the record cannot be
+   *  written, only a file with a text to lose stops the change. For any other file,
+   *  such as a new one, `changeId` is null and the change has no record. */
+  const storeChangeRecord = (
     params: { operation: Operation; plannedChange: PlannedChange },
     logger: Logger,
-  ): number | null => {
+  ): { changeId: number | null } => {
     const { operation, plannedChange } = params
     const { stateBefore, path } = plannedChange
     try {
-      const { changeId, needsExpiry } = historyFile.run((store) => {
-        const changeId = writeRecord({ store, operation, plannedChange }, logger)
-        const needsExpiry = makeRoom(store, logger)
-        return { changeId, needsExpiry }
+      const { changeId, needsRetentionPass } = historyDatabase.runOnStore((store) => {
+        const insertedRecord = insertChangeRecord({ store, operation, plannedChange }, logger)
+        const pruning = pruneWithoutRefusingChange(store, logger)
+        return { ...insertedRecord, ...pruning }
       }, logger)
 
-      if (needsExpiry) void startExpiry(logger)
-      return changeId
+      if (needsRetentionPass) void runRetention(logger)
+      return { changeId }
     } catch (error) {
       const losesText = stateBefore.kind === "text"
       logger.error("version history could not record a change", {
@@ -222,22 +229,23 @@ export const createHistoryRecorder = (params: {
         error: describeError(error),
       })
 
-      if (!losesText) return null
+      if (!losesText) return { changeId: null }
       const isDiskFull = isErrnoException(error, "SQLITE_FULL")
       throw new EarlierTextNotKeptError({ path, isDiskFull, cause: error })
     }
   }
 
-  /** Takes back the record of a change that threw, unless it was made anyway. The
-   *  caller gets the change's own error, so a failure here is only logged. */
-  const dropRecordIfNotMade = async (
+  /** Removes the record of a change that threw, unless the change was applied
+   *  anyway. The caller gets the change's own error, so a failure here is only
+   *  logged. */
+  const removeRecordUnlessChangeApplied = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
   ): Promise<void> => {
     const { changeId, operationId, plannedChange } = params
     try {
-      if (await wasMadeAnyway({ vaultRoot, plannedChange })) return
-      historyFile.run((store) => store.removeChange({ changeId, operationId }), logger)
+      if (await mustKeepRecordOfFailedChange({ vaultRoot, plannedChange })) return
+      historyDatabase.runOnStore((store) => store.removeChange({ changeId, operationId }), logger)
     } catch (error) {
       logger.warn("the record of a change that failed could not be removed", {
         path: plannedChange.path,
@@ -248,7 +256,7 @@ export const createHistoryRecorder = (params: {
 
   return {
     recordChange: async ({ change, applyChange }, logger) => {
-      const plannedChange = await planChange({ vaultRoot, change })
+      const plannedChange = await readPlannedChange({ vaultRoot, change })
       const { path, stateBefore, resultFingerprint } = plannedChange
       const fingerprintBefore = getStateFingerprint(stateBefore)
 
@@ -267,19 +275,19 @@ export const createHistoryRecorder = (params: {
 
       // Somebody saved another text at the old path while the move ran. An
       // operation names one text per path, so this one gets its own operation.
-      const operation = isChangedAlready ? createOperation(source) : callOperation
-      const changeId = keepChange({ operation, plannedChange }, logger)
+      const operation = isChangedAlready ? createOperation(source) : toolCallOperation
+      const { changeId } = storeChangeRecord({ operation, plannedChange }, logger)
       try {
         const result = await applyChange()
 
-        // Only now, because the record of a change that failed is taken back
+        // Only now, because the record of a change that failed is removed
         fingerprintsBeforeChange.set(path, fingerprintBefore)
         return result
       } catch (error) {
         const { operationId } = operation
 
         if (changeId !== null) {
-          await dropRecordIfNotMade({ changeId, operationId, plannedChange }, logger)
+          await removeRecordUnlessChangeApplied({ changeId, operationId, plannedChange }, logger)
         }
         throw error
       }

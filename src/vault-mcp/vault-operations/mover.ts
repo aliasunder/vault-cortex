@@ -991,7 +991,7 @@ const placeFileBytes = async (
 
 /** What a move's error adds when a file was left alone because its earlier text
  *  could not be kept: why that was, which the owner has to fix first. */
-const describeTextNotKept = (error: unknown): string => {
+const formatTextNotKeptSuffix = (error: unknown): string => {
   return error instanceof EarlierTextNotKeptError ? ` ${error.message}.` : ""
 }
 
@@ -1129,7 +1129,7 @@ const commitLetterCaseRename = async (
       error: describeError(error),
     })
     throw new Error(
-      `move incomplete: renamed to "${newPath}" but its own links still use the old casing.${describeTextNotKept(error)} Edit the note to update them.`,
+      `move incomplete: renamed to "${newPath}" but its own links still use the old casing.${formatTextNotKeptSuffix(error)} Edit the note to update them.`,
       { cause: error },
     )
   }
@@ -1721,7 +1721,7 @@ const moveNoteOrFile = async (
 
         // ── Commit: all reads succeeded, so the vault changes from here on. ──
 
-        const advisories = await checkNewNamesAndCreateParents({
+        const { nameAdvisories } = await checkNewNamesAndCreateParents({
           vaultPath,
           fullPath: newFullPath,
           sourcePath: listedOldPath,
@@ -1800,7 +1800,7 @@ const moveNoteOrFile = async (
                 ? `The ${movedKind} was already renamed to "${newPath}"; update the remaining links directly.`
                 : `Original not deleted — delete "${newPath}", then re-run to finish.`
               throw new Error(
-                `move incomplete: failed updating "${planned.source}" (${sourcesWritten}/${plannedRewrites.length} sources written).${describeTextNotKept(error)} ${partialStateRemediation}`,
+                `move incomplete: failed updating "${planned.source}" (${sourcesWritten}/${plannedRewrites.length} sources written).${formatTextNotKeptSuffix(error)} ${partialStateRemediation}`,
                 { cause: error },
               )
             }
@@ -1836,7 +1836,7 @@ const moveNoteOrFile = async (
               error: describeError(error),
             })
             throw new Error(
-              `move incomplete: "${newPath}" written but could not delete "${listedOldPath}".${describeTextNotKept(error)} Delete "${listedOldPath}" manually to finish.`,
+              `move incomplete: "${newPath}" written but could not delete "${listedOldPath}".${formatTextNotKeptSuffix(error)} Delete "${listedOldPath}" manually to finish.`,
               { cause: error },
             )
           }
@@ -1863,7 +1863,7 @@ const moveNoteOrFile = async (
             links_updated: linksUpdated,
             updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
             pruned_empty_folders: prunedFolderCount,
-            ...(advisories.length > 0 && { advisories }),
+            ...(nameAdvisories.length > 0 && { advisories: nameAdvisories }),
           },
         }
       })

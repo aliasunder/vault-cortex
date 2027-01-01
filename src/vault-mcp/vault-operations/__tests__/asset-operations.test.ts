@@ -2423,9 +2423,14 @@ describe("version history", () => {
       },
     },
   ])("$label records a new file, and keeps the text of one it replaces", async ({ write }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Old.canvas", '{"nodes":[]}')
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Old.canvas", '{"nodes":[]}')
     const writeFileAt = (path: string): Promise<unknown> => {
       const changeRecorder = startCall("the_write_tool")
       return write({ vaultPath, path, overwrite: true, windowsBindMount: false, changeRecorder })
@@ -2436,16 +2441,16 @@ describe("version history", () => {
 
     expect(describeHistory("Old.canvas")).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "Old.canvas",
         tool: "the_write_tool",
         earlierText: '{"nodes":[]}',
       },
     ])
     expect(describeHistory("New.canvas")).toEqual([
-      { change: "created", path: "New.canvas", tool: "the_write_tool", earlierText: null },
+      { changeKind: "created", path: "New.canvas", tool: "the_write_tool", earlierText: null },
     ])
-    expect(await isAsLastRecorded("Old.canvas")).toBe(true)
-    expect(await isAsLastRecorded("New.canvas")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Old.canvas")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("New.canvas")).toBe(true)
   })
 })

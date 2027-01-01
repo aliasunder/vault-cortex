@@ -54,7 +54,7 @@ type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buff
 
 export type VersionsStore = {
   /** Runs `work` in one transaction, so that all its writes are kept or none. */
-  inTransaction: <T>(work: () => T) => T
+  runInTransaction: <T>(work: () => T) => T
   /** Does nothing when the operation has a row. */
   addOperation: (operation: Operation) => void
   /** Returns the change's ID, which rises with each change. */
@@ -69,14 +69,14 @@ export type VersionsStore = {
     byteLength: number
     data: Uint8Array
   }) => number
-  readText: (textId: number) => StoredText | undefined
+  findStoredText: (textId: number) => StoredText | undefined
   /** The newest whole text kept for a path, unless it is older than `keptSince`. */
   findNewestWholeText: (params: {
     path: string
     keptSince: number
   }) => Readonly<{ textId: number; data: Buffer }> | undefined
   /** The newest change recorded at the path itself. */
-  findNewestChangeAt: (path: string) => RecordedChange | undefined
+  findNewestChangeAtPath: (path: string) => RecordedChange | undefined
   /** Every change at a path, newest first, and for each file that was moved
    *  there, its changes from before the move. */
   listChangesOfPath: (path: string) => RecordedChange[]
@@ -239,7 +239,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     LIMIT 1
   `)
 
-  const selectChangesAtStmt = db.prepare<
+  const selectChangesAtPathStmt = db.prepare<
     [{ path: string; fromChangeId: number; beforeChangeId: number }],
     RecordedChange
   >(`
@@ -346,7 +346,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       if (span.beforeChangeId <= fromChangeId) continue
       readUpTo.set(span.path, span.beforeChangeId)
 
-      for (const change of selectChangesAtStmt.all({ ...span, fromChangeId })) {
+      for (const change of selectChangesAtPathStmt.all({ ...span, fromChangeId })) {
         const { changeId, pathBefore, pathAfter } = change
         changesById.set(changeId, change)
 
@@ -372,16 +372,16 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     if (baseId) deleteTextIfUnusedStmt.run({ textId: baseId })
   }
 
-  const inTransaction: VersionsStore["inTransaction"] = (work) => db.transaction(work)()
+  const runInTransaction: VersionsStore["runInTransaction"] = (work) => db.transaction(work)()
 
   return {
-    inTransaction,
+    runInTransaction,
     addOperation: (operation) => {
       insertOperationStmt.run(operation)
     },
     addChange: (change) => Number(insertChangeStmt.run(change).lastInsertRowid),
     removeChange: ({ changeId, operationId }) => {
-      inTransaction(() => {
+      runInTransaction(() => {
         const change = selectChangeTextIdStmt.get({ changeId, operationId })
 
         if (!change) return
@@ -392,10 +392,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
       })
     },
     addText: (text) => Number(insertTextStmt.run(text).lastInsertRowid),
-    readText: (textId) => selectTextStmt.get(textId),
+    findStoredText: (textId) => selectTextStmt.get(textId),
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
-    findNewestChangeAt: (path) => {
-      return selectChangesAtStmt.get({
+    findNewestChangeAtPath: (path) => {
+      return selectChangesAtPathStmt.get({
         path,
         fromChangeId: 0,
         beforeChangeId: Number.MAX_SAFE_INTEGER,
@@ -414,7 +414,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     findOldestOperation: () => selectOldestOperationStmt.get(),
     findNewestChangeOperationId: () => selectNewestChangeOperationIdStmt.get(),
     removeOperation: (operationId) => {
-      inTransaction(() => {
+      runInTransaction(() => {
         const textIds = selectTextIdsOfOperationStmt.all(operationId)
         deleteChangesOfOperationStmt.run(operationId)
         deleteOperationStmt.run(operationId)

@@ -423,8 +423,8 @@ export const pruneEmptyParents = async (
 const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
 
 /** Checks the names a path would add to the vault, then creates the path's
- *  missing folders. Returns the advisories for the allowed names, which the
- *  tool's result adds (describeNewNameLimits). Two kinds of new name are refused:
+ *  missing folders. `nameAdvisories` is what the tool's result adds about the
+ *  allowed names (describeNewNameLimits). Two kinds of new name are refused:
  *  - A second spelling of an existing name. Obsidian Sync loses one of two names
  *    that differ only in letter case: a device that ignores letter case saves
  *    both into one file and uploads it over the first.
@@ -449,7 +449,7 @@ export const checkNewNamesAndCreateParents = async (params: {
   fullPath: string
   ignoredSiblingName?: string | undefined
   sourcePath?: string | undefined
-}): Promise<string[]> => {
+}): Promise<{ nameAdvisories: string[] }> => {
   const { vaultPath, fullPath, sourcePath } = params
   return withFileLock(newEntryLockKey(vaultPath), async () => {
     const storedPath = await readStoredPath({ rootPath: vaultPath, fullPath })
@@ -468,7 +468,7 @@ export const checkNewNamesAndCreateParents = async (params: {
     const addedPath = listNewNames(storedPath).join("/")
     assertNewNameCharactersAllowed({ addedPath, sourcePath })
     await mkdir(dirname(fullPath), { recursive: true })
-    return describeNewNameLimits({ addedPath, sourcePath })
+    return { nameAdvisories: describeNewNameLimits({ addedPath, sourcePath }) }
   })
 }
 
@@ -1078,7 +1078,7 @@ const writeNote = async (
 
     // Runs before the read below, because an edit that Obsidian Sync delivers
     // between the read and the save is lost
-    const advisories = await checkNewNamesAndCreateParents({
+    const { nameAdvisories } = await checkNewNamesAndCreateParents({
       vaultPath: params.vaultPath,
       fullPath,
     })
@@ -1134,7 +1134,7 @@ const writeNote = async (
       beforeBytes: existing ? Buffer.byteLength(existing, "utf8") : 0,
       afterBytes: Buffer.byteLength(serialized, "utf8"),
     })
-    return { advisories }
+    return { advisories: nameAdvisories }
   })
 }
 

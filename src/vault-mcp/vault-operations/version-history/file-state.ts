@@ -10,11 +10,11 @@ import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_CLIENT_TEXT_BYTES } from "../client-text-limit.js"
 
-/** The largest file, other than a note, whose text is kept. */
-export const MAX_KEPT_FILE_BYTES = MAX_CLIENT_TEXT_BYTES
+/** The largest file, other than a note, that has versions. */
+export const MAX_VERSIONED_FILE_BYTES = MAX_CLIENT_TEXT_BYTES
 
-/** MAX_KEPT_FILE_BYTES as the messages and tool texts give it. */
-export const MAX_KEPT_FILE_MIB = MAX_KEPT_FILE_BYTES / (1024 * 1024)
+/** MAX_VERSIONED_FILE_BYTES as the messages and tool texts give it. */
+export const MAX_VERSIONED_FILE_MIB = MAX_VERSIONED_FILE_BYTES / (1024 * 1024)
 
 // Read, write and execute for owner, group and others
 const PERMISSION_BITS = 0o777
@@ -22,10 +22,10 @@ const PERMISSION_BITS = 0o777
 export type FileState =
   | Readonly<{ kind: "absent" }>
   /** A file whose text is kept: a note, or another text file up to
-   *  MAX_KEPT_FILE_BYTES. */
+   *  MAX_VERSIONED_FILE_BYTES. */
   | Readonly<{ kind: "text"; bytes: Buffer; mode: number; fingerprint: string }>
   /** Anything else at the path. */
-  | Readonly<{ kind: "other"; mode: number; fingerprint: string }>
+  | Readonly<{ kind: "unversioned"; mode: number; fingerprint: string }>
 
 /** The fingerprint of a file's content. */
 export const contentFingerprint = (content: string | Uint8Array): string => {
@@ -71,16 +71,17 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   // Never kept, so moving or deleting one does not depend on a read, which can
   // fail for a file that a cloud drive has not downloaded
   const isImageOrPdf = ["image", "pdf"].includes(getFileKind(fullPath))
-  const needsRead = stats.isFile() && !isImageOrPdf && (isNote || stats.size <= MAX_KEPT_FILE_BYTES)
+  const needsRead =
+    stats.isFile() && !isImageOrPdf && (isNote || stats.size <= MAX_VERSIONED_FILE_BYTES)
 
-  if (!needsRead) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
+  if (!needsRead) return { kind: "unversioned", mode, fingerprint: statFingerprint(stats) }
 
   const bytes = await readKeptBytesOrNull(fullPath, isNote)
 
   // A note is kept with bytes that are not UTF-8 too, because the edit tools
   // change such a note
-  const isKept = bytes && (isNote || isUtf8(bytes))
+  const isVersioned = bytes && (isNote || isUtf8(bytes))
 
-  if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
+  if (!isVersioned) return { kind: "unversioned", mode, fingerprint: statFingerprint(stats) }
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
 }

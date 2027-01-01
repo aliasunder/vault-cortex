@@ -27,7 +27,7 @@ const BASE_TEXT_LIFETIME = { hours: 24 }
  *  third of the text. */
 const MAX_DIFFERENCE_SHARE = 0.1
 
-type TextToKeep = Readonly<{
+type EarlierTextToStore = Readonly<{
   store: VersionsStore
   /** The path the text was at. */
   path: string
@@ -39,8 +39,8 @@ type TextToKeep = Readonly<{
 /** Returns null when the text has to be stored whole: no whole text of the path
  *  is recent enough, the two have little in common, or the whole one cannot be
  *  read. */
-const buildDifferenceOrNull = (
-  { store, path, bytes, now }: TextToKeep,
+const compressAsDifferenceOrNull = (
+  { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,
 ): { baseId: number; data: Buffer } | null => {
   const keptSince = DateTime.fromMillis(now).minus(BASE_TEXT_LIFETIME).toMillis()
@@ -60,20 +60,20 @@ const buildDifferenceOrNull = (
   }
 }
 
-/** Returns the stored text's ID. */
-const keepText = (textToKeep: TextToKeep, logger: Logger): number => {
-  const { store, bytes, now } = textToKeep
-  const difference = buildDifferenceOrNull(textToKeep, logger)
-  return store.addText({
+const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { textId: number } => {
+  const { store, bytes, now } = textToStore
+  const difference = compressAsDifferenceOrNull(textToStore, logger)
+  const textId = store.addText({
     baseId: difference?.baseId ?? null,
     keptAt: now,
     byteLength: bytes.length,
     data: difference?.data ?? compressWhole(bytes),
   })
+  return { textId }
 }
 
-const readText = (store: VersionsStore, textId: number): Buffer => {
-  const storedText = store.readText(textId)
+const readEarlierText = (store: VersionsStore, textId: number): Buffer => {
+  const storedText = store.findStoredText(textId)
 
   if (!storedText) throw new Error("the earlier text is no longer kept")
   if (storedText.baseId === null) return decompressWhole(storedText.data)
@@ -86,4 +86,4 @@ const readText = (store: VersionsStore, textId: number): Buffer => {
   })
 }
 
-export const keptTexts = { keepText, readText }
+export const earlierTextStorage = { storeEarlierText, readEarlierText }

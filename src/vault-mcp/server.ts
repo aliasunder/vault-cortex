@@ -25,7 +25,7 @@ import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-route
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
-import { createSwitchedOffHistory } from "./vault-operations/version-history/disabled-version-history.js"
+import { createDisabledVersionHistory } from "./vault-operations/version-history/disabled-version-history.js"
 import { createVersionHistory } from "./vault-operations/version-history/version-history.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
@@ -420,7 +420,7 @@ export const startServer = async (): Promise<void> => {
     }
     const versionHistory = config.versionHistoryEnabled
       ? createVersionHistory({ ...historySettings, vaultPath }, logger)
-      : createSwitchedOffHistory(historySettings, logger)
+      : createDisabledVersionHistory(historySettings, logger)
 
     // Mounted only when the link tool is served, so with links off, in
     // read-only mode or with vault_write_file disabled, PUT /upload is a 404
@@ -481,8 +481,8 @@ export const startServer = async (): Promise<void> => {
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 
     // Runs in read-only mode and with version history off too, because versions kept before still
-    // have to expire. Started after listen, so a long expiry never delays the server's start.
-    versionHistory.startExpirySchedule(logger)
+    // have to expire. Started after listen, so a long retention pass never delays the server's start.
+    versionHistory.startRetentionSchedule(logger)
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.

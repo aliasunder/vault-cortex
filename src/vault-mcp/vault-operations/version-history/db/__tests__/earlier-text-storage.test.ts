@@ -6,9 +6,9 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { logger } from "../../../../../logger.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
-import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
+import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
 import { createVersionsStore } from "../versions-store.js"
-import { keptTexts } from "../earlier-text-storage.js"
+import { earlierTextStorage } from "../earlier-text-storage.js"
 
 type StoredTextRow = { base_id: number | null; stored_bytes: number }
 
@@ -30,7 +30,7 @@ const listBaseIds = (dbPath: string): (number | null)[] => {
   return readTextRows(dbPath).map((row) => row.base_id)
 }
 
-describe("kept texts", () => {
+describe("earlier text storage", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: DateTime.fromISO("2026-01-10T12:00:00Z").toJSDate() })
   })
@@ -39,11 +39,11 @@ describe("kept texts", () => {
   })
 
   it("stores later texts of a note as differences to the first", async () => {
-    const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()
-    const text = createVariedText(500)
+    const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
+    const text = createPoorlyCompressibleText(500)
     const versions = Array.from({ length: 6 }, (_, index) => `${text}\nline ${index}`)
-    await writeOutside("Plan.md", versions[0] ?? "")
-    for (const version of versions.slice(1)) await save("Plan.md", version)
+    await writeOutsideServer("Plan.md", versions[0] ?? "")
+    for (const version of versions.slice(1)) await saveFile("Plan.md", version)
 
     const rows = readTextRows(dbPath)
     expect(rows.map((row) => row.base_id)).toEqual([null, 1, 1, 1, 1])
@@ -52,27 +52,27 @@ describe("kept texts", () => {
   })
 
   it("starts with a new whole text 24 hours after the last one", async () => {
-    const { dbPath, save, writeOutside } = await createTestHistory()
-    const text = createVariedText(500)
-    await writeOutside("Plan.md", text)
-    await save("Plan.md", `${text}\n1`)
+    const { dbPath, saveFile, writeOutsideServer } = await createTestHistory()
+    const text = createPoorlyCompressibleText(500)
+    await writeOutsideServer("Plan.md", text)
+    await saveFile("Plan.md", `${text}\n1`)
     vi.setSystemTime(DateTime.fromISO("2026-01-11T11:59:59Z").toJSDate())
-    await save("Plan.md", `${text}\n2`)
+    await saveFile("Plan.md", `${text}\n2`)
     vi.setSystemTime(DateTime.fromISO("2026-01-11T12:00:00Z").toJSDate())
-    await save("Plan.md", `${text}\n3`)
-    await save("Plan.md", `${text}\n4`)
+    await saveFile("Plan.md", `${text}\n3`)
+    await saveFile("Plan.md", `${text}\n4`)
 
     expect(listBaseIds(dbPath)).toEqual([null, 1, null, 3])
   })
 
   it("takes the text from after a rewrite as the new base", async () => {
-    const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()
-    const oldText = createVariedText(500, 1)
-    const newText = createVariedText(500, 99)
-    await writeOutside("Plan.md", oldText)
-    await save("Plan.md", newText)
-    await save("Plan.md", `${newText}\n1`)
-    await save("Plan.md", `${newText}\n2`)
+    const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
+    const oldText = createPoorlyCompressibleText(500, 1)
+    const newText = createPoorlyCompressibleText(500, 99)
+    await writeOutsideServer("Plan.md", oldText)
+    await saveFile("Plan.md", newText)
+    await saveFile("Plan.md", `${newText}\n1`)
+    await saveFile("Plan.md", `${newText}\n2`)
 
     const rows = readTextRows(dbPath)
     expect(rows.map((row) => row.base_id)).toEqual([null, null, 2])
@@ -81,12 +81,12 @@ describe("kept texts", () => {
   })
 
   it("keeps 25 small edits of a 1.5 MB note in under 100 KB beside the whole text", async () => {
-    const { dbPath, save, writeOutside } = await createTestHistory()
-    const lines = createVariedText(80_000).split("\n")
-    await writeOutside("Large.md", lines.join("\n"))
+    const { dbPath, saveFile, writeOutsideServer } = await createTestHistory()
+    const lines = createPoorlyCompressibleText(80_000).split("\n")
+    await writeOutsideServer("Large.md", lines.join("\n"))
     for (const index of Array.from({ length: 25 }).keys()) {
       lines.splice((index * 2_971) % lines.length, 0, `a new line ${index}`)
-      await save("Large.md", lines.join("\n"))
+      await saveFile("Large.md", lines.join("\n"))
     }
 
     const [wholeText, ...differences] = readTextRows(dbPath)
@@ -98,15 +98,15 @@ describe("kept texts", () => {
   }, 30_000)
 
   it("stores a text whole when the base cannot be read", async () => {
-    const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()
-    const text = createVariedText(500)
-    await writeOutside("Plan.md", text)
-    await save("Plan.md", `${text}\n1`)
+    const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
+    const text = createPoorlyCompressibleText(500)
+    await writeOutsideServer("Plan.md", text)
+    await saveFile("Plan.md", `${text}\n1`)
     const db = new Database(dbPath)
     db.prepare("UPDATE texts SET data = ?").run(Buffer.from("no zstd data"))
     db.close()
 
-    await save("Plan.md", `${text}\n2`)
+    await saveFile("Plan.md", `${text}\n2`)
 
     expect(listBaseIds(dbPath)).toEqual([null, null])
     // The damaged text itself is lost
@@ -118,18 +118,18 @@ describe("kept texts", () => {
   })
 
   it("says why a text cannot be read when it, or the text it differs from, is gone", async () => {
-    const folderPath = await mkdtemp(join(tmpdir(), "kept-texts-"))
+    const folderPath = await mkdtemp(join(tmpdir(), "earlier-text-storage-"))
     onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
     const store = createVersionsStore(join(folderPath, "history.db"))
     onTestFinished(() => store.close())
 
-    const textId = keptTexts.keepText(
+    const { textId } = earlierTextStorage.storeEarlierText(
       { store, path: "Plan.md", bytes: Buffer.from("text"), now: 0 },
       logger,
     )
 
-    expect(keptTexts.readText(store, textId).toString()).toBe("text")
-    expect(() => keptTexts.readText(store, textId + 1)).toThrow(
+    expect(earlierTextStorage.readEarlierText(store, textId).toString()).toBe("text")
+    expect(() => earlierTextStorage.readEarlierText(store, textId + 1)).toThrow(
       new Error("the earlier text is no longer kept"),
     )
     const orphanedTextId = store.addText({
@@ -138,7 +138,7 @@ describe("kept texts", () => {
       byteLength: 4,
       data: Buffer.from("text"),
     })
-    expect(() => keptTexts.readText(store, orphanedTextId)).toThrow(
+    expect(() => earlierTextStorage.readEarlierText(store, orphanedTextId)).toThrow(
       new Error("the earlier text cannot be read, because the text it differs from is missing"),
     )
   })

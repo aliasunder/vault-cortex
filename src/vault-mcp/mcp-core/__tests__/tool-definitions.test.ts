@@ -4957,24 +4957,24 @@ describe("version tool handlers", () => {
   const editAndMoveNote = async ({
     history,
     moveFile,
-    save,
-    writeOutside,
+    saveFile,
+    writeOutsideServer,
   }: TestHistory): Promise<{ editId: string; moveId: string }> => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T12:00:00.000Z") })
     onTestFinished(() => {
       vi.useRealTimers()
     })
-    await writeOutside("Draft.md", "first")
+    await writeOutsideServer("Draft.md", "first")
     const editRecorder = history.startRecorder({
       tool: "vault_write_note",
       member: "Robin",
       app: "Test App",
     })
-    await save("Draft.md", "second", editRecorder)
+    await saveFile("Draft.md", "second", editRecorder)
     vi.setSystemTime(new Date("2026-01-10T13:00:00.000Z"))
     await moveFile({ oldPath: "Draft.md", newPath: "Work/Plan.md" })
 
-    const [move, edit] = history.listVersions("Work/Plan.md", logger)
+    const [move, edit] = history.listFileVersions("Work/Plan.md", logger)
     return {
       editId: edit?.operation.operationId ?? "no edit",
       moveId: move?.operation.operationId ?? "no move",
@@ -5086,15 +5086,16 @@ describe("version tool handlers", () => {
   })
 
   it("vault_restore_version puts back notes only while vault_write_file is disabled", async () => {
-    const { callVersionTool, history, save, vaultPath, writeOutside } = await setupVersionTools({
-      DISABLED_TOOLS: "vault_write_file",
-    })
-    await writeOutside("Data.csv", "a,b")
-    await writeOutside("Plan.md", "first")
-    await save("Data.csv", "c,d")
-    await save("Plan.md", "second")
+    const { callVersionTool, history, saveFile, vaultPath, writeOutsideServer } =
+      await setupVersionTools({
+        DISABLED_TOOLS: "vault_write_file",
+      })
+    await writeOutsideServer("Data.csv", "a,b")
+    await writeOutsideServer("Plan.md", "first")
+    await saveFile("Data.csv", "c,d")
+    await saveFile("Plan.md", "second")
     const restoreNewest = (path: string): Promise<string> => {
-      const operationId = history.listVersions(path, logger).at(0)?.operation.operationId
+      const operationId = history.listFileVersions(path, logger).at(0)?.operation.operationId
       return callVersionTool("vault_restore_version", {
         path,
         operation_id: operationId,
@@ -5107,7 +5108,7 @@ describe("version tool handlers", () => {
     )
     expect(await restoreNewest("Plan.md")).toBe("Restored Plan.md (5 bytes)")
     expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("c,d")
-    const [dataVersion] = history.listVersions("Data.csv", logger)
+    const [dataVersion] = history.listFileVersions("Data.csv", logger)
     expect(
       await callVersionTool("vault_read_version", {
         path: "Data.csv",

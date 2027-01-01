@@ -5,27 +5,27 @@ import { dirname, join } from "node:path"
 import { DateTime } from "luxon"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { logger } from "../../../../logger.js"
-import { createSwitchedOffHistory } from "../disabled-version-history.js"
+import { createDisabledVersionHistory } from "../disabled-version-history.js"
 import type { VersionHistory } from "../version-history.js"
-import { createDataFolders } from "./helpers/create-data-folders.js"
+import { createVaultAndDataFolder } from "./helpers/create-vault-and-data-folder.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
 
 const setClock = (isoTime: string): void => {
   vi.setSystemTime(DateTime.fromISO(isoTime).toJSDate())
 }
 
-const switchOff = (dbPath: string): VersionHistory => {
-  return createSwitchedOffHistory({ dbPath, retentionDays: 30, maxBytes: 500_000_000 }, logger)
+const createDisabledHistory = (dbPath: string): VersionHistory => {
+  return createDisabledVersionHistory({ dbPath, retentionDays: 30, maxBytes: 500_000_000 }, logger)
 }
 
-/** Resolves when an expiry has logged that it is complete. */
-const runExpiry = async (history: VersionHistory): Promise<void> => {
+/** Resolves when a retention pass has logged that it is complete. */
+const runRetentionPass = async (history: VersionHistory): Promise<void> => {
   const info = vi.fn()
-  history.startExpirySchedule({ ...logger, info })
+  history.startRetentionSchedule({ ...logger, info })
   await vi.waitFor(() => expect(info).toHaveBeenCalledTimes(1))
 }
 
-describe("a history that is switched off", () => {
+describe("disabled version history", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] })
     setClock("2026-01-01T12:00:00Z")
@@ -37,8 +37,8 @@ describe("a history that is switched off", () => {
   })
 
   it("makes changes without a record, creates no file and serves no read", async () => {
-    const { dbPath, vaultPath } = await createDataFolders()
-    const history = switchOff(dbPath)
+    const { dbPath, vaultPath } = await createVaultAndDataFolder()
+    const history = createDisabledHistory(dbPath)
     const fullPath = join(vaultPath, "Plan.md")
     await writeFile(fullPath, "one")
     const recorder = history.startRecorder({
@@ -57,17 +57,17 @@ describe("a history that is switched off", () => {
 
     expect(await readFile(fullPath, "utf8")).toBe("two")
     expect(existsSync(dbPath)).toBe(false)
-    expect(() => history.listVersions("Plan.md", logger)).toThrow(
+    expect(() => history.listFileVersions("Plan.md", logger)).toThrow(
       new Error("version history is off"),
     )
   })
 
   it("starts when the file cannot be opened", async () => {
-    const { dbPath } = await createDataFolders()
+    const { dbPath } = await createVaultAndDataFolder()
     await mkdir(dbPath)
     const logError = vi.spyOn(logger, "error")
 
-    switchOff(dbPath)
+    createDisabledHistory(dbPath)
 
     expect(logError).toHaveBeenCalledTimes(1)
     expect(logError).toHaveBeenCalledWith(
@@ -77,15 +77,15 @@ describe("a history that is switched off", () => {
   })
 
   it("expires what was kept before, and removes the file when it is empty", async () => {
-    const { dbPath, save } = await createTestHistory()
-    await save("Plan.md", "text")
+    const { dbPath, saveFile } = await createTestHistory()
+    await saveFile("Plan.md", "text")
 
     setClock("2026-01-30T12:00:00Z")
-    await runExpiry(switchOff(dbPath))
+    await runRetentionPass(createDisabledHistory(dbPath))
     expect(existsSync(dbPath)).toBe(true)
 
     setClock("2026-01-31T12:00:01Z")
-    switchOff(dbPath).startExpirySchedule(logger)
+    createDisabledHistory(dbPath).startRetentionSchedule(logger)
     await vi.waitFor(() => expect(existsSync(dbPath)).toBe(false))
     expect(existsSync(`${dbPath}-wal`)).toBe(false)
   })
@@ -93,9 +93,9 @@ describe("a history that is switched off", () => {
   it("runs again each day until the last version has expired, and then no more", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
     setClock("2026-01-01T12:00:00Z")
-    const { dbPath, save } = await createTestHistory()
-    await save("Plan.md", "text")
-    switchOff(dbPath).startExpirySchedule(logger)
+    const { dbPath, saveFile } = await createTestHistory()
+    await saveFile("Plan.md", "text")
+    createDisabledHistory(dbPath).startRetentionSchedule(logger)
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
     expect(existsSync(dbPath)).toBe(true)
 
@@ -107,14 +107,14 @@ describe("a history that is switched off", () => {
   })
 
   it.skipIf(runsAsRoot)(
-    "tries again a day after an expiry that could not reach the files",
+    "tries again a day after a pass that could not reach the files",
     async () => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
       setClock("2026-01-01T12:00:00Z")
-      const { dbPath, save } = await createTestHistory()
-      await save("Plan.md", "text")
+      const { dbPath, saveFile } = await createTestHistory()
+      await saveFile("Plan.md", "text")
       const logError = vi.fn()
-      switchOff(dbPath).startExpirySchedule({ ...logger, error: logError })
+      createDisabledHistory(dbPath).startRetentionSchedule({ ...logger, error: logError })
       await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
       const dataFolder = dirname(dbPath)
       onTestFinished(() => chmod(dataFolder, 0o700))
@@ -133,11 +133,11 @@ describe("a history that is switched off", () => {
   )
 
   it("removes a damaged copy that has no history beside it", async () => {
-    const { dbPath } = await createDataFolders()
+    const { dbPath } = await createVaultAndDataFolder()
     const copyPath = dbPath.replace(".db", ".damaged.db")
     writeFileSync(copyPath, "a text somebody removed on purpose")
 
-    switchOff(dbPath).startExpirySchedule(logger)
+    createDisabledHistory(dbPath).startRetentionSchedule(logger)
 
     await vi.waitFor(() => expect(existsSync(copyPath)).toBe(false))
     expect(existsSync(dbPath)).toBe(false)

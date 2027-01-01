@@ -12,7 +12,7 @@ const emptyWriteAheadLog = (dbPath: string): void => {
 }
 
 /** Overwrites an open database, from the first page on or from a later one. */
-export const damageFile = (dbPath: string, firstDamagedPage = 1): void => {
+export const corruptHistoryDatabase = (dbPath: string, firstDamagedPage = 1): void => {
   emptyWriteAheadLog(dbPath)
   const intactBytes = readFileSync(dbPath).subarray(0, (firstDamagedPage - 1) * PAGE_BYTES)
   writeFileSync(dbPath, Buffer.concat([intactBytes, Buffer.alloc(PAGE_BYTES * 16, 0x5a)]))
@@ -20,7 +20,7 @@ export const damageFile = (dbPath: string, firstDamagedPage = 1): void => {
 
 /** Cuts an open database to a share of its size, as a copy that stopped halfway
  *  does. */
-export const cutFileShort = (dbPath: string, keptShare: number): void => {
+export const truncateHistoryDatabase = (dbPath: string, keptShare: number): void => {
   emptyWriteAheadLog(dbPath)
   truncateSync(dbPath, Math.floor(statSync(dbPath).size * keptShare))
 }

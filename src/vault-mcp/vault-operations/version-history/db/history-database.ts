@@ -15,40 +15,40 @@ import type { VersionsStore } from "./versions-store.js"
  *  on a side file is then tried again. */
 const DATABASE_FILE_SUFFIXES = ["-wal", "-shm", ""] as const
 
-export type HistoryFile = {
+export type HistoryDatabase = {
   /** Runs `work` on the open database. When the file turns out to be damaged,
    *  `work` runs a second time, on a new one. */
-  run: <T>(work: (store: VersionsStore) => T, logger: Logger) => T
+  runOnStore: <T>(work: (store: VersionsStore) => T, logger: Logger) => T
   /** Removes the copy of a damaged file that was last written before a time in
    *  epoch milliseconds, because every text in it is then older than that. */
-  removeDamagedCopyBefore: (writtenBefore: number) => void
-  /** Closes the file and removes it, with a damaged copy if there is one. */
-  remove: () => void
+  removeDamagedCopyWrittenBefore: (writtenBefore: number) => void
+  /** Also deletes a damaged copy, if there is one. */
+  closeAndDeleteFiles: () => void
 }
 
-const databaseFiles = (dbPath: string): string[] => {
+const listDatabaseFilePaths = (dbPath: string): string[] => {
   return DATABASE_FILE_SUFFIXES.map((suffix) => `${dbPath}${suffix}`)
 }
 
 /** `/data/history.db` → `/data/history.damaged.db` */
-const damagedCopyPath = (dbPath: string): string => {
+const getDamagedCopyPath = (dbPath: string): string => {
   const { dir, name, ext } = parse(dbPath)
   return join(dir, `${name}.damaged${ext}`)
 }
 
 /** True while the data folder holds a history or a damaged copy of one. */
-export const hasHistoryFiles = (dbPath: string): boolean => {
-  return existsSync(dbPath) || existsSync(damagedCopyPath(dbPath))
+export const hasHistoryDatabaseFiles = (dbPath: string): boolean => {
+  return existsSync(dbPath) || existsSync(getDamagedCopyPath(dbPath))
 }
 
-const removeFiles = (paths: readonly string[]): void => {
+const deleteFiles = (paths: readonly string[]): void => {
   for (const path of paths) rmSync(path, { force: true })
 }
 
 /** True for a file SQLite cannot read as a database, for one that ends too early,
  *  and for one with a layout another version of the server wrote. A full disk or a
  *  missing permission is none of these. */
-export const isDamagedFileError = (error: unknown): boolean => {
+export const isUnusableHistoryDatabaseError = (error: unknown): boolean => {
   if (error instanceof UnknownHistoryLayoutError) return true
   if (!isErrnoException(error)) return false
   if (error.code === "SQLITE_NOTADB" || error.code === "SQLITE_IOERR_SHORT_READ") return true
@@ -57,10 +57,13 @@ export const isDamagedFileError = (error: unknown): boolean => {
 
 /** Moves a damaged file and its two companions out of the way, in place of an
  *  earlier damaged copy, so at most one is ever kept. */
-const setAsideDamagedFile = (params: { dbPath: string; error: unknown }, logger: Logger): void => {
+const setAsideDamagedDatabase = (
+  params: { dbPath: string; error: unknown },
+  logger: Logger,
+): void => {
   const { dbPath, error } = params
-  const copyPath = damagedCopyPath(dbPath)
-  removeFiles(databaseFiles(copyPath))
+  const copyPath = getDamagedCopyPath(dbPath)
+  deleteFiles(listDatabaseFilePaths(copyPath))
 
   // The database first, because a later run finds the copy only by it. A stop in
   // between then never leaves a side file of the copy alone.
@@ -77,13 +80,13 @@ const setAsideDamagedFile = (params: { dbPath: string; error: unknown }, logger:
 
 /** Opens history.db, creating it when it is missing. An error other than damage,
  *  such as a missing permission, is thrown. */
-export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => {
+export const openHistoryDatabase = (dbPath: string, logger: Logger): HistoryDatabase => {
   const openStore = (): VersionsStore => {
     try {
       return createVersionsStore(dbPath)
     } catch (error) {
-      if (!isDamagedFileError(error)) throw error
-      setAsideDamagedFile({ dbPath, error }, logger)
+      if (!isUnusableHistoryDatabaseError(error)) throw error
+      setAsideDamagedDatabase({ dbPath, error }, logger)
       return createVersionsStore(dbPath)
     }
   }
@@ -93,29 +96,33 @@ export const openHistoryFile = (dbPath: string, logger: Logger): HistoryFile => 
   let store: VersionsStore | null = openStore()
 
   return {
-    run: (work, workLogger) => {
+    runOnStore: (work, workLogger) => {
       store ??= openStore()
       try {
         return work(store)
       } catch (error) {
-        if (!isDamagedFileError(error)) throw error
+        if (!isUnusableHistoryDatabaseError(error)) throw error
         store.close()
         store = null
-        setAsideDamagedFile({ dbPath, error }, workLogger)
+        setAsideDamagedDatabase({ dbPath, error }, workLogger)
         store = openStore()
         return work(store)
       }
     },
-    removeDamagedCopyBefore: (writtenBefore) => {
-      const copyPath = damagedCopyPath(dbPath)
+    removeDamagedCopyWrittenBefore: (writtenBefore) => {
+      const copyPath = getDamagedCopyPath(dbPath)
       const copyStats = statSync(copyPath, { throwIfNoEntry: false })
 
-      if (copyStats && copyStats.mtimeMs < writtenBefore) removeFiles(databaseFiles(copyPath))
+      if (copyStats && copyStats.mtimeMs < writtenBefore)
+        deleteFiles(listDatabaseFilePaths(copyPath))
     },
-    remove: () => {
+    closeAndDeleteFiles: () => {
       store?.close()
       store = null
-      removeFiles([...databaseFiles(dbPath), ...databaseFiles(damagedCopyPath(dbPath))])
+      deleteFiles([
+        ...listDatabaseFilePaths(dbPath),
+        ...listDatabaseFilePaths(getDamagedCopyPath(dbPath)),
+      ])
     },
   }
 }

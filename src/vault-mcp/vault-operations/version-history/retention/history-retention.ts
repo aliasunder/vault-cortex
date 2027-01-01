@@ -7,106 +7,112 @@ import { DateTime, Duration } from "luxon"
 import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
 import type { VersionsStore } from "../db/versions-store.js"
-import type { HistoryFile } from "../db/history-database.js"
+import type { HistoryDatabase } from "../db/history-database.js"
 
-/** How often expired operations are removed, so one can outlive the retention
+/** How often a retention pass runs, so an operation can outlive the retention
  *  time by up to a day. */
-const EXPIRY_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
+const RETENTION_INTERVAL_MS = Duration.fromObject({ days: 1 }).toMillis()
 
-/** How many operations an expiry removes before it gives their room back to the
+/** How many operations a pass removes before it gives their room back to the
  *  disk. SQLite gives back all freed room in one step, and for most of a 500 MB
  *  file that step holds up every request for more than four seconds. */
-const OPERATIONS_PER_RELEASE = 100
+const OPERATIONS_PER_SPACE_RELEASE = 100
 
-/** How many operations one change removes at most. After the limit was lowered a
+/** How many operations one change prunes at most. After the limit was lowered a
  *  lot, or for a large text after many small ones, a change would otherwise remove
  *  a long backlog by itself and hold up every request for seconds. */
-const MAX_OPERATIONS_REMOVED_PER_CHANGE = 100
+const MAX_OPERATIONS_PRUNED_PER_CHANGE = 100
 
 /** Removes the oldest operation when it started before the cutoff, if one is given,
  *  or the file is over its limit. The one that made the newest change leaves only by
  *  its age, so the last change can be taken back even when its texts are larger than
- *  the limit. Returns false when there was nothing to remove. */
+ *  the limit. */
 const removeOldestOperationIfPastLimits = (
   store: VersionsStore,
   limits: { cutoff?: number; maxBytes: number },
-): boolean => {
+): { wasRemoved: boolean } => {
   const oldestOperation = store.findOldestOperation()
 
-  if (!oldestOperation) return false
+  if (!oldestOperation) return { wasRemoved: false }
   const { operationId, startedAt } = oldestOperation
   const isExpired = limits.cutoff !== undefined && startedAt < limits.cutoff
   const isOverLimit =
     store.getUsedBytes() > limits.maxBytes && store.findNewestChangeOperationId() !== operationId
 
-  if (!isExpired && !isOverLimit) return false
+  if (!isExpired && !isOverLimit) return { wasRemoved: false }
   store.removeOperation(operationId)
-  return true
+  return { wasRemoved: true }
 }
 
 /** Removes the oldest operations until the file is within its limit, at most
- *  MAX_OPERATIONS_REMOVED_PER_CHANGE of them. Returns whether an expiry has to
- *  remove more. */
-export const removeOperationsOverLimit = (store: VersionsStore, maxBytes: number): boolean => {
-  for (let removed = 0; removed < MAX_OPERATIONS_REMOVED_PER_CHANGE; removed++) {
-    if (!removeOldestOperationIfPastLimits(store, { maxBytes })) return false
+ *  MAX_OPERATIONS_PRUNED_PER_CHANGE of them. */
+const pruneOperationsOverSizeLimit = (
+  store: VersionsStore,
+  maxBytes: number,
+): { isStillOverLimit: boolean } => {
+  for (let prunedCount = 0; prunedCount < MAX_OPERATIONS_PRUNED_PER_CHANGE; prunedCount++) {
+    const { wasRemoved } = removeOldestOperationIfPastLimits(store, { maxBytes })
+
+    if (!wasRemoved) return { isStillOverLimit: false }
   }
-  return store.getUsedBytes() > maxBytes
+  return { isStillOverLimit: store.getUsedBytes() > maxBytes }
 }
 
 /** Removes the operations past the retention time or over the size limit, then
- *  gives the room back to the disk. Returns whether operations are left.
- *  Operations go one by one with a turn of the event loop in between, so a long
- *  expiry never holds up a request. */
-export const removeExpiredOperations = async (
-  params: { historyFile: HistoryFile; retentionDays: number; maxBytes: number },
+ *  gives the room back to the disk. Operations go one by one with a turn of the
+ *  event loop in between, so a long pass never holds up a request. */
+const runRetentionPass = async (
+  params: { historyDatabase: HistoryDatabase; retentionDays: number; maxBytes: number },
   logger: Logger,
 ): Promise<{ hasOperationsLeft: boolean }> => {
-  const { historyFile, retentionDays, maxBytes } = params
+  const { historyDatabase, retentionDays, maxBytes } = params
   const cutoff = DateTime.now().minus({ days: retentionDays }).toMillis()
-  const removeNext = (): boolean => {
-    return historyFile.run(
+  const removeNextOperation = (): { wasRemoved: boolean } => {
+    return historyDatabase.runOnStore(
       (store) => removeOldestOperationIfPastLimits(store, { cutoff, maxBytes }),
       logger,
     )
   }
 
   const releaseFreedSpace = (): void => {
-    historyFile.run((store) => store.releaseFreedSpace(), logger)
+    historyDatabase.runOnStore((store) => store.releaseFreedSpace(), logger)
   }
 
   // A counter across awaited steps
-  let removedOperations = 0
+  let removedOperationCount = 0
 
-  while (removeNext()) {
-    removedOperations += 1
+  while (removeNextOperation().wasRemoved) {
+    removedOperationCount += 1
 
-    if (removedOperations % OPERATIONS_PER_RELEASE === 0) releaseFreedSpace()
+    if (removedOperationCount % OPERATIONS_PER_SPACE_RELEASE === 0) releaseFreedSpace()
     await waitForNextTurn()
   }
 
   releaseFreedSpace()
-  historyFile.removeDamagedCopyBefore(cutoff)
-  logger.info("version history expiry complete", { retentionDays, removedOperations })
+  historyDatabase.removeDamagedCopyWrittenBefore(cutoff)
+  logger.info("version history expiry complete", {
+    retentionDays,
+    removedOperations: removedOperationCount,
+  })
 
-  const oldestOperation = historyFile.run((store) => store.findOldestOperation(), logger)
+  const oldestOperation = historyDatabase.runOnStore((store) => store.findOldestOperation(), logger)
   return { hasOperationsLeft: Boolean(oldestOperation) }
 }
 
-/** Returns a function that starts an expiry, unless one that it started still
- *  runs. An expiry that fails is logged. A change calls it when it could not make
- *  enough room by itself, and startDailyExpiry calls it each day. */
-export const createExpiryStarter = (
-  runExpiry: (logger: Logger) => Promise<void>,
+/** Returns a function that runs a retention pass, unless one that it started
+ *  still runs. A pass that fails is logged. A change calls it when it could not
+ *  prune enough by itself, and scheduleDailyRetention calls it each day. */
+const createRetentionRunner = (
+  runPass: (logger: Logger) => Promise<void>,
 ): ((logger: Logger) => Promise<void>) => {
-  // Set while an expiry runs, so that many large changes in a row start only one
+  // Set while a pass runs, so that many large changes in a row start only one
   let isRunning = false
 
   return async (logger) => {
     if (isRunning) return
     isRunning = true
     try {
-      await runExpiry(logger)
+      await runPass(logger)
     } catch (error) {
       logger.error("version history expiry failed", { error: describeError(error) })
     } finally {
@@ -115,20 +121,29 @@ export const createExpiryStarter = (
   }
 }
 
-/** Starts an expiry now, and again each day while one is needed. */
-export const startDailyExpiry = (params: {
-  startExpiry: () => Promise<void>
-  isNeededAgain: () => boolean
+/** Starts a retention pass now, and again each day while one is needed. */
+const scheduleDailyRetention = (params: {
+  runRetention: () => Promise<void>
+  shouldScheduleNextRun: () => boolean
 }): void => {
-  const { startExpiry, isNeededAgain } = params
+  const { runRetention, shouldScheduleNextRun } = params
 
   // A timeout chain and not setInterval, so a slow run never overlaps the next.
   // The timer never keeps the process alive.
   const runAndReschedule = async (): Promise<void> => {
-    await startExpiry()
+    await runRetention()
 
-    if (isNeededAgain()) setTimeout(() => void runAndReschedule(), EXPIRY_INTERVAL_MS).unref()
+    if (shouldScheduleNextRun()) {
+      setTimeout(() => void runAndReschedule(), RETENTION_INTERVAL_MS).unref()
+    }
   }
 
   void runAndReschedule()
+}
+
+export const historyRetention = {
+  pruneOperationsOverSizeLimit,
+  runRetentionPass,
+  createRetentionRunner,
+  scheduleDailyRetention,
 }

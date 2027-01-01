@@ -5,7 +5,7 @@ import {
   decompressDifference,
   decompressWhole,
 } from "../text-compression.js"
-import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
+import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
 
 describe("text compression", () => {
   it.each([
@@ -30,7 +30,7 @@ describe("text compression", () => {
   })
 
   it("keeps the difference small when a large text gets one new line at its start", () => {
-    const baseText = Buffer.from(createVariedText(80_000))
+    const baseText = Buffer.from(createPoorlyCompressibleText(80_000))
     const text = Buffer.concat([Buffer.from("one new line\n"), baseText])
     const difference = compressDifference({ text, baseText })
 

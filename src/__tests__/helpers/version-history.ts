@@ -9,10 +9,10 @@ const failUnexpectedRead = (): never => {
  *  unrecordedChanges, so a test can compare the parameters a tool passes on. */
 export const unusedVersionHistory: VersionHistory = {
   startRecorder: () => unrecordedChanges,
-  listVersions: failUnexpectedRead,
+  listFileVersions: failUnexpectedRead,
   listOperationFiles: failUnexpectedRead,
-  listOperations: failUnexpectedRead,
-  readText: failUnexpectedRead,
-  isAsLastRecorded: failUnexpectedRead,
-  startExpirySchedule: failUnexpectedRead,
+  listRecentOperations: failUnexpectedRead,
+  readEarlierText: failUnexpectedRead,
+  isUnchangedSinceLastRecord: failUnexpectedRead,
+  startRetentionSchedule: failUnexpectedRead,
 }

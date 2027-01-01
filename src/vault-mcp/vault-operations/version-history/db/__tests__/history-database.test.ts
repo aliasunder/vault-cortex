@@ -6,11 +6,14 @@ import { dirname, join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../../logger.js"
 import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
-import { openHistoryFile } from "../history-database.js"
-import type { HistoryFile } from "../history-database.js"
+import { openHistoryDatabase } from "../history-database.js"
+import type { HistoryDatabase } from "../history-database.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
-import { createVariedText } from "../../__tests__/helpers/create-varied-text.js"
-import { cutFileShort, damageFile } from "../../__tests__/helpers/damage-file.js"
+import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
+import {
+  truncateHistoryDatabase,
+  corruptHistoryDatabase,
+} from "../../__tests__/helpers/corrupt-history-database.js"
 
 // Pass-through spies, so a test can make one rename fail as a disk would
 vi.mock("node:fs", { spy: true })
@@ -18,17 +21,17 @@ vi.mock("node:fs", { spy: true })
 const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs")
 
 const createDbPath = async (): Promise<string> => {
-  const folderPath = await mkdtemp(join(tmpdir(), "history-file-"))
+  const folderPath = await mkdtemp(join(tmpdir(), "history-database-"))
   onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
   return join(folderPath, "history.db")
 }
 
-const countOperations = (historyFile: HistoryFile): number => {
-  return historyFile.run((store) => store.countOperations({ notesOnly: false }), logger)
+const countOperations = (historyDatabase: HistoryDatabase): number => {
+  return historyDatabase.runOnStore((store) => store.countOperations({ notesOnly: false }), logger)
 }
 
-const addOperation = (historyFile: HistoryFile, operationId: string): void => {
-  historyFile.run((store) => {
+const addOperation = (historyDatabase: HistoryDatabase, operationId: string): void => {
+  historyDatabase.runOnStore((store) => {
     store.addOperation({ operationId, startedAt: 1, tool: "test", member: null, app: null })
     store.addChange({
       operationId,
@@ -41,10 +44,10 @@ const addOperation = (historyFile: HistoryFile, operationId: string): void => {
   }, logger)
 }
 
-describe("history file", () => {
+describe("history database", () => {
   it("creates the file so that removed rows give their room back", async () => {
     const dbPath = await createDbPath()
-    openHistoryFile(dbPath, logger)
+    openHistoryDatabase(dbPath, logger)
     const db = new Database(dbPath, { readonly: true })
     onTestFinished(() => {
       db.close()
@@ -62,9 +65,9 @@ describe("history file", () => {
     const damagedText = "not a database, and long enough to be read as one".repeat(100)
     writeFileSync(dbPath, damagedText)
 
-    const historyFile = openHistoryFile(dbPath, logger)
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
 
-    expect(countOperations(historyFile)).toBe(0)
+    expect(countOperations(historyDatabase)).toBe(0)
     expect(readFileSync(copyPath, "utf8")).toBe(damagedText)
   })
 
@@ -86,11 +89,11 @@ describe("history file", () => {
     }
 
     writeOtherLayout(7)
-    openHistoryFile(dbPath, logger)
+    openHistoryDatabase(dbPath, logger)
     expect(readLayoutOfCopy()).toBe(7)
 
     writeOtherLayout(8)
-    openHistoryFile(dbPath, logger)
+    openHistoryDatabase(dbPath, logger)
     expect(readLayoutOfCopy()).toBe(8)
   })
 
@@ -99,13 +102,13 @@ describe("history file", () => {
     { label: "has damaged tables", firstDamagedPage: 2 },
   ])("repeats the work on a new file when the open one $label", async ({ firstDamagedPage }) => {
     const dbPath = await createDbPath()
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "before the damage")
-    damageFile(dbPath, firstDamagedPage)
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "before the damage")
+    corruptHistoryDatabase(dbPath, firstDamagedPage)
 
-    addOperation(historyFile, "after the damage")
+    addOperation(historyDatabase, "after the damage")
 
-    const operations = historyFile.run(
+    const operations = historyDatabase.runOnStore(
       (store) => store.listOperations({ limit: 10, notesOnly: false }),
       logger,
     )
@@ -115,35 +118,35 @@ describe("history file", () => {
 
   it("moves the files SQLite keeps beside a database out of the way too", async () => {
     const dbPath = await createDbPath()
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "before the damage")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "before the damage")
     // While another program has the database open, closing it here leaves both files
     const otherProgram = new Database(dbPath)
     onTestFinished(() => {
       otherProgram.close()
     })
     otherProgram.prepare("SELECT * FROM operations").all()
-    damageFile(dbPath)
+    corruptHistoryDatabase(dbPath)
 
-    addOperation(historyFile, "after the damage")
+    addOperation(historyDatabase, "after the damage")
 
     const copyPath = dbPath.replace(".db", ".damaged.db")
     expect(existsSync(`${copyPath}-wal`)).toBe(true)
     expect(existsSync(`${copyPath}-shm`)).toBe(true)
-    expect(countOperations(historyFile)).toBe(1)
+    expect(countOperations(historyDatabase)).toBe(1)
   })
 
   it("moves no side file out of the way when the damaged database cannot be moved", async () => {
     const dbPath = await createDbPath()
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "before the damage")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "before the damage")
     // While another program has the database open, closing it here leaves both files
     const otherProgram = new Database(dbPath)
     onTestFinished(() => {
       otherProgram.close()
     })
     otherProgram.prepare("SELECT * FROM operations").all()
-    damageFile(dbPath)
+    corruptHistoryDatabase(dbPath)
     const renameFailure = new Error("EIO: i/o error, rename")
     vi.mocked(renameSync).mockImplementation((oldPath, newPath) => {
       if (String(oldPath) === dbPath) throw renameFailure
@@ -151,7 +154,7 @@ describe("history file", () => {
     })
     onTestFinished(() => vi.mocked(renameSync).mockRestore())
 
-    expect(() => countOperations(historyFile)).toThrow(renameFailure)
+    expect(() => countOperations(historyDatabase)).toThrow(renameFailure)
     expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
       "history.db",
       "history.db-shm",
@@ -160,12 +163,13 @@ describe("history file", () => {
   })
 
   it("keeps the text of the change that found the damage", async () => {
-    const { dbPath, readEarlierTexts, save, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "one")
-    await save("Plan.md", "two")
-    damageFile(dbPath)
+    const { dbPath, readEarlierTexts, saveFile, vaultPath, writeOutsideServer } =
+      await createTestHistory()
+    await writeOutsideServer("Plan.md", "one")
+    await saveFile("Plan.md", "two")
+    corruptHistoryDatabase(dbPath)
 
-    await save("Plan.md", "three")
+    await saveFile("Plan.md", "three")
 
     expect(readFileSync(join(vaultPath, "Plan.md"), "utf8")).toBe("three")
     expect(readEarlierTexts("Plan.md")).toEqual(["two"])
@@ -174,16 +178,16 @@ describe("history file", () => {
   it.each([{ keptShare: 0.3 }, { keptShare: 0.6 }, { keptShare: 0.9 }])(
     "sets a file aside that was cut to $keptShare of its size",
     async ({ keptShare }) => {
-      const { dbPath, readEarlierTexts, save, writeOutside } = await createTestHistory()
+      const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
       // Versions of one long note, so that the next change of the note reads the
       // part that is cut off
-      await writeOutside("Plan.md", createVariedText(3000, 1))
-      await save("Plan.md", createVariedText(3000, 2))
-      await save("Plan.md", createVariedText(3000, 3))
-      await save("Plan.md", "newest")
-      cutFileShort(dbPath, keptShare)
+      await writeOutsideServer("Plan.md", createPoorlyCompressibleText(3000, 1))
+      await saveFile("Plan.md", createPoorlyCompressibleText(3000, 2))
+      await saveFile("Plan.md", createPoorlyCompressibleText(3000, 3))
+      await saveFile("Plan.md", "newest")
+      truncateHistoryDatabase(dbPath, keptShare)
 
-      await save("Plan.md", "newer still")
+      await saveFile("Plan.md", "newer still")
 
       expect(readEarlierTexts("Plan.md")).toEqual(["newest"])
       expect(existsSync(dbPath.replace(".db", ".damaged.db"))).toBe(true)
@@ -193,24 +197,24 @@ describe("history file", () => {
   it("opens the file again after a damaged one could not be set aside", async () => {
     const dbPath = await createDbPath()
     const copyPath = dbPath.replace(".db", ".damaged.db")
-    const historyFile = openHistoryFile(dbPath, logger)
-    damageFile(dbPath)
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    corruptHistoryDatabase(dbPath)
     // The copy cannot be made while a folder has its name
     await mkdir(copyPath)
-    expect(() => countOperations(historyFile)).toThrow(/^Path is a directory/)
+    expect(() => countOperations(historyDatabase)).toThrow(/^Path is a directory/)
     await rm(copyPath, { recursive: true })
 
-    addOperation(historyFile, "after the obstacle")
+    addOperation(historyDatabase, "after the obstacle")
 
-    expect(countOperations(historyFile)).toBe(1)
+    expect(countOperations(historyDatabase)).toBe(1)
     expect(existsSync(copyPath)).toBe(true)
   })
 
   it("removes the file, its two companions and a damaged copy", async () => {
     const dbPath = await createDbPath()
     writeFileSync(dbPath, "damaged")
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "last one")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "last one")
     expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
       "history.damaged.db",
       "history.db",
@@ -218,7 +222,7 @@ describe("history file", () => {
       "history.db-wal",
     ])
 
-    historyFile.remove()
+    historyDatabase.closeAndDeleteFiles()
 
     expect(await readdir(dirname(dbPath))).toEqual([])
   })
@@ -228,17 +232,17 @@ describe("history file", () => {
     async (suffix) => {
       const dbPath = await createDbPath()
       const copyPath = dbPath.replace(".db", ".damaged.db")
-      const historyFile = openHistoryFile(dbPath, logger)
+      const historyDatabase = openHistoryDatabase(dbPath, logger)
       writeFileSync(copyPath, "damaged")
       // A folder cannot be removed as a file is
       await mkdir(`${copyPath}${suffix}`)
-      expect(() => historyFile.removeDamagedCopyBefore(Number.MAX_SAFE_INTEGER)).toThrow(
+      expect(() => historyDatabase.removeDamagedCopyWrittenBefore(Number.MAX_SAFE_INTEGER)).toThrow(
         /^Path is a directory/,
       )
       await rm(`${copyPath}${suffix}`, { recursive: true })
       writeFileSync(`${copyPath}${suffix}`, "damaged")
 
-      historyFile.removeDamagedCopyBefore(Number.MAX_SAFE_INTEGER)
+      historyDatabase.removeDamagedCopyWrittenBefore(Number.MAX_SAFE_INTEGER)
 
       const remainingNames = await readdir(dirname(dbPath))
       expect(remainingNames.filter((name) => name.includes("damaged"))).toEqual([])
@@ -247,30 +251,30 @@ describe("history file", () => {
 
   it.skipIf(runsAsRoot)("can remove the files later when a first try failed", async () => {
     const dbPath = await createDbPath()
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "last one")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "last one")
     // A folder without write permission keeps its files from being deleted
     chmodSync(dirname(dbPath), 0o555)
 
-    expect(() => historyFile.remove()).toThrow("EACCES")
+    expect(() => historyDatabase.closeAndDeleteFiles()).toThrow("EACCES")
     chmodSync(dirname(dbPath), 0o755)
 
-    expect(countOperations(historyFile)).toBe(1)
-    historyFile.remove()
+    expect(countOperations(historyDatabase)).toBe(1)
+    historyDatabase.closeAndDeleteFiles()
     expect(await readdir(dirname(dbPath))).toEqual([])
   })
 
   it("throws an error that is no damage, and keeps the file", async () => {
     const dbPath = await createDbPath()
-    const historyFile = openHistoryFile(dbPath, logger)
-    addOperation(historyFile, "kept")
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    addOperation(historyDatabase, "kept")
     const fullDisk = new Database.SqliteError("database or disk is full", "SQLITE_FULL")
 
     expect(() => {
-      historyFile.run(() => {
+      historyDatabase.runOnStore(() => {
         throw fullDisk
       }, logger)
     }).toThrow(fullDisk)
-    expect(countOperations(historyFile)).toBe(1)
+    expect(countOperations(historyDatabase)).toBe(1)
   })
 })

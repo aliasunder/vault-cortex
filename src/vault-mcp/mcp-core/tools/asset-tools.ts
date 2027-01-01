@@ -18,7 +18,7 @@ import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
-import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
@@ -164,7 +164,7 @@ const describeFileDeletion = ({
 }) => {
   const removedForGoodText = canFindVersions ? "" : " for good"
   const restoreDeletedFileSentence = canRestoreTextFiles
-    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
+    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
     : ""
 
   if (config.obsidianSyncEnabled) {
@@ -225,7 +225,7 @@ export const registerAssetTools = ({
   const canRestoreTextFiles = canRestoreVersions && restoresFiles
   const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
   const replacedFileSentence = canRestoreTextFiles
-    ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
+    ? ` A replaced UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
     : finalOverwriteSentence
 
   // Each remedy in this module names its tool only while that tool is served,

@@ -13,17 +13,21 @@ import {
   resolveSafePath,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
-import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
+import { MAX_VERSIONED_FILE_MIB, readFileState } from "./file-state.js"
 import type { FileVersion } from "./version-history.js"
-import { findVersion, readEarlierText, resolveVersionedPath } from "./lookup/version-lookup.js"
-import type { HistoryScope } from "./lookup/version-lookup.js"
+import {
+  getVersionOrThrow,
+  readVersionText,
+  resolveVersionedPath,
+} from "./lookup/version-lookup.js"
+import type { VersionOperationScope } from "./lookup/version-lookup.js"
 
 export type RestoreResult = Readonly<{
   /** The path as the vault stores it. */
   path: string
   /** "unchanged" when the file has the text already. */
   outcome: "restored" | "unchanged"
-  bytes: number
+  byteLength: number
   advisories: string[]
 }>
 
@@ -32,8 +36,8 @@ const changedSinceMessage = (path: string): string => {
 }
 
 /** The file gets the permission bits it had, less those carriedMode never gives a
- *  new file. Returns the advice on the names it adds; `sourcePath` is a name the
- *  vault had, whose characters the new name may hold. */
+ *  new file. `sourcePath` is a name the vault had, whose characters the new name
+ *  may hold. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
@@ -45,10 +49,14 @@ const createRestoredFile = async (
     windowsBindMount: boolean
   } & ChangeRecording,
   logger: Logger,
-): Promise<string[]> => {
+): Promise<{ nameAdvisories: string[] }> => {
   const { vaultPath, fullPath, path, sourcePath, text, modeBefore, windowsBindMount } = params
   const { changeRecorder } = params
-  const nameAdvisories = await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath })
+  const { nameAdvisories } = await checkNewNamesAndCreateParents({
+    vaultPath,
+    fullPath,
+    sourcePath,
+  })
 
   // A Windows-drive bind mount ignores Unix modes
   const restoresMode = modeBefore !== null && !windowsBindMount
@@ -71,11 +79,11 @@ const createRestoredFile = async (
     }
     throw error
   }
-  return nameAdvisories
+  return { nameAdvisories }
 }
 
 /** What the caller should know about a text that comes from another path. */
-const describeOriginAdvisories = (path: string, version: FileVersion): string[] => {
+const buildOriginAdvisories = (path: string, version: FileVersion): string[] => {
   if (version.path === path) return []
   return [
     `The text is from when the file was at "${version.path}", so a relative link in it can lead elsewhere now.`,
@@ -89,8 +97,8 @@ const describeOriginAdvisories = (path: string, version: FileVersion): string[] 
  *  3. A file that has the text already is left as it is.
  *  4. A file that somebody changed outside the server is replaced only with
  *     `overwrite`. */
-const restoreVersion = async (
-  params: HistoryScope &
+export const restoreVersion = async (
+  params: VersionOperationScope &
     ChangeRecording & {
       path: string
       operationId: string
@@ -104,11 +112,11 @@ const restoreVersion = async (
 
   return withExclusiveFileLock(resolveSafePath(vaultPath, params.path), async () => {
     const { fullPath, path } = await resolveVersionedPath(params)
-    const version = findVersion({ versionHistory, path, operationId }, logger)
-    const text = readEarlierText({ versionHistory, version }, logger)
+    const version = getVersionOrThrow({ versionHistory, path, operationId }, logger)
+    const text = readVersionText({ versionHistory, version }, logger)
     const currentState = await readFileState(fullPath)
-    const originAdvisories = describeOriginAdvisories(path, version)
-    const restored = { path, outcome: "restored" as const, bytes: text.length }
+    const originAdvisories = buildOriginAdvisories(path, version)
+    const restoredResult = { path, outcome: "restored" as const, byteLength: text.length }
 
     if (currentState.kind === "absent") {
       // A link that leads nowhere reads as no file, and `overwrite` would not help
@@ -122,10 +130,10 @@ const restoreVersion = async (
       // - a file moved away keeps its new name, so a copy here is a second file;
       // - a move to this path may have failed, so the name may never have existed.
       // Either way the name gets the ordinary check, whichever version it holds
-      const newestVersion = versionHistory.listVersions(path, logger).at(0)
-      const hadThisName = newestVersion?.path === path && newestVersion.change !== "moved"
+      const newestVersion = versionHistory.listFileVersions(path, logger).at(0)
+      const hadThisName = newestVersion?.path === path && newestVersion.changeKind !== "moved"
 
-      const nameAdvisories = await createRestoredFile(
+      const { nameAdvisories } = await createRestoredFile(
         {
           vaultPath,
           fullPath,
@@ -141,31 +149,32 @@ const restoreVersion = async (
       logger.info("restored version", { path, operationId, created: true })
 
       // A name the vault had gets no advice, not even on a folder it creates again
-      if (hadThisName) return { ...restored, advisories: originAdvisories }
-      return { ...restored, advisories: [...originAdvisories, ...nameAdvisories] }
+      if (hadThisName) return { ...restoredResult, advisories: originAdvisories }
+      return { ...restoredResult, advisories: [...originAdvisories, ...nameAdvisories] }
     }
 
-    if (currentState.kind === "other") {
+    if (currentState.kind === "unversioned") {
       // The text of a note is always kept, so only a folder can be in its way. The
       // name is judged as readFileState judges it, by the spelling opened
       const obstacle = fullPath.endsWith(".md")
         ? "a folder has this name now"
-        : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB`
+        : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
     }
     if (currentState.bytes.equals(text)) {
-      return { path, outcome: "unchanged", bytes: text.length, advisories: [] }
+      return { path, outcome: "unchanged", byteLength: text.length, advisories: [] }
     }
 
     const isReplaceable =
       overwrite ||
-      versionHistory.isAsLastRecorded({ path, fingerprint: currentState.fingerprint }, logger)
+      versionHistory.isUnchangedSinceLastRecord(
+        { path, fingerprint: currentState.fingerprint },
+        logger,
+      )
 
     if (!isReplaceable) throw new Error(changedSinceMessage(path))
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
     logger.info("restored version", { path, operationId, created: false })
-    return { ...restored, advisories: originAdvisories }
+    return { ...restoredResult, advisories: originAdvisories }
   })
 }
-
-export const versionRestorer = { restoreVersion }
