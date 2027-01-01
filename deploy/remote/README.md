@@ -895,6 +895,11 @@ the size with `VERSION_HISTORY_RETENTION_DAYS` and `VERSION_HISTORY_MAX_BYTES`.
 the **Changed `.env`?** note under [Restart](#restart) says. Versions already
 kept are deleted when they expire.
 
+**With it off,** Obsidian Sync's version history takes an agent's change back:
+in Obsidian, select the note in the File explorer and choose **Open version
+history**. Sync keeps a note's versions for a month on the Standard plan and a
+year on Plus.
+
 **Removed something private from a note?** Its text stays in the versions until
 they expire. You can delete every version now, and your search index and your
 clients' sign-ins stay. Remove the version history files and restart the server:
