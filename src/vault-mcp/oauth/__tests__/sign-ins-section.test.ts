@@ -115,7 +115,7 @@ describe("the list of signed-in apps", () => {
     })
   })
 
-  it("keeps every form and link at the address it was opened at", async () => {
+  it("keeps every form at the address it was opened at", async () => {
     const server = await startDashboardServer()
     await server.obtainRefreshGrant(await server.registerClient(undefined, "Laptop App"))
     const browser = openBrowser(server)
@@ -126,21 +126,12 @@ describe("the list of signed-in apps", () => {
       pages.map(async (page) => {
         const html = await page.text()
         const actions = [...html.matchAll(/<form method="POST" action="([^"]*)"/g)]
-        return {
-          actions: actions.map(([, action]) => action),
-          signOutEveryBrowser: /<a href="([^"]*)">sign out every browser</.exec(html)?.[1],
-        }
+        return actions.map(([, action]) => action)
       }),
     )
     expect(answers).toEqual([
-      {
-        actions: ["/dashboard/sign-ins", "/dashboard/sign-ins"],
-        signOutEveryBrowser: "/dashboard/sign-out",
-      },
-      {
-        actions: ["/oauth/sign-ins", "/oauth/sign-ins"],
-        signOutEveryBrowser: "/oauth/sign-ins/sign-out",
-      },
+      ["/dashboard/sign-ins", "/dashboard/sign-ins", "/dashboard/sign-out"],
+      ["/oauth/sign-ins", "/oauth/sign-ins", "/oauth/sign-ins/sign-out"],
     ])
   })
 

@@ -149,10 +149,16 @@ type SettingSteps = {
   listNoteHtml?: string
   /** For an install where changing MCP_AUTH_TOKEN takes other steps than these. */
   tokenStepsHtml?: string
+  /** Whether the host has one field for a setting's name and another for its value. */
+  hasNameField?: true
 }
 
 const ROTATE_TOKEN_GUIDE_URL =
   "https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token"
+
+/** The local guide's steps for an `https` address and the setting that holds it. */
+const SHARING_GUIDE_URL =
+  "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
 /** Without `--dir`, every CLI command changes the install in ./vault-cortex, which on
  *  a computer with several installs can be another server. */
@@ -172,6 +178,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       return {
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
         applyHtml: "Save and deploy the change.",
+        hasNameField: true,
       }
     case "railway":
       return {
@@ -179,6 +186,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
         applyHtml:
           "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
         listNoteHtml: `Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
+        hasNameField: true,
       }
     case "aws":
       return {
@@ -192,6 +200,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>`,
         listNoteHtml: `GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
         tokenStepsHtml: `<p>It is kept in several places. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a>.</p>`,
+        hasNameField: true,
       }
     case "cli":
       return {
@@ -256,9 +265,11 @@ const renderLostDeviceHelp = ({
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “${CHANGE_TOKEN_SUMMARY}” below says how.</li>
+  <li>If your MCP token could be on it, in a config file, in a password manager or saved as this dashboard's password, change the token too. That signs out every app and browser. “${CHANGE_TOKEN_SUMMARY}” below says how.</li>
   <li>If you set a <code>DASHBOARD_PASSWORD</code> and it could be saved on the device, change it too, in the same place as the token.</li>${memberStep}
-  <li>Last, if you signed in to this dashboard on it, <a href="${signOutPath}">sign out every browser</a>. That includes this one.</li>
+  <li>Last, if you signed in to this dashboard on it and changed neither the token nor the password, sign out every browser, this one included.
+    <form method="POST" action="${signOutPath}"><button type="submit" name="action" value="sign_out_everywhere" class="secondary wide" data-pressed="Signing out…">Sign out on every browser</button></form>
+  </li>
 </ol>`,
   })
 }
@@ -469,7 +480,7 @@ const renderChangeToken = ({
     : ""
   return renderFold({
     summary: CHANGE_TOKEN_SUMMARY,
-    bodyHtml: `<p>This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
+    bodyHtml: `<p>This signs out every app and browser, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
 ${steps}`,
   })
 }
@@ -552,29 +563,36 @@ export const renderNewSecretPage = ({
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
 }): string => {
-  const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
+  const { placeHtml, applyHtml, listNoteHtml, hasNameField } =
+    installMethodToSettingSteps(installMethod)
   const safeName = escapeHtml(name)
-  const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
+  const entriesExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
+
+  // Docker Compose reads a line that holds only the entry as a setting of that name, and
+  // reports no error.
+  const settingExample = hasNameField ? entriesExample : `MEMBER_SECRETS=${entriesExample}`
+  const settingExampleHtml = `<code>${escapeHtml(settingExample)}</code>`
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
-      : `If the setting already has entries, keep them, with a comma between entries.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads ${settingExampleHtml}. Leaving one out signs that person out.`
+      : `A first entry reads ${settingExampleHtml}. If the setting already has entries, keep them, with a comma between entries.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
+  const whereItConnects = showLocalAddressNote ? ", but only on the server's own computer" : ""
   const localAddressNote = showLocalAddressNote
     ? `
     <p class="hint">This address works only on the server's own computer.</p>`
     : ""
   return `<h1>Secret for ${safeName}</h1>
-<p>You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. ${safeName} can connect once steps 1 and 2 are done.</p>
+<p>You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. ${safeName} can connect once steps 1 and 2 are done${whereItConnects}.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
   </li>
   <li>${applyHtml}</li>
-  <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
+  <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”, with the steps for removing ${safeName}.
     <span class="label field-label">Address</span>
     ${renderCopyField({ value: mcpUrl.href, label: "the address" })}${localAddressNote}
     <span class="label field-label">Secret</span>
@@ -672,7 +690,7 @@ ${nameForm}`,
   const bodyParts = [
     `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
-      ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
+      ? `<p>This server's address works only on its own computer. To connect another device, <a href="${SHARING_GUIDE_URL}">give the server an <code>https</code> address</a> first.</p>`
       : "",
     installMethod === "cli" ? commandThenForm : formSteps,
   ]

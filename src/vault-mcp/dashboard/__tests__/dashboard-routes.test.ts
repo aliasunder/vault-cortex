@@ -542,6 +542,43 @@ describe.each([
     expect(await readPage(await laptop.open(SIGN_INS))).toEqual(signInPage({ status: 200 }))
   })
 
+  // The section can't import the name of the action from the dashboard above it.
+  it("everywhere works from the help for a lost device", async () => {
+    const server = await startDashboardServer({ serverUrl })
+    const [desktop, phone] = [openBrowser(server), openBrowser(server)]
+    await phone.signIn(SIGN_INS, { staysSignedIn: true })
+    const listHtml = await (await desktop.signIn(SIGN_INS)).text()
+    const [, address = "", action = ""] =
+      /<form method="POST" action="([^"]+)"><button type="submit" name="action" value="([^"]+)"[^>]*>Sign out on every browser</.exec(
+        listHtml,
+      ) ?? []
+
+    const signedOut = await desktop.post(address, { action })
+
+    const signedOutHtml = await signedOut.text()
+    expect(signedOutHtml).toContain("Every browser is signed out of the dashboard.")
+    expect(await readPage(await phone.open(SIGN_INS))).toEqual(
+      signInPage({ status: 401, message: SESSION_ENDED }),
+    )
+  })
+
+  it("everywhere says that a saved password still opens the dashboard", async () => {
+    const server = await startDashboardServer({ serverUrl })
+    const [phone, laptop] = [openBrowser(server), openBrowser(server)]
+    await phone.signIn(SIGN_INS)
+    await laptop.signIn(SIGN_INS)
+
+    const pages = [
+      await laptop.post("/dashboard/sign-out", { action: "sign_out_here" }),
+      await phone.post("/dashboard/sign-out", { action: "sign_out_everywhere" }),
+    ]
+
+    const htmls = await Promise.all(pages.map((page) => page.text()))
+    const note =
+      "If you lost a device that could have saved your password, change the password too. Otherwise it can sign in again."
+    expect(htmls.map((html) => html.includes(note))).toEqual([false, true])
+  })
+
   it("refuses a form that names neither button, and keeps the browser signed in", async () => {
     const browser = openBrowser(await startDashboardServer({ serverUrl }))
     await browser.signIn(SIGN_INS)
