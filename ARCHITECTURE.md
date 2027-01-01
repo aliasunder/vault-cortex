@@ -1511,10 +1511,8 @@ folder outside a mount would be lost with the container, so the server guards
 it:
 
 - **Nothing mounted at or below it:** the server refuses to start.
-- **Only folders below it mounted:** the rest of `/vault` may hold only the
-  folders on the way to them, and the server makes that rest read-only.
-  Anything else there, such as a file, a symlink or a `LOG_DIR`, refuses the
-  start.
+- **Only folders below it mounted:** the rest may hold only the folders on the
+  way to them, which become read-only.
 - **A server running as root** is refused in that case, because root writes
   through read-only modes.
 
