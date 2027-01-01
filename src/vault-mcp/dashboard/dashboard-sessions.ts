@@ -70,13 +70,13 @@ export const createDashboardSessions = ({
 }): DashboardSessions => {
   // No row matches under another key, so a new token or a new password signs every browser
   // out.
-  const sessionsKey = createHmac("sha256", authToken)
+  const sessionsHmacKey = createHmac("sha256", authToken)
     .update(SESSION_KEY_LABEL + (dashboardPassword ?? ""))
     .digest()
 
   /** What a row holds in place of the ID, so a copy of the database signs nobody in. */
   const sessionIdToStorageKey = (sessionId: string): string => {
-    return createHmac("sha256", sessionsKey).update(sessionId).digest("hex")
+    return createHmac("sha256", sessionsHmacKey).update(sessionId).digest("hex")
   }
 
   const findStoredSession = (sessionIds: ReadonlyArray<string>) => {

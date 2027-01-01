@@ -73,16 +73,21 @@ export const createDashboardRoutes = ({
     cookiePaths: addresses.map(({ basePath }) => basePath),
   })
   const sessions = createDashboardSessions({ store: sessionsStore, authToken, dashboardPassword })
-  const signIn = createDashboardSignIn({ authToken, dashboardPassword, sessions, transport })
+  const dashboardSignIn = createDashboardSignIn({
+    authToken,
+    dashboardPassword,
+    sessions,
+    transport,
+  })
   const pages = createDashboardPages({ sections, serverUrl, transport })
 
   const createRequestLogger = (req: Request): Logger => {
     return routeLogger.child({ clientIp: resolveClientIp(req) })
   }
 
-  /** Answers the signed-in owner with what stands at the address, or with what came of a
-   *  form that was sent there. */
-  const answerOwner = async (
+  /** Answers the signed-in owner with what the section at the address shows, or with what
+   *  came of a form that was sent there. */
+  const answerFromSection = async (
     {
       req,
       res,
@@ -91,16 +96,13 @@ export const createDashboardRoutes = ({
     }: DashboardRequest & { formFields: SectionRequest["formFields"] },
     requestLogger: Logger,
   ): Promise<void> => {
-    if (req.path === SIGN_OUT_SUB_PATH) {
-      res.type("html").send(pages.renderSignOut(address))
-      return
-    }
     const opened = address.findSection(req.path)
 
     if (!opened) {
       res.status(404).type("html").send(pages.renderNotFound(address))
       return
     }
+
     const { section, sectionPath, subPath } = opened
     const signOutPath = address.basePath + SIGN_OUT_SUB_PATH
     const { searchParams: query } = new URL(req.originalUrl, serverUrl)
@@ -138,11 +140,11 @@ export const createDashboardRoutes = ({
   ): void => {
     switch (action) {
       case "sign_out_here":
-        signIn.signOutHere({ session, res }, requestLogger)
+        dashboardSignIn.signOutHere({ session, res }, requestLogger)
         res.type("html").send(pages.renderSignedOut(address, { endedEverySession: false }))
         return
       case "sign_out_everywhere":
-        signIn.signOutEverywhere(res, requestLogger)
+        dashboardSignIn.signOutEverywhere(res, requestLogger)
         res.type("html").send(pages.renderSignedOut(address, { endedEverySession: true }))
         return
       default:
@@ -160,7 +162,7 @@ export const createDashboardRoutes = ({
         return
       }
       const requestLogger = createRequestLogger(req)
-      const visitor = signIn.identifyVisitor({ req, res }, requestLogger)
+      const visitor = dashboardSignIn.identifyVisitor({ req, res }, requestLogger)
 
       if (visitor.status === "not_signed_in") {
         res.type("html").send(pages.renderSignIn())
@@ -170,11 +172,15 @@ export const createDashboardRoutes = ({
         res.status(401).type("html").send(pages.renderSignIn("session_ended"))
         return
       }
-      if (req.path === "/" && address.leadsTo) {
-        res.redirect(303, address.leadsTo)
+      if (req.path === "/" && address.firstSectionPath) {
+        res.redirect(303, address.firstSectionPath)
         return
       }
-      await answerOwner({ req, res, address, formFields: undefined }, requestLogger)
+      if (req.path === SIGN_OUT_SUB_PATH) {
+        res.type("html").send(pages.renderSignOut(address))
+        return
+      }
+      await answerFromSection({ req, res, address, formFields: undefined }, requestLogger)
     }
   }
 
@@ -189,13 +195,14 @@ export const createDashboardRoutes = ({
         // no other server. A browser reads what follows two slashes as a host.
         const { pathname, search } = new URL(req.originalUrl, serverUrl)
         const askedAddress = pathname.replace(/^\/+/, "/") + search
+        const signedIn = dashboardSignIn.signIn({ formFields, askedAddress, res }, requestLogger)
 
-        if (!signIn.signIn({ formFields, askedAddress, res }, requestLogger)) {
+        if (!signedIn) {
           res.status(403).type("html").send(pages.renderSignIn("wrong_password"))
         }
         return
       }
-      const visitor = signIn.identifyVisitor({ req, res }, requestLogger)
+      const visitor = dashboardSignIn.identifyVisitor({ req, res }, requestLogger)
 
       if (visitor.status !== "signed_in") {
         res.status(401).type("html").send(pages.renderSignIn("form_not_carried_out"))
@@ -206,7 +213,7 @@ export const createDashboardRoutes = ({
         answerSignOutForm({ res, address, action, session: visitor.session }, requestLogger)
         return
       }
-      await answerOwner({ req, res, address, formFields }, requestLogger)
+      await answerFromSection({ req, res, address, formFields }, requestLogger)
     }
   }
 
@@ -218,7 +225,7 @@ export const createDashboardRoutes = ({
   const wrongPasswordLimiter = createSignInLimiter({
     resolveClientIp,
     logger: routeLogger,
-    skip: signIn.isExemptFromLimit,
+    skip: dashboardSignIn.isExemptFromLimit,
     skipSuccessfulRequests: true,
     message: pages.renderSignIn("too_many_wrong_passwords"),
   })

@@ -19,7 +19,7 @@ export const SESSION_HEADER = "X-Dashboard-Session"
 export const STORAGE_SESSION_SCRIPT = `
   const sessionKey = 'vault-cortex-dashboard-session';
   const readSessionId = () => localStorage.getItem(sessionKey);
-  const toScrollKey = () => 'vault-cortex-dashboard-scroll ' + location.pathname + location.search;
+  const buildScrollKey = () => 'vault-cortex-dashboard-scroll ' + location.pathname + location.search;
 
   const send = async (address, options) => {
     const sentId = readSessionId();
@@ -95,12 +95,12 @@ export const STORAGE_SESSION_SCRIPT = `
   // A written document has no position of its own for the browser to keep.
   history.scrollRestoration = 'manual';
   window.addEventListener('pagehide', () => {
-    if (window.dashboardIsShown) sessionStorage.setItem(toScrollKey(), String(window.scrollY));
+    if (window.dashboardIsShown) sessionStorage.setItem(buildScrollKey(), String(window.scrollY));
   });
 
   if (readSessionId() && !window.dashboardIsShown) {
     const [visit] = performance.getEntriesByType('navigation');
     const isReturn = visit?.type === 'back_forward' || visit?.type === 'reload';
-    openAddress(isReturn ? Number(sessionStorage.getItem(toScrollKey())) : 0);
+    openAddress(isReturn ? Number(sessionStorage.getItem(buildScrollKey()) ?? 0) : 0);
   }
 `

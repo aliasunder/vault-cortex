@@ -13,7 +13,7 @@ type OpenedSection = { section: DashboardSection } & Pick<SectionRequest, "secti
 export type DashboardAddress = {
   basePath: string
   /** Where somebody who opens `basePath` goes on to, for one with nothing of its own. */
-  leadsTo?: string
+  firstSectionPath?: string
   /** The sections its header links to. */
   linkedSections: ReadonlyArray<{ section: DashboardSection; path: string }>
   /** Where its section is now, for an address from before the dashboard. */
@@ -41,23 +41,23 @@ export const listDashboardAddresses = (
   const [firstSection] = sectionsOn
 
   if (!firstSection) return []
+
   const findSection = (path: string): OpenedSection | undefined => {
     const [, slug, ...pathBelow] = path.split("/")
     const section = sectionsOn.find((candidate) => candidate.slug === slug)
-    return (
-      section && {
-        section,
-        sectionPath: toSectionPath(section),
-        subPath: `/${pathBelow.join("/")}`,
-      }
-    )
+
+    if (!section) return undefined
+    const subPath = `/${pathBelow.join("/")}`
+    return { section, sectionPath: toSectionPath(section), subPath }
   }
+
   const dashboardAddress: DashboardAddress = {
     basePath: DASHBOARD_PATH,
-    leadsTo: toSectionPath(firstSection),
+    firstSectionPath: toSectionPath(firstSection),
     linkedSections: sectionsOn.map((section) => ({ section, path: toSectionPath(section) })),
     findSection,
   }
+
   const formerAddresses = sectionsOn.flatMap((section) => {
     return section.formerPath ? [createFormerAddress(section, section.formerPath)] : []
   })

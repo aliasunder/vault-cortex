@@ -62,8 +62,8 @@ export const createDashboardPages = ({
   return {
     renderSignIn: (reason) => {
       const { noScriptHtml } = transport
-      const page = renderSignInPage({ serverOrigin: serverUrl.origin, noScriptHtml, reason })
-      return renderForVisitor(page)
+      const bodyHtml = renderSignInPage({ serverOrigin: serverUrl.origin, noScriptHtml, reason })
+      return renderForVisitor(bodyHtml)
     },
     renderWrongAddress: ({ basePath }) => {
       const ownAddress = new URL(basePath, serverUrl).href

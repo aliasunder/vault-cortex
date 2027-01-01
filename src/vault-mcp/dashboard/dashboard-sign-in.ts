@@ -98,7 +98,8 @@ export const createDashboardSignIn = ({
     }
     // Compared first, so the time an answer takes doesn't show whether the password is
     // short.
-    return isRightPassword(formFields.password) && !passwordIsGuessable
+    const passwordIsRight = isRightPassword(formFields.password)
+    return passwordIsRight && !passwordIsGuessable
   }
 
   return {
