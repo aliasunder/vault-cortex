@@ -572,67 +572,53 @@ client by its /56):
 `/dashboard` is for the server's owner. It lists the signed-in apps, signs them
 out, and makes `MEMBER_SECRETS` entries. The same page also answers at
 `/oauth/sign-ins`, which is deprecated. `SIGN_INS_PAGE_ENABLED=false` removes it,
-and both addresses answer 404.
-
-**Signing in:**
+and both addresses answer 404. Its protections:
 
 - **One password opens it** — `DASHBOARD_PASSWORD` when it is set, otherwise
   `MCP_AUTH_TOKEN`, compared in constant time. A member secret never does
-- **A `DASHBOARD_PASSWORD` can't be weak or shared** — the server refuses to start
+- **A weak or shared `DASHBOARD_PASSWORD` is refused** — the server doesn't start
   with one under 32 characters, or one that equals `MCP_AUTH_TOKEN` or a member
   secret
-- **Wrong passwords are limited** — 5 per minute per client IP, counted once over
-  all addresses of the dashboard. A right password of 32 characters or more is
-  never refused
-- **Visitors all see the same page** — every address below `/dashboard` shows it
-  until the owner signs in, so it names no app, no person and no page that is on
+- **Wrong passwords are limited** — 5 per minute per client IP. A right password of
+  32 characters or more is never refused
+- **Visitors see only the sign-in page** — at every address below `/dashboard`, so
+  they learn no app, no person and no page that is on
 - **Forms from another origin are refused** — another port of the same computer
   included
+- **A sign-in ends** — after 30 minutes without use (30 days where the owner ticked
+  "Stay signed in on this browser"), by signing out one browser or all of them, and
+  with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`
+- **`oauth.db` holds only an HMAC of a sign-in's ID** — so a copy of the file signs
+  nobody in. An older copy put back in its place can sign a browser in again
+  ([RECOVERY.md](./RECOVERY.md#auth-implications-after-any-restore))
+- **A new member secret is shown once** — neither saved nor logged
 
-**How a session ends:**
-
-- **Without use** — after 30 minutes, or after 30 days where the owner ticked
-  "Stay signed in on this browser". The server writes a use down at most once a
-  minute, so either can last a minute longer
-- **By signing out** — one browser, or every browser at once. An action that is
-  already running still finishes, and the next one is refused
-- **With a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`** — every session ends
-
-`oauth.db` holds an HMAC of each session's ID and never the ID, so a copy of the
-file signs nobody in. An older copy put back in its place can sign a browser in
-again ([RECOVERY.md](./RECOVERY.md#auth-implications-after-any-restore)).
-
-**By design:**
+By design:
 
 - **`DASHBOARD_PASSWORD` keeps out a program that holds only `MCP_AUTH_TOKEN`** — one
   that can read the server's settings reads the password there
-- **A session works for whoever has it** — it is tied to no device and no address.
-  Somebody with a signed-in browser, or with the session's ID out of it, can sign
-  out every app, those approved with a member secret included. They can't approve an
-  app, and the dashboard shows them no token, no password and no member secret in
-  use. A secret they make opens nothing until it is in the server's settings
-- **On `https`, another service on the same host name can get the session** — it is
-  in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`) that no script can read, and
-  browsers send a cookie to every port of its host name. An `https` service on
-  another port gets it once the owner opens a page there
-- **On `http://localhost`, a program that later runs on the same port can get the
-  session** — a cookie would reach every port of the computer, so the browser keeps
-  the ID in its storage for this one port. Scripts of a page on that port can read
-  it, also those of another program once the server has stopped
+- **A signed-in browser works for whoever has it** — it can sign out every app, those
+  approved with a member secret included. It can't approve an app, and shows no
+  token, no password and no member secret in use. A secret made there opens nothing
+  until it is in the server's settings
+- **On `https`, a service on another port of the same host name can get the sign-in** —
+  it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), and browsers send a cookie
+  to every port. That service gets it once the owner opens a page there
+- **On `http://localhost`, a program that later runs on the same port can get it** —
+  the browser keeps it in its storage for that port, where scripts can read it
 
-**The signed-in apps:**
+Signing an app out refuses its access and refresh tokens at once. By design it
+does not reach:
 
-- **A new member secret is shown once** — neither saved nor logged
-- **Signing an app out refuses its access and refresh tokens at once** — by design it
-  does not reach:
-  - a tool call that is already running
-  - an upload link handed out in the 3 minutes before (see
-    [Upload links](#upload-links))
-  - an approval from the 10 minutes before, if the app has not used it yet. Using
-    it starts a new sign-in
-- **The list holds every sign-in whose refresh token still works** — an app that sends
-  `MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
-  only changing the token stops it
+- a tool call that is already running
+- an upload link handed out in the 3 minutes before (see
+  [Upload links](#upload-links))
+- an approval from the 10 minutes before, if the app has not used it yet. Using
+  it starts a new sign-in
+
+The list holds every sign-in whose refresh token still works. An app that sends
+`MCP_AUTH_TOKEN` as its bearer token has no sign-in, so it is not on the list, and
+only changing the token stops it.
 
 ### MCP endpoint
 

@@ -248,6 +248,8 @@ export const createDashboardRoutes = ({
     endpoint.get(EVERY_PATH, createOpenHandler(address))
     endpoint.post(
       EVERY_PATH,
+      // First, so that a form from another origin costs the server no more than a look at its
+      // headers.
       refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
       // Before the limiter, which reads the form to tell which requests it must let through.
       express.urlencoded({ extended: false, limit: FORM_LIMIT_BYTES }),

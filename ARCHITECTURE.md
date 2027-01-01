@@ -1285,25 +1285,9 @@ With every section off, no address of the dashboard answers.
 | `session-transport.ts`                          | How the browser keeps its session and sends it back                                                                                                          |
 | `dashboard-pages.ts`, `pages/`                  | The header around every section, and the pages for signing in and out                                                                                        |
 
-**The order of the checks** has three reasons:
-
-- **A form from another origin is refused before it is read,** so that no other page
-  costs the server more than a look at the headers.
-- **A form is read before it is counted** against the limit on wrong passwords,
-  because only the form shows whether it holds the right password. The owner has to
-  get past a limit that somebody else at the same address has used up, to sign out a
-  stolen device.
-- **The sign-in comes before the section is looked up,** so a visitor gets the same
-  page at every address.
-
-**A session** ends after 30 minutes without use, or after 30 days where the owner
-ticked "Stay signed in on this browser":
-
-- **Each row holds an HMAC of the session's ID,** under a key made from
-  `MCP_AUTH_TOKEN` and `DASHBOARD_PASSWORD`. A copy of the database signs nobody in,
-  and a new value of either setting leaves no row that matches.
-- **A use is written down at most once a minute,** by an update that never adds a
-  row, so a request that is running can't bring back a session that was just ended.
+A session's row holds an HMAC of its ID, under a key made from `MCP_AUTH_TOKEN` and
+`DASHBOARD_PASSWORD`. A copy of the database signs nobody in, and a new value of either
+setting ends every session.
 
 `PUBLIC_URL` decides how the browser keeps the ID. On `https` it is in a cookie, which
 the browser sends by itself:

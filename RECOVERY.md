@@ -243,16 +243,11 @@ downtime.
   silently. An app that signed in after the snapshot is not on the
   [Signed-in apps page](./deploy/remote/README.md#signed-in-apps), so only a new
   `MCP_AUTH_TOKEN` stops its JWT sooner.
-- **What you ended or changed since the snapshot** comes back: apps you signed
-  out, and the old `MCP_AUTH_TOKEN`, `MEMBER_SECRETS` and `DASHBOARD_PASSWORD`.
-  Write the current values again with the **Force Deploy** workflow or
-  `npm run lightsail:up`, then sign those apps out again.
-- **A browser you signed out of the
-  [dashboard](./deploy/remote/README.md#vault-cortex-dashboard) from another one,**
-  such as the one on a lost laptop, can be signed in again. To end that, open the
-  dashboard, press **Sign out** and choose every browser. If you changed
-  `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD` since the snapshot, writing the current
-  value again ends it too.
+- **What you ended or changed since the snapshot** comes back: apps and dashboard
+  browsers you signed out, and the old `MCP_AUTH_TOKEN`, `MEMBER_SECRETS` and
+  `DASHBOARD_PASSWORD`. Write the current values again with the **Force Deploy**
+  workflow or `npm run lightsail:up`. Then sign those apps and every browser out
+  on the [dashboard](./deploy/remote/README.md#vault-cortex-dashboard).
 - **Refresh tokens** are in `oauth.db`. What happens next depends on the
   snapshot:
   - Recent snapshot (Scenario B), `MCP_AUTH_TOKEN` unchanged: an app that has
@@ -269,9 +264,9 @@ downtime.
     remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting)
     lists the steps for each client.
 - **`MCP_AUTH_TOKEN`** signs access JWTs and keys the lookup of stored
-  refresh tokens. The **Force Deploy** workflow or `npm run lightsail:up` writes it
-  to `/opt/vault-cortex/.env`; a fresh instance doesn't have it until then. If you
-  rotated it during the outage, every client signs in again, as
+  refresh tokens. A fresh instance has none until the **Force Deploy** workflow or
+  `npm run lightsail:up` writes it. If you rotated it during the outage, every
+  client signs in again, as
   [Rotating `MCP_AUTH_TOKEN`](./DEPLOY.md#rotating-mcp_auth_token) says.
 
 ## Verifying the seatbelts work
