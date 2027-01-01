@@ -9,6 +9,9 @@ export type RestoreAvailability = Readonly<{
   canFindVersions: boolean
   /** An agent can find a change and put the earlier text back. */
   canRestoreVersions: boolean
+  /** An agent can find a change and read the earlier text, so it can add a lost
+   *  passage back with the edit tools it has. */
+  canReadVersions: boolean
   /** A restore writes a whole file, as vault_write_file does, so it puts back
    *  files other than notes only while that tool is served. */
   canRestoreNonNoteFiles: boolean
@@ -21,6 +24,7 @@ export const getRestoreAvailability = ({
   return {
     canFindVersions,
     canRestoreVersions: canFindVersions && isToolEnabled("vault_restore_version"),
+    canReadVersions: canFindVersions && isToolEnabled("vault_read_version"),
     canRestoreNonNoteFiles: isToolEnabled("vault_write_file"),
   }
 }

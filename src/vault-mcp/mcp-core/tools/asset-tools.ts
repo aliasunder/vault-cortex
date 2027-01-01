@@ -17,6 +17,7 @@ import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
+import type { RestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -29,6 +30,8 @@ import {
 } from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
+  FIND_VERSION_CLAUSE,
+  RELINKED_NOTES_VERSIONS_SENTENCE,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -148,28 +151,69 @@ const formatUploadLink = (link: UploadLink): string => {
   )
 }
 
+/** True when a restore puts back a text file that is not a note. */
+const canRestoreTextFiles = ({
+  canRestoreVersions,
+  canRestoreNonNoteFiles,
+}: RestoreAvailability): boolean => canRestoreVersions && canRestoreNonNoteFiles
+
+/** What vault_write_file says of the file it replaces, starting with a space
+ *  because it follows a sentence. It calls an overwrite permanent only while no
+ *  tool can find a version. */
+const buildReplacedFileRecoveryText = (
+  config: VaultConfig,
+  restoreAvailability: RestoreAvailability,
+): string => {
+  const retentionDays = config.versionHistoryRetentionDays
+  const syncRecoverySentence = config.obsidianSyncEnabled
+    ? " The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks."
+    : ""
+
+  if (canRestoreTextFiles(restoreAvailability)) {
+    const imageOrPdfText = syncRecoverySentence
+      ? `.${syncRecoverySentence}`
+      : "; a replaced image or PDF cannot."
+    return ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionDays} days${FIND_VERSION_CLAUSE}${imageOrPdfText}`
+  }
+  if (restoreAvailability.canReadVersions) {
+    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
+  }
+
+  const overwriteIsPermanentSentence = restoreAvailability.canFindVersions
+    ? ""
+    : " No tool puts a replaced file back."
+  return `${overwriteIsPermanentSentence}${syncRecoverySentence}`
+}
+
+/** What vault_delete_file says of the file's text in version history, starting
+ *  with a space because it follows a sentence. */
+const buildDeletedFileVersionsSentence = (
+  config: VaultConfig,
+  restoreAvailability: RestoreAvailability,
+): string => {
+  const retentionDays = config.versionHistoryRetentionDays
+
+  if (canRestoreTextFiles(restoreAvailability)) {
+    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${retentionDays} days${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
+  }
+  if (restoreAvailability.canReadVersions) {
+    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.`
+  }
+  return ""
+}
+
 /** The parts of vault_delete_file's description that say what becomes of the
  *  file. buildNoteDeletionTexts (vault-crud-tools.ts) states the same outcomes for
  *  a note, by the same rules. The recovery sentences differ, because Sync keeps
  *  attachment versions for two weeks and this server's version history keeps only
  *  text. */
-const buildFileDeletionTexts = ({
-  config,
-  canFindVersions,
-  canRestoreTextFiles,
-}: {
-  config: VaultConfig
-  canFindVersions: boolean
-  canRestoreTextFiles: boolean
-}) => {
-  const removedForGoodText = canFindVersions ? "" : " for good"
-  const restoreDeletedFileSentence = canRestoreTextFiles
-    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
-    : ""
+const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
+  const removedForGoodText = restoreAvailability.canFindVersions ? "" : " for good"
+  const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
     return {
-      opener: `Delete a non-markdown file${removedForGoodText}.${restoreDeletedFileSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      opener: `Delete a non-markdown file${removedForGoodText}.${deletedFileVersionsSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
       trashOutcomeEntries: "",
       trashMoveErrorEntries: "",
       trashConfigErrorEntry: "",
@@ -177,7 +221,7 @@ const buildFileDeletionTexts = ({
     }
   }
   return {
-    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedFileSentence}`,
+    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${deletedFileVersionsSentence}`,
     trashOutcomeEntries: `
 - The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
   - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
@@ -217,16 +261,7 @@ export const registerAssetTools = ({
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
-  // The texts call an overwrite or a delete final only while no tool can find a
-  // version, and offer a restore only while it puts back more than notes
-  const { canFindVersions, canRestoreVersions, canRestoreNonNoteFiles } = getRestoreAvailability({
-    isToolEnabled,
-  })
-  const canRestoreTextFiles = canRestoreVersions && canRestoreNonNoteFiles
-  const overwriteIsPermanentSentence = canFindVersions ? "" : " No tool puts a replaced file back."
-  const replacedFileSentence = canRestoreTextFiles
-    ? ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
-    : overwriteIsPermanentSentence
+  const restoreAvailability = getRestoreAvailability({ isToolEnabled })
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.
@@ -380,7 +415,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${replacedFileSentence}
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${buildReplacedFileRecoveryText(config, restoreAvailability)}
 
 Errors:
 - file already exists — set overwrite: true to replace it
@@ -489,7 +524,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  const fileDeletionTexts = buildFileDeletionTexts({ config, canFindVersions, canRestoreTextFiles })
+  const fileDeletionTexts = buildFileDeletionTexts(config, restoreAvailability)
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
@@ -577,6 +612,10 @@ Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned w
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
 
+  const moveBackEntry = restoreAvailability.canFindVersions
+    ? `\n- To take a move back, move the file back. ${RELINKED_NOTES_VERSIONS_SENTENCE}`
+    : ""
+
   registerTool(
     TOOL_NAMES.VAULT_MOVE_FILE,
     {
@@ -596,7 +635,7 @@ Behavior:
 - A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
 - The moved file's own content is never edited.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
-- Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
+- Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.${moveBackEntry}
 
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path.

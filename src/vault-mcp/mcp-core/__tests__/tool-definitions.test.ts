@@ -280,6 +280,10 @@ const findDescriptionLine = (params: {
   return descriptionLines?.find((line) => line.startsWith(params.linePrefix))
 }
 
+/** The Behavior bullet of a tool that can replace or remove text of a note. */
+const TAKE_BACK_NOTE_CHANGE_ENTRY =
+  "- To take back a change to an existing note, find it with vault_list_versions and put the earlier text back with vault_restore_version."
+
 describe("registerTools", () => {
   it(`registers exactly ${ALL_TOOL_NAMES.length} tools`, () => {
     expect(calls).toHaveLength(ALL_TOOL_NAMES.length)
@@ -553,7 +557,7 @@ describe("registerTools", () => {
     )
   })
 
-  it("vault_move_note's Behavior section states the link-rewrite rule and the protected paths", () => {
+  it("vault_move_note's Behavior section states the link-rewrite rule, the protected paths and the way back", () => {
     const behaviorSection = extractDescriptionSection({
       registeredCalls: calls,
       toolName: TOOL_NAMES.VAULT_MOVE_NOTE,
@@ -565,11 +569,12 @@ describe("registerTools", () => {
         "Behavior:",
         "- A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a short [[Note]] that stays unambiguous after a folder move is left alone.",
         "- Protected paths can be neither moved nor moved into: About Me/ and the daily notes folder (Daily Notes/ by default; vault_get_daily_note's path shows the folder in use; not protected when Obsidian's Daily Notes folder setting is the vault root or blank).",
+        "- To take a move back, move the note back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
       ].join("\n"),
     )
   })
 
-  it("vault_update_properties's Behavior section states the merge and replace rules", () => {
+  it("vault_update_properties's Behavior section states the merge and replace rules and the way back", () => {
     const behaviorSection = extractDescriptionSection({
       registeredCalls: calls,
       toolName: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
@@ -581,6 +586,7 @@ describe("registerTools", () => {
         "Behavior:",
         "- By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved as written, YAML comments included. Arrays are replaced entirely, not appended to.",
         "- With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.",
+        TAKE_BACK_NOTE_CHANGE_ENTRY,
       ].join("\n"),
     )
   })
@@ -1935,7 +1941,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes when the server does not sync", () => {
     expect(deleteNoteOpener({})).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 30 days.",
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 30 days (find the version with vault_list_versions).",
     )
     expect(deleteNoteBehavior({})).toBe(
       [
@@ -1951,7 +1957,7 @@ describe("vault_delete_note description reflects OBSIDIAN_SYNC", () => {
 
   it("describes permanent deletion and Sync recovery under OBSIDIAN_SYNC=true", () => {
     expect(deleteNoteOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a markdown note. vault_restore_version can put its text back for up to 30 days. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+      "Delete a markdown note. vault_restore_version can put its text back for up to 30 days (find the version with vault_list_versions). The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
     )
     expect(deleteNoteBehavior({ OBSIDIAN_SYNC: "true" })).toBe(
       `Behavior:\n${LINKS_AND_PROTECTED_PATHS_ENTRY}`,
@@ -2175,7 +2181,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
     const sharedStart =
       "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first."
     const sharedEnd =
-      " A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days; a replaced image or PDF cannot."
+      " A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions); a replaced image or PDF cannot."
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
     expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
@@ -4709,7 +4715,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("describes the Deleted files outcomes and the trash errors when the server does not sync", () => {
     expect(deleteFileOpener({})).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days (find the version with vault_list_versions), but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
     )
     expect(deleteFileErrors({})).toBe(
       [
@@ -4726,7 +4732,7 @@ describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {
 
   it("names the two-week attachment history, not the note history, under OBSIDIAN_SYNC=true", () => {
     expect(deleteFileOpener({ OBSIDIAN_SYNC: "true" })).toBe(
-      "Delete a non-markdown file. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+      "Delete a non-markdown file. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 30 days (find the version with vault_list_versions), but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
     )
     expect(deleteFileErrors({ OBSIDIAN_SYNC: "true" })).toBe(
       [
@@ -4784,22 +4790,161 @@ describe("version history settings", () => {
     )
   })
 
-  it("calls no delete or overwrite final while a version can be read but not restored", () => {
-    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_restore_version" })
+  it("names the read, and calls nothing final, while a version can be read but not restored", () => {
+    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: "vault_write_note" })
     const findLine = (toolName: string, linePrefix: string): string | undefined => {
       return findDescriptionLine({ registeredCalls, toolName, linePrefix })
     }
 
     expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_read_version can show its text for up to 30 days (find the version with vault_list_versions).",
     )
     expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_read_version can show the text of a deleted UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions).",
     )
     expect(findLine("vault_write_file", "Behavior:")).toBe(
-      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link.",
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. vault_read_version can show the text of a replaced UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions).",
     )
   })
+
+  const NOTE_TEXT_CHANGING_TOOLS = [
+    "vault_delete_memory",
+    "vault_delete_span",
+    "vault_patch_note",
+    "vault_rename_tag",
+    "vault_replace_in_note",
+    "vault_replace_span",
+    "vault_update_properties",
+    "vault_update_task",
+    "vault_write_note",
+  ]
+
+  it.each([
+    {
+      label: "how to take a change back while a restore is served",
+      env: {},
+      sentence:
+        "To take back a change to an existing note, find it with vault_list_versions and put the earlier text back with vault_restore_version.",
+      expectedTools: NOTE_TEXT_CHANGING_TOOLS,
+    },
+    {
+      label: "how to read the earlier text while no restore is served",
+      env: { DISABLED_TOOLS: "vault_write_note" },
+      sentence:
+        "To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version.",
+      expectedTools: NOTE_TEXT_CHANGING_TOOLS.filter((toolName) => toolName !== "vault_write_note"),
+    },
+  ])(
+    "exactly the tools that can replace or remove text of a note say $label",
+    ({ env, sentence, expectedTools }) => {
+      const toolsWithSentence = registerWithConfig(env)
+        .filter(([toolName, toolConfig]) => {
+          return requireDescription(toolConfig, toolName).includes(sentence)
+        })
+        .map(([toolName]) => toolName)
+
+      expect(toolsWithSentence.toSorted()).toEqual(expectedTools)
+    },
+  )
+
+  it("names no version tool in any description while version history is off", () => {
+    const toolsNamingVersions = registerWithConfig({ VERSION_HISTORY_ENABLED: "false" })
+      .filter(([toolName, toolConfig]) => {
+        return /vault_(list|read|restore)_version/.test(requireDescription(toolConfig, toolName))
+      })
+      .map(([toolName]) => toolName)
+
+    expect(toolsNamingVersions).toEqual([])
+  })
+
+  it.each([
+    {
+      label: "an entry naming the restore while one is served",
+      env: {},
+      expectedSection: `Behavior:\n${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
+    },
+    {
+      label: "an entry naming the read while no restore is served",
+      env: { DISABLED_TOOLS: "vault_restore_version" },
+      expectedSection:
+        "Behavior:\n- To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version.",
+    },
+    {
+      label: "no Behavior section while version history is off",
+      env: { VERSION_HISTORY_ENABLED: "false" },
+      expectedSection: undefined,
+    },
+  ])("vault_delete_memory has $label", ({ env, expectedSection }) => {
+    const sections = describeTool(env, "vault_delete_memory").split("\n\n")
+
+    expect(sections.find((section) => section.startsWith("Behavior:"))).toBe(expectedSection)
+  })
+
+  it("vault_rename_tag says that each note it changed takes its own restore", () => {
+    expect(describeTool({}, "vault_rename_tag").split("\n")).toContain(
+      `${TAKE_BACK_NOTE_CHANGE_ENTRY} Each changed note takes its own restore.`,
+    )
+  })
+
+  it.each([
+    {
+      toolName: "vault_move_note",
+      expectedEntry:
+        "- To take a move back, move the note back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
+    },
+    {
+      toolName: "vault_move_file",
+      expectedEntry:
+        "- To take a move back, move the file back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
+    },
+  ])(
+    "$toolName says a move is undone by another move while versions are kept",
+    ({ toolName, expectedEntry }) => {
+      const findMoveBackEntry = (env: Record<string, string>): string | undefined => {
+        return findDescriptionLine({
+          registeredCalls: registerWithConfig(env),
+          toolName,
+          linePrefix: "- To take a move back",
+        })
+      }
+
+      expect(findMoveBackEntry({})).toBe(expectedEntry)
+      expect(findMoveBackEntry({ VERSION_HISTORY_ENABLED: "false" })).toBeUndefined()
+    },
+  )
+
+  it.each([
+    {
+      label: "beside the restore",
+      env: {},
+      versionsText:
+        " A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions).",
+    },
+    {
+      label: "beside the read while no restore is served",
+      env: { DISABLED_TOOLS: "vault_write_note" },
+      versionsText:
+        " vault_read_version can show the text of a replaced UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions).",
+    },
+    {
+      label: "alone while version history is off",
+      env: { VERSION_HISTORY_ENABLED: "false" },
+      versionsText: " No tool puts a replaced file back.",
+    },
+  ])(
+    "vault_write_file names Obsidian Sync's history $label under OBSIDIAN_SYNC=true",
+    ({ env, versionsText }) => {
+      const behaviorLine = findDescriptionLine({
+        registeredCalls: registerWithConfig({ OBSIDIAN_SYNC: "true", ...env }),
+        toolName: "vault_write_file",
+        linePrefix: "Behavior:",
+      })
+
+      expect(behaviorLine).toBe(
+        `Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link.${versionsText} The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      )
+    },
+  )
 
   it("offers a restore for notes only while vault_write_file is disabled", () => {
     const env = { DISABLED_TOOLS: "vault_write_file" }
@@ -4829,7 +4974,7 @@ describe("version history settings", () => {
       "- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes",
     )
     expect(deleteFileOpener).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_read_version can show the text of a deleted UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions).",
     )
   })
 
@@ -4915,13 +5060,13 @@ describe("version history settings", () => {
     }
 
     expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days.",
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days (find the version with vault_list_versions).",
     )
     expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 7 days, but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 7 days (find the version with vault_list_versions), but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
     )
     expect(findLine("vault_write_file", "Behavior:")).toBe(
-      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 7 days; a replaced image or PDF cannot.",
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 7 days (find the version with vault_list_versions); a replaced image or PDF cannot.",
     )
     expect(findLine("vault_list_versions", "- Versions are kept")).toBe(
       "- Versions are kept for up to 7 days. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.",
@@ -5137,6 +5282,22 @@ describe("DISABLED_TOOLS", () => {
     const expectedNames = ALL_TOOL_NAMES.filter((toolName) => {
       return !["vault_write_note", "vault_restore_version"].includes(toolName)
     })
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
+  })
+
+  it("keeps vault_restore_version while only the partial-edit tools are disabled", () => {
+    const partialEditTools = [
+      "vault_patch_note",
+      "vault_replace_in_note",
+      "vault_replace_span",
+      "vault_delete_span",
+      "vault_insert_at_anchor",
+    ]
+    const registeredCalls = registerWithConfig({ DISABLED_TOOLS: partialEditTools.join(",") })
+    const registeredNames = registeredCalls.map(([toolName]) => toolName)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => !partialEditTools.includes(toolName))
+
+    expect(expectedNames).toContain("vault_restore_version")
     expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })
 
@@ -6396,18 +6557,18 @@ describe("DISABLED_TOOLS", () => {
     {
       label: "names both tools while both are served",
       disabledTools: "",
-      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}${EMPTY_HEADING_EDIT_ADVICE}.\n${LEADING_CALLOUT_EDIT}`,
+      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}${EMPTY_HEADING_EDIT_ADVICE}.\n${LEADING_CALLOUT_EDIT}\n${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
     },
     {
       label:
         "drops the empty-heading advice and the callout edit when vault_replace_in_note is disabled",
       disabledTools: "vault_replace_in_note",
-      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}.`,
+      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}.\n${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
     },
     {
       label: "drops only the callout edit when vault_read_note is disabled",
       disabledTools: "vault_read_note",
-      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}${EMPTY_HEADING_EDIT_ADVICE}.`,
+      expectedSection: `${PATCH_NOTE_SECTION_BOUNDARIES}${EMPTY_HEADING_EDIT_ADVICE}.\n${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
     },
   ])(
     "vault_patch_note's section and leading-callout bullets $label",
@@ -6577,13 +6738,16 @@ describe("vault_write_note author property", () => {
 - With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.`
 
   it("describes no author default when AUTHOR_PROPERTY is unset", () => {
-    expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)
+    expect(writeNoteBehaviorSection({})).toBe(
+      `${BEHAVIOR_WITHOUT_AUTHOR}\n${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
+    )
   })
 
   it("describes the author default, naming the property, when AUTHOR_PROPERTY is set", () => {
     expect(writeNoteBehaviorSection({ AUTHOR_PROPERTY: "author" })).toBe(
       `${BEHAVIOR_WITHOUT_AUTHOR}
-- When this session's sign-in was approved with a member secret, a new note's "author" property is set to that member's name unless properties includes "author" (set it to null to leave it out).`,
+- When this session's sign-in was approved with a member secret, a new note's "author" property is set to that member's name unless properties includes "author" (set it to null to leave it out).
+${TAKE_BACK_NOTE_CHANGE_ENTRY}`,
     )
   })
 

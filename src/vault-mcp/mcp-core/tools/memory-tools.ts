@@ -4,10 +4,12 @@ import { z } from "zod"
 import { describeNewNameLimits } from "../../obsidian-markdown/name-characters.js"
 import { createMemoryStore } from "../../vault-operations/memory-store.js"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
 import {
+  buildEarlierNoteTextEntry,
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
   INDEX_ENGINE_ERROR_ENTRY,
@@ -472,6 +474,9 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
     ),
   ])
 
+  const earlierNoteTextEntry = buildEarlierNoteTextEntry(getRestoreAvailability({ isToolEnabled }))
+  const deleteMemoryBehaviorSection = earlierNoteTextEntry && `\n\nBehavior:${earlierNoteTextEntry}`
+
   registerTool(
     TOOL_NAMES.VAULT_DELETE_MEMORY,
     {
@@ -484,7 +489,7 @@ Example: vault_delete_memory({ file: "Routines", section: "Daily/weekly rhythm (
 When to use: Removing an entry that was wrong when it was written. Memory files are append-only by default, so do NOT delete to reflect a change: append the new state${whenToolEnabledText("vault_update_memory", " via vault_update_memory")} instead. The exception is a file whose properties declare \`entry-policy: living\`${whenToolEnabledText("vault_list_memory_files", " (check via vault_list_memory_files)")} — a current-state file where deleting an expired entry is the intended maintenance.${whenToolEnabledText("vault_get_memory", " Call vault_get_memory(file, section) first to see exact entry text for matching.")}${deleteMemoryAlternativesLine}
 
 Parameters:
-- date + entry match one bullet's first line in the section; the delete also removes its continuation lines.
+- date + entry match one bullet's first line in the section; the delete also removes its continuation lines.${deleteMemoryBehaviorSection}
 
 Errors:
 - memory file not found — ${memoryFileNotFoundRemedy}.

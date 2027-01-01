@@ -8,6 +8,7 @@
  *  a sibling's copy drifts. */
 
 import type { VaultConfig } from "../../config.js"
+import type { RestoreAvailability } from "../utils/restore-availability.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { DEFAULT_DAILY_NOTES_FOLDER } from "../../vault-operations/daily-notes.js"
 import { TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
@@ -105,6 +106,15 @@ export const PRUNE_KEEPS_FOLDER_SENTENCE =
 export const PRUNE_BEST_EFFORT_SENTENCE =
   "Pruning is best-effort: a folder that can't be removed never fails the call."
 
+/** How the two delete tools and vault_write_file name the way to a version, right
+ *  after they say that a tool restores or shows it. */
+export const FIND_VERSION_CLAUSE = " (find the version with vault_list_versions)"
+
+/** What both move tools say of the other notes a move changes. The moved file is
+ *  left out, because a restore at its old path makes a copy. */
+export const RELINKED_NOTES_VERSIONS_SENTENCE =
+  "The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions)."
+
 /** The Errors entry of a tool that filters by one tag. */
 export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'
 
@@ -165,6 +175,31 @@ export const describeProtectedPaths = (params: {
 export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
   if (!config.obsidianSyncEnabled) return ""
   return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.`
+}
+
+/** What a tool that can replace or remove text of a note says of the way back,
+ *  or "" while no tool can read or restore a version.
+ *  - It speaks of an existing note, because vault_write_note also creates notes,
+ *    and a created one has no earlier text.
+ *  - A tool that only adds text leaves the sentence out. */
+export const buildEarlierNoteTextSentence = ({
+  canRestoreVersions,
+  canReadVersions,
+}: RestoreAvailability): string => {
+  if (canRestoreVersions) {
+    return "To take back a change to an existing note, find it with vault_list_versions and put the earlier text back with vault_restore_version."
+  }
+  if (canReadVersions) {
+    return "To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version."
+  }
+  return ""
+}
+
+/** buildEarlierNoteTextSentence as a Behavior bullet, starting with a line break
+ *  because it joins a list. */
+export const buildEarlierNoteTextEntry = (restoreAvailability: RestoreAvailability): string => {
+  const earlierTextSentence = buildEarlierNoteTextSentence(restoreAvailability)
+  return earlierTextSentence && `\n- ${earlierTextSentence}`
 }
 
 /** The Errors entry for an unreadable daily-notes.json, starting with a line
