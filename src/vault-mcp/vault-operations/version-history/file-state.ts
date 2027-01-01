@@ -68,6 +68,11 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   if (!stats) return { kind: "absent" }
 
   const mode = Number(stats.mode) & PERMISSION_BITS
+  const unversionedState: FileState = {
+    kind: "unversioned",
+    mode,
+    fingerprint: statFingerprint(stats),
+  }
   const isNote = fullPath.endsWith(".md")
   // Never stored, so moving or deleting one does not depend on a read, which can
   // fail for a file that a cloud drive has not downloaded
@@ -75,7 +80,7 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   const needsRead =
     stats.isFile() && !isImageOrPdf && (isNote || stats.size <= MAX_VERSIONED_FILE_BYTES)
 
-  if (!needsRead) return { kind: "unversioned", mode, fingerprint: statFingerprint(stats) }
+  if (!needsRead) return unversionedState
 
   // A note that cannot be read refuses the change, because its text would be lost
   const bytes = await (isNote ? readFile(fullPath) : readPermittedFileOrNull(fullPath))
@@ -84,6 +89,6 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   // change such a note
   const isVersioned = bytes && (isNote || isUtf8(bytes))
 
-  if (!isVersioned) return { kind: "unversioned", mode, fingerprint: statFingerprint(stats) }
+  if (!isVersioned) return unversionedState
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
 }

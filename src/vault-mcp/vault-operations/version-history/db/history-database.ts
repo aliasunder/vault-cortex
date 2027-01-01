@@ -117,8 +117,9 @@ export const openHistoryDatabase = (dbPath: string, logger: Logger): HistoryData
       const copyPath = getDamagedCopyPath(dbPath)
       const copyStats = statSync(copyPath, { throwIfNoEntry: false })
 
-      if (copyStats && copyStats.mtimeMs < writtenBefore)
+      if (copyStats && copyStats.mtimeMs < writtenBefore) {
         deleteFiles(listDatabaseFilePaths(copyPath))
+      }
     },
     closeAndDeleteFiles: () => {
       store?.close()

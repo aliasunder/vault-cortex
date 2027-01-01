@@ -348,7 +348,7 @@ describe("history change recorder", () => {
       (store) => store.listChangesOfPath("Plan.md"),
       logger,
     )
-    expect(changes.map(({ earlierBytes }) => earlierBytes)).toEqual([5])
+    expect(changes.map(({ earlierByteLength }) => earlierByteLength)).toEqual([5])
     expect(
       historyDatabase.runOnStore((store) => store.countOperations({ notesOnly: false }), logger),
     ).toBe(1)

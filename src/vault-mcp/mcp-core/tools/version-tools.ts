@@ -143,7 +143,7 @@ export const registerVersionTools = ({
   config,
 }: ToolRegistrationContext): void => {
   const notesOnly = !config.fileToolsEnabled
-  const historyScope = { versionHistory, vaultPath, notesOnly }
+  const historyScope = { versionHistory, vaultPath }
   const servedFilesWording = notesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
 
   const restoresNotesOnly = !getRestoreAvailability({ isToolEnabled }).restoresFiles
@@ -228,6 +228,7 @@ Returns: JSON, always with total (the full count before limit).
           return listVersions(
             {
               ...historyScope,
+              notesOnly,
               path,
               operationId,
               limit,
@@ -284,7 +285,10 @@ Returns: The whole text, a note's properties block included. When start_line or 
       return safeHandlerContent(
         reqLogger,
         () => {
-          return readVersion({ ...historyScope, path, operationId, startLine, limit }, reqLogger)
+          return readVersion(
+            { ...historyScope, notesOnly, path, operationId, startLine, limit },
+            reqLogger,
+          )
         },
         ({ text, path: storedPath, lineWindow }) => {
           reqLogger.info("tool_result", { textBytes: Buffer.byteLength(text), ...lineWindow })

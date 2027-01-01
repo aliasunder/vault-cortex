@@ -46,7 +46,7 @@ type Change = Readonly<{
 /** A change with its operation, and the size of its earlier text. */
 export type RecordedChange = Change &
   Operation &
-  Readonly<{ changeId: number; earlierBytes: number | null }>
+  Readonly<{ changeId: number; earlierByteLength: number | null }>
 
 /** An earlier text as its row holds it: whole, or as a difference with the whole
  *  text it differs from. */
@@ -55,10 +55,9 @@ type StoredText = Readonly<{ data: Buffer; baseId: number | null; baseData: Buff
 export type VersionsStore = {
   /** Either all the writes of `work` are saved or none. */
   runInTransaction: <T>(work: () => T) => T
-  /** Does nothing when the operation has a row. */
-  addOperation: (operation: Operation) => void
-  /** Returns the change's ID, which rises with each change. */
-  addChange: (change: Change) => number
+  addOperationIfMissing: (operation: Operation) => void
+  /** The change's ID rises with each change. */
+  addChange: (change: Change) => { changeId: number }
   /** Removes a change of an operation.
    *  - Its text and the operation go too when nothing else needs them.
    *  - Both IDs have to match, because change IDs start again when a damaged file
@@ -69,7 +68,7 @@ export type VersionsStore = {
     keptAt: number
     byteLength: number
     data: Uint8Array
-  }) => number
+  }) => { textId: number }
   findStoredText: (textId: number) => StoredText | undefined
   /** The newest whole text stored for a path, unless it is older than `keptSince`. */
   findNewestWholeText: (params: {
@@ -189,7 +188,7 @@ const RECORDED_CHANGE_COLUMNS_SQL = `
   changes.text_id AS textId,
   changes.mode_before AS modeBefore,
   changes.result_fingerprint AS resultFingerprint,
-  texts.byte_length AS earlierBytes,
+  texts.byte_length AS earlierByteLength,
   operations.operation_id AS operationId,
   operations.started_at AS startedAt,
   operations.tool AS tool,
@@ -339,16 +338,16 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
    *    hold up every request for seconds. */
   const listChangesOfPath = (path: string): RecordedChange[] => {
     const changesById = new Map<number, RecordedChange>()
-    // For each path, the change ID up to which its changes have been read
-    const readUpTo = new Map<string, number>()
-    const spans = [{ path, beforeChangeId: Number.MAX_SAFE_INTEGER }]
+    // For each path, every change with a lower ID has been read
+    const firstUnreadChangeIds = new Map<string, number>()
+    const spansToRead = [{ path, beforeChangeId: Number.MAX_SAFE_INTEGER }]
 
     // Also reaches the spans that are added on the way
-    for (const span of spans) {
-      const fromChangeId = readUpTo.get(span.path) ?? 0
+    for (const span of spansToRead) {
+      const fromChangeId = firstUnreadChangeIds.get(span.path) ?? 0
 
       if (span.beforeChangeId <= fromChangeId) continue
-      readUpTo.set(span.path, span.beforeChangeId)
+      firstUnreadChangeIds.set(span.path, span.beforeChangeId)
 
       for (const change of selectChangesAtPathStmt.all({ ...span, fromChangeId })) {
         const { changeId, pathBefore, pathAfter } = change
@@ -356,7 +355,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
 
         const isMoveIntoPath = pathAfter === span.path && pathBefore && pathBefore !== pathAfter
 
-        if (isMoveIntoPath) spans.push({ path: pathBefore, beforeChangeId: changeId })
+        if (isMoveIntoPath) spansToRead.push({ path: pathBefore, beforeChangeId: changeId })
       }
     }
     return [...changesById.values()].toSorted((a, b) => b.changeId - a.changeId)
@@ -381,10 +380,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
 
   return {
     runInTransaction,
-    addOperation: (operation) => {
+    addOperationIfMissing: (operation) => {
       insertOperationStmt.run(operation)
     },
-    addChange: (change) => Number(insertChangeStmt.run(change).lastInsertRowid),
+    addChange: (change) => ({ changeId: Number(insertChangeStmt.run(change).lastInsertRowid) }),
     removeChange: ({ changeId, operationId }) => {
       runInTransaction(() => {
         const change = selectChangeTextIdStmt.get({ changeId, operationId })
@@ -396,7 +395,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
         if (change.textId !== null) deleteTextIfUnused(change.textId)
       })
     },
-    addText: (text) => Number(insertTextStmt.run(text).lastInsertRowid),
+    addText: (text) => ({ textId: Number(insertTextStmt.run(text).lastInsertRowid) }),
     findStoredText: (textId) => selectTextStmt.get(textId),
     findNewestWholeText: (params) => selectNewestWholeTextStmt.get(params),
     findNewestChangeAtPath: (path) => {

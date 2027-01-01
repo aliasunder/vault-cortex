@@ -1,11 +1,11 @@
 import { logger } from "../../../../../logger.js"
-import type { VersionOperationScope } from "../../lookup/version-lookup.js"
+import type { VersionLookupScope } from "../../lookup/version-lookup.js"
 import type { TestHistory } from "./create-test-history.js"
 
 export const createVersionScope = (
   { history, vaultPath }: TestHistory,
   notesOnly = false,
-): VersionOperationScope => {
+): VersionLookupScope => {
   return { versionHistory: history, vaultPath, notesOnly }
 }
 

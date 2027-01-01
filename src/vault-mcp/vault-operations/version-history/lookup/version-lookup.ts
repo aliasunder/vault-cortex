@@ -7,8 +7,8 @@ import { resolveSafePath } from "../../vault-filesystem.js"
 import { MAX_VERSIONED_FILE_MIB } from "../file-state.js"
 import type { FileVersion, VersionHistory } from "../version-history.js"
 
-/** What every operation on versions needs besides its own parameters. */
-export type VersionOperationScope = Readonly<{
+/** What every lookup of versions needs besides its own parameters. */
+export type VersionLookupScope = Readonly<{
   versionHistory: VersionHistory
   vaultPath: string
   /** True when only notes are served: with FILE_TOOLS_ENABLED=false, and for a
@@ -23,7 +23,7 @@ type VersionedPath = Readonly<{ fullPath: string; path: string }>
 /** Checks a caller's path as every read of the vault does. The file need not
  *  exist, because a deleted one has versions too. */
 export const resolveVersionedPath = async (
-  params: Pick<VersionOperationScope, "vaultPath" | "notesOnly"> & { path: string },
+  params: Pick<VersionLookupScope, "vaultPath" | "notesOnly"> & { path: string },
 ): Promise<VersionedPath> => {
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })

@@ -97,10 +97,35 @@ const readPlannedChange = async (params: {
   }
 }
 
+const hasFingerprint = async (fullPath: string, fingerprint: string | null): Promise<boolean> => {
+  return getStateFingerprint(await readFileState(fullPath)) === fingerprint
+}
+
+/** Whether a change that threw was applied all the same: a network disk can report
+ *  a failure for a rename it carried out. */
+const wasFailedChangeApplied = async (params: {
+  vaultRoot: string
+  plannedChange: PlannedChange
+}): Promise<boolean> => {
+  const { vaultRoot, plannedChange } = params
+  const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
+
+  if (change.kind !== "moved") return hasFingerprint(change.fullPath, resultFingerprint)
+
+  const isResultAtNewPath = await hasFingerprint(change.newFullPath, resultFingerprint)
+
+  if (!isResultAtNewPath || stateBefore.kind === "absent") return false
+
+  // On a disk that ignores letter case, a file that kept its old name opens
+  // under the new spelling too, so finding it there does not show that the
+  // rename was applied
+  const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: change.newFullPath })
+  return storedPath.names.join("/") !== pathBefore
+}
+
 /** Whether the record of a change that threw has to stay, because it may hold the
  *  only copy of the earlier text.
- *  - True when the change was applied all the same: a network disk can report a
- *    failure for a rename it carried out.
+ *  - True when the change was applied all the same.
  *  - Also true when the old path no longer holds the earlier text, whoever
  *    changed it.
  *  - Always false for a new file whose text is not stored, such as an image,
@@ -110,29 +135,15 @@ const mustKeepRecordOfFailedChange = async (params: {
   vaultRoot: string
   plannedChange: PlannedChange
 }): Promise<boolean> => {
-  const { vaultRoot, plannedChange } = params
-  const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
-  const resultPath = change.kind === "moved" ? change.newFullPath : change.fullPath
-  const stateAtResult = await readFileState(resultPath)
-  const holdsResult = getStateFingerprint(stateAtResult) === resultFingerprint
+  const { change, stateBefore } = params.plannedChange
 
-  if (holdsResult && change.kind !== "moved") return true
+  if (await wasFailedChangeApplied(params)) return true
 
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
 
-  if (holdsResult) {
-    // On a disk that ignores letter case, a file that kept its old name opens
-    // under the new spelling too, so finding it there does not show that the
-    // rename was applied
-    const storedPath = await readStoredPath({ rootPath: vaultRoot, fullPath: resultPath })
-    const hasOldName = storedPath.names.join("/") === pathBefore
-
-    if (!hasOldName) return true
-  }
-
-  const stateNow = await readFileState(change.fullPath)
-  return getStateFingerprint(stateNow) !== stateBefore.fingerprint
+  const holdsEarlierText = await hasFingerprint(change.fullPath, stateBefore.fingerprint)
+  return !holdsEarlierText
 }
 
 export const createHistoryChangeRecorder = ({
@@ -164,8 +175,7 @@ export const createHistoryChangeRecorder = ({
     logger: Logger,
   ): { needsRetentionPass: boolean } => {
     try {
-      const { isStillOverLimit } = historyRetention.pruneOperationsOverSizeLimit(store, maxBytes)
-      return { needsRetentionPass: isStillOverLimit }
+      return historyRetention.pruneOperationsOverSizeLimit(store, maxBytes)
     } catch (error) {
       if (isUnusableHistoryDatabaseError(error)) throw error
       logger.warn(
@@ -194,8 +204,8 @@ export const createHistoryChangeRecorder = ({
             )
           : null
       const modeBefore = stateBefore.kind === "absent" ? null : stateBefore.mode
-      store.addOperation(operation)
-      const changeId = store.addChange({
+      store.addOperationIfMissing(operation)
+      return store.addChange({
         operationId: operation.operationId,
         pathBefore,
         pathAfter,
@@ -203,7 +213,6 @@ export const createHistoryChangeRecorder = ({
         modeBefore,
         resultFingerprint,
       })
-      return { changeId }
     })
   }
 

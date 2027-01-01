@@ -570,7 +570,7 @@ The rest are the author's responsibility at write time.
   stands in for part of it: `restore-version.ts` exports `restoreVersion`, never
   `restore`. Private functions need no such prefix.
 - A function that acts and also returns a value returns an object whose field
-  names the value (`{ nameAdvisories }`, `{ isStillOverLimit }`), or is named
+  names the value (`{ nameAdvisories }`, `{ needsRetentionPass }`), or is named
   for what it returns. Never a bare boolean or array from a command.
 - One word means one thing within a folder. Use the domain's word for each act
   (a change is recorded, its earlier text is stored, an operation is pruned),

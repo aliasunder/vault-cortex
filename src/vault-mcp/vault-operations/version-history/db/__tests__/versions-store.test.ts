@@ -23,14 +23,14 @@ const addEdit = (
   store: VersionsStore,
   operationId: string,
 ): { changeId: number; textId: number } => {
-  const textId = store.addText({
+  const { textId } = store.addText({
     baseId: null,
     keptAt: 1,
     byteLength: 4,
     data: Buffer.from("text"),
   })
-  store.addOperation({ operationId, startedAt: 1, tool: "test", member: null, app: null })
-  const changeId = store.addChange({
+  store.addOperationIfMissing({ operationId, startedAt: 1, tool: "test", member: null, app: null })
+  const { changeId } = store.addChange({
     operationId,
     pathBefore: "Plan.md",
     pathAfter: "Plan.md",
@@ -77,7 +77,7 @@ describe("listChangesOfPath", () => {
         for (const index of Array.from({ length: moveCount }).keys()) {
           const [pathBefore, pathAfter] = index % 2 === 0 ? ["A.md", "B.md"] : ["B.md", "A.md"]
           const operationId = `move ${index}`
-          store.addOperation({
+          store.addOperationIfMissing({
             operationId,
             startedAt: index,
             tool: "move",

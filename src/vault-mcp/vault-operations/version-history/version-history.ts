@@ -87,14 +87,21 @@ const toFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): File
   throw new Error(`version history: change ${changeId} names no path`)
 }
 
+/** A moved file is named by its new path, because its whole history is found
+ *  there. */
+const getLatestPath = (recordedChange: RecordedChange): string => {
+  const fileChange = toFileChange(recordedChange)
+  return fileChange.changeKind === "moved" ? fileChange.newPath : fileChange.path
+}
+
 const toFileVersion = (recordedChange: RecordedChange): FileVersion => {
-  const { operationId, startedAt, tool, member, app, textId, earlierBytes, modeBefore } =
+  const { operationId, startedAt, tool, member, app, textId, earlierByteLength, modeBefore } =
     recordedChange
-  const hasEarlierText = textId !== null && earlierBytes !== null
+  const hasEarlierText = textId !== null && earlierByteLength !== null
   return {
     ...toFileChange(recordedChange),
     operation: { operationId, startedAt, tool, member, app },
-    earlierText: hasEarlierText ? { textId, byteLength: earlierBytes } : null,
+    earlierText: hasEarlierText ? { textId, byteLength: earlierByteLength } : null,
     modeBefore,
   }
 }
@@ -116,8 +123,7 @@ const pickOneChangePerOperation = (
   }
   const changesByOperation = Map.groupBy(changes, ({ operationId }) => operationId)
   return [...changesByOperation.values()].flatMap((changesOfOperation) => {
-    const oldestFirst = changesOfOperation.toReversed()
-    const pickedChange = oldestFirst.find(isAtPath) ?? oldestFirst.at(0)
+    const pickedChange = changesOfOperation.findLast(isAtPath) ?? changesOfOperation.at(-1)
     return pickedChange ? [pickedChange] : []
   })
 }
@@ -168,12 +174,16 @@ export const createVersionHistory = (
 
     const { pathBefore, pathAfter, resultFingerprint, textId } = newestChange
 
-    if (pathAfter === path && resultFingerprint === fingerprint) return true
+    const isAsChangeLeftIt = pathAfter === path && resultFingerprint === fingerprint
+
+    if (isAsChangeLeftIt) return true
 
     // The newest change can have a record without having been applied: the server
     // stopped in between, or a move failed halfway and left the old file. The
     // file then still has the text from before that change.
-    if (pathBefore !== path || textId === null) return false
+    const hasEarlierTextAtPath = pathBefore === path && textId !== null
+
+    if (!hasEarlierTextAtPath) return false
     return contentFingerprint(readEarlierText(textId, readLogger)) === fingerprint
   }
 
@@ -201,9 +211,7 @@ export const createVersionHistory = (
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
           const changes = store.listFirstChangePerFile({ operationId, notesOnly })
-          const firstPaths = changes
-            .slice(0, maxPathsPerOperation)
-            .flatMap(({ pathBefore, pathAfter }) => pathAfter ?? pathBefore ?? [])
+          const firstPaths = changes.slice(0, maxPathsPerOperation).map(getLatestPath)
           return { ...operation, fileCount: changes.length, firstPaths }
         })
         return { operations, total: store.countOperations(listParams) }

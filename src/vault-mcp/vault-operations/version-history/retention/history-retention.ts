@@ -53,13 +53,13 @@ const removeOldestOperationIfPastLimits = (
 const pruneOperationsOverSizeLimit = (
   store: VersionsStore,
   maxBytes: number,
-): { isStillOverLimit: boolean } => {
+): { needsRetentionPass: boolean } => {
   for (let prunedCount = 0; prunedCount < MAX_OPERATIONS_PRUNED_PER_CHANGE; prunedCount++) {
     const { wasRemoved } = removeOldestOperationIfPastLimits(store, { maxBytes })
 
-    if (!wasRemoved) return { isStillOverLimit: false }
+    if (!wasRemoved) return { needsRetentionPass: false }
   }
-  return { isStillOverLimit: store.getUsedBytes() > maxBytes }
+  return { needsRetentionPass: store.getUsedBytes() > maxBytes }
 }
 
 /** Removes the operations past the retention time or over the size limit, then

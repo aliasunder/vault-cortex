@@ -149,7 +149,7 @@ describe("earlier text storage", () => {
     expect(() => earlierTextStorage.readEarlierText(store, textId + 1)).toThrow(
       new Error("the earlier text is no longer kept"),
     )
-    const orphanedTextId = store.addText({
+    const { textId: orphanedTextId } = store.addText({
       baseId: textId + 100,
       keptAt: 0,
       byteLength: 4,

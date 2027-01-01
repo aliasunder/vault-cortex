@@ -32,7 +32,13 @@ const countOperations = (historyDatabase: HistoryDatabase): number => {
 
 const addOperation = (historyDatabase: HistoryDatabase, operationId: string): void => {
   historyDatabase.runOnStore((store) => {
-    store.addOperation({ operationId, startedAt: 1, tool: "test", member: null, app: null })
+    store.addOperationIfMissing({
+      operationId,
+      startedAt: 1,
+      tool: "test",
+      member: null,
+      app: null,
+    })
     store.addChange({
       operationId,
       pathBefore: null,

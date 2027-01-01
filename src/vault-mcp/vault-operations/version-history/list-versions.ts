@@ -4,7 +4,7 @@
 import type { Logger } from "../../../logger.js"
 import type { Operation } from "./db/versions-store.js"
 import { resolveVersionedPath } from "./lookup/version-lookup.js"
-import type { VersionOperationScope } from "./lookup/version-lookup.js"
+import type { VersionLookupScope } from "./lookup/version-lookup.js"
 import type { FileVersion, OperationSummary } from "./version-history.js"
 
 /** One member per query form. `total` counts every match, before `limit`. */
@@ -25,8 +25,8 @@ export type VersionList =
     }>
   | Readonly<{ kind: "recentOperations"; operations: OperationSummary[]; total: number }>
 
-const listFileVersions = async (
-  params: VersionOperationScope & {
+const readFileVersionList = async (
+  params: VersionLookupScope & {
     path: string
     operationId: string | undefined
     limit: number
@@ -48,8 +48,8 @@ const listFileVersions = async (
   }
 }
 
-const listOperationFiles = (
-  params: VersionOperationScope & { operationId: string; limit: number },
+const readOperationFileList = (
+  params: VersionLookupScope & { operationId: string; limit: number },
   logger: Logger,
 ): VersionList => {
   const { versionHistory, operationId, notesOnly, limit } = params
@@ -63,8 +63,8 @@ const listOperationFiles = (
   }
 }
 
-const listRecentOperations = (
-  params: VersionOperationScope & { limit: number; maxPathsPerOperation: number },
+const readRecentOperationList = (
+  params: VersionLookupScope & { limit: number; maxPathsPerOperation: number },
   logger: Logger,
 ): VersionList => {
   const { versionHistory, limit, maxPathsPerOperation, notesOnly } = params
@@ -81,7 +81,7 @@ const listRecentOperations = (
  *  - an operation alone: what it did to each file, in the order it was done;
  *  - neither: the vault's newest operations. */
 export const listVersions = async (
-  params: VersionOperationScope & {
+  params: VersionLookupScope & {
     path?: string | undefined
     operationId?: string | undefined
     limit: number
@@ -92,7 +92,7 @@ export const listVersions = async (
 ): Promise<VersionList> => {
   const { path, operationId } = params
 
-  if (path) return listFileVersions({ ...params, path, operationId }, logger)
-  if (operationId) return listOperationFiles({ ...params, operationId }, logger)
-  return listRecentOperations(params, logger)
+  if (path) return readFileVersionList({ ...params, path, operationId }, logger)
+  if (operationId) return readOperationFileList({ ...params, operationId }, logger)
+  return readRecentOperationList(params, logger)
 }

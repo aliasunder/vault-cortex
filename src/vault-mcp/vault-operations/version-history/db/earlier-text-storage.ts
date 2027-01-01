@@ -48,12 +48,6 @@ type EarlierTextToStore = Readonly<{
   now: number
 }>
 
-const compressWholeText = (text: Uint8Array): Buffer => zstdCompressSync(text)
-
-const decompressWholeText = (compressedText: Uint8Array): Buffer => {
-  return zstdDecompressSync(compressedText)
-}
-
 const compressAsDifference = (params: { text: Uint8Array; baseText: Uint8Array }): Buffer => {
   return zstdCompressSync(params.text, {
     dictionary: params.baseText,
@@ -95,7 +89,7 @@ const buildDifferenceOrNull = (
     }
   }
 
-  const baseText = runBaseStepOrNull(() => decompressWholeText(base.data))
+  const baseText = runBaseStepOrNull(() => zstdDecompressSync(base.data))
 
   if (!baseText) return null
   const data = runBaseStepOrNull(() => compressAsDifference({ text: bytes, baseText }))
@@ -108,26 +102,25 @@ const buildDifferenceOrNull = (
 const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { textId: number } => {
   const { store, bytes, now } = textToStore
   const difference = buildDifferenceOrNull(textToStore, logger)
-  const textId = store.addText({
+  return store.addText({
     baseId: difference?.baseId ?? null,
     keptAt: now,
     byteLength: bytes.length,
-    data: difference?.data ?? compressWholeText(bytes),
+    data: difference?.data ?? zstdCompressSync(bytes),
   })
-  return { textId }
 }
 
 const readEarlierText = (store: VersionsStore, textId: number): Buffer => {
   const storedText = store.findStoredText(textId)
 
   if (!storedText) throw new Error("the earlier text is no longer kept")
-  if (storedText.baseId === null) return decompressWholeText(storedText.data)
+  if (storedText.baseId === null) return zstdDecompressSync(storedText.data)
   if (!storedText.baseData) {
     throw new Error("the earlier text cannot be read, because the text it differs from is missing")
   }
   return rebuildTextFromDifference({
     difference: storedText.data,
-    baseText: decompressWholeText(storedText.baseData),
+    baseText: zstdDecompressSync(storedText.baseData),
   })
 }
 

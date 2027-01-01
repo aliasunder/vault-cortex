@@ -8,12 +8,12 @@ import {
   readVersionText,
   resolveVersionedPath,
 } from "./lookup/version-lookup.js"
-import type { VersionOperationScope } from "./lookup/version-lookup.js"
+import type { VersionLookupScope } from "./lookup/version-lookup.js"
 
 /** Reads the whole text, or a window of its lines. A byte that is not UTF-8 reads
  *  as a replacement character, as it does in a note. */
 export const readVersion = async (
-  params: VersionOperationScope & {
+  params: VersionLookupScope & {
     path: string
     operationId: string
     startLine?: number | undefined

@@ -14,13 +14,13 @@ import {
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
 import { MAX_VERSIONED_FILE_MIB, readFileState } from "./file-state.js"
-import type { FileVersion } from "./version-history.js"
+import type { FileVersion, VersionHistory } from "./version-history.js"
 import {
   getVersionOrThrow,
   readVersionText,
   resolveVersionedPath,
 } from "./lookup/version-lookup.js"
-import type { VersionOperationScope } from "./lookup/version-lookup.js"
+import type { VersionLookupScope } from "./lookup/version-lookup.js"
 
 export type RestoreResult = Readonly<{
   /** The path as the vault stores it. */
@@ -35,29 +35,44 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** Creates the file with the earlier text.
- *  - It gets the permission bits it had, less those carriedMode never gives a new
- *    file.
- *  - `sourcePath` is a name the vault had, whose characters the new name may
- *    hold. */
+/** Whether the history shows that the vault had a file at this path. */
+const didVaultHavePath = (
+  params: { versionHistory: VersionHistory; path: string },
+  logger: Logger,
+): boolean => {
+  const { versionHistory, path } = params
+  // The path's newest entry, not the one to restore, says why no file is there.
+  // Only a change made at this path, other than a move, shows that the vault
+  // had the name:
+  // - a file moved away keeps its new name, so a copy here is a second file;
+  // - a move to this path may have failed, so the name may never have existed.
+  const newestVersion = versionHistory.listFileVersions(path, logger).at(0)
+  return newestVersion?.path === path && newestVersion.changeKind !== "moved"
+}
+
+/** Creates the file with the earlier text. It gets the permission bits it had, less
+ *  those carriedMode never gives a new file. */
 const createRestoredFile = async (
   params: {
+    versionHistory: VersionHistory
     vaultPath: string
     fullPath: string
     path: string
-    sourcePath: string | undefined
     text: Buffer
     modeBefore: number | null
     windowsBindMount: boolean
   } & ChangeRecording,
   logger: Logger,
 ): Promise<{ nameAdvisories: string[] }> => {
-  const { vaultPath, fullPath, path, sourcePath, text, modeBefore, windowsBindMount } = params
-  const { changeRecorder } = params
+  const { versionHistory, vaultPath, fullPath, path, text, modeBefore } = params
+  const { windowsBindMount, changeRecorder } = params
+  const hadThisName = didVaultHavePath({ versionHistory, path }, logger)
+
+  // A name the vault had may keep characters that a new name may not hold
   const { nameAdvisories } = await checkNewNamesAndCreateParents({
     vaultPath,
     fullPath,
-    sourcePath,
+    sourcePath: hadThisName ? path : undefined,
   })
 
   // A Windows-drive bind mount ignores Unix modes
@@ -81,7 +96,9 @@ const createRestoredFile = async (
     }
     throw error
   }
-  return { nameAdvisories }
+
+  // A name the vault had gets no advice, not even on a folder it creates again
+  return { nameAdvisories: hadThisName ? [] : nameAdvisories }
 }
 
 /** What the caller should know about a text that comes from another path. */
@@ -100,7 +117,7 @@ const buildOriginAdvisories = (path: string, version: FileVersion): string[] => 
  *  4. A file that somebody changed outside the server is replaced only with
  *     `overwrite`. */
 export const restoreVersion = async (
-  params: VersionOperationScope &
+  params: VersionLookupScope &
     ChangeRecording & {
       path: string
       operationId: string
@@ -126,21 +143,12 @@ export const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
-      // The path's newest entry, not the chosen one, says why no file is there.
-      // Only a change made at this path, other than a move, shows that the vault
-      // had the name:
-      // - a file moved away keeps its new name, so a copy here is a second file;
-      // - a move to this path may have failed, so the name may never have existed.
-      // Either way the name gets the ordinary check, whichever version it holds
-      const newestVersion = versionHistory.listFileVersions(path, logger).at(0)
-      const hadThisName = newestVersion?.path === path && newestVersion.changeKind !== "moved"
-
       const { nameAdvisories } = await createRestoredFile(
         {
+          versionHistory,
           vaultPath,
           fullPath,
           path,
-          sourcePath: hadThisName ? path : undefined,
           text,
           modeBefore: version.modeBefore,
           windowsBindMount,
@@ -149,9 +157,6 @@ export const restoreVersion = async (
         logger,
       )
       logger.info("restored version", { path, operationId, created: true })
-
-      // A name the vault had gets no advice, not even on a folder it creates again
-      if (hadThisName) return { ...restoredResult, advisories: originAdvisories }
       return { ...restoredResult, advisories: [...originAdvisories, ...nameAdvisories] }
     }
 
