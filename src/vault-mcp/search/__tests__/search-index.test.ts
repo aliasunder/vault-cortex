@@ -44,6 +44,7 @@ import {
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import {
+  assertLinearGrowth,
   CHILD_DEADLINE_MS as LINEAR_TIMING_CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
   LINEAR_GROWTH_ALLOWANCE,
@@ -17977,6 +17978,19 @@ describe("deep parts: a file's text past its search row", () => {
     )
   }
 
+  /** Median main-thread CPU milliseconds of five searches after one warm-up. */
+  const medianSearchCpuMs = async (fileIndex: SearchIndex, query: string): Promise<number> => {
+    const cpuSamples: number[] = []
+    await fileIndex.hybridSearch({ query }, logger)
+    for (let round = 0; round < 5; round += 1) {
+      const start = process.threadCpuUsage()
+      await fileIndex.hybridSearch({ query }, logger)
+      const { user, system } = process.threadCpuUsage(start)
+      cpuSamples.push((user + system) / 1000)
+    }
+    return cpuSamples.toSorted((first, second) => first - second)[2] ?? Number.NaN
+  }
+
   it("finds a phrase past the search row as well as one inside it", async () => {
     const fileIndex = createFileIndex()
     upsertTextFile(
@@ -18176,32 +18190,34 @@ describe("deep parts: a file's text past its search row", () => {
     expect(await hybridSearchPaths(fileIndex, "newword")).toEqual(["shrink.csv"])
   })
 
-  it("finds a deep match in a part full of the query's words without a long wait", async () => {
-    const fileIndex = createFileIndex()
-    upsertTextFile(fileIndex, "flat.csv", `${filler(102_400)}\n${"flatword ".repeat(11_000)}\n`)
+  it("snips a deep part in time that grows with how often the query's words occur, not with its square", async () => {
+    const buildIndexWithWords = (wordCount: number): SearchIndex => {
+      const fileIndex = createFileIndex()
+      // Every part has the same size, so only the number of matches differs
+      const otherWords = filler(99_000 - wordCount * "flatword ".length)
+      upsertTextFile(
+        fileIndex,
+        "flat.csv",
+        `${filler(102_400)}\n${"flatword ".repeat(wordCount)}${otherWords}\n`,
+      )
+      return fileIndex
+    }
+    const wordCounts = [1_375, 11_000]
 
-    const start = process.threadCpuUsage()
-    const { results } = await fileIndex.hybridSearch({ query: "flatword flatword" }, logger)
-    const { user, system } = process.threadCpuUsage(start)
+    const medians: number[] = []
+    for (const wordCount of wordCounts) {
+      medians.push(await medianSearchCpuMs(buildIndexWithWords(wordCount), "flatword flatword"))
+    }
 
-    expect(results.map((result) => result.path)).toEqual(["flat.csv"])
-    // FTS5's snippet() over the whole part takes many times longer on any machine
-    expect((user + system) / 1000).toBeLessThan(500)
+    assertLinearGrowth({
+      label: "the snippet of a deep part",
+      sizes: wordCounts,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
   })
 
   it("snips only the deep part it returns, so a file's search costs about the same at 2 parts and at 40", async () => {
-    /** Median main-thread CPU milliseconds of five searches after one warm-up. */
-    const medianSearchCpuMs = async (fileIndex: SearchIndex): Promise<number> => {
-      const cpuSamples: number[] = []
-      await fileIndex.hybridSearch({ query: "flatword" }, logger)
-      for (let round = 0; round < 5; round += 1) {
-        const start = process.threadCpuUsage()
-        await fileIndex.hybridSearch({ query: "flatword" }, logger)
-        const { user, system } = process.threadCpuUsage(start)
-        cpuSamples.push((user + system) / 1000)
-      }
-      return cpuSamples.toSorted((first, second) => first - second)[2] ?? Number.NaN
-    }
     // A part full of the searched word makes snippet() on it cost several milliseconds
     const matchingPart = `${"flatword ".repeat(2_000)}\n${filler(82_000)}\n`
     const buildIndexWithParts = (partCount: number): SearchIndex => {
@@ -18210,8 +18226,8 @@ describe("deep parts: a file's text past its search row", () => {
       return fileIndex
     }
 
-    const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2))
-    const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40))
+    const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2), "flatword")
+    const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40), "flatword")
 
     // Snipping every matched part costs about 20 times more at 40 parts than at 2; the bound
     // leaves room for a loaded machine
