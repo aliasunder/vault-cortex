@@ -137,19 +137,19 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
   }
 }
 
-/** Whether the entry has left its old name and reached its parked name. The old
- *  name is looked for in its folder's listing, because a Docker Desktop mount
- *  keeps opening a spelling looked up before. */
-const isEntryParked = async (params: {
-  oldFullPath: string
-  parkedFullPath: string
+/** Whether the entry has left one name and reached another. The name it left is
+ *  looked for in its folder's listing, because a Docker Desktop mount keeps
+ *  opening a spelling looked up before. */
+const hasEntryMoved = async (params: {
+  fromFullPath: string
+  toFullPath: string
 }): Promise<boolean> => {
-  const parkedStats = await lstatOrNull(params.parkedFullPath)
+  const movedStats = await lstatOrNull(params.toFullPath)
 
-  if (!parkedStats) return false
+  if (!movedStats) return false
 
-  const oldFolderNames = await readdir(dirname(params.oldFullPath))
-  return !oldFolderNames.includes(basename(params.oldFullPath))
+  const remainingNames = await readdir(dirname(params.fromFullPath))
+  return !remainingNames.includes(basename(params.fromFullPath))
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -170,7 +170,7 @@ const moveIntoParkingFolder = async (
     // Some disks report a failure for a rename they carried out. The entry is
     // then parked, so the rename goes on from there instead of reporting that
     // nothing was written.
-    if (await isEntryParked({ oldFullPath, parkedFullPath })) {
+    if (await hasEntryMoved({ fromFullPath: oldFullPath, toFullPath: parkedFullPath })) {
       logger.warn("the disk reported a failure for a rename it carried out", {
         path: params.oldPath,
         error: describeError(error),
@@ -290,7 +290,10 @@ const linkOrRenameParkedEntry = async (
     await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
   } catch (error) {
     // As when parking, a disk can report a failure for a rename it carried out
-    const isPlaced = !(await lstatOrNull(parkedFullPath)) && (await lstatOrNull(targetFullPath))
+    const isPlaced = await hasEntryMoved({
+      fromFullPath: parkedFullPath,
+      toFullPath: targetFullPath,
+    })
 
     if (!isPlaced) throw error
     logger.warn("the disk reported a failure for a rename it carried out", {

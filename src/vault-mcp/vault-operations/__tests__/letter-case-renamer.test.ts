@@ -346,6 +346,24 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readParkingFolders()).toEqual([])
   })
 
+  it("reports a failure when the parked entry is gone and the new name was not made", async () => {
+    const { renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    // The second rename gives the new name, and here another program removes the
+    // parked entry just before it
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(async (source, destination) => {
+        await actualFs.rm(source)
+        return actualFs.rename(source, destination)
+      })
+
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    expect(await readVaultFiles()).toEqual({})
+  })
+
   it("puts the entry back when the new name cannot be created", async () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
