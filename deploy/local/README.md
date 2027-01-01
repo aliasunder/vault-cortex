@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Dashboard](#vault-cortex-dashboard) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -642,7 +642,8 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Clients already signed in stay connected whether this is `true` or `false`. Set `false` when the server can't reach the internet, so that new sign-ins register the client instead    |
-| `SIGN_INS_PAGE_ENABLED`     | `true`                                        | Serves the page that lists the signed-in apps and signs them out. Set `false` to turn it off (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                                                                                                                    |
+| `DASHBOARD_PASSWORD`        | none                                          | Opens the [dashboard](#vault-cortex-dashboard) in place of `MCP_AUTH_TOKEN` (see [A password for the dashboard](#a-password-for-the-dashboard)). **Valid values:** 32 characters or more, no spaces, and not `MCP_AUTH_TOKEN` or a member's secret. The server refuses to start with another value                                                                                                                                      |
+| `SIGN_INS_PAGE_ENABLED`     | `true`                                        | Serves the [dashboard](#vault-cortex-dashboard)'s page that lists the signed-in apps and signs them out. Set `false` to turn it off, and with it the whole dashboard, which has no other page (see [Signed-in apps](#signed-in-apps))                                                                                                                                                                                                   |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                        |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`, or `owner/name@commit` for one version). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                      |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
@@ -757,19 +758,35 @@ With another reranker, `vault_memory_recall` can return more or fewer entries,
 because its cutoff is fixed for the default one's scores. It scores up to 200
 entries, so with a slow model it can take longer than your MCP client waits.
 
-## Signed-in apps
+## Vault Cortex dashboard
 
-To see which apps are signed in to your server, open
-`<PUBLIC_URL>/oauth/sign-ins` (`http://localhost:8000/oauth/sign-ins` unless you
-changed it) in a browser and enter your `MCP_AUTH_TOKEN`. The page shows who
-approved each app, when it signed in and when it last renewed its sign-in (an
-app in use does so about every 6 hours).
+The server has a dashboard for you, its owner. Open `<PUBLIC_URL>/dashboard`
+(`http://localhost:8000/dashboard` unless you changed it) in a browser and enter
+your `MCP_AUTH_TOKEN`, or your
+[`DASHBOARD_PASSWORD`](#a-password-for-the-dashboard) if you set one. There you see
+the [signed-in apps](#signed-in-apps), sign them out, and add a person or a device.
+
+- **To stay signed in,** tick **Stay signed in on this browser**. The browser then
+  stays signed in until 30 days pass without a visit. With the box empty, it is
+  signed out after 30 minutes without use. Leave it empty on a shared computer.
+- **To sign out,** press **Sign out** at the top, then choose this browser or
+  every browser. Choose every browser if you lost a device on which you signed in
+  here. Your apps stay signed in either way.
+- **At an `http://localhost` address,** the dashboard opens only on this computer
+  and needs JavaScript. To open it on your phone, give the server an
+  [`https` address](../remote/#https-access) and set `PUBLIC_URL` to it.
+
+### Signed-in apps
+
+The dashboard's **Signed-in apps** page shows who approved each app, when it
+signed in and when it last renewed its sign-in (an app in use does so about every
+6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
   Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
 - **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
-  on the page. A token or secret saved on the device still lets an app in until
+  on the page. A token, secret or password saved on the device still works until
   you change it in your `.env` and apply the edit: see **Changed `.env`?** under
   [Restart](#restart).
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
@@ -780,8 +797,29 @@ app in use does so about every 6 hours).
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED=false` in your `.env` and
-  apply the edit. No CLI command lists the signed-in apps or signs one out, so
-  turn the page on again if you lose a device.
+  apply the edit. That turns off the whole dashboard, because it has no other
+  page. No CLI command lists the signed-in apps or signs one out, so turn the
+  page on again if you lose a device.
+
+### A password for the dashboard
+
+Every program that holds your `MCP_AUTH_TOKEN` can open the dashboard with it. If
+you gave the token to one, such as a script or an app that sends it as a bearer
+token, you can keep that program out with a password of the dashboard's own. The
+token then no longer opens the dashboard, and your apps keep working.
+
+1. Make a password of 32 or more random letters and digits, with a password
+   manager or the way you made `MCP_AUTH_TOKEN`.
+2. Add it to your `.env` as `DASHBOARD_PASSWORD=<password>`.
+3. Apply the edit: see **Changed `.env`?** under [Restart](#restart).
+
+- **If the server doesn't start,** its log (see [Verify](#verify)) names
+  `DASHBOARD_PASSWORD` and what is wrong with it: shorter than 32 characters, a
+  space in it, or the same as `MCP_AUTH_TOKEN` or a member's secret.
+- **To change the password,** repeat the steps. That signs every browser out of
+  the dashboard, and no app.
+- **The password doesn't keep out** a program that can read your `.env`, such as
+  an agent that can open files on the server's computer.
 
 ## Sharing a vault with several people
 

@@ -26,7 +26,7 @@ commands on your computer:
 Install Vault Cortex for me on Render. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Dashboard](#vault-cortex-dashboard) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -324,18 +324,32 @@ pre-filled settings (`READONLY_MODE=true` becomes `false`,
 becomes empty, so those folders download), but keeps your token and the values
 you entered. Render lists the changes before you approve them.
 
-## Signed-in apps
+## Vault Cortex dashboard
 
-To see which apps are signed in to your server, open
-`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last renewed
-its sign-in (an app in use does so about every 6 hours).
+Besides Render's own dashboard, your server has one for you, its owner. Open
+`https://<host>/dashboard` in a browser on any device and enter your
+`MCP_AUTH_TOKEN`, or your [`DASHBOARD_PASSWORD`](#a-password-for-the-dashboard) if
+you set one. There you see the [signed-in apps](#signed-in-apps), sign them out, and
+add a person or a device.
+
+- **To stay signed in,** tick **Stay signed in on this browser**. The browser then
+  stays signed in until 30 days pass without a visit. With the box empty, it is
+  signed out after 30 minutes without use. Leave it empty on a shared computer.
+- **To sign out,** press **Sign out** at the top, then choose this browser or
+  every browser. Choose every browser if you lost a device on which you signed in
+  here. Your apps stay signed in either way.
+
+### Signed-in apps
+
+The dashboard's **Signed-in apps** page shows who approved each app, when it
+signed in and when it last renewed its sign-in (an app in use does so about every
+6 hours).
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
   Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
 - **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
-  on the page. A token or secret saved on the device still lets an app in until
+  on the page. A token, secret or password saved on the device still works until
   you change it under **Environment** and deploy the change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
@@ -345,9 +359,28 @@ its sign-in (an app in use does so about every 6 hours).
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
-  **Environment**, then save and deploy. Turn it on again to add a person, or if
-  you lose a device, because nothing else lists the signed-in apps or signs one
-  out.
+  **Environment**, then save and deploy. That turns off the whole dashboard,
+  because it has no other page. Turn it on again to add a person, or if you lose a
+  device, because nothing else lists the signed-in apps or signs one out.
+
+### A password for the dashboard
+
+Every program that holds your `MCP_AUTH_TOKEN` can open the dashboard with it. If
+you gave the token to one, such as a script or an app that sends it as a bearer
+token, you can keep that program out with a password of the dashboard's own. The
+token then no longer opens the dashboard, and your apps keep working.
+
+1. Make a password of 32 or more random letters and digits, with a password
+   manager.
+2. Add it as `DASHBOARD_PASSWORD` under **Environment**, then save and deploy.
+
+- **If the server doesn't start,** the **Logs** tab names `DASHBOARD_PASSWORD` and
+  what is wrong with it: shorter than 32 characters, a space in it, or the same as
+  `MCP_AUTH_TOKEN` or a member's secret.
+- **To change the password,** repeat the steps. That signs every browser out of
+  the dashboard, and no app.
+- **The password doesn't keep out** anyone who can read this service's variables
+  on Render.
 
 ## Sharing a vault with several people
 
