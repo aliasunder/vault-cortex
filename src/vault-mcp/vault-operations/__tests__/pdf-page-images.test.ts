@@ -184,6 +184,7 @@ describe("renderPdfPageImages — pages", () => {
     expect(mockRenderPageAsImage).toHaveBeenCalledExactlyOnceWith(proxy, 1, {
       canvasImport: mockCanvasImport,
       scale: 2,
+      maxCanvasPixels: 33_554_432,
     })
   })
 
