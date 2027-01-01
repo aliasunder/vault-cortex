@@ -98,10 +98,14 @@ type FileKeywordStatements = Readonly<{
   selectMetadata: Database.Statement<[string], Omit<FileContentFtsRow, "snippet">>
 }>
 
+/** The text of a note, for the snippet of a large one. */
+export type NoteTextStatement = Database.Statement<[string], { content: string }>
+
 /** A group is null while its feature is off. */
 export type SearchStatements = Readonly<{
   /** Metadata for a note only its vectors found. */
   selectNoteMetadata: Database.Statement<[string], NoteRow>
+  selectNoteText: NoteTextStatement
   noteVectors: VectorStatements<NoteVectorHitRow> | null
   fileKeywords: FileKeywordStatements | null
   fileVectors: VectorStatements<FileVectorHitRow> | null
@@ -249,6 +253,10 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
   }
 }
 
+export const prepareNoteTextStatement = (db: Database.Database): NoteTextStatement => {
+  return db.prepare("SELECT content FROM notes WHERE path = ?")
+}
+
 /** Compiles the statements a search runs on this connection. registerSearchExtensions must have run
  *  on it, and the tables of each feature that is on must exist. Two places compile theirs at each
  *  search instead, because the SQL depends on its filters: fullTextSearch, and the note vector scan
@@ -260,6 +268,7 @@ export const prepareSearchStatements = (
   const { fileToolsEnabled, embeddingEnabled } = settings
 
   return {
+    selectNoteText: prepareNoteTextStatement(db),
     selectNoteMetadata: db.prepare<[string], NoteRow>(
       `SELECT ${NOTE_METADATA_COLUMNS_SQL} FROM notes WHERE path = ?`,
     ),

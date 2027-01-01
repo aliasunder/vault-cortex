@@ -30,6 +30,7 @@ import {
   toNameLookupText,
 } from "./search-helpers.js"
 import type { RetrieveSearchCandidates } from "./search-retrieval.js"
+import type { NoteTextStatement } from "./search-statements.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import type {
   SearchResult,
@@ -86,6 +87,7 @@ export type SearchQueryContext = {
   /** Carries the SQL functions fold_tag (registerSearchExtensions in
    *  search-statements.ts) and property_value_text (createSearchIndex). */
   readonly db: Database.Database
+  readonly selectNoteText: NoteTextStatement
   /** Runs hybridSearch's database reads: in the server's search worker, or on
    *  `db` for an index created without one. */
   readonly retrieveSearchCandidates: RetrieveSearchCandidates
@@ -265,7 +267,7 @@ export const buildNoteFilterSql = (filters: Readonly<SearchFilters> | undefined)
 // ── Full-text search ───────────────────────────────────────────
 
 export const fullTextSearch = (
-  context: Pick<SearchQueryContext, "db">,
+  context: Pick<SearchQueryContext, "db" | "selectNoteText">,
   params: {
     query: string
     filters?: SearchFilters | undefined
@@ -376,11 +378,8 @@ export const fullTextSearch = (
 
   // Reads one note's text at a time. Selected in the query above, the texts of all
   // kept large notes would be in memory together.
-  const selectNoteTextStmt = context.db.prepare<[string], { content: string }>(
-    "SELECT content FROM notes WHERE path = ?",
-  )
   const buildSnippetFromStoredText = (path: string): string => {
-    const storedNote = selectNoteTextStmt.get(path)
+    const storedNote = context.selectNoteText.get(path)
 
     if (!storedNote) throw new Error(`matched note has no stored text: ${path}`)
     return buildLargeTextSnippet({

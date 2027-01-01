@@ -607,13 +607,16 @@ const runSearchLegs = (
   const skipFileContentLegs = noteFilterSql.hasNoteSpecificFilters || params.fileLegWeight === 0
 
   const noteKeywordLeg = timeStage(() => {
-    return fullTextSearch(context, {
-      query,
-      filters,
-      limit: legRowLimit,
-      snippet_tokens: snippetTokens,
-      include_leading_callout: params.includeLeadingCallout,
-    })
+    return fullTextSearch(
+      { db: context.db, selectNoteText: context.statements.selectNoteText },
+      {
+        query,
+        filters,
+        limit: legRowLimit,
+        snippet_tokens: snippetTokens,
+        include_leading_callout: params.includeLeadingCallout,
+      },
+    )
   })
   const fileKeywordLeg = timeStage(() => {
     if (skipFileContentLegs) return []

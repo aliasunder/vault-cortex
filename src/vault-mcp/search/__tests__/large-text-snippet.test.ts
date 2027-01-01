@@ -6,7 +6,7 @@ import {
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { buildLargeTextSnippet } from "../large-text-snippet.js"
 
-/** Lines that share no word with the queries below. */
+/** Lines that share only common words with the queries below, so no content word matches them. */
 const plainLines = (count: number): string => "The garden needs water again today.\n".repeat(count)
 
 describe("buildLargeTextSnippet", () => {

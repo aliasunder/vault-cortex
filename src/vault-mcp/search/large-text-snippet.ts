@@ -10,6 +10,7 @@ export const LARGE_TEXT_BYTES = 32 * 1024
  *  longer than the longest snippet, which is 64 words. */
 const SNIPPET_PART_CHARACTERS = 8_192
 
+/** Matches the second half of a surrogate pair, which a cut in front of it would split. */
 const LOW_SURROGATE_RE = /^[\uDC00-\uDFFF]/
 
 /** Where the part that begins at `start` ends: after the last line break in its second half, else
