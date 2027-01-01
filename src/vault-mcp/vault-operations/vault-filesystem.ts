@@ -18,7 +18,17 @@ import { createReadStream, createWriteStream } from "node:fs"
 import { pipeline } from "node:stream/promises"
 import { randomUUID } from "node:crypto"
 import { availableParallelism } from "node:os"
-import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from "node:path"
+import {
+  basename,
+  join,
+  dirname,
+  relative,
+  resolve,
+  parse,
+  posix,
+  isAbsolute,
+  sep,
+} from "node:path"
 import { describeError } from "../../utils/describe-error.js"
 import { createGlobFilter } from "../../utils/glob-filter.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
@@ -659,6 +669,28 @@ const setStagedMode = async (
   }
 }
 
+/** Whether the folder's listing holds the entry's name. A listing, unlike a
+ *  lookup, is never answered from a Docker Desktop mount's memory of a spelling
+ *  looked up before. */
+export const isNameListed = async (fullPath: string): Promise<boolean> => {
+  const listedNames = await readdir(dirname(fullPath))
+  return listedNames.includes(basename(fullPath))
+}
+
+/** Whether an empty source left its name in a rename that reported a failure.
+ *  A folder that cannot be listed counts as still holding the name. */
+const hasEmptySourceLeft = async (fromPath: string, logger: Logger): Promise<boolean> => {
+  try {
+    return !(await isNameListed(fromPath))
+  } catch (error) {
+    logger.warn("could not list a folder to see whether a failed rename was made", {
+      path: fromPath,
+      error: describeError(error),
+    })
+    return false
+  }
+}
+
 /** Reserves `toPath` with an empty `'wx'` file, then renames `fromPath` over
  *  it. Unlike a plain rename, which replaces what is there, it throws `EEXIST`
  *  when something is at `toPath` before the reservation. */
@@ -666,6 +698,10 @@ export const renameToReservedName = async (
   params: { fromPath: string; toPath: string },
   logger: Logger,
 ): Promise<void> => {
+  // An empty source looks like the placeholder once it is at `toPath`, so its
+  // size is read before the reservation
+  const sourceStats = await lstatOrNull(params.fromPath)
+
   // Reserve the target atomically (O_EXCL) — it throws EEXIST if the target
   // exists, with no separate check for a concurrent writer to slip past. The
   // rename below replaces whatever is at the target, so a writer outside the
@@ -675,8 +711,13 @@ export const renameToReservedName = async (
     await rename(params.fromPath, params.toPath)
   } catch (renameError) {
     // The reservation took but the rename failed — drop the placeholder so a
-    // failed write never strands a 0-byte file at the destination.
-    await removeEmptyReservation(params.toPath, logger)
+    // failed write never strands a 0-byte file at the destination. A network
+    // disk can report a failure for a rename it carried out, and an empty
+    // source that left its name is then the file at `toPath`.
+    const isEmptySourceMoved =
+      sourceStats?.size === 0 && (await hasEmptySourceLeft(params.fromPath, logger))
+
+    if (!isEmptySourceMoved) await removeEmptyReservation(params.toPath, logger)
     throw renameError
   }
 }

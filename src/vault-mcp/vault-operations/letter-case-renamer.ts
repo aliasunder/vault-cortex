@@ -20,10 +20,11 @@
  *  Docker Desktop mount keeps opening the parked entry under a spelling that was
  *  looked up before, long after the listing has dropped it. A hard link or an
  *  exclusive create at that spelling still works there. */
+import type { Stats } from "node:fs"
 import { link, lstat, mkdir, mkdtemp, readdir, rename, rmdir, unlink } from "node:fs/promises"
 import { basename, dirname, join, posix, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { renameToReservedName } from "./vault-filesystem.js"
+import { isNameListed, renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
 import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
@@ -137,19 +138,17 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
   }
 }
 
-/** Whether the entry has left one name and reached another. The name it left is
- *  looked for in its folder's listing, because a Docker Desktop mount keeps
- *  opening a spelling looked up before. */
+/** Whether the entry has left one name and reached another, judged by the two
+ *  folders' listings. */
 const hasEntryMoved = async (params: {
   fromFullPath: string
   toFullPath: string
 }): Promise<boolean> => {
-  const movedStats = await lstatOrNull(params.toFullPath)
-
-  if (!movedStats) return false
-
-  const remainingNames = await readdir(dirname(params.fromFullPath))
-  return !remainingNames.includes(basename(params.fromFullPath))
+  const [fromNameListed, toNameListed] = await Promise.all([
+    isNameListed(params.fromFullPath),
+    isNameListed(params.toFullPath),
+  ])
+  return toNameListed && !fromNameListed
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -260,6 +259,33 @@ type ParkedEntryPlacement = {
   hardLinksSupported: boolean
 }
 
+/** Whether a hard link that reported a failure was made. The parked entry then
+ *  has one more name, and the target is listed. The target is never looked up,
+ *  because a Docker Desktop mount can answer that lookup with the parked entry
+ *  when no link exists, and its only name would then be removed. */
+const isLinkMade = async (
+  params: ParkedEntryPlacement & { linksBefore: number },
+): Promise<boolean> => {
+  const parkedStats = await lstatOrNull(params.parkedFullPath)
+  const hasNewLink = Boolean(parkedStats && parkedStats.nlink > params.linksBefore)
+  return hasNewLink && (await isNameListed(params.targetFullPath))
+}
+
+/** Whether a rename that reported a failure placed the parked entry. A rename
+ *  keeps the entry's size and modified time, so another program's file that
+ *  took the new name in the meantime does not count. */
+const isParkedEntryPlaced = async (
+  params: ParkedEntryPlacement & { parkedStats: Stats },
+): Promise<boolean> => {
+  const { parkedFullPath, targetFullPath, parkedStats } = params
+  const hasMoved = await hasEntryMoved({ fromFullPath: parkedFullPath, toFullPath: targetFullPath })
+
+  if (!hasMoved) return false
+
+  const placedStats = await lstatOrNull(targetFullPath)
+  return placedStats?.size === parkedStats.size && placedStats.mtimeMs === parkedStats.mtimeMs
+}
+
 /** Places the parked entry at the target without replacing a file there, which
  *  fails with EEXIST. Returns whether the parked name remains as a second link
  *  to the entry.
@@ -279,6 +305,14 @@ const linkOrRenameParkedEntry = async (
       await link(parkedFullPath, targetFullPath)
       return { parkedNameRemains: true }
     } catch (error) {
+      // A disk can report a failure for a link it made, with EEXIST as well
+      if (await isLinkMade({ ...params, linksBefore: parkedStats.nlink })) {
+        logger.warn("the disk reported a failure for a hard link it made", {
+          path: targetFullPath,
+          error: describeError(error),
+        })
+        return { parkedNameRemains: true }
+      }
       if (isErrnoException(error, "EEXIST")) throw error
       logger.warn("could not hard-link a renamed entry, so it is renamed instead", {
         error: describeError(error),
@@ -289,11 +323,11 @@ const linkOrRenameParkedEntry = async (
   try {
     await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
   } catch (error) {
+    // The reservation found a file at the new name, so nothing was renamed
+    if (isErrnoException(error, "EEXIST")) throw error
+
     // As when parking, a disk can report a failure for a rename it carried out
-    const isPlaced = await hasEntryMoved({
-      fromFullPath: parkedFullPath,
-      toFullPath: targetFullPath,
-    })
+    const isPlaced = await isParkedEntryPlaced({ ...params, parkedStats })
 
     if (!isPlaced) throw error
     logger.warn("the disk reported a failure for a rename it carried out", {

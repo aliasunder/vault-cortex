@@ -1,6 +1,6 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { existsSync, mkdtempSync } from "node:fs"
-import type { PathLike } from "node:fs"
+import type { PathLike, Stats } from "node:fs"
 import {
   link,
   lstat,
@@ -383,6 +383,123 @@ describe("renameLetterCase when a step fails", () => {
       'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
     )
     expect(await readVaultFiles()).toEqual({})
+  })
+
+  it("keeps an empty note that the disk gave its new name but reported as failed", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    await writeFile(join(vault, "Notes/Spec.md"), "", "utf8")
+    stubRenameWait()
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(renameAndReportFailure)
+
+    await renameSpec({ hardLinksSupported: false })
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "" })
+  })
+
+  it("reports another program's file that took the new name before the reservation", async () => {
+    const { vault, renameSpec, readVaultFiles, findParkedSpecPath } = await setupVault()
+    stubRenameWait()
+    // The other program's file has the note's size and modified time, so only
+    // the refused reservation shows that nothing was renamed
+    const modifiedAt = new Date("2026-06-01T12:00:00Z")
+    await actualFs.utimes(join(vault, "Notes/Spec.md"), modifiedAt, modifiedAt)
+    // Another program empties the parking folder and creates the new name just
+    // before the server reserves it
+    vi.mocked(writeFile).mockImplementationOnce(async (file, data, options) => {
+      const parkedPath = await findParkedSpecPath()
+      const otherFullPath = join(vault, "Notes/spec.md")
+
+      if (parkedPath) await actualFs.rm(parkedPath)
+      await actualFs.writeFile(otherFullPath, "SPEC TEXT\n", "utf8")
+      await actualFs.utimes(otherFullPath, modifiedAt, modifiedAt)
+      return actualFs.writeFile(file, data, options)
+    })
+
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "SPEC TEXT\n" })
+  })
+
+  it("reports a failure when a lookup still finds a new name that the disk did not keep", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    const targetFullPath = join(vault, "Notes/spec.md")
+    const parkedStats: Stats[] = []
+    const removedPaths: string[] = []
+    // Another program removes the parked entry, and the rename that would give
+    // the new name fails
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(async (source) => {
+        parkedStats.push(await actualFs.lstat(source))
+        await actualFs.rm(source)
+        throw Object.assign(new Error("EIO: i/o error, rename"), { errno: -5, code: "EIO" })
+      })
+    // After the reservation is removed, a Docker Desktop mount keeps answering a
+    // lookup of the new name with the entry it found there before
+    vi.mocked(rm).mockImplementation(async (path, options) => {
+      await actualFs.rm(path, options)
+      removedPaths.push(String(path))
+    })
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      const [staleStats] = parkedStats
+      const answersStale =
+        removedPaths.includes(targetFullPath) && String(path) === targetFullPath && staleStats
+      return answersStale ? staleStats : actualFs.lstat(path, options)
+    })
+    onTestFinished(() => {
+      vi.mocked(rm).mockRestore()
+      vi.mocked(lstat).mockRestore()
+    })
+
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    expect(await readVaultFiles()).toEqual({})
+  })
+
+  it("reports another program's file that replaced the reservation", async () => {
+    const { renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    // The second rename gives the new name; before it, another program removes
+    // the parked entry and writes over the empty reservation
+    vi.mocked(rename)
+      .mockImplementationOnce(actualFs.rename)
+      .mockImplementationOnce(async (source, destination) => {
+        await actualFs.rm(source)
+        await actualFs.writeFile(destination, "from another device\n", "utf8")
+        return actualFs.rename(source, destination)
+      })
+
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+    )
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "from another device\n" })
+  })
+
+  it.each([
+    { label: "an i/o error", code: "EIO", errno: -5 },
+    // A network disk that sends the request again answers the second one so
+    { label: "EEXIST", code: "EEXIST", errno: -17 },
+  ])("goes on when the disk reports $label for a hard link it made", async ({ code, errno }) => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    vi.mocked(link).mockImplementationOnce(async (existingPath, newPath) => {
+      await actualFs.link(existingPath, newPath)
+      throw Object.assign(new Error(`${code}: reported failure, link`), {
+        errno,
+        code,
+        syscall: "link",
+      })
+    })
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
   })
 
   it("puts the entry back when the new name cannot be created", async () => {
