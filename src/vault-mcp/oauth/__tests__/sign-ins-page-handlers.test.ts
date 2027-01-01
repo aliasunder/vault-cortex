@@ -276,6 +276,20 @@ describe("opening the sign-ins page", () => {
     expect(await readAppNames()).toEqual(["Laptop App", "Phone App"])
   })
 
+  it("shows the list for a form of the open page that names no action", async () => {
+    const { post, pageId } = await openPage()
+
+    const page = await readPage(await post({ page_id: pageId }))
+
+    expect({ ...page, apps: page.apps.map(({ name }) => name).toSorted() }).toEqual({
+      status: 200,
+      asksForToken: false,
+      message: undefined,
+      apps: ["Laptop App", "Phone App"],
+      pageId,
+    })
+  })
+
   it("answers a form that asks for nothing it offers with a 400", async () => {
     const { post, pageId } = await openPage()
 
