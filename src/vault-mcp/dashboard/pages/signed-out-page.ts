@@ -9,7 +9,7 @@ export const renderSignedOutPage = ({
   const whoIsSignedOut = endedEverySession ? "Every browser is" : "This browser is"
   const lostDeviceNote = endedEverySession
     ? `
-<p>If you lost a device that could have saved your password, change the password too. Otherwise it can sign in again.</p>`
+<p>If a lost device could have saved your password, change your <code>DASHBOARD_PASSWORD</code>, or your <code>MCP_AUTH_TOKEN</code> if you set none. Until then the device can sign in again.</p>`
     : ""
   return `<h1>Signed out</h1>
 <p>${whoIsSignedOut} signed out of the dashboard. Your apps stay signed in.</p>${lostDeviceNote}

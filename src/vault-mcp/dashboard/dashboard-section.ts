@@ -7,7 +7,8 @@ import type { Logger } from "../../logger.js"
 export type SectionRequest = {
   /** The address the section was opened at. Its links and forms lead there or below. */
   sectionPath: string
-  /** The page that signs browsers out of the dashboard. */
+  /** The page that signs browsers out of the dashboard. A section's form can post
+   *  `action=sign_out_everywhere` there, which signs out every browser. */
   signOutPath: string
   /** What stands after `sectionPath`, "/" for the section's first page. */
   subPath: string

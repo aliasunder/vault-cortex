@@ -1,7 +1,8 @@
-/** The settings the rest of the server reads, validated and typed once by
- *  loadConfig, the secrets people sign in with (loadSignInSecrets), and the PUBLIC_URL
- *  parser. The entry points, server.ts and setup-server.ts, read their own connection
- *  settings. */
+/** Reads and checks the server's settings:
+ *  - loadConfig: the settings the rest of the server reads, validated and typed once.
+ *  - loadSignInSecrets: the secrets people sign in with.
+ *  - parsePublicUrl: PUBLIC_URL, which the entry points, server.ts and setup-server.ts,
+ *    read themselves with their other connection settings. */
 
 import { z } from "zod"
 import envVar from "env-var"

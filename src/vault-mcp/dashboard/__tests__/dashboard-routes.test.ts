@@ -575,7 +575,7 @@ describe.each([
 
     const htmls = await Promise.all(pages.map((page) => page.text()))
     const note =
-      "If you lost a device that could have saved your password, change the password too. Otherwise it can sign in again."
+      "<p>If a lost device could have saved your password, change your <code>DASHBOARD_PASSWORD</code>, or your <code>MCP_AUTH_TOKEN</code> if you set none. Until then the device can sign in again.</p>"
     expect(htmls.map((html) => html.includes(note))).toEqual([false, true])
   })
 

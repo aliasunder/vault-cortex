@@ -149,8 +149,10 @@ type SettingSteps = {
   listNoteHtml?: string
   /** For an install where changing MCP_AUTH_TOKEN takes other steps than these. */
   tokenStepsHtml?: string
-  /** What the owner types: a line with the setting's name, as in an `.env` file, or its
-   *  value alone, where the host has a field of its own for the name. */
+  /** What the owner types:
+   *  - `line`: the setting's name and value, as in an `.env` file;
+   *  - `value`: the value alone, where the host has a field of its own for the name;
+   *  - `value_or_line`: the one or the other, on an install with both kinds of place. */
   typedAs: "line" | "value" | "value_or_line"
 }
 
@@ -229,7 +231,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   }
 }
 
-/** Shows how the setting for the members reads with these entries. Docker Compose takes a
+/** Shows how MEMBER_SECRETS reads with these entries. Docker Compose takes a
  *  line that holds only an entry as a setting of that name, and reports no error. */
 const renderMembersSetting = (entries: string, typedAs: SettingSteps["typedAs"]): string => {
   const valueHtml = `<code>${escapeHtml(entries)}</code>`
@@ -264,7 +266,8 @@ const UNKNOWN_APP_ID = "unknown-app"
 /** The line that opens the steps for a new MCP token. Other text quotes it. */
 const CHANGE_TOKEN_SUMMARY = "Change your MCP token"
 
-/** What to do about a lost device. The first steps are the ones this dashboard can do. */
+/** What to do about a lost device. Signing out every browser comes last, because it also
+ *  signs out the browser that shows these steps. */
 const renderLostDeviceHelp = ({
   signOutPath,
   hasMembers,
@@ -657,7 +660,7 @@ const renderNameForm = ({
 }
 
 type AddMemberParams = {
-  /** Where every form on the page posts to. */
+  /** Where the forms for the apps and for a new secret post to. */
   sectionPath: string
   canAddMembers: boolean
   /** Whether to say that only the server's own computer can open its address. */
