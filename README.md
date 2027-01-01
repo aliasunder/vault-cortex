@@ -332,7 +332,7 @@ Ask your agent what changed in the vault today, what a note said before, or to p
 
 - **See what changed** — in one note, in every file a single call touched, or across the vault, newest first. Each change is listed with its time, the tool that made it, the name the app gave, and the member who signed the app in when [several people share the vault](#sharing-a-vault-with-several-people)
 - **Read a note as it was** — the whole text from before any of those changes, to check it or to copy one lost paragraph into the note as it is now
-- **Put the earlier text back** — in one step, for a note that was edited, overwritten or deleted. If you have edited the note in Obsidian since a tool last changed it, the server stops and says so first, so the agent can ask you. Putting a version back is recorded like any other change, so that can be taken back too
+- **Put the earlier text back** — in one step, for a note that was edited, overwritten or deleted. If you have edited the note in Obsidian since a tool last changed it, the server stops and says so first, so the agent can ask you. Putting a version back replaces the whole note, your later edits included, and is recorded like any other change, so that can be taken back too
 
 **What you can count on:**
 

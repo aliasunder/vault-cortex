@@ -400,6 +400,19 @@ latest reference**: the files and index that already reached the disk are
 reused, so the second attempt is much faster. If it times out again, deploy
 again: each attempt continues where the last one stopped.
 
+**Every edit is refused with "its earlier text could not be kept".** The disk is
+full, or the server can't write to it. An edit is refused rather than made with
+no way back.
+
+- **If the disk is full,** make it larger under **Settings**. To let versions
+  take less of it, add `VERSION_HISTORY_MAX_BYTES` or
+  `VERSION_HISTORY_RETENTION_DAYS` under **Environment** with a value below its
+  default, and save. The remote guide's
+  [Configuration](../remote/README.md#configuration) table has the defaults.
+- **If the disk already has room,** the **Logs** tab names the reason. To edit
+  without versions meanwhile, add `VERSION_HISTORY_ENABLED=false` under
+  **Environment** and save.
+
 **A redeploy took as long as the first deploy and downloaded the whole vault
 again.** The disk was replaced, or `/persist/config` was removed, so the
 container started over with a fresh Obsidian Sync connection. If the disk
