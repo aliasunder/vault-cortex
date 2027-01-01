@@ -272,6 +272,72 @@ describe("restoreVersion", () => {
     expect(await readText("Plan.md")).toBe("first")
   })
 
+  it("refuses a colon in a copy at a moved note's old path made from an edit before the move", async () => {
+    const { moveFile, readText, restore, save, vaultPath, writeOutside } =
+      await createRestorableVault()
+    await writeOutside("Plan: draft.md", "first")
+    await save("Plan: draft.md", "second")
+    await moveFile({ oldPath: "Plan: draft.md", newPath: "Plan.md" })
+
+    // The newest entry is the move, and the one before it is the edit
+    await expect(restore({ path: "Plan: draft.md", versionIndex: 1 })).rejects.toThrow(
+      new Error(
+        'EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "Plan: draft.md" on every other device; use a name without ":"',
+      ),
+    )
+    expect(existsSync(join(vaultPath, "Plan: draft.md"))).toBe(false)
+    expect(await readText("Plan.md")).toBe("second")
+  })
+
+  it("gives a moved note that was deleted its name again from a version before the move", async () => {
+    const { deleteFile, moveFile, readText, restore, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan: a.md", "first")
+    await moveFile({ oldPath: "Plan: a.md", newPath: "Plan: b.md" })
+    await deleteFile("Plan: b.md")
+
+    // The newest entry is the delete, and the one before it is the move
+    expect(await restore({ path: "Plan: b.md", versionIndex: 1 })).toEqual({
+      path: "Plan: b.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [
+        'The text is from when the file was at "Plan: a.md", so a relative link in it can lead elsewhere now.',
+      ],
+    })
+    expect(await readText("Plan: b.md")).toBe("first")
+  })
+
+  it("advises on a device character in a copy at a moved note's old path", async () => {
+    const { moveFile, readText, restore, writeOutside } = await createRestorableVault()
+    await writeOutside("Ready?.md", "first")
+    await moveFile({ oldPath: "Ready?.md", newPath: "Ready.md" })
+
+    expect(await restore({ path: "Ready?.md" })).toEqual({
+      path: "Ready?.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [
+        `Windows and Android can't store "?" in a name, so "Ready?.md" can't be kept on a device that runs either; a name without it can.`,
+      ],
+    })
+    expect(await readText("Ready?.md")).toBe("first")
+  })
+
+  it("gives no advice on a deleted note's folder that it creates again", async () => {
+    const { deleteFile, readText, restore, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("C#/Plan.md", "first")
+    await deleteFile("C#/Plan.md")
+    await rm(join(vaultPath, "C#"), { recursive: true })
+
+    expect(await restore({ path: "C#/Plan.md" })).toEqual({
+      path: "C#/Plan.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [],
+    })
+    expect(await readText("C#/Plan.md")).toBe("first")
+  })
+
   it("makes a copy at the old path of a moved note, and leaves the moved note", async () => {
     const { moveFile, readText, restore, writeOutside } = await createRestorableVault()
     await writeOutside("Plan.md", "first")

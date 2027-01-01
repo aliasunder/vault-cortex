@@ -31,9 +31,10 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** Creates the file of a deleted path again. It gets the permission bits it had,
- *  less those carriedMode never gives a new file. `sourcePath` is a name the
- *  vault had, whose characters the new name may hold with no advice on them. */
+/** Creates the file of a deleted path again, and returns the advice on the names
+ *  it adds. It gets the permission bits it had, less those carriedMode never gives
+ *  a new file. `sourcePath` is a name the vault had, whose characters the new name
+ *  may hold. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
@@ -45,10 +46,10 @@ const createRestoredFile = async (
     windowsBindMount: boolean
   } & ChangeRecording,
   logger: Logger,
-): Promise<void> => {
+): Promise<string[]> => {
   const { vaultPath, fullPath, path, sourcePath, text, modeBefore, windowsBindMount } = params
   const { changeRecorder } = params
-  await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath })
+  const nameAdvisories = await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath })
 
   // A Windows-drive bind mount ignores Unix modes
   const restoresMode = modeBefore !== null && !windowsBindMount
@@ -71,6 +72,7 @@ const createRestoredFile = async (
     }
     throw error
   }
+  return nameAdvisories
 }
 
 /** What the caller should know about a text that comes from another path. */
@@ -115,18 +117,18 @@ const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
-      // Only an edit or a delete at this path shows that the vault had this name
-      // and lost it. Any other entry leaves the name to the ordinary check,
-      // because a copy at a moved file's old path would add a second file with it
-      const hadThisName =
-        version.path === path && (version.change === "edited" || version.change === "deleted")
+      // The path's newest entry, not the chosen one, says why no file is there. A
+      // file moved away still has its new name, so a copy at its old path is a
+      // second file, whose name gets the ordinary check whichever version it holds
+      const newestVersion = versionHistory.listVersions(path, logger).at(0)
+      const isMovedAway = newestVersion?.change === "moved" && newestVersion.path === path
 
-      await createRestoredFile(
+      const nameAdvisories = await createRestoredFile(
         {
           vaultPath,
           fullPath,
           path,
-          sourcePath: hadThisName ? path : undefined,
+          sourcePath: isMovedAway ? undefined : path,
           text,
           modeBefore: version.modeBefore,
           windowsBindMount,
@@ -135,7 +137,10 @@ const restoreVersion = async (
         logger,
       )
       logger.info("restored version", { path, operationId, created: true })
-      return { ...restored, advisories: originAdvisories }
+
+      // A name the vault had gets no advice, not even on a folder it creates again
+      if (!isMovedAway) return { ...restored, advisories: originAdvisories }
+      return { ...restored, advisories: [...originAdvisories, ...nameAdvisories] }
     }
 
     if (currentState.kind === "other") {
