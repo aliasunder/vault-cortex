@@ -710,12 +710,14 @@ export const renameToReservedName = async (
   try {
     await rename(params.fromPath, params.toPath)
   } catch (renameError) {
-    // The placeholder goes when the source is still listed, so an ordinary failed
-    // write strands no 0-byte file. A network disk can report a failure for a
-    // rename it carried out. The file at `toPath` is then the only copy, and the
-    // size check in removeEmptyReservation cannot protect it, because a cached
-    // lookup can report it as empty. A placeholder kept when the listing fails
-    // stays as an empty file at `toPath`: a retried create finds the name taken.
+    // The placeholder is removed only while the source is still listed:
+    // - After an ordinary failed rename, that strands no 0-byte file.
+    // - A network disk can report a failure for a rename it carried out. The
+    //   file at `toPath` is then the only copy, and the size check in
+    //   removeEmptyReservation cannot protect it, because a cached lookup can
+    //   report the file as empty.
+    // - When the folder cannot be listed, the placeholder stays as an empty file
+    //   at `toPath`, and a retried create finds the name taken.
     if (await isSourceStillListed(params.fromPath, logger)) {
       await removeEmptyReservation(params.toPath, logger)
     }
@@ -1498,8 +1500,9 @@ const deleteCanonicalPath = async (
         }
 
         // The trash path bypasses resolveSafePath because .trash/ is a hidden
-        // path the guard rejects. Safe: `storedPath` holds the names of the entry
-        // `canonicalPath` opens, and both were checked above.
+        // path the guard rejects. The bypass is safe, because `storedPath` holds
+        // the names of the entry `canonicalPath` opens, and both paths were
+        // checked above.
         return await moveToTrash(
           {
             vaultPath: params.vaultPath,

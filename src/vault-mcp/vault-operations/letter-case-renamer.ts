@@ -433,9 +433,9 @@ const buildStaysParkedError = (params: ParkedEntry & { error: unknown }): Error 
   )
 }
 
-/** Whether the parked entry is still in its folder of PARKING_FOLDER. A folder
- *  that cannot be listed for another reason than its absence counts as holding
- *  it, so the error keeps naming the parked path. */
+/** Whether the parked entry is still in its folder in PARKING_FOLDER. A missing
+ *  folder does not hold it. A folder that cannot be listed for any other reason
+ *  counts as holding it, so the error keeps naming the parked path. */
 const isEntryStillParked = async (parkedEntry: ParkedEntry, logger: Logger): Promise<boolean> => {
   const parkedFullPath = join(parkedEntry.rename.vaultPath, parkedEntry.parkedPath)
   try {
@@ -450,11 +450,12 @@ const isEntryStillParked = async (parkedEntry: ParkedEntry, logger: Logger): Pro
   }
 }
 
-/** Gives the parked entry its old name again. When that fails too, the entry
- *  stays parked, and the "move incomplete" error says where to find it. An entry
- *  that left PARKING_FOLDER unseen may be at either name already, because a disk
- *  can report a failure for a rename it carried out, the put-back's own included,
- *  so that error names both and asks that nothing be removed. */
+/** Gives the parked entry its old name again. When that fails too, the
+ *  "move incomplete" error says where the entry may be:
+ *  - An entry still in PARKING_FOLDER is named by its parked path.
+ *  - An entry that left PARKING_FOLDER may be at either name already, because a
+ *    disk can report a failure for a rename it carried out, the put-back's own
+ *    included. The error then names both and asks that nothing be removed. */
 const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {
@@ -506,7 +507,8 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
- *  - "move incomplete": parked in PARKING_FOLDER. */
+ *  - "move incomplete": parked in PARKING_FOLDER or, when it left that folder
+ *    unseen, at the new or the old name. */
 const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)
