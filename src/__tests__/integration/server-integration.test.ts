@@ -3175,6 +3175,42 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
   })
 })
 
+// ── DISABLED_TOOLS and vault_restore_version ──────────────────
+
+describe("DISABLED_TOOLS and vault_restore_version", () => {
+  it.each([
+    {
+      label: "serves the restore with only the partial-edit tools disabled",
+      disabledTools: [
+        "vault_patch_note",
+        "vault_replace_in_note",
+        "vault_replace_span",
+        "vault_delete_span",
+        "vault_insert_at_anchor",
+      ],
+      hiddenTools: [
+        "vault_patch_note",
+        "vault_replace_in_note",
+        "vault_replace_span",
+        "vault_delete_span",
+        "vault_insert_at_anchor",
+      ],
+    },
+    {
+      label: "hides the restore with vault_write_note",
+      disabledTools: ["vault_write_note"],
+      hiddenTools: ["vault_write_note", "vault_restore_version"],
+    },
+  ])("$label", async ({ disabledTools, hiddenTools }) => {
+    const server = await startServer(await freePort(), { DISABLED_TOOLS: disabledTools.join(",") })
+    onTestFinished(server.cleanup)
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+
+    expect(await toolNames(client)).toEqual(defaultToolNamesWithout(hiddenTools))
+  })
+})
+
 // ── DISABLED_TOOLS=vault_update_memory (prompt dependency) ────
 
 describe("DISABLED_TOOLS=vault_update_memory", () => {

@@ -674,6 +674,51 @@ describe("across restarts", () => {
   }, 60_000)
 })
 
+describe("a restore in a protected folder", () => {
+  it.each([
+    { label: "by default", env: {} },
+    { label: "with the memory tools off", env: { MEMORY_ENABLED: "false" } },
+  ])(
+    "puts a note of the memory folder back $label",
+    async ({ env }) => {
+      const folders = await createLastingFolders()
+      const path = "About Me/Habits.md"
+      await writeVaultFiles(folders.vaultPath, { [path]: MEMORY_FILE })
+
+      const { deleteResult, restoredEdit, restoredFile } = await withServer(
+        folders,
+        env,
+        async (client) => {
+          await callOrThrow(client, "vault_write_note", { path, body: "Gone.\n", overwrite: true })
+          const { operation_id: operationId } = await requireNewestVersion(client, path)
+          const restore = (): Promise<string> => {
+            return callOrThrow(client, "vault_restore_version", { path, operation_id: operationId })
+          }
+
+          return {
+            deleteResult: await callTool({ client, name: "vault_delete_note", args: { path } }),
+            restoredEdit: await restore(),
+            restoredFile: await rm(join(folders.vaultPath, path)).then(restore),
+          }
+        },
+      )
+
+      // The refused delete shows that the folder is protected
+      expect(deleteResult).toMatchObject({ isError: true })
+      expect(textContent(deleteResult)).toBe(
+        '[Error]: cannot delete protected path "About Me/Habits.md"',
+      )
+      const confirmation = `Restored ${path} (${Buffer.byteLength(MEMORY_FILE)} bytes)`
+      expect({ restoredEdit, restoredFile }).toEqual({
+        restoredEdit: confirmation,
+        restoredFile: confirmation,
+      })
+      expect(await readFile(join(folders.vaultPath, path), "utf8")).toBe(MEMORY_FILE)
+    },
+    60_000,
+  )
+})
+
 describe("FILE_TOOLS_ENABLED=false", () => {
   it("leaves files that are no notes out of the version tools", async () => {
     const folders = await createLastingFolders()
