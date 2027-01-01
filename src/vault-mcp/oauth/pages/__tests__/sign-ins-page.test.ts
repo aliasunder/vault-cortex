@@ -863,7 +863,7 @@ describe("the parts of the list page that depend on the install", () => {
     "Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as alex-laptop."
   const REMOVE_INTRO = "Signing out their apps isn't enough, because their secret still works."
   const TOKEN_INTRO =
-    "This signs out every app and browser, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Other people sign in again with their own secrets, which stay the same."
+    "This signs out every app and browser, so sign your apps in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Other people sign in again with their own secrets, which stay the same."
   const NEW_TOKEN =
     "Use at least 32 new random letters and digits, which a password manager can make."
   const DIR_NOTE = "If you gave init another folder, add --dir with that folder."
@@ -978,7 +978,7 @@ describe("the parts of the list page that depend on the install", () => {
     const html = renderSignInsPage({ ...LIST, signIns: [], installMethod: "compose" })
 
     expect(readFoldWords(html, "Change your MCP token")).toBe(
-      `This signs out every app and browser, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Change MCP_AUTH_TOKEN in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NEW_TOKEN} In that folder, run docker compose up -d.`,
+      `This signs out every app and browser, so sign your apps in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script. Change MCP_AUTH_TOKEN in the .env file next to your docker-compose.yml, on the computer that runs the server. ${NEW_TOKEN} In that folder, run docker compose up -d.`,
     )
   })
 
@@ -1312,12 +1312,14 @@ describe("the page with a new secret", () => {
     return renderNewSecretPage({ ...NEW_SECRET, memberNames, installMethod })
   }
 
-  /** The line of an .env file, or the value where the host has a field for the name. */
-  const settingToHint = (setting: string): string => {
-    return `A first entry reads <code>${setting}</code>. If the setting already has entries, keep them, with a comma between entries. If there is one for maya from an earlier try, replace it.`
+  const settingToHint = (settingHtml: string): string => {
+    return `A first entry reads ${settingHtml}. If the setting already has entries, keep them, with a comma between entries. If there is one for maya from an earlier try, replace it.`
   }
-  const HOST_HINT = settingToHint("maya:…")
-  const ENV_FILE_HINT = settingToHint("MEMBER_SECRETS=maya:…")
+  const VALUE_HINT = settingToHint("<code>maya:…</code>")
+  const LINE_HINT = settingToHint("<code>MEMBER_SECRETS=maya:…</code>")
+  const VALUE_OR_LINE_HINT = settingToHint(
+    "<code>maya:…</code>, and in the <code>.env</code> file <code>MEMBER_SECRETS=maya:…</code>",
+  )
   const LOST_SECRETS_HINT =
     "If you no longer have someone's secret, leave them out and make them a new one afterwards."
 
@@ -1332,14 +1334,14 @@ describe("the page with a new secret", () => {
       label: "Render",
       installMethod: "render",
       place: "on your service's <strong>Environment</strong> tab on Render",
-      hint: HOST_HINT,
+      hint: VALUE_HINT,
       apply: "Save and deploy the change.",
     },
     {
       label: "Railway",
       installMethod: "railway",
       place: "on your service's <strong>Variables</strong> tab on Railway",
-      hint: `${HOST_HINT} Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_HINT}`,
+      hint: `${VALUE_HINT} Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_HINT}`,
       apply:
         "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
     },
@@ -1348,7 +1350,7 @@ describe("the page with a new secret", () => {
       installMethod: "aws",
       place:
         "in your GitHub repository's Actions secrets, or in <code>~/.config/vault-cortex/.env</code> if you deploy from your computer",
-      hint: `${HOST_HINT} GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_HINT}`,
+      hint: `${VALUE_OR_LINE_HINT} GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_HINT}`,
       apply:
         'Deploy the change: <ul class="plain"> <li>From GitHub: run the <strong>Force Deploy</strong> workflow.</li> <li>From your computer: run <code>npm run lightsail:up</code>.</li> </ul> <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>',
     },
@@ -1357,7 +1359,7 @@ describe("the page with a new secret", () => {
       installMethod: "cli",
       place:
         "in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, on the computer that runs the server",
-      hint: ENV_FILE_HINT,
+      hint: LINE_HINT,
       apply:
         "On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> another folder, add <code>--dir</code> with that folder.",
     },
@@ -1366,13 +1368,13 @@ describe("the page with a new secret", () => {
       installMethod: "compose",
       place:
         "in the <code>.env</code> file next to your <code>docker-compose.yml</code>, on the computer that runs the server",
-      hint: ENV_FILE_HINT,
+      hint: LINE_HINT,
       apply: "In that folder, run <code>docker compose up -d</code>.",
     },
     {
       label: "every Docker way when the install is not known",
       place: "where you keep your server's settings, on the computer that runs it",
-      hint: ENV_FILE_HINT,
+      hint: LINE_HINT,
       apply:
         'Apply the change: <ul class="plain"> <li>Docker Compose: run <code>docker compose up -d</code>.</li> <li>The CLI: run <code>npx vault-cortex@latest restart</code>. If you gave <code>init</code> another folder, add <code>--dir</code> with that folder.</li> <li><code>docker run</code>: remove the container and run your command again.</li> </ul>',
     },

@@ -149,8 +149,9 @@ type SettingSteps = {
   listNoteHtml?: string
   /** For an install where changing MCP_AUTH_TOKEN takes other steps than these. */
   tokenStepsHtml?: string
-  /** Whether the host has one field for a setting's name and another for its value. */
-  hasNameField?: true
+  /** What the owner types: a line with the setting's name, as in an `.env` file, or its
+   *  value alone, where the host has a field of its own for the name. */
+  typedAs: "line" | "value" | "value or line"
 }
 
 const ROTATE_TOKEN_GUIDE_URL =
@@ -178,7 +179,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       return {
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
         applyHtml: "Save and deploy the change.",
-        hasNameField: true,
+        typedAs: "value",
       }
     case "railway":
       return {
@@ -186,7 +187,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
         applyHtml:
           "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
         listNoteHtml: `Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
-        hasNameField: true,
+        typedAs: "value",
       }
     case "aws":
       return {
@@ -200,17 +201,19 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>`,
         listNoteHtml: `GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
         tokenStepsHtml: `<p>It is kept in several places. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a>.</p>`,
-        hasNameField: true,
+        typedAs: "value or line",
       }
     case "cli":
       return {
         placeHtml: `in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, ${ON_THE_SERVER}`,
         applyHtml: `On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
+        typedAs: "line",
       }
     case "compose":
       return {
         placeHtml: `in the <code>.env</code> file next to your <code>docker-compose.yml</code>, ${ON_THE_SERVER}`,
         applyHtml: "In that folder, run <code>docker compose up -d</code>.",
+        typedAs: "line",
       }
     case undefined:
       return {
@@ -221,7 +224,23 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       <li>The CLI: run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}</li>
       <li><code>docker run</code>: remove the container and run your command again.</li>
     </ul>`,
+        typedAs: "line",
       }
+  }
+}
+
+/** Shows how the setting for the members reads with these entries. Docker Compose takes a
+ *  line that holds only an entry as a setting of that name, and reports no error. */
+const renderMembersSetting = (entries: string, typedAs: SettingSteps["typedAs"]): string => {
+  const value = `<code>${escapeHtml(entries)}</code>`
+  const line = `<code>${escapeHtml(`MEMBER_SECRETS=${entries}`)}</code>`
+  switch (typedAs) {
+    case "value":
+      return value
+    case "line":
+      return line
+    case "value or line":
+      return `${value}, and in the <code>.env</code> file ${line}`
   }
 }
 
@@ -480,7 +499,7 @@ const renderChangeToken = ({
     : ""
   return renderFold({
     summary: CHANGE_TOKEN_SUMMARY,
-    bodyHtml: `<p>This signs out every app and browser, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
+    bodyHtml: `<p>This signs out every app and browser, so sign your apps in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
 ${steps}`,
   })
 }
@@ -563,19 +582,14 @@ export const renderNewSecretPage = ({
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
 }): string => {
-  const { placeHtml, applyHtml, listNoteHtml, hasNameField } =
-    installMethodToSettingSteps(installMethod)
+  const { placeHtml, applyHtml, listNoteHtml, typedAs } = installMethodToSettingSteps(installMethod)
   const safeName = escapeHtml(name)
   const entriesExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
-
-  // Docker Compose reads a line that holds only the entry as a setting of that name, and
-  // reports no error.
-  const settingExample = hasNameField ? entriesExample : `MEMBER_SECRETS=${entriesExample}`
-  const settingExampleHtml = `<code>${escapeHtml(settingExample)}</code>`
+  const settingHtml = renderMembersSetting(entriesExample, typedAs)
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads ${settingExampleHtml}. Leaving one out signs that person out.`
-      : `A first entry reads ${settingExampleHtml}. If the setting already has entries, keep them, with a comma between entries.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads ${settingHtml}. Leaving one out signs that person out.`
+      : `A first entry reads ${settingHtml}. If the setting already has entries, keep them, with a comma between entries.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
