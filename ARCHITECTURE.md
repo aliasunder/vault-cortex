@@ -763,6 +763,7 @@ better-sqlite3 queries are synchronous, so on the main thread a search over a la
 
 - **One snapshot per search:** a search's reads share one read transaction, so the search sees none of a write that commits during them.
 - **One search at a time:** a second worker would read the same disk into a page cache of its own, so the other searches wait for the running one.
+- **Wait limit:** a search that has waited more than 60 s (`MAX_QUEUE_WAIT_MS`) when its turn comes is refused, because its caller has most likely given up and reading for it would hold up the searches behind it.
 - **Timings:** the `hybrid search` log line gives the time each stage took, and how long the search waited for the worker (`queueMs`).
 - **Failure:** a worker that stops fails the search it was serving, and the next search starts a new worker. No search falls back to reading on the main thread.
 - **Not covered:** every other read of the index runs on the main thread, `vault_memory_recall`'s included.
@@ -822,6 +823,15 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - Before each background model call (a chunk, a task or tag, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
 - The index runs one embedding job at a time for notes, files, tasks and tags, whether the watcher or a start queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
+**Vector table compaction:** a vector scan reads every slot of its table, the slots of deleted vectors included. sqlite-vec stores 1,024 vectors to a block, puts new ones into the newest block only and [frees a block only once all of its vectors are deleted](https://github.com/asg017/sqlite-vec/releases/tag/v0.1.7), so without upkeep a table whose vectors come and go would keep growing, and every search would slow down with it.
+
+- A changed chunk of a note, or of a file other than a PDF, overwrites its vector in place, so the edit takes no new slot.
+- A change that deletes a vector can leave its slot empty, such as a deleted note, an edited memory entry or a changed PDF.
+- After the server embeds a note or file, and after the re-read and PDF passes, it compacts each sqlite-vec table with more than about 1.5 times the blocks its vectors need (`vector-table-compaction.ts`).
+- Compaction moves the vectors of the emptiest blocks to the newest one until the table is back under that limit.
+- Each block is a transaction of its own, so a restart keeps the moves already made. Before each block, compaction waits until no tool call or prompt is running, as a background model call does.
+- Compaction does not shrink the database file, because SQLite keeps the freed pages for later writes, but a scan no longer reads them.
+
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
 - **Two views per note:** each top-level heading spans its full subtree (the aggregate view, so child text embeds twice); deeper headings own only the lines above the next heading of any level (the disjoint leaf view)
@@ -837,7 +847,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `file_content` + `file_content_fts`: each indexed file's search row (its first 100 KiB of text) and its FTS5 index, name-only rows included
 - `file_content_deep_fts`: each file's text from 100 KiB to 4 MiB, in parts
 - `note_chunks`: chunk text, position index and content hash per note
-- `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
+- `note_vectors` (vec0, sqlite-vec's table type): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
 - `task_tag_texts` + `task_tag_texts_fts`: each distinct task description and tag, with its Float32 embedding in an ordinary column, and its FTS5 index
@@ -923,6 +933,7 @@ flowchart TD
 | `memory-recall.ts`                                       | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                          |
 | `task-queries.ts`, `tag-queries.ts`                      | `listTasks` and `searchTasks`, with the task filters and sort keys; `searchTags`, the topic search over tags                                                                                                                                                          |
 | `task-tag-texts.ts`                                      | The stored text of each task and tag, with its keyword row and vector: the tables, their upkeep, the background embedding, and the ranking both topic searches use                                                                                                    |
+| `vector-table-compaction.ts`                             | Moves vectors out of the emptiest blocks of a vector table, so the slots of deleted vectors do not pile up                                                                                                                                                            |
 | `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                   |
 | `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                               |
 | `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                    |
