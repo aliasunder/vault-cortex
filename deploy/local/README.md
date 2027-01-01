@@ -604,6 +604,8 @@ links), for notes and for other files alike:
 To restore a trashed note or file, move it out of `.trash` by hand. While
 version history is on, your agent can also put back a note or text file it
 deleted, under any of the three settings ([Version history](#version-history)).
+When your vault syncs with Obsidian Sync, a deleted note is also in Obsidian
+under Settings → Sync → **Deleted files**.
 
 ## Version history
 
