@@ -59,16 +59,6 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
     reason: STANDALONE_PRIMITIVE,
   },
   {
-    path: "src/utils/map-with-concurrency.ts",
-    check: "single-use-helper",
-    reason: STANDALONE_PRIMITIVE,
-  },
-  {
-    path: "src/utils/map-with-concurrency.ts",
-    check: "single-domain-helper",
-    reason: STANDALONE_PRIMITIVE,
-  },
-  {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
     check: "complexity-directive",
     directiveCount: 2,

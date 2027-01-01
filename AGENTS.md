@@ -798,9 +798,9 @@ The rest are the author's responsibility at write time.
   imports, a `src/utils/` file one domain imports, a `complexity` disable, a
   loose file at the root of `vault-operations/`, and a capability folder's root
   files. Fix a violation. `scripts/structure-baseline.json` holds the ones from
-  before the check and only shrinks, and CI refuses an added entry. The named
-  list in `scripts/lint-structure.ts` is the one way to allow a file, with its
-  reason beside it.
+  before the check and only shrinks: CI refuses a higher count for any check
+  than `main` has. The named list in `scripts/lint-structure.ts` is the one way
+  to allow a file, for the one check it names and with its reason beside it.
 
 ### Comments
 
