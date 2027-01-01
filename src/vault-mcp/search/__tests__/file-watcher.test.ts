@@ -32,7 +32,7 @@ import {
   unusedPdfExtractor,
   createTestPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
-import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
+import { atomicWriteFile } from "../../vault-operations/__tests__/helpers/writes-with-test-defaults.js"
 import { leadsToServerFolder } from "../../vault-operations/server-folders.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"

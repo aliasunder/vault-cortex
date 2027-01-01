@@ -55,7 +55,7 @@ assets/ # Not shipped in Docker
 scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
-  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
+  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; a new setting that changes which tools are listed, or their words, goes in its SURFACE_AXES or SURFACE_COMBOS
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
@@ -77,7 +77,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
-    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files)
+    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore)
       pdf-*.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use; notably utils/page-html (the document that pages share, with its content policy, and their token field), utils/form-scripts (the browser code their forms share)
     mcp-core/ # MCP protocol surface; notably mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets)
@@ -142,8 +142,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
     tests read it without loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
-    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
-    mode via each tool's own `readOnlyHint`, and the subtractive
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`, `VERSION_HISTORY_ENABLED`),
+    `UPLOAD_LINKS_ENABLED`, the note write tool that a restore depends on,
+    read-only mode via each tool's own `readOnlyHint`, and the subtractive
     `DISABLED_TOOLS` list. Each group registers through its gated
     `registerTool`, which skips disabled names and injects the annotations. A
     new gating axis is one new predicate, never new branching in group modules.
@@ -877,7 +878,13 @@ the description and each parameter's Zod `.describe()` text.
      `mkdir`. It refuses a new name that differs from an existing one only in
      letter case, or that holds a colon or a control character, and creates
      the parent folders. Add the advisories it returns to the tool's result.
-4. **Tests** — unit tests for the data-layer function beside its module,
+4. **Version history** — a data-layer function that changes the vault takes
+   `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`), and
+   its handler passes on the `changeRecorder` it gets as its third argument.
+   `atomicWriteFile` and `atomicCreateFile` record themselves. Wrap a move or a
+   delete in `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
+   (`server-version-history.test.ts`) notices when that is missing.
+5. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
@@ -893,16 +900,16 @@ the description and each parameter's Zod `.describe()` text.
        (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
        Mac's disk opens both names as one.
      - Call the function with a new name holding a colon.
-5. **Availability keying** — if the tool's description names other
+6. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
-6. **Snapshot baseline** — run `npm run snapshot:update` and commit the
+7. **Snapshot baseline** — run `npm run snapshot:update` and commit the
    regenerated `__snapshots__/tool-surface/` files; any change to the
    tool surface fails the drift test until the baseline matches. The
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-7. **Feature-surface docs** — update the files listed for a new tool under
+8. **Feature-surface docs** — update the files listed for a new tool under
    "Files that track feature surface" below.
 
 ### Adding a new prompt
@@ -1156,16 +1163,18 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 **Always add:**
 
 - New tool → happy-path test in `server-integration.test.ts` + fixture
-  data if needed.
+  data if needed. A tool that changes the vault gets a case in `WRITE_CASES`
+  in `server-version-history.test.ts` as well, which compares its tools with
+  the registry's.
 - New error path in a tool's `Errors:` section → test in
   `server-error-contracts.test.ts` asserting the distinctive message
   prefix (include test-controlled variable parts like paths and
   section names). The unit test asserts the whole message.
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
-  axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes one tool's words,
-  not just a number, add a single combo to `SURFACE_COMBOS` instead.
+  setting to `SURFACE_AXES` or `SURFACE_COMBOS` in
+  `scripts/tool-surface-capture.ts` so the snapshot combos cover it. The comment
+  on `SURFACE_AXES` says which of the two.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1185,6 +1194,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
 - `server-oauth-integration.test.ts` holds OAuth flows.
+- `server-version-history.test.ts` holds what each write leaves in version
+  history, and restores.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error
@@ -1554,6 +1565,11 @@ Rules for these files:
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
   says so in its description, so the maintainer re-publishes the template.
+- **ARCHITECTURE.md's diagrams change with the design they show.** The
+  Component Diagram shows every process, database and connection. A flow
+  across steps, stores or parties gets its own diagram; a single step does
+  not. Label each in its section's words, and check it renders
+  (`@mermaid-js/mermaid-cli`).
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk

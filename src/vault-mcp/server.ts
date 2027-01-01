@@ -25,6 +25,8 @@ import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-route
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
 import { createUploadLinks } from "./uploads/upload-links.js"
+import { createSwitchedOffHistory } from "./vault-operations/version-history/switched-off-history.js"
+import { createVersionHistory } from "./vault-operations/version-history/version-history.js"
 import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
@@ -112,7 +114,12 @@ export const bootstrapMemoryIfEnabled = async (
   await memoryStore.bootstrapMemoryDir({ vaultPath }, logger)
 }
 
-type DataPaths = { searchDbPath: string; oauthDbPath: string; modelCacheDir: string }
+type DataPaths = {
+  searchDbPath: string
+  oauthDbPath: string
+  historyDbPath: string
+  modelCacheDir: string
+}
 
 /** Where the server keeps its state: beside INDEX_DB_PATH, or in /data when it is unset. */
 export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPaths => {
@@ -124,6 +131,7 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
   return {
     searchDbPath: indexDbPath ?? `${dataDir}/search.db`,
     oauthDbPath: `${dataDir}/oauth.db`,
+    historyDbPath: `${dataDir}/history.db`,
     // transformers.js's default model folder, under /app, is lost whenever the container is
     // re-created, and a server run with a PUID other than 1000 can't write it.
     modelCacheDir: `${dataDir}/models`,
@@ -188,7 +196,7 @@ export const startServer = async (): Promise<void> => {
   )
 
   const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
-  const { searchDbPath, oauthDbPath, modelCacheDir } = resolveDataPaths(
+  const { searchDbPath, oauthDbPath, historyDbPath, modelCacheDir } = resolveDataPaths(
     env.get("INDEX_DB_PATH").asString(),
   )
   const port = env.get("PORT").default("8000").asPortNumber()
@@ -220,6 +228,9 @@ export const startServer = async (): Promise<void> => {
     trustForwardedHops: config.trustForwardedHops,
     trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
+    versionHistoryEnabled: config.versionHistoryEnabled,
+    versionHistoryRetentionDays: config.versionHistoryRetentionDays,
+    versionHistoryMaxBytes: config.versionHistoryMaxBytes,
     // The count stands in for the list, whose entries hold secrets.
     memberSecretCount: memberSecrets.length,
     authorProperty: config.authorProperty,
@@ -402,6 +413,15 @@ export const startServer = async (): Promise<void> => {
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 
+    const historySettings = {
+      dbPath: historyDbPath,
+      retentionDays: config.versionHistoryRetentionDays,
+      maxBytes: config.versionHistoryMaxBytes,
+    }
+    const versionHistory = config.versionHistoryEnabled
+      ? createVersionHistory({ ...historySettings, vaultPath }, logger)
+      : createSwitchedOffHistory(historySettings, logger)
+
     // Mounted only when the link tool is served, so with links off, in
     // read-only mode or with vault_write_file disabled, PUT /upload is a 404
     // like any unknown address.
@@ -411,6 +431,7 @@ export const startServer = async (): Promise<void> => {
           vaultPath,
           windowsBindMount: config.windowsBindMount,
           uploadLinks,
+          versionHistory,
           resolveClientIp,
           logger,
         }),
@@ -423,6 +444,7 @@ export const startServer = async (): Promise<void> => {
         pdfExtractor,
         bodyTagParser,
         uploadLinks,
+        versionHistory,
         serverUrl,
         tokenVerifier: oauthProvider,
         resolveApprovedBy: oauthProvider.resolveApprovedBy,
@@ -458,10 +480,14 @@ export const startServer = async (): Promise<void> => {
     })
     listeningServer.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS
 
+    // Runs in read-only mode and with version history off too, because versions kept before still
+    // have to expire. Started after listen, so a long expiry never delays the server's start.
+    versionHistory.startExpirySchedule(logger)
+
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
-    // Sync deploys never trash (their deletes skip .trash/ and remove the note
-    // for good) and a read-only server never modifies the vault, so neither runs.
+    // Sync deploys never trash (their deletes skip .trash/) and a read-only server
+    // never modifies the vault, so neither runs.
     const trashBookkeepingEnabled = !config.readOnlyMode && !config.obsidianSyncEnabled
 
     // The orphan purge drops rows whose .trash/ entry is gone. It runs once at

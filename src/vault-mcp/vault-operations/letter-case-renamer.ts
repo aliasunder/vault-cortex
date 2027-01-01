@@ -20,10 +20,11 @@
  *  Docker Desktop mount keeps opening the parked entry under a spelling that was
  *  looked up before, long after the listing has dropped it. A hard link or an
  *  exclusive create at that spelling still works there. */
+import type { Stats } from "node:fs"
 import { link, lstat, mkdir, mkdtemp, readdir, rename, rmdir, unlink } from "node:fs/promises"
 import { basename, dirname, join, posix, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { renameToReservedName } from "./vault-filesystem.js"
+import { isNameListed, renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
 import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
@@ -137,19 +138,17 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
   }
 }
 
-/** Whether the entry has left its old name and reached its parked name. The old
- *  name is looked for in its folder's listing, because a Docker Desktop mount
- *  keeps opening a spelling looked up before. */
-const isEntryParked = async (params: {
-  oldFullPath: string
-  parkedFullPath: string
+/** Whether the entry has left one name and reached another, judged by the two
+ *  folders' listings. */
+const hasEntryMoved = async (params: {
+  fromFullPath: string
+  toFullPath: string
 }): Promise<boolean> => {
-  const parkedStats = await lstatOrNull(params.parkedFullPath)
-
-  if (!parkedStats) return false
-
-  const oldFolderNames = await readdir(dirname(params.oldFullPath))
-  return !oldFolderNames.includes(basename(params.oldFullPath))
+  const [fromNameListed, toNameListed] = await Promise.all([
+    isNameListed(params.fromFullPath),
+    isNameListed(params.toFullPath),
+  ])
+  return toNameListed && !fromNameListed
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -170,7 +169,7 @@ const moveIntoParkingFolder = async (
     // Some disks report a failure for a rename they carried out. The entry is
     // then parked, so the rename goes on from there instead of reporting that
     // nothing was written.
-    if (await isEntryParked({ oldFullPath, parkedFullPath })) {
+    if (await hasEntryMoved({ fromFullPath: oldFullPath, toFullPath: parkedFullPath })) {
       logger.warn("the disk reported a failure for a rename it carried out", {
         path: params.oldPath,
         error: describeError(error),
@@ -260,6 +259,33 @@ type ParkedEntryPlacement = {
   hardLinksSupported: boolean
 }
 
+/** Whether a hard link that reported a failure was made. The parked entry then
+ *  has one more name, and the target is listed. The target is never looked up,
+ *  because a Docker Desktop mount can answer that lookup with the parked entry
+ *  when no link exists, and its only name would then be removed. */
+const isLinkMade = async (
+  params: ParkedEntryPlacement & { linksBefore: number },
+): Promise<boolean> => {
+  const parkedStats = await lstatOrNull(params.parkedFullPath)
+  const hasNewLink = Boolean(parkedStats && parkedStats.nlink > params.linksBefore)
+  return hasNewLink && (await isNameListed(params.targetFullPath))
+}
+
+/** Whether a rename that reported a failure placed the parked entry. A rename
+ *  keeps the entry's size and modified time, so another program's file that
+ *  took the new name in the meantime does not count. */
+const isParkedEntryPlaced = async (
+  params: ParkedEntryPlacement & { parkedStats: Stats },
+): Promise<boolean> => {
+  const { parkedFullPath, targetFullPath, parkedStats } = params
+  const hasMoved = await hasEntryMoved({ fromFullPath: parkedFullPath, toFullPath: targetFullPath })
+
+  if (!hasMoved) return false
+
+  const placedStats = await lstatOrNull(targetFullPath)
+  return placedStats?.size === parkedStats.size && placedStats.mtimeMs === parkedStats.mtimeMs
+}
+
 /** Places the parked entry at the target without replacing a file there, which
  *  fails with EEXIST. Returns whether the parked name remains as a second link
  *  to the entry.
@@ -279,6 +305,14 @@ const linkOrRenameParkedEntry = async (
       await link(parkedFullPath, targetFullPath)
       return { parkedNameRemains: true }
     } catch (error) {
+      // A disk can report a failure for a link it made, with EEXIST as well
+      if (await isLinkMade({ ...params, linksBefore: parkedStats.nlink })) {
+        logger.warn("the disk reported a failure for a hard link it made", {
+          path: targetFullPath,
+          error: describeError(error),
+        })
+        return { parkedNameRemains: true }
+      }
       if (isErrnoException(error, "EEXIST")) throw error
       logger.warn("could not hard-link a renamed entry, so it is renamed instead", {
         error: describeError(error),
@@ -286,7 +320,21 @@ const linkOrRenameParkedEntry = async (
     }
   }
 
-  await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
+  try {
+    await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
+  } catch (error) {
+    // The reservation found a file at the new name, so nothing was renamed
+    if (isErrnoException(error, "EEXIST")) throw error
+
+    // As when parking, a disk can report a failure for a rename it carried out
+    const isPlaced = await isParkedEntryPlaced({ ...params, parkedStats })
+
+    if (!isPlaced) throw error
+    logger.warn("the disk reported a failure for a rename it carried out", {
+      path: targetFullPath,
+      error: describeError(error),
+    })
+  }
   return { parkedNameRemains: false }
 }
 
@@ -385,19 +433,50 @@ const buildStaysParkedError = (params: ParkedEntry & { error: unknown }): Error 
   )
 }
 
-/** Gives the parked entry its old name again. When that fails too, the entry
- *  stays parked, and the "move incomplete" error says where to find it. */
+/** Whether the parked entry is still in its folder in PARKING_FOLDER. A missing
+ *  folder does not hold it. A folder that cannot be listed for any other reason
+ *  counts as holding it, so the error keeps naming the parked path. */
+const isEntryStillParked = async (parkedEntry: ParkedEntry, logger: Logger): Promise<boolean> => {
+  const parkedFullPath = join(parkedEntry.rename.vaultPath, parkedEntry.parkedPath)
+  try {
+    return await isNameListed(parkedFullPath)
+  } catch (error) {
+    if (isErrnoException(error, "ENOENT")) return false
+    logger.warn(`could not list a letter-case rename's folder in ${PARKING_FOLDER}/`, {
+      path: parkedEntry.parkedPath,
+      error: describeError(error),
+    })
+    return true
+  }
+}
+
+/** Gives the parked entry its old name again. When that fails too, the
+ *  "move incomplete" error says where the entry may be:
+ *  - An entry still in PARKING_FOLDER is named by its parked path.
+ *  - An entry that left PARKING_FOLDER may be at either name already, because a
+ *    disk can report a failure for a rename it carried out, the put-back's own
+ *    included. The error then names both and asks that nothing be removed. */
 const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {
     await unparkEntry({ ...parkedEntry, targetPath: oldPath }, logger)
   } catch (error) {
-    logger.error(`${kind} move incomplete: the ${kind} stays in ${PARKING_FOLDER}/`, {
+    const entryStillParked = await isEntryStillParked(parkedEntry, logger)
+
+    logger.error(`${kind} move incomplete: could not put the ${kind} back`, {
       from: oldPath,
       to: newPath,
       parkedPath: parkedEntry.parkedPath,
+      entryStillParked,
       error: describeError(error),
     })
+
+    if (!entryStillParked) {
+      throw new Error(
+        `move incomplete: the ${kind} is no longer in ${PARKING_FOLDER}/ and may already be "${newPath}" or "${oldPath}". Check both names before removing anything.`,
+        { cause: error },
+      )
+    }
     throw buildStaysParkedError({ ...parkedEntry, error })
   }
 }
@@ -428,7 +507,8 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
- *  - "move incomplete": parked in PARKING_FOLDER. */
+ *  - "move incomplete": parked in PARKING_FOLDER or, when it left that folder
+ *    unseen, at the new or the old name. */
 const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)

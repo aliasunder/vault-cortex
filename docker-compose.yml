@@ -143,6 +143,10 @@ services:
       PROXY_MAX_BODY_BYTES: "10485760"
       MAX_IMAGE_OUTPUT_BYTES: ${MAX_IMAGE_OUTPUT_BYTES:-49152}
       MAX_PDF_RENDER_PAGES: ${MAX_PDF_RENDER_PAGES:-5}
+      # Earlier versions of notes: whether to keep them, for how many days, and in how many bytes
+      VERSION_HISTORY_ENABLED: ${VERSION_HISTORY_ENABLED:-true}
+      VERSION_HISTORY_RETENTION_DAYS: ${VERSION_HISTORY_RETENTION_DAYS:-30}
+      VERSION_HISTORY_MAX_BYTES: ${VERSION_HISTORY_MAX_BYTES:-524288000}
       MEMORY_DIR: ${MEMORY_DIR:-About Me}
       # Left empty = the server applies the smart defaults listed below, where <MEMORY_DIR> and
       # <DAILY_NOTES_FOLDER> stand for the resolved values (defaults "About Me" and "Daily Notes").

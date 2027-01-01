@@ -6,7 +6,9 @@ import { tmpdir } from "node:os"
 // Pass-through spies, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
-import { SectionEndLostError, vaultPatcher } from "../vault-patcher.js"
+import { SectionEndLostError, vaultPatcher as recordedVaultPatcher } from "../vault-patcher.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import { vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
@@ -6435,5 +6437,72 @@ describe("hidden paths", () => {
       new Error('hidden path blocked: "alias-of-trash/secret.md" targets a hidden file or folder'),
     )
     expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+})
+
+describe("version history", () => {
+  const NOTE = "# Plan\n\nBody line.\n"
+
+  /** What every edit takes besides its own parameters. */
+  type PatchCall = Pick<
+    Parameters<typeof recordedVaultPatcher.replaceInNote>[0],
+    "vaultPath" | "path" | "changeRecorder"
+  >
+
+  it.each([
+    {
+      label: "patchNote",
+      edit: (params: PatchCall) => {
+        return recordedVaultPatcher.patchNote(
+          { ...params, operation: "append", heading: "Plan", content: "x" },
+          logger,
+        )
+      },
+    },
+    {
+      label: "replaceInNote",
+      edit: (params: PatchCall) => {
+        return recordedVaultPatcher.replaceInNote(
+          { ...params, oldText: "Body", newText: "x" },
+          logger,
+        )
+      },
+    },
+    {
+      label: "deleteSpan",
+      edit: (params: PatchCall) => {
+        return recordedVaultPatcher.deleteSpan({ ...params, startAnchor: "Body line." }, logger)
+      },
+    },
+    {
+      label: "replaceSpan",
+      edit: (params: PatchCall) => {
+        return recordedVaultPatcher.replaceSpan(
+          { ...params, startAnchor: "Body line.", content: "x" },
+          logger,
+        )
+      },
+    },
+    {
+      label: "insertAtAnchor",
+      edit: (params: PatchCall) => {
+        return recordedVaultPatcher.insertAtAnchor(
+          { ...params, anchor: "Body line.", position: "after", content: "x" },
+          logger,
+        )
+      },
+    },
+  ])("$label keeps the note's earlier text", async ({ edit }) => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Plan.md", NOTE)
+
+    await edit({ vaultPath, path: "Plan.md", changeRecorder: startCall("the_edit_tool") })
+
+    expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).not.toBe(NOTE)
+    expect(describeHistory("Plan.md")).toEqual([
+      { change: "edited", path: "Plan.md", tool: "the_edit_tool", earlierText: NOTE },
+    ])
+    expect(await isAsLastRecorded("Plan.md")).toBe(true)
   })
 })

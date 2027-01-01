@@ -433,6 +433,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
         format,
       },
       reqLogger,
+      changeRecorder,
     ) => {
       reqLogger.info("tool_call", {
         path,
@@ -476,6 +477,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
               dependsOn: depends_on,
               subtasks,
               format,
+              changeRecorder,
             },
             reqLogger,
           )
@@ -725,6 +727,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, next_occur
         format,
       },
       reqLogger,
+      changeRecorder,
     ) => {
       // Task text is note content, which this call line leaves out, as the
       // note-writing tools' call lines do.
@@ -777,6 +780,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, next_occur
               heading,
               position,
               format,
+              changeRecorder,
             },
             reqLogger,
           )

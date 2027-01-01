@@ -26,9 +26,16 @@ import { mkdtempSync } from "node:fs"
 import { basename, join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { mover } from "../mover.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import {
+  createRefusingRecorder,
+  textNotKeptMessage,
+} from "../version-history/__tests__/helpers/create-refusing-recorder.js"
 import { links } from "../../obsidian-markdown/links.js"
-import { vaultFs, atomicCopyFileExclusive, atomicWriteFile } from "../vault-filesystem.js"
-import { vaultPatcher } from "../vault-patcher.js"
+import { atomicCopyFileExclusive, atomicWriteFile } from "../vault-filesystem.js"
+import { unrecordedChanges } from "../version-history/change-recorder.js"
+import type { ChangeRecorder } from "../version-history/change-recorder.js"
+import { vaultFs, vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
@@ -61,8 +68,9 @@ const PROTECTED = ["About Me", "Daily Notes"] as const
 /** What the tool layer hands the mover on the local image, where no Sync client
  *  shares the container. Only a letter-case rename reads it, and
  *  letter-case-renamer.test.ts covers the other image. */
-const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
+const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient" | "changeRecorder"> = {
   syncClient: { kind: "unknown" },
+  changeRecorder: unrecordedChanges,
 }
 
 /** The refusal of a move that changes only the letter case of a folder's name. */
@@ -222,7 +230,7 @@ it("refuses a move through a link to the data folder", async () => {
         allAssetPaths: [],
         pruneEmptyFolders: false,
         windowsBindMount: false,
-        syncClient: { kind: "unknown" },
+        ...LOCAL_IMAGE_INPUTS,
       },
       moveLogger,
     ),
@@ -5782,6 +5790,7 @@ describe("moveNote — filesystem backlink verification", () => {
               allNotePaths: ["Source.md", "Linker.md"], allAssetPaths: [],
               pruneEmptyFolders: false, windowsBindMount: false,
               syncClient: { kind: "unknown" },
+              changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
             }, logger);
             const cpu = process.threadCpuUsage(started);
             if (round > 0) samples[index].push((cpu.user + cpu.system) / 1000);
@@ -5909,6 +5918,7 @@ const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
           pruneEmptyFolders: false,
           windowsBindMount: false,
           syncClient: { kind: "unknown" },
+          changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
         }, logger);
         process.stdout.write("not refused");
       } catch (error) {
@@ -7778,6 +7788,7 @@ describe("a link the move would redirect that the index has not read", () => {
               allNotePaths: ["m/real.md", "z/draft.md", ...linkingPaths], allAssetPaths: [],
               pruneEmptyFolders: false, windowsBindMount: false,
               syncClient: { kind: "unknown" },
+              changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
             }, logger);
             const cpu = process.threadCpuUsage(started);
             // The first round warms the code up
@@ -8361,7 +8372,9 @@ describe("moveFile — failures during the commit", () => {
     await expect(
       moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
     ).rejects.toThrow(
-      new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      new Error(
+        'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
+      ),
     )
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
     expect(await noteExists("pictures/photo.png")).toBe(false)
@@ -8381,7 +8394,9 @@ describe("moveFile — failures during the commit", () => {
       await expect(
         moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
       ).rejects.toThrow(
-        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+        new Error(
+          'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
+        ),
       )
       expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
       expect(await readdir(destinationFolder)).toEqual([])
@@ -8413,7 +8428,9 @@ describe("moveFile — failures during the commit", () => {
           windowsBindMount: true,
         }),
       ).rejects.toThrow(
-        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+        new Error(
+          'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
+        ),
       )
       expect(await readdir(join(vault, "pictures"))).toEqual([])
       await chmod(join(vault, "assets/photo.png"), 0o600)
@@ -8538,7 +8555,9 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
         windowsBindMount: true,
       }),
     ).rejects.toThrow(
-      new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      new Error(
+        'move aborted: could not write to "pictures/photo.png". The server did not change "assets/photo.png".',
+      ),
     )
     expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
@@ -8654,4 +8673,226 @@ describe("moveFile — empty-folder prune", () => {
       pruned_empty_folders: 1,
     })
   })
+})
+
+describe("version history", () => {
+  /** Moves a note or file in a vault whose changes are recorded. */
+  const moveRecorded = (params: {
+    vaultPath: string
+    kind: "note" | "file"
+    oldPath: string
+    newPath: string
+    backlinkSources: string[]
+    changeRecorder: ChangeRecorder
+  }) => {
+    const move = params.kind === "note" ? mover.moveNote : mover.moveFile
+    return move(
+      {
+        vaultPath: params.vaultPath,
+        oldPath: params.oldPath,
+        newPath: params.newPath,
+        protectedPaths: [],
+        backlinkSources: params.backlinkSources,
+        linksNamingDestination: [],
+        allNotePaths: params.kind === "note" ? [params.oldPath, ...params.backlinkSources] : [],
+        allAssetPaths: [],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        ...LOCAL_IMAGE_INPUTS,
+        changeRecorder: params.changeRecorder,
+      },
+      createLoggerMock(),
+    )
+  }
+
+  it("keeps the moved note's and each linking note's earlier text under one operation", async () => {
+    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Plan.md", "See [[Plan#Goals]].\n")
+    await writeOutside("Home.md", "[[Plan]]\n")
+
+    await moveRecorded({
+      vaultPath,
+      kind: "note",
+      oldPath: "Plan.md",
+      newPath: "Work/Roadmap.md",
+      backlinkSources: ["Home.md"],
+      changeRecorder: startCall("vault_move_note"),
+    })
+
+    const movedVersion = {
+      change: "moved",
+      path: "Plan.md",
+      newPath: "Work/Roadmap.md",
+      tool: "vault_move_note",
+      earlierText: "See [[Plan#Goals]].\n",
+    }
+    expect(describeHistory("Work/Roadmap.md")).toEqual([movedVersion])
+    expect(describeHistory("Plan.md")).toEqual([movedVersion])
+    expect(describeHistory("Home.md")).toEqual([
+      { change: "edited", path: "Home.md", tool: "vault_move_note", earlierText: "[[Plan]]\n" },
+    ])
+    expect(await isAsLastRecorded("Work/Roadmap.md")).toBe(true)
+    expect(await isAsLastRecorded("Home.md")).toBe(true)
+    expect(
+      history
+        .listOperations({ limit: 20, notesOnly: false }, createLoggerMock())
+        .operations.map(({ firstPaths, fileCount }) => ({ firstPaths, fileCount })),
+    ).toEqual([{ firstPaths: ["Work/Roadmap.md", "Home.md"], fileCount: 2 }])
+  })
+
+  it("records a moved image, whose bytes are not kept", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("photo.png", BINARY_BYTES)
+
+    await moveRecorded({
+      vaultPath,
+      kind: "file",
+      oldPath: "photo.png",
+      newPath: "pictures/photo.png",
+      backlinkSources: [],
+      changeRecorder: startCall("vault_move_file"),
+    })
+
+    expect(describeHistory("pictures/photo.png")).toEqual([
+      {
+        change: "moved",
+        path: "photo.png",
+        newPath: "pictures/photo.png",
+        tool: "vault_move_file",
+        earlierText: null,
+      },
+    ])
+    expect(await isAsLastRecorded("pictures/photo.png")).toBe(true)
+  })
+
+  it("records a letter-case rename once, with the text from before its links changed", async () => {
+    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("Foo.md", "Self [[Foo]].\n")
+    // A disk that ignores letter case opens the note under both spellings
+    stubRenameWait()
+    stubLstatAliases(new Map([[join(vaultPath, "foo.md"), join(vaultPath, "Foo.md")]]))
+
+    await moveRecorded({
+      vaultPath,
+      kind: "note",
+      oldPath: "Foo.md",
+      newPath: "foo.md",
+      backlinkSources: [],
+      changeRecorder: startCall("vault_move_note"),
+    })
+
+    expect(await readFile(join(vaultPath, "foo.md"), "utf8")).toBe("Self [[foo]].\n")
+    expect(describeHistory("foo.md")).toEqual([
+      {
+        change: "moved",
+        path: "Foo.md",
+        newPath: "foo.md",
+        tool: "vault_move_note",
+        earlierText: "Self [[Foo]].\n",
+      },
+    ])
+    expect(await isAsLastRecorded("foo.md")).toBe(true)
+    const operationId =
+      history.listVersions("foo.md", createLoggerMock())[0]?.operation.operationId ?? ""
+    const files = history.listOperationFiles({ operationId, notesOnly: false }, createLoggerMock())
+    expect(files.map(({ change, path }) => ({ change, path }))).toEqual([
+      { change: "moved", path: "Foo.md" },
+    ])
+  })
+
+  it("says why a renamed note keeps its old links when its text cannot be kept", async () => {
+    const { vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Foo.md", "Self [[Foo]].\n")
+    stubRenameWait()
+    stubLstatAliases(new Map([[join(vaultPath, "foo.md"), join(vaultPath, "Foo.md")]]))
+
+    await expect(
+      moveRecorded({
+        vaultPath,
+        kind: "note",
+        oldPath: "Foo.md",
+        newPath: "foo.md",
+        backlinkSources: [],
+        changeRecorder: createRefusingRecorder(({ kind }) => kind === "saved"),
+      }),
+    ).rejects.toMatchObject({
+      message: `move incomplete: renamed to "foo.md" but its own links still use the old casing. ${textNotKeptMessage("foo.md")}. Edit the note to update them.`,
+    })
+
+    expect(await readFile(join(vaultPath, "foo.md"), "utf8")).toBe("Self [[Foo]].\n")
+  })
+
+  it("keeps a text that reaches the old path while the move runs", async () => {
+    const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("Plan.md", "first\n")
+    await writeOutside("Home.md", "[[Plan]]\n")
+    const actualVaultFilesystem =
+      await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
+    vi.mocked(atomicWriteFile).mockImplementationOnce(async (...args) => {
+      await writeOutside("Plan.md", "from another device\n")
+      return actualVaultFilesystem.atomicWriteFile(...args)
+    })
+
+    await moveRecorded({
+      vaultPath,
+      kind: "note",
+      oldPath: "Plan.md",
+      newPath: "Roadmap.md",
+      backlinkSources: ["Home.md"],
+      changeRecorder: startCall("vault_move_note"),
+    })
+
+    expect(await entryExists(join(vaultPath, "Plan.md"))).toBe(false)
+    expect(readEarlierTexts("Plan.md")).toEqual(["from another device\n", "first\n"])
+  })
+
+  it.each([
+    {
+      label: "the moved note",
+      refusedKind: "moved",
+      message: textNotKeptMessage("Plan.md"),
+      filesLeft: { "Home.md": "[[Plan]]\n", "Plan.md": "first\n" },
+    },
+    {
+      label: "a linking note",
+      refusedKind: "saved",
+      message: `move incomplete: failed updating "Home.md" (0/1 sources written). ${textNotKeptMessage("Home.md")}. Original not deleted — delete "Roadmap.md", then re-run to finish.`,
+      filesLeft: { "Home.md": "[[Plan]]\n", "Plan.md": "first\n", "Roadmap.md": "first\n" },
+    },
+    {
+      label: "the old file",
+      refusedKind: "deleted",
+      message: `move incomplete: "Roadmap.md" written but could not delete "Plan.md". ${textNotKeptMessage("Plan.md")}. Delete "Plan.md" manually to finish.`,
+      filesLeft: { "Home.md": "[[Roadmap]]\n", "Plan.md": "first\n", "Roadmap.md": "first\n" },
+    },
+  ])(
+    "says why it stopped when the text of $label cannot be kept",
+    async ({ refusedKind, message, filesLeft }) => {
+      const { vaultPath, writeOutside } = await createTestHistory()
+      await writeOutside("Plan.md", "first\n")
+      await writeOutside("Home.md", "[[Plan]]\n")
+
+      await expect(
+        moveRecorded({
+          vaultPath,
+          kind: "note",
+          oldPath: "Plan.md",
+          newPath: "Roadmap.md",
+          backlinkSources: ["Home.md"],
+          changeRecorder: createRefusingRecorder(({ kind }) => kind === refusedKind),
+        }),
+      ).rejects.toMatchObject({ message })
+
+      const fileNames = (await readdir(vaultPath)).toSorted()
+      const textByName = await Promise.all(
+        fileNames.map(async (name) => {
+          return [name, await readFile(join(vaultPath, name), "utf8")] as const
+        }),
+      )
+      expect(Object.fromEntries(textByName)).toEqual(filesLeft)
+    },
+  )
 })

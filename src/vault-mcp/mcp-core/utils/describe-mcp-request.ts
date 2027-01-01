@@ -6,7 +6,8 @@ type McpRequestDescription = {
   /** The version the client asks for. An `initialize` can be answered with an
    *  older one. */
   protocolVersion: string | undefined
-  /** What the client calls itself. Nothing checks it, so it is for logs only. */
+  /** What the client calls itself. Nothing checks it, so only logs and version
+   *  history use it. */
   clientName: string | undefined
   clientVersion: string | undefined
 }

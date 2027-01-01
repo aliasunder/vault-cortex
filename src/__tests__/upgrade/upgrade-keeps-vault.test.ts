@@ -78,7 +78,10 @@ type UpgradeOutcome = {
   pdfPath: PromiseSettledResult<string | undefined>
   accessStatus: PromiseSettledResult<number>
   renewedSignIn: PromiseSettledResult<RenewedSignIn>
+  noteVersions: PromiseSettledResult<NoteVersions>
 }
+/** What the new build says about a note it overwrote and then restored. */
+type NoteVersions = { textBefore: string; textRestored: string; changes: string[] }
 
 const findFirstResult = async ({
   port,
@@ -187,6 +190,36 @@ const renewSignIn = async ({
   }
 }
 
+/** Overwrites the known note and restores it, on a data folder the last release
+ *  made. */
+const overwriteAndRestore = async (port: number): Promise<NoteVersions> => {
+  const client = await createTestClient(port, { bearer: AUTH_TOKEN })
+  const callOrThrow = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    const result = await callTool({ client, name, args: { path: KNOWN_NOTE, ...args } })
+
+    if (result.isError) throw new Error(textContent(result))
+    return textContent(result)
+  }
+  const listVersions = async (): Promise<Array<{ operation_id: string; tool: string }>> => {
+    const answer = z
+      .object({ versions: z.array(z.object({ operation_id: z.string(), tool: z.string() })) })
+      .parse(JSON.parse(await callOrThrow("vault_list_versions", {})))
+    return answer.versions
+  }
+
+  try {
+    const textBefore = await callOrThrow("vault_read_note", {})
+    await callOrThrow("vault_write_note", { body: "Overwritten.", overwrite: true })
+    const [overwrite] = await listVersions()
+    await callOrThrow("vault_restore_version", { operation_id: overwrite?.operation_id })
+    const textRestored = await callOrThrow("vault_read_note", {})
+    const versions = await listVersions()
+    return { textBefore, textRestored, changes: versions.map(({ tool }) => tool) }
+  } finally {
+    await client.close()
+  }
+}
+
 const stopAndRemove = async (name: string): Promise<void> => {
   await dockerOrThrow(["stop", name])
   await dockerOrThrow(["rm", "-v", name])
@@ -257,6 +290,11 @@ const runNewBuild = async ({
   await sleep(BACKGROUND_SETTLE_MS)
   await stopAndRemove(newName)
   const after = await readVaultRecord({ image: imageCase.image, volume, name: `${prefix}-after` })
+  // On a start of its own, because it changes the note the record above holds
+  const secondName = `${prefix}-new-again`
+  const secondPort = await boot({ image: imageCase.image, name: secondName })
+  const [noteVersions] = await Promise.allSettled([overwriteAndRestore(secondPort)])
+  await stopAndRemove(secondName)
   return {
     before,
     after,
@@ -265,6 +303,7 @@ const runNewBuild = async ({
     pdfPath,
     accessStatus,
     renewedSignIn,
+    noteVersions,
   }
 }
 
@@ -374,5 +413,15 @@ describe.each<ImageCase>([
       status: "fulfilled",
       value: { refreshStatus: 200, newAccessTokenStatus: 200, nextRefreshStatus: 200 },
     })
+  })
+
+  it("keeps a version of a note it changes, and puts it back", () => {
+    const { noteVersions } = outcome
+
+    if (noteVersions.status === "rejected") throw noteVersions.reason
+    const { textBefore, textRestored, changes } = noteVersions.value
+    expect(textBefore).toContain(KEYWORD)
+    expect(textRestored).toBe(textBefore)
+    expect(changes).toEqual(["vault_restore_version", "vault_write_note"])
   })
 })

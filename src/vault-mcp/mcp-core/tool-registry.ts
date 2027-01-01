@@ -46,14 +46,18 @@ export const TOOL_NAMES = {
   VAULT_DELETE_FILE: "vault_delete_file",
   VAULT_MOVE_FILE: "vault_move_file",
   VAULT_LIST_FILES: "vault_list_files",
+  VAULT_LIST_VERSIONS: "vault_list_versions",
+  VAULT_READ_VERSION: "vault_read_version",
+  VAULT_RESTORE_VERSION: "vault_restore_version",
 } as const
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES]
 
-/** Feature group a tool registers under. "memory" and "asset" are the
- *  flag-gated groups (MEMORY_ENABLED, FILE_TOOLS_ENABLED); the rest are
- *  always on. */
-export type ToolGroup = "vault-crud" | "search" | "memory" | "daily-note" | "task" | "asset"
+/** Feature group a tool registers under. "memory", "asset" and
+ *  "version-history" are the flag-gated groups (MEMORY_ENABLED,
+ *  FILE_TOOLS_ENABLED, VERSION_HISTORY_ENABLED); the rest are always on. */
+export type ToolGroup =
+  "vault-crud" | "search" | "memory" | "daily-note" | "task" | "asset" | "version-history"
 
 type ToolAnnotations = {
   readOnlyHint: boolean
@@ -318,6 +322,28 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
     name: TOOL_NAMES.VAULT_LIST_FILES,
     group: "asset",
     annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: TOOL_NAMES.VAULT_LIST_VERSIONS,
+    group: "version-history",
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: TOOL_NAMES.VAULT_READ_VERSION,
+    group: "version-history",
+    annotations: READ_ONLY_ANNOTATIONS,
+  },
+  {
+    name: TOOL_NAMES.VAULT_RESTORE_VERSION,
+    group: "version-history",
+    annotations: {
+      readOnlyHint: false,
+      // Replaces the file's current text (destructive), but the same call again
+      // finds that text in place and changes nothing (idempotent).
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
 ]
 

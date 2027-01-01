@@ -39,6 +39,7 @@ type UploadLinkRecord = {
   maxBytes: number
   overwrite: boolean
   approvedBy: string | undefined
+  clientName: string | undefined
   expiresAt: DateTime<true>
   refusedAttempts: number
   state: "pending" | "uploading"
@@ -53,6 +54,8 @@ export type ClaimedUpload = Readonly<{
   maxBytes: number
   overwrite: boolean
   approvedBy: string | undefined
+  /** What the app that asked for the link calls itself. */
+  clientName: string | undefined
 }>
 
 /** How a claimed upload ended: the file was saved, the upload was refused (its
@@ -95,7 +98,12 @@ type UploadLimits = Readonly<{
 export type UploadLinks = {
   limits: UploadLimits
   createLink: (
-    params: { path: string; overwrite: boolean; approvedBy: string | undefined },
+    params: {
+      path: string
+      overwrite: boolean
+      approvedBy: string | undefined
+      clientName: string | undefined
+    },
     logger: Logger,
   ) => UploadLink
   claimUpload: (code: string) => ClaimOutcome
@@ -154,7 +162,10 @@ export const createUploadLinks = ({
   /** Records a link for one write of a path, after the path checks a write
    *  runs before it has content (resolveWritableFilePath refuses a traversing,
    *  hidden or over-long path and a note). */
-  const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
+  const createLink: UploadLinks["createLink"] = (
+    { path, overwrite, approvedBy, clientName },
+    logger,
+  ) => {
     const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
     const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
       ? limits.maxImageOrPdfBytes
@@ -177,6 +188,7 @@ export const createUploadLinks = ({
       maxBytes,
       overwrite,
       approvedBy,
+      clientName,
       expiresAt,
       refusedAttempts: 0,
       state: "pending",
@@ -216,6 +228,7 @@ export const createUploadLinks = ({
         maxBytes: record.maxBytes,
         overwrite: record.overwrite,
         approvedBy: record.approvedBy,
+        clientName: record.clientName,
       },
     }
   }

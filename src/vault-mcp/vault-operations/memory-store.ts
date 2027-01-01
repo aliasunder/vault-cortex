@@ -14,6 +14,8 @@ import {
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
+import { unrecordedChanges } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/change-recorder.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
@@ -151,13 +153,14 @@ type UpdateMemoryOutcome = "created-file" | "created-section" | "appended" | "un
 
 /** What one updateMemory call writes: the memory file it names and the dated
  *  bullet for the section name the caller sent. */
-type MemoryEntryWrite = Readonly<{
-  file: string
-  filePath: string
-  section: string
-  bullet: string
-  date: string
-}>
+type MemoryEntryWrite = ChangeRecording &
+  Readonly<{
+    file: string
+    filePath: string
+    section: string
+    bullet: string
+    date: string
+  }>
 
 /** A memory file's text as updateMemory read it under the file's write lock. */
 type ExistingMemoryFile = Readonly<{
@@ -188,13 +191,19 @@ type MemoryStore = Readonly<{
       entry: string
       date?: string | undefined
       position?: "top" | "bottom" | undefined
-    },
+    } & ChangeRecording,
     logger: Logger,
   ) => Promise<UpdateMemoryOutcome>
   listMemoryFiles: (params: { vaultPath: string }, logger: Logger) => Promise<MemoryFileOutline[]>
   listMemoryFileNames: (params: { vaultPath: string }, logger: Logger) => Promise<string[]>
   deleteMemory: (
-    params: { vaultPath: string; file: string; section: string; date: string; entry: string },
+    params: {
+      vaultPath: string
+      file: string
+      section: string
+      date: string
+      entry: string
+    } & ChangeRecording,
     logger: Logger,
   ) => Promise<void>
   bootstrapMemoryDir: (params: { vaultPath: string }, logger: Logger) => Promise<void>
@@ -764,7 +773,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     params: { vaultPath: string; entryWrite: MemoryEntryWrite },
     logger: Logger,
   ): Promise<"created-file"> => {
-    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { file, filePath, section, bullet, date, changeRecorder } = params.entryWrite
     const sectionHeading = headingWithNewestFirstSuffix(section)
 
     // The read reports a folder at the path as no file. The write below
@@ -828,7 +837,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       sectionHeading,
       bullet,
     })
-    await atomicWriteFile({ filePath, content }, logger)
+    await atomicWriteFile({ filePath, content, changeRecorder }, logger)
     logger.info("created memory file", {
       file,
       section: sectionHeading,
@@ -852,7 +861,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     },
     logger: Logger,
   ): Promise<"created-section"> => {
-    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { file, filePath, section, bullet, date, changeRecorder } = params.entryWrite
     const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
     const { sections } = params
 
@@ -911,7 +920,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const beforeBytes = Buffer.byteLength(existingContent, "utf8")
     const afterBytes = Buffer.byteLength(serialized, "utf8")
     guardAgainstShrink({ beforeBytes, afterBytes, operation: "creating memory section" })
-    await atomicWriteFile({ filePath, content: serialized }, logger)
+    await atomicWriteFile({ filePath, content: serialized, changeRecorder }, logger)
     logger.info("created memory section", {
       file,
       section: sectionHeading,
@@ -934,7 +943,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     },
     logger: Logger,
   ): Promise<"appended" | "unchanged"> => {
-    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { file, filePath, section, bullet, date, changeRecorder } = params.entryWrite
     const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
     const { match, position } = params
 
@@ -975,7 +984,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const beforeBytes = Buffer.byteLength(existingContent, "utf8")
     const afterBytes = Buffer.byteLength(serialized, "utf8")
     guardAgainstShrink({ beforeBytes, afterBytes, operation: "updating memory entry" })
-    await atomicWriteFile({ filePath, content: serialized }, logger)
+    await atomicWriteFile({ filePath, content: serialized, changeRecorder }, logger)
     logger.info("updated memory", {
       file,
       section,
@@ -1040,7 +1049,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         logger,
       )
 
-      const entryWrite = { file: params.file, filePath, section: params.section, bullet, date }
+      const { file, section, changeRecorder } = params
+      const entryWrite = { file, filePath, section, bullet, date, changeRecorder }
 
       if (existingContent === null) {
         return createMemoryFile({ vaultPath: params.vaultPath, entryWrite }, logger)
@@ -1174,7 +1184,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       const beforeBytes = Buffer.byteLength(raw, "utf8")
       const afterBytes = Buffer.byteLength(serialized, "utf8")
       guardAgainstShrink({ beforeBytes, afterBytes, operation: "deleting memory entry" })
-      await atomicWriteFile({ filePath, content: serialized }, logger)
+      const { changeRecorder } = params
+      await atomicWriteFile({ filePath, content: serialized, changeRecorder }, logger)
       logger.info("deleted memory entry", {
         file: params.file,
         section: params.section,
@@ -1228,6 +1239,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
           {
             filePath: join(dirPath, `${template.fileName}.md`),
             content: template.content,
+            changeRecorder: unrecordedChanges,
           },
           logger,
         )

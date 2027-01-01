@@ -1,6 +1,7 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
 import { loadConfig } from "../../config.js"
 import { createMcpServerFactory } from "../mcp-server-factory.js"
 import { TOOL_NAMES } from "../tool-registry.js"
@@ -28,14 +29,19 @@ describe("createMcpServerFactory", () => {
         proxyMaxBodyBytes: undefined,
         mcpJsonBodyLimitBytes: 5_242_880,
       }),
+      versionHistory: unusedVersionHistory,
       config: loadConfig({}),
     })
     const logCalls: LogCall[] = []
 
-    createMcpServer({ logger: recordingLogger(logCalls), approvedBy: undefined })
+    createMcpServer({
+      logger: recordingLogger(logCalls),
+      approvedBy: undefined,
+      clientName: undefined,
+    })
 
     expect(logCalls).toEqual([
-      { level: "debug", message: "registered tools", data: { count: 37 } },
+      { level: "debug", message: "registered tools", data: { count: 40 } },
       { level: "debug", message: "registered prompts", data: { count: 3 } },
     ])
   })
@@ -56,9 +62,14 @@ describe("createMcpServerFactory", () => {
         proxyMaxBodyBytes: undefined,
         mcpJsonBodyLimitBytes: 5_242_880,
       }),
+      versionHistory: unusedVersionHistory,
       config: loadConfig({ DISABLED_TOOLS: Object.values(TOOL_NAMES).join(",") }),
     })
-    const server = createMcpServer({ logger: recordingLogger([]), approvedBy: undefined })
+    const server = createMcpServer({
+      logger: recordingLogger([]),
+      approvedBy: undefined,
+      clientName: undefined,
+    })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: "factory-test", version: "0.0.0" })
     onTestFinished(() => client.close())
