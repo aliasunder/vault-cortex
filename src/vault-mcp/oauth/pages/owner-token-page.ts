@@ -39,7 +39,7 @@ export const renderOwnerTokenPage = ({
 }: OwnerPageIdentity & {
   /** This page at PUBLIC_URL. */
   pageAddress: string
-  error?: string
+  error?: string | undefined
 }): string => {
   return renderOwnerPageShell({
     title,

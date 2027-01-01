@@ -19,8 +19,10 @@ import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-ex
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
 import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndUpdateIndex } from "./search/file-watcher.js"
-import { createOAuthProvider } from "./oauth/oauth-provider.js"
+import { createOAuthProvider, type OAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
+import type { OwnerPage } from "./oauth/owner-page/owner-page-gate.js"
+import { createSignInsPage } from "./oauth/sign-ins-page-handlers.js"
 import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
@@ -155,6 +157,24 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   if (!vaultStats.isDirectory()) {
     throw new Error(`VAULT_PATH must name an existing folder, but ${vaultPath} is a file.`)
   }
+}
+
+/** The pages MCP_AUTH_TOKEN opens, without the ones that are turned off. */
+const createOwnerPages = ({
+  config,
+  serverUrl,
+  oauthProvider,
+}: {
+  config: VaultConfig
+  serverUrl: URL
+  oauthProvider: OAuthProvider
+}): OwnerPage[] => {
+  const signInsPage = createSignInsPage({
+    serverUrl,
+    installMethod: config.installMethod,
+    oauthProvider,
+  })
+  return config.signInsPageEnabled ? [signInsPage] : []
 }
 
 /** The shortest keep-alive timeout Node accepts, because zero turns the timeout off. */
@@ -371,8 +391,7 @@ export const startServer = async (): Promise<void> => {
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
         cimdEnabled: config.cimdEnabled,
-        signInsPageEnabled: config.signInsPageEnabled,
-        installMethod: config.installMethod,
+        ownerPages: createOwnerPages({ config, serverUrl, oauthProvider }),
         resolveClientIp,
         logger,
       }),

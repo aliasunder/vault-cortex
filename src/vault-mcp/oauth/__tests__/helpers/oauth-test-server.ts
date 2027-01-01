@@ -17,6 +17,7 @@ import { logger } from "../../../../logger.js"
 import type { InstallMethod, MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
+import { createSignInsPage } from "../../sign-ins-page-handlers.js"
 import { fetchPublicJson } from "../../utils/fetch-public-json.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist), never a
@@ -155,21 +156,22 @@ export const startOAuthServer = async ({
     trustForwardedHops: 1,
     trustCdnClientIpHeader: false,
   })
+  const oauthProvider = createOAuthProvider({
+    authToken,
+    memberSecrets,
+    dbPath,
+    serverUrl,
+    logger,
+  })
+  const signInsPage = createSignInsPage({ serverUrl, installMethod, oauthProvider })
   const app = express()
   app.use(
     createOAuthRoutes({
       serverUrl,
-      oauthProvider: createOAuthProvider({
-        authToken,
-        memberSecrets,
-        dbPath,
-        serverUrl,
-        logger,
-      }),
+      oauthProvider,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled,
-      signInsPageEnabled,
-      installMethod,
+      ownerPages: signInsPageEnabled ? [signInsPage] : [],
       resolveClientIp,
       logger,
     }),
