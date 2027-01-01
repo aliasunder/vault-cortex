@@ -12,6 +12,7 @@ import {
   matchesDailyNoteName,
 } from "../obsidian-markdown/moment-format.js"
 import { sanitizeFtsQuery } from "./fts-query.js"
+import { buildLargeNoteSnippet, LARGE_NOTE_BYTES } from "./large-note-snippet.js"
 import type { Reranker } from "./reranker.js"
 import {
   rowToMetadata,
@@ -305,15 +306,15 @@ export const fullTextSearch = (
   //    they arrive in insertion order, which follows the directory listing.
   // 2. The outer query joins the kept notes back to the FTS table under the same
   //    MATCH, so snippet() runs on those only. In one step it would also run on
-  //    each note that a better match pushes out later, and a snippet of a large
-  //    note can take over a second. Notes are joined through best_notes' path,
-  //    because the FTS table's path would look up every matching note again.
+  //    each note that a better match pushes out later. Notes are joined through
+  //    best_notes' path, because the FTS table's path would look up every
+  //    matching note again.
   //
   // n.title is the note's title alone, while notes_fts.title also holds its
   // aliases. snippet() takes its column by index, and 2 is the content column.
   //
   // snippetTokens is interpolated as a coerced number rather than bound, so
-  // queryParams lists every bound parameter.
+  // queryParams lists every bound parameter. LARGE_NOTE_BYTES is a constant.
   const sql = `
     WITH best_notes AS (
       SELECT notes_fts.rowid as note_rowid, n.path as note_path, rank as note_rank,
@@ -325,7 +326,10 @@ export const fullTextSearch = (
       LIMIT ?
     )
     SELECT n.path, n.title,
-           snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)}) as snippet,
+           n.bytes > ${LARGE_NOTE_BYTES} as is_large_note,
+           CASE WHEN n.bytes > ${LARGE_NOTE_BYTES} THEN notes_fts.content
+                ELSE snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)})
+           END as snippet_source,
            best_notes.is_exact_name,
            best_notes.note_rank * -1 as rank_score,
            n.tags, n.body_tags, n.folder, n.type, n.created, n.mtime,
@@ -348,7 +352,9 @@ export const fullTextSearch = (
         NoteRow,
         "path" | "title" | "tags" | "body_tags" | "folder" | "type" | "created" | "mtime" | "bytes"
       > & {
-        snippet: string
+        is_large_note: number
+        /** The snippet, or the whole text of a large note, which buildLargeNoteSnippet cuts it from. */
+        snippet_source: string
         is_exact_name: number
         rank_score: number
         leading_callout?: string | null
@@ -373,7 +379,13 @@ export const fullTextSearch = (
 
     return noteRowToSearchResult({
       row: noteRow,
-      snippet: noteRow.snippet,
+      snippet: noteRow.is_large_note
+        ? buildLargeNoteSnippet({
+            noteText: noteRow.snippet_source,
+            query: params.query,
+            snippetTokens,
+          })
+        : noteRow.snippet_source,
       // The result contract caps scores at four significant digits; SQL ranks
       // at full precision, so returned scores can tie without reordering hits
       score: Number(score.toPrecision(4)),

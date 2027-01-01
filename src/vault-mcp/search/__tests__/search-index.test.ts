@@ -1901,6 +1901,39 @@ describe("fullTextSearch", () => {
     expect(oneNoteMs).toBeLessThan(everyNoteMs / 4)
   }, 60_000)
 
+  it("takes a snippet from the note's best part only when the note is over 102,400 bytes", () => {
+    const opening = "First line\nsecond line\n"
+    const notes = [
+      { filePath: "logs/Largest whole.md", bytes: 102_400 },
+      { filePath: "logs/Smallest large.md", bytes: 102_401 },
+    ]
+    for (const { filePath, bytes } of notes) {
+      index.upsertNote(
+        withBodyTags({
+          filePath,
+          rawContent: opening + "x ".repeat(bytes).slice(0, bytes - opening.length),
+          fileStat: testStat(1000, bytes),
+        }),
+        logger,
+      )
+    }
+
+    const snippetFor = (query: string) => {
+      return index
+        .fullTextSearch({ query, snippet_tokens: 4 }, logger)
+        .map(({ path, snippet }) => ({ path, snippet }))
+    }
+
+    // A match in the title alone gives the start of the text. snippet() keeps its line break, and
+    // buildLargeNoteSnippet joins its words.
+    expect(snippetFor("whole")).toEqual([
+      { path: "logs/Largest whole.md", snippet: "First line\nsecond line..." },
+    ])
+    expect(snippetFor("large")).toEqual([
+      { path: "logs/Smallest large.md", snippet: "First line second line..." },
+    ])
+  })
+
   it("respects custom snippet_tokens", () => {
     const short = index.fullTextSearch({ query: "burnout", snippet_tokens: 5 }, logger)
     const long = index.fullTextSearch({ query: "burnout", snippet_tokens: 60 }, logger)
