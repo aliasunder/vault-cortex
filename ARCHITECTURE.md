@@ -1245,8 +1245,9 @@ Expired rows are removed two ways:
   `/oauth/decide`) each allow 5 requests a minute.
 - **The setup page** has a limiter of its own, also 5 a minute.
 - **The dashboard** counts wrong passwords and forms without a session, 5 a
-  minute over all its addresses. A signed-in browser gets past the limit, and so
-  does the right password, unless it is an `MCP_AUTH_TOKEN` under 32 characters.
+  minute over all its addresses. The limit refuses neither a signed-in browser's
+  other forms nor the right password, unless that is an `MCP_AUTH_TOKEN` under 32
+  characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:

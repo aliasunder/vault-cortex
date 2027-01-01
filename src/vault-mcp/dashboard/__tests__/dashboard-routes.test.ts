@@ -406,6 +406,31 @@ describe("the two ways a browser keeps its session", () => {
     }).toEqual({ bringsScript: serverUrl === LOCAL_URL, noScriptText })
   })
 
+  it.each([
+    {
+      label: "on https",
+      serverUrl: HTTPS_URL,
+      noticeText:
+        "The password was right, but this browser didn't keep your sign-in. Allow cookies for this address, or open the dashboard at https://vault.example. Then sign in again.",
+    },
+    {
+      label: "at http://localhost",
+      serverUrl: LOCAL_URL,
+      noticeText:
+        "This browser blocks site data at this address, so it can't keep your sign-in. Allow it in the browser's settings, then reload this page.",
+    },
+  ])(
+    "the sign-in page holds, hidden, what to do when the browser keeps no sign-in $label",
+    async ({ serverUrl, noticeText }) => {
+      const server = await startDashboardServer({ serverUrl })
+
+      const html = await (await server.send({ path: SIGN_INS })).text()
+
+      const hiddenTexts = html.matchAll(/<div class="error"[^>]* hidden>([^<]*)<\/div>/g)
+      expect([...hiddenTexts].map(([, text]) => text)).toEqual([noticeText])
+    },
+  )
+
   it("a false cookie that is sent first keeps nobody out", async () => {
     const server = await startDashboardServer()
     const browser = openBrowser(server)
