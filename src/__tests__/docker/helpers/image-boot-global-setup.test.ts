@@ -381,7 +381,7 @@ describe("prepareImages", () => {
 
     await expect(prepareImages({ runId, repositoryRoot })).rejects.toThrow(
       new Error(
-        `LOCAL_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. Build it with: npm run build:local-image`,
+        `LOCAL_IMAGE names ${missingImage}, which Docker cannot inspect: ${premiseInspection.stderr.trim()}. Build it with: npm run build:local-image, which tags vault-cortex:local-ci`,
       ),
     )
 

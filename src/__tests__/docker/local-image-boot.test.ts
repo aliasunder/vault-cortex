@@ -196,6 +196,31 @@ describe("local image boot", () => {
   )
 
   it(
+    "stops at the memory folder with memory on when just a folder below the vault folder is mounted",
+    async () => {
+      const workVolume = uniqueName("work")
+      // The image has no `/vault/Work`, so Docker would leave the volume to root.
+      await changeOwner(workVolume, SERVER_USER)
+      const { name, cleanup } = await runImageContainer({
+        name: uniqueName("mount-below-memory"),
+        image: IMAGE,
+        env: BASE_ENV,
+        volumes: [`${workVolume}:/vault/Work`],
+        publishPort: false,
+      })
+      onTestFinished(cleanup)
+
+      await waitForStopped({ name, deadlineMs: STOP_DEADLINE_MS })
+
+      expect(await containerExitCode(name)).toBe(1)
+      expect(await containerLogs(name)).toContain(
+        "EACCES: permission denied, mkdir '/vault/About Me'",
+      )
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  it(
     "refuses to start as root when just a folder below the vault folder is mounted",
     async () => {
       const { name, cleanup } = await runImageContainer({
