@@ -5,8 +5,9 @@
  * - `npm run lint:structure` fails on a violation scripts/structure-baseline.json
  *   does not list, and on a listed one that no longer occurs.
  * - `--update-baseline` rewrites that file from the files as they are now.
- * - `--compare-with <git ref>` also fails when the baseline lists more than it
- *   does at that ref, so it can only shrink. CI compares with main.
+ * - `--compare-with <git ref>` also fails when the baseline lists more
+ *   violations of a check than it does at that ref. It compares totals, not
+ *   files, so a listed file can move. CI compares with main.
  * - File arguments (lint-staged passes every staged file) are ignored: one
  *   file's change can move the importer count of any other, so every run reads
  *   the whole tree.
@@ -20,23 +21,57 @@ import { parseArgs } from "node:util"
 import ts from "typescript"
 import { z } from "zod"
 
+type CheckName =
+  | "test-support-placement"
+  | "single-use-helper"
+  | "single-domain-helper"
+  | "complexity-directive"
+  | "loose-vault-operation"
+  | "capability-folder-root"
+
+/** Only the complexity check can report a file more than once, so only its
+ *  entries say how many violations they allow. */
+type AllowedFile = Readonly<{ path: string; reason: string }> &
+  (
+    | Readonly<{ check: "complexity-directive"; directiveCount: number }>
+    | Readonly<{ check: Exclude<CheckName, "complexity-directive"> }>
+  )
+
+const STANDALONE_PRIMITIVE =
+  "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)"
+
 /** The named list: files that stay as they are although a check would report
- *  them. An entry exempts its file from every check. */
-const ALLOWED_FILES: ReadonlyArray<{ path: string; reason: string }> = [
+ *  them. An entry exempts its file from the one check it names. */
+const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
   {
     path: "src/utils/glob-filter-worker.ts",
+    check: "single-use-helper",
     reason: "a worker entry: glob-filter.ts starts it by URL, so nothing imports it",
   },
   {
     path: "src/utils/levenshtein-distance.ts",
-    reason: "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)",
+    check: "single-use-helper",
+    reason: STANDALONE_PRIMITIVE,
+  },
+  {
+    path: "src/utils/levenshtein-distance.ts",
+    check: "single-domain-helper",
+    reason: STANDALONE_PRIMITIVE,
   },
   {
     path: "src/utils/map-with-concurrency.ts",
-    reason: "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)",
+    check: "single-use-helper",
+    reason: STANDALONE_PRIMITIVE,
+  },
+  {
+    path: "src/utils/map-with-concurrency.ts",
+    check: "single-domain-helper",
+    reason: STANDALONE_PRIMITIVE,
   },
   {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
+    check: "complexity-directive",
+    directiveCount: 2,
     reason:
       "a port of remark-parse whose two long functions match the original; splitting them loses that match",
   },
@@ -83,7 +118,7 @@ type SourceTree = Readonly<{
 type Violation = Readonly<{ path: string; found: string }>
 
 type StructureCheck = Readonly<{
-  name: string
+  name: CheckName
   rule: string
   fix: string
   findViolations: (tree: SourceTree) => ReadonlyArray<Violation>
@@ -400,23 +435,6 @@ const violationCountsSchema = z.record(
 
 type ViolationCounts = z.infer<typeof violationCountsSchema>
 
-type ExcessEntry = Readonly<{ checkName: string; path: string }>
-
-/** The files `counts` holds more violations for than `allowedCounts` does. */
-const listExcess = ({
-  counts,
-  allowedCounts,
-}: {
-  counts: Readonly<ViolationCounts>
-  allowedCounts: Readonly<ViolationCounts>
-}): ExcessEntry[] => {
-  return Object.entries(counts).flatMap(([checkName, countByPath]) => {
-    return Object.entries(countByPath)
-      .filter(([path, count]) => count > (allowedCounts[checkName]?.[path] ?? 0))
-      .map(([path]) => ({ checkName, path }))
-  })
-}
-
 const parseBaseline = (json: string): ViolationCounts => {
   return violationCountsSchema.parse(JSON.parse(json))
 }
@@ -446,10 +464,24 @@ const readBaselineAtRef = ({
 
 type CheckResult = Readonly<{ check: StructureCheck; violations: ReadonlyArray<Violation> }>
 
+/** How many violations of a check the named list allows in a file. */
+const countAllowedViolations = (checkName: CheckName, path: string): number => {
+  const entry = ALLOWED_FILES.find((allowedFile) => {
+    return allowedFile.check === checkName && allowedFile.path === path
+  })
+
+  if (!entry) return 0
+  return entry.check === "complexity-directive" ? entry.directiveCount : 1
+}
+
+/** A file over its allowance keeps all its violations, because nothing tells
+ *  which of its directives is the new one. */
 const runChecks = (tree: SourceTree): CheckResult[] => {
-  const allowedPaths = new Set(ALLOWED_FILES.map(({ path }) => path))
   return STRUCTURE_CHECKS.map((check) => {
-    const violations = check.findViolations(tree).filter(({ path }) => !allowedPaths.has(path))
+    const violationsByPath = Map.groupBy(check.findViolations(tree), ({ path }) => path)
+    const violations = [...violationsByPath].flatMap(([path, itsViolations]) => {
+      return itsViolations.length > countAllowedViolations(check.name, path) ? itsViolations : []
+    })
     return { check, violations }
   })
 }
@@ -476,12 +508,17 @@ const describeNewViolations = ({
   return results.flatMap(({ check, violations }) => {
     const violationsByPath = Map.groupBy(violations, ({ path }) => path)
     return [...violationsByPath].flatMap(([path, itsViolations]) => {
-      const allowedCount = baseline[check.name]?.[path] ?? 0
+      const baselineCount = baseline[check.name]?.[path] ?? 0
 
-      if (itsViolations.length <= allowedCount) return []
+      if (itsViolations.length <= baselineCount) return []
 
       const found = itsViolations.map((violation) => violation.found).join("; ")
-      const allowance = allowedCount > 0 ? ` (the baseline allows ${allowedCount})` : ""
+      const namedListCount = countAllowedViolations(check.name, path)
+      const allowances = [
+        baselineCount > 0 && ` (the baseline allows ${baselineCount})`,
+        namedListCount > 0 && ` (the named list allows ${namedListCount})`,
+      ]
+      const allowance = allowances.filter(Boolean).join("")
       return [
         `✕ ${path} [${check.name}]\n` +
           `  Found: ${found}${allowance}\n` +
@@ -492,34 +529,32 @@ const describeNewViolations = ({
   })
 }
 
-const describeStaleEntries = (staleEntries: ReadonlyArray<ExcessEntry>): string[] => {
-  return staleEntries.map(({ path, checkName }) => {
-    return (
-      `✕ ${path} [${checkName}]\n` +
-      `  Found: fewer violations than ${BASELINE_PATH} lists\n` +
-      "  Fixed: remove it with npm run lint:structure -- --update-baseline"
-    )
+const describeStaleEntries = ({
+  baseline,
+  violationCounts,
+}: {
+  baseline: ViolationCounts
+  violationCounts: ViolationCounts
+}): string[] => {
+  return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
+    return Object.entries(countByPath)
+      .filter(([path, count]) => count > (violationCounts[checkName]?.[path] ?? 0))
+      .map(([path]) => {
+        return (
+          `✕ ${path} [${checkName}]\n` +
+          `  Found: fewer violations than ${BASELINE_PATH} lists\n` +
+          "  Fixed: remove it with npm run lint:structure -- --update-baseline"
+        )
+      })
   })
 }
 
-const describeBaselineGrowth = ({
-  addedEntries,
-  gitRef,
-}: {
-  addedEntries: ReadonlyArray<ExcessEntry>
-  gitRef: string
-}): string[] => {
-  return addedEntries.map(({ path, checkName }) => {
-    return (
-      `✕ ${path} [${checkName}]\n` +
-      `  Found: more violations in ${BASELINE_PATH} than at ${gitRef}\n` +
-      "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason"
-    )
-  })
+const sumCounts = (countByPath: Readonly<Record<string, number>> = {}): number => {
+  return Object.values(countByPath).reduce((total, count) => total + count, 0)
 }
 
 /** Reports nothing when the ref has no baseline to compare with. */
-const findBaselineGrowth = ({
+const describeBaselineGrowth = ({
   repoRoot,
   baseline,
   gitRef,
@@ -531,9 +566,17 @@ const findBaselineGrowth = ({
   const earlierBaseline = readBaselineAtRef({ repoRoot, gitRef })
 
   if (!earlierBaseline) return []
+  return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
+    const total = sumCounts(countByPath)
+    const earlierTotal = sumCounts(earlierBaseline[checkName])
 
-  const addedEntries = listExcess({ counts: baseline, allowedCounts: earlierBaseline })
-  return describeBaselineGrowth({ addedEntries, gitRef })
+    if (total <= earlierTotal) return []
+    return [
+      `✕ ${BASELINE_PATH} [${checkName}]\n` +
+        `  Found: violations listed: ${total} now, ${earlierTotal} at ${gitRef}\n` +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    ]
+  })
 }
 
 /** Returns the process exit status and the text to print. */
@@ -561,8 +604,8 @@ export const lintStructure = ({
   const gitRef = options["compare-with"]
   const problems = [
     ...describeNewViolations({ results, baseline }),
-    ...describeStaleEntries(listExcess({ counts: baseline, allowedCounts: violationCounts })),
-    ...(gitRef ? findBaselineGrowth({ repoRoot, baseline, gitRef }) : []),
+    ...describeStaleEntries({ baseline, violationCounts }),
+    ...(gitRef ? describeBaselineGrowth({ repoRoot, baseline, gitRef }) : []),
   ]
 
   if (problems.length > 0) return { status: 1, report: problems.join("\n\n") }

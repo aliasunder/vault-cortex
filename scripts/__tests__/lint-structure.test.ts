@@ -257,10 +257,31 @@ describe("complexity directives", () => {
     expect(lintFiles({ "eslint.config.ts": text })).toEqual(CLEAN_RESULT)
   })
 
-  it("accepts the directives of the remark port on the named list", () => {
-    const text = "// eslint-disable-next-line complexity\nexport const list = () => 1\n"
-    const result = lintFiles({ "src/vault-mcp/obsidian-markdown/remark-ports/list.ts": text })
-    expect(result).toEqual(CLEAN_RESULT)
+  const REMARK_LIST_PORT = "src/vault-mcp/obsidian-markdown/remark-ports/list.ts"
+  const ONE_DIRECTIVE = "// eslint-disable-next-line complexity\nexport const list = () => 1\n"
+
+  it("accepts the two directives the named list allows in the remark port", () => {
+    expect(lintFiles({ [REMARK_LIST_PORT]: ONE_DIRECTIVE.repeat(2) })).toEqual(CLEAN_RESULT)
+  })
+
+  it("reports a directive beyond the number the named list allows", () => {
+    expect(lintFiles({ [REMARK_LIST_PORT]: ONE_DIRECTIVE.repeat(3) })).toEqual({
+      status: 1,
+      report:
+        `✕ ${REMARK_LIST_PORT} [complexity-directive]\n` +
+        "  Found: a complexity directive on line 1; a complexity directive on line 3; a complexity directive on line 5 (the named list allows 2)\n" +
+        COMPLEXITY_ADVICE,
+    })
+  })
+
+  it("reports a directive in a file the named list allows for another check", () => {
+    expect(lintFiles({ "src/utils/glob-filter-worker.ts": ONE_DIRECTIVE })).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/glob-filter-worker.ts [complexity-directive]\n" +
+        "  Found: a complexity directive on line 1\n" +
+        COMPLEXITY_ADVICE,
+    })
   })
 })
 
@@ -418,7 +439,7 @@ describe("baseline", () => {
 `)
   })
 
-  it("fails --compare-with when it lists more than it did at the ref", () => {
+  it("fails --compare-with when it lists more violations of a check than at the ref", () => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     const gitRef = commitAll(repoRoot)
     writeFiles(repoRoot, { [LOOSE_PATCHER]: "", [BASELINE_PATH]: TWO_FILE_BASELINE })
@@ -427,9 +448,46 @@ describe("baseline", () => {
     expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual({
       status: 1,
       report:
-        `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
-        `  Found: more violations in scripts/structure-baseline.json than at ${gitRef}\n` +
+        "✕ scripts/structure-baseline.json [loose-vault-operation]\n" +
+        `  Found: violations listed: 2 now, 1 at ${gitRef}\n` +
         "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+  })
+
+  it("fails --compare-with when one check grows while another shrinks as much", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    const gitRef = commitAll(repoRoot)
+    rmSync(join(repoRoot, LOOSE_MOVER))
+    writeFiles(repoRoot, { "scripts/run.ts": ONE_DIRECTIVE })
+    const args = ["--update-baseline", "--compare-with", gitRef]
+
+    expect(lintStructure({ repoRoot, args })).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/structure-baseline.json [complexity-directive]\n" +
+        `  Found: violations listed: 1 now, 0 at ${gitRef}\n` +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+  })
+
+  it("passes --compare-with after a listed file moved with its violations", () => {
+    const repoRoot = createRepo({
+      "src/vault-mcp/search/search-index.ts": ONE_DIRECTIVE.repeat(2),
+      [BASELINE_PATH]: JSON.stringify({
+        "complexity-directive": { "src/vault-mcp/search/search-index.ts": 2 },
+      }),
+    })
+    const gitRef = commitAll(repoRoot)
+    rmSync(join(repoRoot, "src/vault-mcp/search/search-index.ts"))
+    writeFiles(repoRoot, { "src/vault-mcp/search/db/search-index.ts": ONE_DIRECTIVE.repeat(2) })
+
+    // The move still needs a baseline edit, which the comparison then accepts.
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(1)
+    const args = ["--update-baseline", "--compare-with", gitRef]
+    expect(lintStructure({ repoRoot, args })).toEqual({
+      status: 0,
+      report:
+        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 2, loose-vault-operation 0, capability-folder-root 0",
     })
   })
 
