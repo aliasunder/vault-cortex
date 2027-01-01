@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import Database from "better-sqlite3"
 import * as fc from "fast-check"
 import * as sqliteVec from "sqlite-vec"
@@ -139,6 +140,39 @@ const openDatabase = (dbPath: string): Database.Database => {
     database.close()
   })
   return database
+}
+
+/** Moves each vector of a table into a block of its own that is empty otherwise, as deletions can
+ *  leave it. */
+const spreadVectorsOverBlocks = (
+  dbPath: string,
+  tableName: "note_vectors" | "file_content_vectors",
+) => {
+  const database = openDatabase(dbPath)
+  const storedVectors = database.prepare<[], { chunk_id: number; embedding: Buffer }>(
+    `SELECT chunk_id, embedding FROM ${tableName} ORDER BY chunk_id`,
+  )
+  const insertVector = database.prepare(
+    `INSERT INTO ${tableName} (chunk_id, embedding) VALUES (?, ?)`,
+  )
+  const deleteVector = database.prepare(`DELETE FROM ${tableName} WHERE chunk_id = ?`)
+  const firstOtherKey = 1_000_000
+  database.transaction(() => {
+    for (const [blockIndex, { chunk_id, embedding }] of storedVectors.all().entries()) {
+      deleteVector.run(BigInt(chunk_id))
+      insertVector.run(BigInt(chunk_id), embedding)
+      for (let slot = 1; slot < 1_024; slot++) {
+        insertVector.run(BigInt(firstOtherKey + blockIndex * 1_024 + slot), embedding)
+      }
+    }
+    database.prepare(`DELETE FROM ${tableName} WHERE chunk_id >= ?`).run(BigInt(firstOtherKey))
+  })()
+  return {
+    readStoredVectors: () => storedVectors.all(),
+    countBlocks: (): unknown => {
+      return database.prepare(`SELECT COUNT(*) FROM ${tableName}_chunks`).pluck().get()
+    },
+  }
 }
 
 const searchPaths = (index: SearchIndex, query: string): string[] => {
@@ -1052,6 +1086,122 @@ describe("the re-read pass", () => {
     expect(embeddedTexts).toEqual([])
   })
 
+  /** A vault of four notes after its first start, with each note's vector in a block of its own that
+   *  is empty otherwise. */
+  const createVaultWithSparseVectors = async () => {
+    const vault = await createVault({
+      "one.md": "firstamber",
+      "two.md": "secondjade",
+      "three.md": "thirdopal",
+      "four.md": "fourthquartz",
+    })
+    await startAndFinish(vault)
+    return { vault, ...spreadVectorsOverBlocks(vault.dbPath, "note_vectors") }
+  }
+
+  it("compacts a vector table that deletions left almost empty, with no note edited", async () => {
+    const { vault, readStoredVectors, countBlocks } = await createVaultWithSparseVectors()
+    const vectorsBefore = readStoredVectors()
+    expect(countBlocks()).toBe(4)
+
+    await startAndFinish(vault)
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+    expect(readStoredVectors()).toEqual(vectorsBefore)
+  })
+
+  it("compacts nothing before the server listens when there is no PDF to read", async () => {
+    const { vault, countBlocks } = await createVaultWithSparseVectors()
+
+    const { update } = await startServer(vault)
+    await update.pdfPass
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
+  })
+
+  it("compacts the memory entry vectors after most entries are deleted", async () => {
+    const factsWith = (entries: readonly string[]): string => {
+      return `## Facts (newest first)\n\n${entries.join("\n")}\n`
+    }
+    const entries = Array.from({ length: 4 * 1_024 }, (_unused, index) => {
+      return `- **2026-01-01**: entry ${String(index)}`
+    })
+    const vault = await createVault({ "About Me/Facts.md": factsWith(entries) })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    const countBlocks = (): unknown => {
+      return database.prepare("SELECT COUNT(*) FROM memory_entry_vectors_chunks").pluck().get()
+    }
+    expect(countBlocks()).toBe(4)
+    // Leaves one vector in each block
+    const keptEntries = entries.filter((_entry, index) => index % 1_024 === 0)
+    await vault.write("About Me/Facts.md", factsWith(keptEntries))
+
+    await startAndFinish(vault)
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+  })
+
+  it.each([
+    {
+      label: "file vectors with file tools off",
+      tableName: "file_content_vectors",
+      keyColumn: "chunk_id",
+      features: { ...ALL_FEATURES, fileToolsEnabled: false },
+    },
+    {
+      label: "memory entry vectors with no memory folder",
+      tableName: "memory_entry_vectors",
+      keyColumn: "entry_id",
+      features: { ...ALL_FEATURES, memoryDir: undefined },
+    },
+  ])("leaves the $label as they are", async ({ tableName, keyColumn, features }) => {
+    const vault = await createVault({ "one.md": "firstamber" })
+    await startAndFinish(vault)
+    const database = openDatabase(vault.dbPath)
+    const countBlocks = (): unknown => {
+      return database.prepare(`SELECT COUNT(*) FROM ${tableName}_chunks`).pluck().get()
+    }
+    const insertVector = database.prepare(
+      `INSERT INTO ${tableName} (${keyColumn}, embedding) VALUES (?, ?)`,
+    )
+    const vector = Buffer.from(new Float32Array(DIMENSIONS).buffer)
+    database.transaction(() => {
+      for (let key = 1; key <= 4 * 1_024; key++) insertVector.run(BigInt(key), vector)
+      // Leaves one vector in each block
+      database.exec(`DELETE FROM ${tableName} WHERE ${keyColumn} % 1024 <> 0`)
+    })()
+
+    await startAndFinish(vault, { features })
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
+  })
+
+  it("leaves the vector tables as they are with embeddings off", async () => {
+    const { vault, countBlocks } = await createVaultWithSparseVectors()
+
+    const { index } = await startAndFinish(vault, { embedder: "off" })
+    const sourceVersion = index.upsertFileContent(
+      { filePath: "new.txt", rawContent: "newtext", fileStat: { mtimeMs: 1_000, size: 7 } },
+      logger,
+    )
+    await index.embedFileContent({ filePath: "new.txt", sourceVersion }, logger)
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
+  })
+
   it("embeds every kept note after a commit is added to the model's name", async () => {
     const vault = await createVault({ "note.md": "keptamber", "data.txt": "keptopal" })
     await startAndFinish(vault)
@@ -1589,6 +1739,31 @@ describe("a kept PDF", () => {
     })
 
     expect(firstPageReads).toEqual(["new.pdf", "paper.pdf"])
+  })
+
+  it("has its vector table compacted after the PDF pass, before any file is read again", async () => {
+    const vault = await createVault({
+      "one.pdf": "%PDF-1.4 stand-in",
+      "two.pdf": "%PDF-1.4 stand-in",
+      "three.pdf": "%PDF-1.4 stand-in",
+      "four.pdf": "%PDF-1.4 stand-in",
+    })
+    await startAndFinish(vault, { pdfExtractor: extractAmber })
+    const { readStoredVectors, countBlocks } = spreadVectorsOverBlocks(
+      vault.dbPath,
+      "file_content_vectors",
+    )
+    const vectorsBefore = readStoredVectors()
+    expect(countBlocks()).toBe(4)
+
+    const { update } = await startServer(vault, { pdfExtractor: extractAmber })
+    await update.pdfPass
+
+    // Four vectors need one block, so at most two may stay
+    await vi.waitFor(() => {
+      expect(countBlocks()).toBe(2)
+    })
+    expect(readStoredVectors()).toEqual(vectorsBefore)
   })
 
   it.skipIf(runsAsRoot)(

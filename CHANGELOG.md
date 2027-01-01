@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.13.1] — 2026-12-31
+
+### Bug Fixes
+
+- **files:** Links to the server's own folders are not followed (#1047)
+- Properties block splitting (#1051)
+
+### Performance
+
+- **search:** Restarts that answer in seconds, with unchanged files read again in the background (#1023)
+
 ## [1.13.0] — 2026-12-30
 
 ### Features
