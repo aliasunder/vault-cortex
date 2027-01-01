@@ -6,7 +6,7 @@
     "UPLOAD_LINKS_ENABLED": "true"
   },
   "description": "Read, write, and search an Obsidian vault. Provides full-text search, tag queries, and property-based filtering.",
-  "instructions": "Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.\n\nVault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.",
+  "instructions": "Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change to a note made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.\n\nVault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.",
   "tools": [
     {
       "name": "vault_create_task",

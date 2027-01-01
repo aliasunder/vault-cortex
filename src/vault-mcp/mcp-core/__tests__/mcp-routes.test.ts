@@ -571,10 +571,10 @@ describe("createMcpRoutes — POST /mcp", () => {
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
         ...SERVER_OPTIONS,
-        instructions: SERVER_OPTIONS.instructions.replace(
-          "; vault_read_file for images, canvases, and other non-markdown files",
-          "",
-        ),
+        // Without vault_write_file a restore puts back notes only
+        instructions: SERVER_OPTIONS.instructions
+          .replace("; vault_read_file for images, canvases, and other non-markdown files", "")
+          .replace("To take back a change made", "To take back a change to a note made"),
       })
     })
 
@@ -598,7 +598,7 @@ describe("createMcpRoutes — POST /mcp", () => {
         },
         {
           ...SERVER_OPTIONS,
-          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
+          instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes. To take back a change to a note made through this server, find it with vault_list_versions and put the earlier text back with vault_restore_version.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
         },
