@@ -8,7 +8,7 @@
 
 import { constants } from "node:fs"
 import { access, chmod, readdir, realpath, stat } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import type { Logger } from "../../logger.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { readMountPoints } from "../../utils/read-mount-points.js"
@@ -75,6 +75,18 @@ const makeUnmountedFoldersReadOnly = async (params: {
   }
 }
 
+/** The real path of the image's folder, compared with the vault's real path so
+ *  that a symlink at either end can't turn the check off. Undefined when an image
+ *  built from this one removed the folder, because no vault can then be in it. */
+const findRealImageFolderPath = async (imageVaultFolder: string): Promise<string | undefined> => {
+  try {
+    return await realpath(imageVaultFolder)
+  } catch (error) {
+    if (isErrnoException(error, "ENOENT")) return undefined
+    throw error
+  }
+}
+
 /** Refuses the start when the vault is the image's own folder, or a folder in it,
  *  and no mount holds the vault or a folder below it. It refuses a folder that
  *  holds files too, because the logger creates a LOG_DIR, and with it the vault
@@ -92,8 +104,8 @@ const makeUnmountedFoldersReadOnly = async (params: {
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
-    /** The real path of the folder the image creates. Undefined outside that
-     *  image, and empty in an image built from it that turns this check off. */
+    /** The folder the image creates. Undefined outside that image, and empty in
+     *  an image built from it that turns this check off. */
     imageVaultFolder: string | undefined
   },
   logger: Logger,
@@ -102,8 +114,10 @@ export const guardImageVaultFolder = async (
 
   if (!imageVaultFolder) return
 
-  // resolve() drops a trailing slash, which would otherwise turn the check off.
-  const imageFolderPath = resolve(imageVaultFolder)
+  const imageFolderPath = await findRealImageFolderPath(imageVaultFolder)
+
+  if (!imageFolderPath) return
+
   const realVaultPath = await realpath(vaultPath)
 
   if (!isAtOrBelow({ path: realVaultPath, folderPath: imageFolderPath })) return

@@ -246,6 +246,26 @@ describe("guardImageVaultFolder", () => {
     })
   })
 
+  it("refuses the image's folder with nothing mounted at it when the image made that folder a symlink", async () => {
+    const vaultPath = await createImageVaultFolder(() => [])
+    // An image built from this one that replaced its folder with a link to a vault it carries.
+    const imageVaultFolder = join(vaultPath, "..", "linked-vault")
+    await symlink(vaultPath, imageVaultFolder)
+
+    await expect(guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)).rejects.toThrow(
+      expectedRefusal(vaultPath),
+    )
+  })
+
+  it("lets the start go on when an image built from this one removed its folder", async () => {
+    const vaultPath = await createImageVaultFolder(() => [])
+    const imageVaultFolder = join(vaultPath, "..", "removed-vault")
+
+    await guardImageVaultFolder({ vaultPath, imageVaultFolder }, logger)
+
+    expect(readMountPoints).not.toHaveBeenCalled()
+  })
+
   it("refuses a vault with nothing mounted when IMAGE_VAULT_FOLDER is the container's root", async () => {
     const vaultPath = await createImageVaultFolder(() => [])
 
