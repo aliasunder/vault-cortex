@@ -4803,18 +4803,24 @@ describe("version history settings", () => {
 
   it("offers a restore for notes only while vault_write_file is disabled", () => {
     const env = { DISABLED_TOOLS: "vault_write_file" }
-    const [restoreOpener] = describeTool(env, "vault_restore_version").split("\n")
+    const restoreLines = describeTool(env, "vault_restore_version").split("\n")
+    const findRestoreLine = (linePrefix: string) => {
+      return restoreLines.find((line) => line.startsWith(linePrefix))
+    }
     const [readOpener] = describeTool(env, "vault_read_version").split("\n")
     const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
 
-    expect(restoreOpener).toBe(
+    expect(restoreLines[0]).toBe(
       "Put back the text a note had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.",
     )
-    expect(describeTool(env, "vault_restore_version")).toContain(
+    expect(findRestoreLine("- path must end in .md")).toBe(
       "- path must end in .md — add the extension; only notes are served",
     )
-    expect(describeTool(env, "vault_restore_version")).toContain(
+    expect(findRestoreLine("- cannot restore")).toBe(
       "- cannot restore, a folder has this name now — ask the user to move it away first",
+    )
+    expect(findRestoreLine("- no earlier text")).toBe(
+      "- no earlier text — the operation created the note; use an operation that vault_list_versions shows with earlier_bytes",
     )
     expect(readOpener).toBe(
       "Read the text a note or text file had just before one operation changed, moved or deleted it.",

@@ -29,10 +29,13 @@ type ServedFilesWording = Readonly<{
   fileNoun: string
   pathDescription: string
   pathErrorEntries: string
+  /** Why an operation can have no earlier text of such a file. */
+  noEarlierTextCause: string
 }>
 
 const NOTES_WORDING: ServedFilesWording = {
   fileNoun: "note",
+  noEarlierTextCause: "the operation created the note",
   pathDescription:
     'Vault-relative path of the note, deleted or not, including ".md" (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -42,6 +45,7 @@ ${FILESYSTEM_ERROR_ENTRY}`,
 
 const NOTES_AND_TEXT_FILES_WORDING: ServedFilesWording = {
   fileNoun: "note or text file",
+  noEarlierTextCause: "the operation created the file, or no version of this kind of file is kept",
   pathDescription:
     'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -133,8 +137,10 @@ export const registerVersionTools = ({
   const findKeptTextRemedy = isToolEnabled("vault_list_versions")
     ? "use an operation that vault_list_versions shows with earlier_bytes"
     : "use another operation"
-  const versionErrorEntries = `- no such version — ${findOperationIdRemedy}
-- no earlier text — the operation created the file, or no version of this kind of file is kept; ${findKeptTextRemedy}`
+  const formatVersionErrorEntries = (wording: ServedFilesWording): string => {
+    return `- no such version — ${findOperationIdRemedy}
+- no earlier text — ${wording.noEarlierTextCause}; ${findKeptTextRemedy}`
+  }
 
   const moveToolNames = formatEnabledToolList(["vault_move_note", "vault_move_file"])
   const moveBackText = moveToolNames && `; to move the file back, use ${moveToolNames}`
@@ -253,7 +259,7 @@ Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-
 When to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text.${whenToolEnabledText("vault_list_versions", " Find operation_id with vault_list_versions.")}${whenToolEnabledText("vault_restore_version", ` To put ${restorableVersionText} back whole, use vault_restore_version, which needs no read first.`)}
 
 Errors:
-${versionErrorEntries}
+${formatVersionErrorEntries(servedFilesWording)}
 - text output too large, over ${MAX_TEXT_OUTPUT_BYTES / 1024} KiB — page it with start_line and limit, or reduce limit when a single window overflows
 - start line past the end — the message states the line count; resend a start_line within it
 ${servedFilesWording.pathErrorEntries}
@@ -315,7 +321,7 @@ Behavior:
 - It changes one file. At the old path of a moved file it makes a copy${moveBackText}.
 
 Errors:
-${versionErrorEntries}
+${formatVersionErrorEntries(restoredFilesWording)}
 - changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true
 ${obstacleErrorEntry}
 - not a file — a broken link has this name; ask the user to move it away
