@@ -14,6 +14,9 @@ on:
       - "src/__tests__/embedding/**"
       - "vitest.embedding.config.ts"
       - ".github/workflows/embedding_tests.yml"
+      # An update of a package that search runs on, such as
+      # @huggingface/transformers or sqlite-vec, always changes this file.
+      - "package-lock.json"
 
 # This workflow sets no concurrency group, because a group keyed on the ref
 # would also cover manual_release.yml's call and let a dispatch on main cancel
