@@ -787,9 +787,9 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector table compaction:** a vector scan reads every slot of its table, the slots of deleted vectors included. sqlite-vec stores 1,024 vectors to a block, puts new ones into the newest block only and [frees a block only once all of its vectors are deleted](https://github.com/asg017/sqlite-vec/releases/tag/v0.1.7), so without upkeep a table whose vectors come and go would keep growing, and every search would slow down with it.
 
-- A changed chunk of a note or file overwrites its vector in place, so the edit takes no new slot.
-- A change that deletes a vector can leave its slot empty, such as a deleted note or an edited memory entry.
-- After the server embeds a note or file, and after the re-read pass, it compacts each sqlite-vec table with more than about 1.5 times the blocks its vectors need (`vector-table-compaction.ts`).
+- A changed chunk of a note, or of a file other than a PDF, overwrites its vector in place, so the edit takes no new slot.
+- A change that deletes a vector can leave its slot empty, such as a deleted note, an edited memory entry or a changed PDF.
+- After the server embeds a note or file, and after the re-read and PDF passes, it compacts each sqlite-vec table with more than about 1.5 times the blocks its vectors need (`vector-table-compaction.ts`).
 - Compaction moves the vectors of the emptiest blocks to the newest one until the table is back under that limit.
 - Each block is a transaction of its own, so a restart keeps the moves already made. Before each block, compaction waits until no tool call or prompt is running, as a background model call does.
 - Compaction does not shrink the database file, because SQLite keeps the freed pages for later writes, but a scan no longer reads them.

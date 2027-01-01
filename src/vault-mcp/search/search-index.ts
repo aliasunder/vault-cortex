@@ -3047,7 +3047,9 @@ export const createSearchIndex = (
     }
 
     await Promise.all(laterPageReads)
-    void compactVectorTables(logger)
+
+    // With no PDF to read, the pass ends before the server listens, and a compaction would delay that
+    if (params.pdfVersions.size > 0) void compactVectorTables(logger)
 
     logger.info("PDF content pass complete", {
       scheduledFiles: params.pdfVersions.size,

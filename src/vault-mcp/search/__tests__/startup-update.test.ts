@@ -1113,6 +1113,17 @@ describe("the re-read pass", () => {
     expect(readStoredVectors()).toEqual(vectorsBefore)
   })
 
+  it("compacts nothing before the server listens when there is no PDF to read", async () => {
+    const { vault, countBlocks } = await createVaultWithSparseVectors()
+
+    const { update } = await startServer(vault)
+    await update.pdfPass
+    // A compaction would move its two blocks within a few turns of the event loop
+    for (let turn = 0; turn < 50; turn++) await setImmediateAsync()
+
+    expect(countBlocks()).toBe(4)
+  })
+
   it("compacts the memory entry vectors after most entries are deleted", async () => {
     const factsWith = (entries: readonly string[]): string => {
       return `## Facts (newest first)\n\n${entries.join("\n")}\n`
