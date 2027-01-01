@@ -117,7 +117,8 @@ const restoreVersion = async (
       }
 
       // The path's newest entry, not the chosen one, says why no file is there.
-      // Only an entry that left a file at this path shows the vault had the name:
+      // Only a change made at this path, other than a move, shows that the vault
+      // had the name:
       // - a file moved away keeps its new name, so a copy here is a second file;
       // - a move to this path may have failed, so the name may never have existed.
       // Either way the name gets the ordinary check, whichever version it holds
