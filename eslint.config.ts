@@ -485,7 +485,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/search/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, dashboard/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -498,7 +498,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/vault-operations/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, uploads/, dashboard/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
