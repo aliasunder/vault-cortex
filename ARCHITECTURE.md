@@ -1116,7 +1116,7 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**The list of signed-in apps** (`oauth/sign-ins-page-handlers.ts`) is a section of
+**The list of signed-in apps** (`oauth/sign-ins-section.ts`) is a section of
 the [owner's dashboard](#owner-dashboard). It lists the sign-ins, ends the ones the
 owner picks, and makes a member secret.
 

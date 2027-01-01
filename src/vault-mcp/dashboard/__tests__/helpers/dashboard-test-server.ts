@@ -4,7 +4,7 @@
 import { logger } from "../../../../logger.js"
 import type { InstallMethod, MemberSecret } from "../../../config.js"
 import { startOAuthServer } from "../../../oauth/__tests__/helpers/oauth-test-server.js"
-import { createSignInsSection } from "../../../oauth/sign-ins-page-handlers.js"
+import { createSignInsSection } from "../../../oauth/sign-ins-section.js"
 import { createDashboardRoutes } from "../../dashboard-routes.js"
 import type { DashboardSection } from "../../dashboard-section.js"
 
