@@ -433,8 +433,28 @@ const buildStaysParkedError = (params: ParkedEntry & { error: unknown }): Error 
   )
 }
 
+/** Whether the parked entry is still in its folder of PARKING_FOLDER. A folder
+ *  that cannot be listed for another reason than its absence counts as holding
+ *  it, so the error keeps naming the parked path. */
+const isEntryStillParked = async (parkedEntry: ParkedEntry, logger: Logger): Promise<boolean> => {
+  const parkedFullPath = join(parkedEntry.rename.vaultPath, parkedEntry.parkedPath)
+  try {
+    return await isNameListed(parkedFullPath)
+  } catch (error) {
+    if (isErrnoException(error, "ENOENT")) return false
+    logger.warn(`could not list a letter-case rename's folder in ${PARKING_FOLDER}/`, {
+      path: parkedEntry.parkedPath,
+      error: describeError(error),
+    })
+    return true
+  }
+}
+
 /** Gives the parked entry its old name again. When that fails too, the entry
- *  stays parked, and the "move incomplete" error says where to find it. */
+ *  stays parked, and the "move incomplete" error says where to find it. An entry
+ *  that left PARKING_FOLDER unseen may be at the new name already, because a
+ *  disk can report a failure for a rename it carried out, so that error names
+ *  the new name and asks that nothing be removed. */
 const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {
@@ -446,6 +466,13 @@ const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<v
       parkedPath: parkedEntry.parkedPath,
       error: describeError(error),
     })
+
+    if (!(await isEntryStillParked(parkedEntry, logger))) {
+      throw new Error(
+        `move incomplete: the ${kind} is no longer in ${PARKING_FOLDER}/ and may already be "${newPath}". Check "${newPath}" before removing anything.`,
+        { cause: error },
+      )
+    }
     throw buildStaysParkedError({ ...parkedEntry, error })
   }
 }

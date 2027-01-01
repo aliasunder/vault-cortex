@@ -381,7 +381,7 @@ describe("renameLetterCase when a step fails", () => {
       })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "" })
   })
@@ -419,7 +419,7 @@ describe("renameLetterCase when a step fails", () => {
     })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "SPEC TEXT\n" })
   })
@@ -465,7 +465,9 @@ describe("renameLetterCase when a step fails", () => {
     })
     onTestFinished(() => vi.mocked(lstat).mockRestore())
 
-    await readFailureMessage(renameSpec({ hardLinksSupported: false }))
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
+    )
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
@@ -484,7 +486,7 @@ describe("renameLetterCase when a step fails", () => {
       })
 
     expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
-      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
+      'move incomplete: the note is no longer in .vault-cortex-tmp/ and may already be "Notes/spec.md". Check "Notes/spec.md" before removing anything.',
     )
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "from another device\n" })
   })
