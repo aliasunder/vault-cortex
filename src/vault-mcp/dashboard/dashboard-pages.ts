@@ -33,7 +33,7 @@ export const createDashboardPages = ({
 }: {
   sections: ReadonlyArray<DashboardSection>
   serverUrl: URL
-  transport: Pick<SessionTransport, "pageScripts" | "noScriptHtml">
+  transport: Pick<SessionTransport, "pageScripts" | "signInNoticesHtml">
 }): DashboardPages => {
   const pageCode = collectPageCode({ sections, sessionScripts: transport.pageScripts })
 
@@ -61,8 +61,8 @@ export const createDashboardPages = ({
 
   return {
     renderSignIn: (reason) => {
-      const { noScriptHtml } = transport
-      const bodyHtml = renderSignInPage({ serverOrigin: serverUrl.origin, noScriptHtml, reason })
+      const { signInNoticesHtml: noticesHtml } = transport
+      const bodyHtml = renderSignInPage({ serverOrigin: serverUrl.origin, noticesHtml, reason })
       return renderForVisitor(bodyHtml)
     },
     renderWrongAddress: ({ basePath }) => {

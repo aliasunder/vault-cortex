@@ -201,7 +201,7 @@ describe("signing in to the dashboard", () => {
 
     expect({ status: response.statusCode, location: response.headers.location }).toEqual({
       status: 303,
-      location,
+      location: `${location}#signed-in`,
     })
   })
 

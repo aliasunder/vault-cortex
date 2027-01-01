@@ -27,19 +27,20 @@ const reasonToText = (reason: SignInReason): string => {
  *  that was asked for, with what stands after its `?`. */
 export const renderSignInPage = ({
   serverOrigin,
-  noScriptHtml,
+  noticesHtml,
   reason,
 }: {
   /** PUBLIC_URL's origin, for OWN_ADDRESS_SCRIPT (utils/dashboard-html.ts). */
   serverOrigin: string
-  noScriptHtml: string
+  /** For a browser that can keep no session (session-transport.ts). */
+  noticesHtml: string
   reason: SignInReason | undefined
 }): string => {
   const message = reason
     ? renderMessage({ tone: "error", html: escapeHtml(reasonToText(reason)) })
     : ""
   return `<h1>Vault Cortex dashboard</h1>
-${message}${noScriptHtml}
+${message}${noticesHtml}
 <form method="POST" data-server-origin="${escapeHtml(serverOrigin)}">
   <label class="label" for="password">Password</label>
   ${renderTokenInput({ name: "password", id: "password" })}

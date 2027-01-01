@@ -29,6 +29,14 @@ describe("opening an address at http://localhost", () => {
 
     expect(tab.requests).toEqual([])
     expect(tab.pageDocument.body.hidden).toBe(false)
+    expect(tab.shownNotices).toEqual([])
+  })
+
+  it("says so at once when the browser blocks site data", () => {
+    const tab = openFakeTab({ blocksSiteData: true })
+
+    expect(tab.shownNotices).toEqual(["sign-in-not-kept is not hidden"])
+    expect(tab.requests).toEqual([])
   })
 
   // The answer carries this script too, and could be the sign-in page again.

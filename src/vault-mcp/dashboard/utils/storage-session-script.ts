@@ -2,6 +2,8 @@
  *  session and not a cookie (dashboard/session-transport.ts). It does what a browser does by
  *  itself with a cookie: it sends the session's ID with each request, and shows the answer. */
 
+import { SHOW_NOT_KEPT_NOTICE } from "./not-kept-notice.js"
+
 /** Carries the session's ID to the server. In an answer it names a new session, and its
  *  empty value says that the one sent no longer counts. */
 export const SESSION_HEADER = "X-Dashboard-Session"
@@ -21,6 +23,16 @@ export const SESSION_HEADER = "X-Dashboard-Session"
 export const STORAGE_SESSION_SCRIPT = `
   const sessionKey = 'vault-cortex-dashboard-session';
   const readSessionId = () => localStorage.getItem(sessionKey);
+  // A browser that blocks site data for this address throws at each read.
+  const keepsSiteData = () => {
+    try {
+      readSessionId();
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
+  };
   const buildScrollKey = () => 'vault-cortex-dashboard-scroll ' + location.pathname + location.search;
 
   const send = async (address, options) => {
@@ -103,7 +115,9 @@ export const STORAGE_SESSION_SCRIPT = `
     if (window.dashboardIsShown) sessionStorage.setItem(buildScrollKey(), String(window.scrollY));
   });
 
-  if (readSessionId() && !window.dashboardIsShown) {
+  if (!keepsSiteData()) {
+    ${SHOW_NOT_KEPT_NOTICE}
+  } else if (readSessionId() && !window.dashboardIsShown) {
     const [visit] = performance.getEntriesByType('navigation');
     const isReturn = visit?.type === 'back_forward' || visit?.type === 'reload';
     openAddress(isReturn ? Number(sessionStorage.getItem(buildScrollKey()) ?? 0) : 0);

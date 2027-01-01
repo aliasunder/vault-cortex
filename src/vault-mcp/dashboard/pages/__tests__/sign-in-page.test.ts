@@ -3,8 +3,8 @@ import { renderSignInPage, type SignInReason } from "../sign-in-page.js"
 
 const SERVER_ORIGIN = "https://vault.example"
 
-const renderPage = (reason?: SignInReason, noScriptHtml = ""): string => {
-  return renderSignInPage({ serverOrigin: SERVER_ORIGIN, noScriptHtml, reason })
+const renderPage = (reason?: SignInReason, noticesHtml = ""): string => {
+  return renderSignInPage({ serverOrigin: SERVER_ORIGIN, noticesHtml, reason })
 }
 
 /** The words of some HTML, without its tags. */
@@ -58,11 +58,11 @@ describe("the sign-in page", () => {
     expect(shownMessage).toBe(message)
   })
 
-  it("says above the form what a browser without scripts is missing", () => {
-    const noScriptHtml = "<noscript>Turn JavaScript on.</noscript>"
+  it("has the notices for a browser that can keep no session above the form", () => {
+    const noticesHtml = "<noscript>Turn JavaScript on.</noscript>"
 
-    const [aboveForm] = renderPage(undefined, noScriptHtml).split("<form")
+    const [aboveForm] = renderPage(undefined, noticesHtml).split("<form")
 
-    expect(aboveForm).toContain(noScriptHtml)
+    expect(aboveForm).toContain(noticesHtml)
   })
 })

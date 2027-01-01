@@ -7,9 +7,12 @@
  *    other program on the computer could collect it. */
 
 import type { Request, Response } from "express"
+import { escapeHtml } from "../../utils/escape-html.js"
 import { headerAsString } from "../http/utils/header-as-string.js"
 import { readCookieValues } from "../http/utils/read-cookie-values.js"
 import { sessionToLifetimeSeconds, type DashboardSession } from "./dashboard-sessions.js"
+import { COOKIE_SESSION_SCRIPT, SIGNED_IN_MARK } from "./utils/cookie-session-script.js"
+import { renderNotKeptNotice } from "./utils/not-kept-notice.js"
 import { SESSION_HEADER, STORAGE_SESSION_SCRIPT } from "./utils/storage-session-script.js"
 
 const COOKIE_NAME = "vault_cortex_dashboard"
@@ -28,8 +31,8 @@ export type SessionTransport = {
   clearSession: (res: Response) => void
   /** Browser code that every page of the dashboard needs for this. */
   pageScripts: ReadonlyArray<string>
-  /** What the sign-in page says to a browser that runs no scripts. */
-  noScriptHtml: string
+  /** What the sign-in page says to a browser that can keep no session. */
+  signInNoticesHtml: string
 }
 
 const createCookieTransport = ({
@@ -62,7 +65,7 @@ const createCookieTransport = ({
     readSessionIds: (req) => readCookieValues(req.headers.cookie, cookieName),
     answerSignIn: ({ res, session, askedAddress }) => {
       sendCookies(res, session)
-      res.redirect(303, askedAddress)
+      res.redirect(303, `${askedAddress}#${SIGNED_IN_MARK}`)
     },
     extendSession: (res, session) => {
       // Without a ticked box the cookie has no end date, and goes with the browser.
@@ -77,8 +80,10 @@ const createCookieTransport = ({
         res.clearCookie(cookieName, { ...attributes, path })
       }
     },
-    pageScripts: [],
-    noScriptHtml: "",
+    pageScripts: [COOKIE_SESSION_SCRIPT],
+    signInNoticesHtml: renderNotKeptNotice(
+      `The password was right, but this browser didn't keep your sign-in. Allow cookies for this address, or open the dashboard at ${escapeHtml(serverUrl.origin)}. Then sign in again.`,
+    ),
   }
 }
 
@@ -98,7 +103,7 @@ const createStorageTransport = (): SessionTransport => {
       res.set(SESSION_HEADER, "")
     },
     pageScripts: [STORAGE_SESSION_SCRIPT],
-    noScriptHtml: `<noscript><div class="error">The dashboard needs JavaScript at this address. Turn it on in your browser, then reload this page.</div></noscript>`,
+    signInNoticesHtml: `<noscript><div class="error">The dashboard needs JavaScript at this address. Turn it on in your browser, then reload this page.</div></noscript>${renderNotKeptNotice("This browser blocks site data at this address, so it can't keep your sign-in. Allow it in the browser's settings, then reload this page.")}`,
   }
 }
 

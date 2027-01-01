@@ -47,6 +47,7 @@ export const openFakeTab = ({
   visit = "navigate",
   answer,
   hasAutofocus = false,
+  blocksSiteData = false,
 }: {
   address?: string
   tabStorage?: Record<string, string>
@@ -57,6 +58,8 @@ export const openFakeTab = ({
   answer?: (request: { method: string; address: string; sessionId: string | undefined }) => Answer
   /** Whether the written page has a field with `autofocus`. */
   hasAutofocus?: boolean
+  /** Whether the browser refuses this address its storage. */
+  blocksSiteData?: boolean
 }) => {
   const url = new URL(address, ORIGIN)
   const sessionStorage = createStorage(tabStorage)
@@ -70,6 +73,7 @@ export const openFakeTab = ({
     },
   }
   const shown: string[] = []
+  const shownNotices: string[] = []
   /** Where the script scrolled to, and "field" when it put the cursor in the field. */
   const broughtIntoView: Array<number | "field"> = []
   const field = { focus: () => broughtIntoView.push("field") }
@@ -79,6 +83,9 @@ export const openFakeTab = ({
     close: () => undefined,
     write: (html: string) => shown.push(html),
     querySelector: () => (hasAutofocus ? field : null),
+    getElementById: (id: string) => ({
+      removeAttribute: (name: string) => shownNotices.push(`${id} is not ${name}`),
+    }),
   })
   const pageWindow = Object.assign(new EventTarget(), {
     scrollY: 0,
@@ -118,7 +125,10 @@ export const openFakeTab = ({
     window: pageWindow,
     document: pageDocument,
     sessionStorage,
-    localStorage,
+    get localStorage() {
+      if (blocksSiteData) throw new Error("The operation is insecure.")
+      return localStorage
+    },
     location: {
       href: url.href,
       origin: ORIGIN,
@@ -173,6 +183,7 @@ export const openFakeTab = ({
     navigations,
     history,
     shown,
+    shownNotices,
     broughtIntoView,
     pageDocument,
     pageWindow,

@@ -68,7 +68,7 @@ describe("a dashboard on https", () => {
 
     expect(answer).toEqual({
       status: 303,
-      location: "/dashboard/sign-ins?find=plan",
+      location: "/dashboard/sign-ins?find=plan#signed-in",
       cookies: COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=abc; Max-Age=${THIRTY_DAYS_AND_A_MINUTE_S}; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
       }),

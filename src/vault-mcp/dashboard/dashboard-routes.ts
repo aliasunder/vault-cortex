@@ -1,6 +1,6 @@
 /** The owner's dashboard: what its addresses answer, and the order in which a request is
- *  checked. Every address shows the sign-in page until the owner is signed in, so none tells
- *  a visitor which sections are on. */
+ *  checked. Every address below /dashboard shows the sign-in page until the owner is signed
+ *  in, so none tells a visitor which sections are on. */
 
 import express, { Router } from "express"
 import type { Request, RequestHandler, Response } from "express"

@@ -222,9 +222,9 @@ const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
-/** Whether MCP_AUTH_TOKEN is short enough to guess. */
-export const isGuessableToken = (authToken: string): boolean => {
-  return authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+/** Whether a token or a password is short enough to guess. */
+export const isGuessableToken = (token: string): boolean => {
+  return token.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 }
 
 /** What starts a container outside a hosting platform. Each one names itself in

@@ -88,7 +88,8 @@ const ASK_AGAIN_SCRIPT = `
 /** Browser code that moves a visitor to the server's own address when they came to another
  *  one over plain http. The server refuses the sign-in there, but only after the password
  *  has crossed the network unencrypted. Browsers treat this computer's own address as
- *  secure, so an SSH tunnel to localhost still works. */
+ *  secure, so a page opened there through an SSH tunnel stays there. Chromium and Firefox
+ *  can sign in on it. Safari refuses the Secure cookie (cookie-session-script.ts). */
 const OWN_ADDRESS_SCRIPT = `
   const signInForm = document.querySelector('form[data-server-origin]');
   if (signInForm && !isSecureContext && location.origin !== signInForm.dataset.serverOrigin) {
