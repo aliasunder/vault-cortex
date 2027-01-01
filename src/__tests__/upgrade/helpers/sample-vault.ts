@@ -1,6 +1,6 @@
 /** Seeds states Git or a host filesystem may normalize before Docker sees them. */
 
-import { dockerOrThrow, ensureRunVolume, runLabelArgs } from "../../docker/docker-harness.js"
+import { runCommandInImage } from "../../docker/docker-harness.js"
 
 type SampleEntry = {
   path: string
@@ -148,27 +148,16 @@ export const seedSampleVault = async ({
   volume: string
   name: string
 }): Promise<void> => {
-  await ensureRunVolume(volume)
   const entries = sampleEntries.map((entry) => ({
     ...entry,
     bytes: entry.bytes.toString("base64"),
   }))
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    "--name",
-    name,
-    ...runLabelArgs(),
-    "--user",
-    "0",
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:/vault`,
+  await runCommandInImage({
     image,
-    "-e",
-    SEED_SCRIPT,
-    JSON.stringify(entries),
-  ])
+    entrypoint: "node",
+    args: ["-e", SEED_SCRIPT, JSON.stringify(entries)],
+    volumes: [`${volume}:/vault`],
+    user: "0",
+    name,
+  })
 }

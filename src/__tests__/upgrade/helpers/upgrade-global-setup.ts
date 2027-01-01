@@ -8,10 +8,11 @@ import type { TestProject } from "vitest/node"
 import { version } from "../../../../package.json"
 import { dockerOrThrow, runLabel } from "../../docker/docker-harness.js"
 import {
+  SUPPLIED_IMAGE_SETTINGS,
   assertSuppliedImagePresent,
   printLine,
   removeRunObjects,
-} from "../../docker/helpers/remote-boot-global-setup.js"
+} from "../../docker/helpers/image-boot-global-setup.js"
 
 const execFileAsync = promisify(execFile)
 const RELEASE_REGISTRY = "ghcr.io/aliasunder/vault-cortex"
@@ -25,7 +26,6 @@ const PULL_RETRY_DELAY_MS = 10_000
 declare module "vitest" {
   // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging needs an interface
   export interface ProvidedContext {
-    localImage: string
     releasedLocalImage: string
     releasedRemoteImage: string
     releasedVersion: string
@@ -34,14 +34,14 @@ declare module "vitest" {
 
 export const suppliedImage = ({
   variableName,
-  buildCommand,
+  buildInstruction,
 }: {
   variableName: string
-  buildCommand: string
+  buildInstruction: string
 }): string => {
   const image = process.env[variableName]
 
-  if (!image) throw new Error(`${variableName} is required. Build it with ${buildCommand}`)
+  if (!image) throw new Error(`${variableName} is required. Build it with ${buildInstruction}`)
   return image
 }
 
@@ -98,22 +98,15 @@ const printImage = async (image: string): Promise<void> => {
 
 const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   const runId = randomUUID()
-  const localBuild = "docker build --target local -t vault-cortex:local-ci ."
-  const remoteBuild = "npm run build:remote-image"
-  const localImage = suppliedImage({ variableName: "LOCAL_IMAGE", buildCommand: localBuild })
-  const remoteImage = suppliedImage({ variableName: "REMOTE_IMAGE", buildCommand: remoteBuild })
-  await assertSuppliedImagePresent({
-    image: localImage,
-    variableName: "LOCAL_IMAGE",
-    buildCommand: localBuild,
-  })
-  await assertSuppliedImagePresent({
-    image: remoteImage,
-    variableName: "REMOTE_IMAGE",
-    buildCommand: remoteBuild,
-  })
+
+  const localImage = suppliedImage(SUPPLIED_IMAGE_SETTINGS.local)
+  const remoteImage = suppliedImage(SUPPLIED_IMAGE_SETTINGS.remote)
+  await assertSuppliedImagePresent({ image: localImage, ...SUPPLIED_IMAGE_SETTINGS.local })
+  await assertSuppliedImagePresent({ image: remoteImage, ...SUPPLIED_IMAGE_SETTINGS.remote })
+
   const releaseVersion = process.env.RELEASED_VERSION || version
   printLine(`upgrade run ${runId}: ${runLabel(runId)}; starting from release ${releaseVersion}`)
+
   // Pulled at the same time, so a registry that hangs on every attempt still
   // ends in Docker's own error before upgrade_tests.yml's job limit.
   const [releasedLocal, releasedRemote] = await Promise.all([
@@ -131,7 +124,7 @@ const setup = async (project: TestProject): Promise<() => Promise<void>> => {
   project.provide("releasedLocalImage", releasedLocal)
   project.provide("releasedRemoteImage", releasedRemote)
   project.provide("releasedVersion", releaseVersion)
-  return () => removeRunObjects({ runId, ownedImage: undefined })
+  return () => removeRunObjects({ runId, ownedImages: [] })
 }
 
 export default setup

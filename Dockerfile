@@ -197,7 +197,20 @@ ENTRYPOINT ["/init"]
 # (`:latest` semantics). Keep it last.
 # ---------------------------------------------------------------------------
 FROM base AS local
-ENV VAULT_PATH=/vault INDEX_DB_PATH=/data/index.db
+# Docker gives a new, empty volume the owner of the image's folder at that path,
+# so /vault has to exist here for the `node` user to write to such a volume.
+# NEVER declare /vault as a VOLUME in this stage. When the user mounts nothing,
+# Docker would mount an unnamed volume, the server would take it for the user's
+# mount, and the next `docker run` would start without its notes.
+RUN mkdir -p /vault && chown node:node /vault
+# IMAGE_VAULT_FOLDER names the folder created above. The server refuses to start
+# on it while nothing is mounted at or below it, because its notes would be lost
+# with the container (src/vault-mcp/vault-operations/image-vault-folder.ts). An
+# image built from this one can carry its own vault. The server uses that vault:
+#   - with a new volume at /vault, which Docker fills with that vault
+#   - without a mount, when the image sets IMAGE_VAULT_FOLDER to an empty value;
+#     changes to the notes are then lost with the container
+ENV VAULT_PATH=/vault IMAGE_VAULT_FOLDER=/vault INDEX_DB_PATH=/data/index.db
 # The runtime is `node dist/...` only — npm, npx, corepack, and yarn are
 # never invoked in this image. Removing them drops their bundled
 # dependencies' CVE surface and shrinks the attack surface.

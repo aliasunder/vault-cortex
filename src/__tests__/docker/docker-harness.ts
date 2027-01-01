@@ -1,4 +1,4 @@
-/** Container harness shared by the remote-boot and upgrade tiers.
+/** Container harness shared by the image-boot and upgrade tiers.
  *
  *  - Every Docker call goes through `execFile` with an argv array, never a
  *    shell string, so container names, env values, and mount paths are
@@ -7,6 +7,7 @@
  *    (`RUN_LABEL_KEY`), which the run teardown uses to remove leftovers. */
 
 import { execFile } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -15,8 +16,9 @@ import { inject } from "vitest"
 const execFileAsync = promisify(execFile)
 
 /** The label every container and named volume of one test run carries. The
- *  global teardown (helpers/remote-boot-global-setup.ts) removes exactly the
- *  objects whose label holds its run's ID. */
+ *  global teardown (helpers/image-boot-global-setup.ts) removes exactly the
+ *  objects whose label holds its run's ID. arch_smoke.yml finds every run's
+ *  objects by the key alone. */
 const RUN_LABEL_KEY = "vault-cortex.test-run"
 
 /** The `key=value` label of the run with this ID. */
@@ -27,6 +29,18 @@ export const runLabel = (runId: string): string => `${RUN_LABEL_KEY}=${runId}`
 const currentRunId = (): string => inject("dockerRunId")
 
 export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
+
+/** A new container, volume or image name, which tells a reader of `docker ps` or
+ *  of arch_smoke.yml's container diagnostics which run and scenario left it. */
+export const uniqueRunObjectName = (imageTarget: "remote" | "local", scenario: string): string => {
+  // The dashes go so that the run is one segment of the dash-separated name.
+  // Twelve hex characters keep names short and still tell runs apart.
+  const runNamePart = currentRunId().replaceAll("-", "").slice(0, 12)
+  // The random suffix gives a second boot of one scenario in the same run (`--retry`)
+  // its own name. Without it, the retry would collide with a container the failed
+  // attempt left, or reuse that attempt's volumes.
+  return `${imageTarget}-boot-${runNamePart}-${scenario}-${randomBytes(4).toString("hex")}`
+}
 
 const runLabelFilterArgs = (): string[] => ["--filter", `label=${runLabel(currentRunId())}`]
 
@@ -48,40 +62,6 @@ const OB_STUB_PATH = resolve(FIXTURES_PATH, "ob")
 
 /** Path of the server's built move module inside the image. */
 const MOVER_PATH_IN_IMAGE = "/app/dist/src/vault-mcp/vault-operations/mover.js"
-
-/** Run fixtures/sync-engine-oracle.ts inside the image against the image's
- *  own obsidian-headless CLI, and return what it prints: one JSON line per
- *  scenario. Runs `node` with the entrypoint bypassed, so the s6 init chain
- *  never starts. */
-const runOracleInImage = async (params: {
-  image: string
-  oracleArgs: string[]
-}): Promise<string> => {
-  return dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${FIXTURES_PATH}:/fixtures:ro`,
-    params.image,
-    "--no-warnings",
-    "/fixtures/sync-engine-oracle.ts",
-    ...params.oracleArgs,
-  ])
-}
-
-/** What the engine does with the files init-first-sync queues or drops. */
-export const runSyncEngineOracle = async (image: string): Promise<string> => {
-  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE] })
-}
-
-/** What the engine pushes while the image's own server code renames a note. */
-export const runRenameOracle = async (image: string): Promise<string> => {
-  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE, MOVER_PATH_IN_IMAGE] })
-}
 
 /** Port the MCP server listens on inside the container (Dockerfile `PORT`). */
 const CONTAINER_PORT = 8000
@@ -137,6 +117,8 @@ type RunContainerOptions = {
   volumes: string[]
   /** Publish the MCP port on an OS-assigned loopback port. */
   publishPort: boolean
+  /** Runs the server as this user in place of the image's. */
+  user?: string
 }
 
 export type ContainerHandle = {
@@ -158,20 +140,16 @@ export const runImageContainer = async ({
   env,
   volumes,
   publishPort,
+  user,
 }: RunContainerOptions): Promise<ContainerHandle> => {
   const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
   const volumeArgs = volumes.flatMap((spec) => ["-v", spec])
   // `127.0.0.1::<port>` leaves the host port to Docker; `publishedPort` reads
   // it back, so parallel runs never collide on a fixed port.
   const publishArgs = publishPort ? ["-p", `127.0.0.1::${CONTAINER_PORT}`] : []
+  const userArgs = user ? ["--user", user] : []
 
-  const namedVolumes = volumes.map(namedVolumeOf).filter((volume) => volume !== undefined)
-
-  // Created here, before `docker run` would create them unlabelled, so the
-  // run teardown finds them even when this boot fails.
-  for (const volume of namedVolumes) {
-    await ensureRunVolume(volume)
-  }
+  const namedVolumes = await createNamedVolumes(volumes)
 
   // - `--pull=never` keeps Docker off the registries. The image under test is
   //   always local, and a pull for a missing tag could run a published image
@@ -188,6 +166,7 @@ export const runImageContainer = async ({
     ...envArgs,
     ...volumeArgs,
     ...publishArgs,
+    ...userArgs,
     image,
   ])
 
@@ -230,7 +209,7 @@ const listRunVolumes = async (): Promise<ReadonlySet<string>> => {
  *  that name exists without it. `docker volume create` returns an existing
  *  volume unchanged, so without the check this run would seed, and its cleanup
  *  delete, a volume another run made. */
-export const ensureRunVolume = async (name: string): Promise<void> => {
+const ensureRunVolume = async (name: string): Promise<void> => {
   await dockerOrThrow(["volume", "create", ...runLabelArgs(), name])
 
   const runVolumes = await listRunVolumes()
@@ -238,6 +217,76 @@ export const ensureRunVolume = async (name: string): Promise<void> => {
   if (!runVolumes.has(name)) {
     throw new Error(`volume ${name} exists without this run's ${RUN_LABEL_KEY} label`)
   }
+}
+
+/** Creates the named volumes among the mount specs with this run's label, and
+ *  returns their names. `docker run -v` would create a missing volume without the
+ *  label, and the run teardown would never find that volume. */
+const createNamedVolumes = async (volumes: ReadonlyArray<string>): Promise<string[]> => {
+  const namedVolumes = volumes.map(findNamedVolume).filter((volume) => volume !== undefined)
+
+  for (const volume of namedVolumes) {
+    await ensureRunVolume(volume)
+  }
+  return namedVolumes
+}
+
+/** Runs one command in a throwaway container of the image, in place of the
+ *  image's own entrypoint, and returns what the command prints. */
+export const runCommandInImage = async (options: {
+  image: string
+  entrypoint: string
+  args: ReadonlyArray<string>
+  /** `docker run -v` specs. A named volume gets this run's label. */
+  volumes: ReadonlyArray<string>
+  /** When this is left out, the command runs as the image's own user. */
+  user?: string
+  /** When this is left out, Docker picks a name. */
+  name?: string
+}): Promise<string> => {
+  const { image, entrypoint, args, volumes, user, name } = options
+  await createNamedVolumes(volumes)
+
+  return dockerOrThrow([
+    "run",
+    "--rm",
+    // A pull could run a published image instead of the one under test.
+    "--pull=never",
+    ...runLabelArgs(),
+    ...(name ? ["--name", name] : []),
+    ...(user ? ["--user", user] : []),
+    "--entrypoint",
+    entrypoint,
+    ...volumes.flatMap((spec) => ["-v", spec]),
+    image,
+    ...args,
+  ])
+}
+
+/** Run fixtures/sync-engine-oracle.ts inside the image against the image's
+ *  own obsidian-headless CLI, and return what it prints: one JSON line per
+ *  scenario. Runs `node` with the entrypoint bypassed, so the s6 init chain
+ *  never starts. */
+const runOracleInImage = async (params: {
+  image: string
+  oracleArgs: string[]
+}): Promise<string> => {
+  return runCommandInImage({
+    image: params.image,
+    entrypoint: "node",
+    args: ["--no-warnings", "/fixtures/sync-engine-oracle.ts", ...params.oracleArgs],
+    volumes: [`${FIXTURES_PATH}:/fixtures:ro`],
+  })
+}
+
+/** What the engine does with the files init-first-sync queues or drops. */
+export const runSyncEngineOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE] })
+}
+
+/** What the engine pushes while the image's own server code renames a note. */
+export const runRenameOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE, MOVER_PATH_IN_IMAGE] })
 }
 
 /** Node one-liner that prints how many files the sync state under a config
@@ -326,20 +375,13 @@ export const seedSyncState = async ({
   mountPath: string
   knownFiles: number
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync } = require("node:fs")
       const { join } = require("node:path")
       const { DatabaseSync } = require("node:sqlite")
@@ -351,9 +393,11 @@ export const seedSyncState = async ({
       for (let i = 0; i < Number(process.argv[2]); i += 1) insert.run("note-" + i + ".md", "{}")
       db.close()
     `,
-    mountPath,
-    String(knownFiles),
-  ])
+      mountPath,
+      String(knownFiles),
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Seed a named config volume with a Sync token file at the path the Sync
@@ -377,29 +421,24 @@ export const seedSyncToken = async ({
   configDir: string
   token: string
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync, writeFileSync } = require("node:fs")
       const { join } = require("node:path")
       const tokenDir = join(process.argv[1], "obsidian-headless")
       mkdirSync(tokenDir, { recursive: true, mode: 0o700 })
       writeFileSync(join(tokenDir, "auth_token"), process.argv[2], { mode: 0o600 })
     `,
-    configDir,
-    token,
-  ])
+      configDir,
+      token,
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Seed a named config volume with one vault's Sync setup
@@ -421,30 +460,25 @@ export const seedSyncSetup = async ({
   vaultId: string
   configJson: string
 }): Promise<void> => {
-  await ensureRunVolume(volume)
-  await dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "node",
-    "-v",
-    `${volume}:${mountPath}`,
+  await runCommandInImage({
     image,
-    "--no-warnings",
-    "-e",
-    `
+    entrypoint: "node",
+    args: [
+      "--no-warnings",
+      "-e",
+      `
       const { mkdirSync, writeFileSync } = require("node:fs")
       const { join } = require("node:path")
       const setupDir = join(process.argv[1], "obsidian-headless", "sync", process.argv[2])
       mkdirSync(setupDir, { recursive: true })
       writeFileSync(join(setupDir, "config.json"), process.argv[3])
     `,
-    mountPath,
-    vaultId,
-    configJson,
-  ])
+      mountPath,
+      vaultId,
+      configJson,
+    ],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Raw bytes of a file on a named volume, read by a throwaway container from
@@ -461,21 +495,12 @@ export const readVolumeFile = async ({
   mountPath: string
   path: string
 }): Promise<string> => {
-  // `docker run -v` would create a missing volume without the run's label,
-  // and `--rm` leaves named volumes behind, so the teardown would never find it.
-  await ensureRunVolume(volume)
-  return dockerOrThrow([
-    "run",
-    "--rm",
-    "--pull=never",
-    ...runLabelArgs(),
-    "--entrypoint",
-    "cat",
-    "-v",
-    `${volume}:${mountPath}`,
+  return runCommandInImage({
     image,
-    path,
-  ])
+    entrypoint: "cat",
+    args: [path],
+    volumes: [`${volume}:${mountPath}`],
+  })
 }
 
 /** Port the in-container stand-in for api.obsidian.md listens on; the
@@ -569,9 +594,9 @@ export const startContainer = async (name: string): Promise<void> => {
 /** The named-volume half of a `name:/path` mount spec, or undefined for a bind
  *  mount (absolute host path) — Docker treats a source without a leading
  *  slash as a volume name. */
-const namedVolumeOf = (spec: string): string | undefined => {
-  const source = spec.split(":")[0] ?? ""
-  return source.startsWith("/") ? undefined : source
+const findNamedVolume = (spec: string): string | undefined => {
+  if (spec.startsWith("/")) return undefined
+  return spec.split(":")[0]
 }
 
 /** The loopback port Docker assigned to the container's MCP port. */

@@ -1502,8 +1502,23 @@ s6-overlay v3 requires, and both platforms above do.
 [CONTRIBUTING.md → Adding a hosting platform](./CONTRIBUTING.md#adding-a-hosting-platform)
 gives the check.
 
-The local target (`:latest`) skips all of this — no s6, no sync; tini runs
+#### Local image
+
+The local target (`:latest`) has no s6, no init chain and no sync; tini runs
 the MCP server as PID 1's only child.
+
+The image creates `/vault` for the server's user, because Docker gives a new,
+empty volume the owner of the image's folder at that path. Notes written to that
+folder outside a mount would be lost with the container, so the server guards
+it:
+
+- **Nothing mounted at or below it:** the server refuses to start.
+- **Only folders below it mounted:** the rest may hold only the folders on the
+  way to them, which become read-only.
+- **Anything else in that rest,** such as a file, a symlink or a `LOG_DIR`: the
+  server refuses to start.
+- **A server running as root** with only folders below mounted: refused,
+  because root writes through read-only modes.
 
 ### Docker runtime hardening
 

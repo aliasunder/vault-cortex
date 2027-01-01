@@ -63,7 +63,7 @@ to get started.
    npx vitest run src/functions
    ```
 
-`npm test` runs the default suite (the CLI PTY, remote-boot, upgrade and embedding
+`npm test` runs the default suite (the CLI PTY, image-boot, upgrade and embedding
 tiers have their own `npm run test:*` commands): unit tests for individual
 modules, and integration tests that boot a real server as a child process and
 call every tool and prompt over real HTTP. The integration tests verify that
@@ -87,20 +87,21 @@ on your machine; CI always runs them.
 `npm run test:coverage` runs the same suite with a statement-coverage
 report (V8 provider); the `coverage/` output directory is gitignored.
 
-`npm run test:remote-boot` boots the `:remote` image with a stubbed Sync
-client and needs Docker. Each run builds its own image unless
-`REMOTE_IMAGE` names an image you built (`npm run build:remote-image`
-builds `vault-cortex:remote-ci`). The run labels every container and
-named volume it creates with `vault-cortex.test-run=<run ID>` (the ID is
-printed when the run starts), and removes them and any image it built
-when it ends. If a run is killed before it ends, remove what it left with
-its ID (the last command applies only to a run that built its own image):
+`npm run test:image-boot` boots the `:remote` image with a stubbed Sync
+client, and the `:latest` image with the vault mounted in several ways and with
+no mount. It needs Docker. Each run builds both images; set `LOCAL_IMAGE` or
+`REMOTE_IMAGE` to use one you built instead, as the `npm run test:upgrade`
+commands below show. The run labels every container and named volume it creates
+with `vault-cortex.test-run=<run ID>` (the ID is printed when the run starts),
+and removes them and any image it built when it ends. If a run is killed before
+it ends, remove what it left with its ID (the last command applies only to a run
+that built its own images):
 
 ```bash
 RUN_ID=<run ID>
 for container in $(docker ps -aq --filter "label=vault-cortex.test-run=$RUN_ID"); do docker rm -f -v "$container"; done
 for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_ID"); do docker volume rm -f "$volume"; done
-docker image rm "vault-cortex:remote-boot-$RUN_ID"
+docker image rm "vault-cortex:local-boot-$RUN_ID" "vault-cortex:remote-boot-$RUN_ID"
 ```
 
 `npm run test:upgrade` starts the last release on a sample vault, then your
@@ -110,7 +111,7 @@ sign-in stopped working. A run downloads about 59 MB of search models for each
 image. Build both images, then name them with `LOCAL_IMAGE` and `REMOTE_IMAGE`:
 
 ```bash
-docker build --target local -t vault-cortex:local-ci .
+npm run build:local-image
 npm run build:remote-image
 LOCAL_IMAGE=vault-cortex:local-ci REMOTE_IMAGE=vault-cortex:remote-ci npm run test:upgrade
 ```
@@ -316,11 +317,10 @@ removed setting, also walk [Environment variables](#environment-variables).
      CLI and runs `init` on the engines floor (22.12), on Node 24 and on
      Node 26, catching APIs too new for the CLI's `engines` range;
      `cli-smoke (22)` also asserts the too-old refusal on Node 20
-   - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
-     and boots it on a native runner for each architecture, runs the upgrade
-     tests (`npm run test:upgrade`), then boots the
-     remote image with a stubbed Sync client to run its init chain
-     end-to-end (`npm run test:remote-boot`)
+   - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds both Docker
+     images on a native runner for each architecture and boots the local one,
+     then runs the upgrade tests (`npm run test:upgrade`) and the image boot tests
+     (`npm run test:image-boot`)
    - `gitleaks` — secret detection over `main` plus the PR's commits, so a
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
@@ -589,7 +589,7 @@ regression and re-verify each contract against the new source before merging:
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case (`letter-case-renamer.ts`) waits for
-  that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  that row's removal. The sync-engine oracle (`fixtures/sync-engine-oracle.ts`)
   runs the rename against the engine. It does not cover these three, so
   re-check them by hand:
   1. The engine removes a file's row and its own in-memory entry for the file
@@ -600,7 +600,7 @@ regression and re-verify each contract against the new source before merging:
 - `init-first-sync` queues every file the engine knows about but this
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
-  explains why. Two remote-boot tests run the image's own engine: the oracle
+  explains why. Two of the image boot tests run the image's own engine: the oracle
   takes it through those steps, and `first-sync-with-engine.test.ts` runs the
   script and the engine together. They do not cover these three, so re-check
   them by hand in the new `cli.js`:
@@ -641,7 +641,7 @@ regression and re-verify each contract against the new source before merging:
   functions; `obsidian-api-parity.test.ts` fails until the server and the
   CLI agree.
 
-The remote-boot scenarios never run the real CLI — they run the stub
+The other boot tests of the `:remote` image never run the real CLI — they run the stub
 (`src/__tests__/docker/fixtures/ob`), which imitates the behaviour listed
 above. So if a new CLI version behaves differently, those tests still pass,
 because the stub still behaves the old way. Only the sync-engine oracle and
@@ -654,7 +654,7 @@ the pinned version:
      `sync-setup`;
    - the minified names in `fixtures/load-sync-engine.ts`: the closing
      `x.parse();` call, and `is` as the engine class's name.
-2. Run the remote-boot tests (those two among them) and the init-script
+2. Run the image boot tests (those two among them) and the init-script
    tests.
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
@@ -699,7 +699,8 @@ pattern. Not every var goes in every file:
 
 - Container-internal vars (`HOST`, `INDEX_DB_PATH`, `INSTALL_METHOD`) are
   hardcoded in compose and skip `.env.example` and the guides' Configuration
-  tables.
+  tables. `IMAGE_VAULT_FOLDER` is set in the `Dockerfile` only, because it
+  names the folder that the `local` stage creates there.
 - A var that `.env` must not change gets a hardcoded line in the deploy compose
   files, even an empty one (`STORAGE_ROOT: ""`), because they pass every line of
   `.env` to the container.

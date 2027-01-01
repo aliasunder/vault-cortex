@@ -1,6 +1,6 @@
 #!/bin/sh
-# Stand-in for the obsidian-headless CLI (`ob`) used by the remote-boot
-# tests.
+# Stand-in for the obsidian-headless CLI (`ob`) used by the image boot
+# tests and the upgrade tests.
 #
 # The test harness bind-mounts this file over
 # /opt/obsidian-headless/node_modules/obsidian-headless/cli.js — the target of
