@@ -81,6 +81,10 @@ const makeUnmountedFoldersReadOnly = async (params: {
     return { entryPath: join(folderPath, dirent.name), isFolder: dirent.isDirectory() }
   })
   const unexpectedEntry = entries.find(({ entryPath, isFolder }) => {
+    // A file mounted below the vault is the user's own too, so it passes like a
+    // mounted folder.
+    if (mountPoints.includes(entryPath)) return false
+
     const leadsToMount = mountPoints.some((mountPoint) => {
       return isAtOrBelow({ path: mountPoint, folderPath: entryPath })
     })

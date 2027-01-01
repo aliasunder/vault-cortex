@@ -226,6 +226,31 @@ describe("guardImageVaultFolder", () => {
     },
   )
 
+  it.skipIf(runsAsRoot)(
+    "accepts a file mounted beside the mounted folder, and keeps the file's mode",
+    async () => {
+      const imageVaultFolder = await createImageVaultFolder((folder) => [
+        join(folder, "Work"),
+        join(folder, "Inbox.md"),
+      ])
+      await mkdir(join(imageVaultFolder, "Work"), { mode: 0o755 })
+      const mountedFile = join(imageVaultFolder, "Inbox.md")
+      await writeFile(mountedFile, "Kept in the mount.")
+      await chmod(mountedFile, 0o644)
+      const warnSpy = spyOnWarnings()
+
+      await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
+
+      expect({
+        vault: await readMode(imageVaultFolder),
+        "Inbox.md": await readMode(mountedFile),
+      }).toEqual({ vault: 0o555, "Inbox.md": 0o644 })
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(ONLY_BELOW_MOUNTED, {
+        vaultPath: imageVaultFolder,
+      })
+    },
+  )
+
   it("refuses the start when the server can still write to the folder after the change, as root can", async () => {
     const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
     await mkdir(join(imageVaultFolder, "Work"))
