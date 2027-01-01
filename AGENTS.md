@@ -1564,7 +1564,8 @@ Rules for these files:
 - **ARCHITECTURE.md's diagrams change with the design they show.** The
   Component Diagram holds every process and database and the routes between
   them. A flow over several steps, stores or parties gets a diagram in its
-  section. Check that a changed diagram renders.
+  section; a single step or a lookup does not. Check that a changed diagram
+  renders (`@mermaid-js/mermaid-cli`).
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
