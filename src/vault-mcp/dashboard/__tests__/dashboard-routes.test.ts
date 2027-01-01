@@ -233,6 +233,7 @@ describe("what a visitor sees before signing in", () => {
     "/dashboard/notes",
     "/dashboard/notes/7?find=plan",
     "/dashboard/made-up",
+    "/dashboard/100%",
     "/dashboard/sign-out",
     "/oauth/sign-ins",
     "/oauth/sign-ins/sign-out",

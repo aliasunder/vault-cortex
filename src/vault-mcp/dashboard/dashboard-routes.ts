@@ -29,6 +29,10 @@ import { createSessionTransport } from "./session-transport.js"
 // larger form gets a 413.
 const FORM_LIMIT_BYTES = 16 * 1024
 
+/** Matches every path. With a wildcard such as "/{*path}", Express would decode the path and
+ *  answer a stray "%" in it with a 500. */
+const EVERY_PATH = /^/
+
 /** Chrome opens a page with this header at its top, also after Back. The header is for the
  *  consent page (security-headers.ts), and a long list here has to come back where it was. */
 const keepScrollPosition: RequestHandler = (_req, res, next) => {
@@ -213,9 +217,9 @@ export const createDashboardRoutes = ({
     const endpoint = Router()
     endpoint.use(forbidCachingAndRewriting, ownerPageHeaders, keepScrollPosition)
     // Not limited, so the sign-in page always loads.
-    endpoint.get("/{*below}", createOpenHandler(address))
+    endpoint.get(EVERY_PATH, createOpenHandler(address))
     endpoint.post(
-      "/{*below}",
+      EVERY_PATH,
       refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
       // Before the limiter, which reads the form to tell which requests it must let through.
       express.urlencoded({ extended: false, limit: FORM_LIMIT_BYTES }),
