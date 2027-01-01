@@ -149,13 +149,11 @@ describe("single-use helpers", () => {
     })
   })
 
-  it("accepts the worker entry and the standalone primitives on the named list", () => {
+  it("accepts the worker entry and the standalone primitive on the named list", () => {
     const result = lintFiles({
       "src/utils/glob-filter-worker.ts": "",
       "src/utils/levenshtein-distance.ts": "",
-      "src/utils/map-with-concurrency.ts": "",
-      "src/vault-mcp/search/search-index.ts":
-        'import "../../utils/levenshtein-distance.js"\nimport "../../utils/map-with-concurrency.js"\n',
+      "src/vault-mcp/search/search-index.ts": 'import "../../utils/levenshtein-distance.js"\n',
     })
     expect(result).toEqual(CLEAN_RESULT)
   })
