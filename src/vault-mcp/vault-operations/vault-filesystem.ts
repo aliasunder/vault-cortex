@@ -684,10 +684,13 @@ const isSourceStillListed = async (fromPath: string, logger: Logger): Promise<bo
   try {
     return await isNameListed(fromPath)
   } catch (error) {
-    logger.warn("could not list a folder to see whether a failed rename was made", {
-      path: fromPath,
-      error: describeError(error),
-    })
+    logger.warn(
+      "could not list a folder to see whether a failed rename was made; keeping the reserved name",
+      {
+        path: fromPath,
+        error: describeError(error),
+      },
+    )
     return false
   }
 }
@@ -1455,11 +1458,6 @@ const deleteCanonicalPath = async (
     // protected entry under a spelling they pass, so the entry the path opens
     // is judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    // The trash copy is named as the vault stores the file, as Obsidian names it,
-    // and a failed move to .trash/ finds the source under that name in its
-    // folder's listing
-    const storedRelativePath = storedPath.names.join("/")
-    const storedFullPath = join(params.vaultPath, ...storedPath.names)
     const opensProtectedEntry = await isInsideProtectedFolderEntry({
       vaultPath: params.vaultPath,
       storedPath,
@@ -1483,6 +1481,12 @@ const deleteCanonicalPath = async (
     // trash, and Obsidian's own fallback for an unavailable system trash is
     // .trash/. Only "none" means permanent delete.
     const movesToTrash = params.trashOption !== "none"
+
+    // The trash copy is named as the vault stores the file, as Obsidian names it,
+    // and a failed move to .trash/ finds the source under that name in its
+    // folder's listing
+    const storedRelativePath = storedPath.names.join("/")
+    const storedFullPath = join(params.vaultPath, ...storedPath.names)
 
     /** Returns the path in .trash/, or undefined when the file was removed. */
     const trashOrDelete = async (): Promise<string | undefined> => {
@@ -1521,6 +1525,7 @@ const deleteCanonicalPath = async (
         throw new Error(`cannot ${action} "${canonicalPath}"`, { cause: error })
       }
     }
+
     const trashLocation = await params.changeRecorder.recordChange(
       { change: { kind: "deleted", fullPath }, applyChange: trashOrDelete },
       logger,
