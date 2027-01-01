@@ -328,7 +328,7 @@ See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) fo
 
 ## Version History
 
-Ask your agent what it changed today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
+Ask your agent what changed in the vault today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
 
 - **See what changed** — in one note, in every file a single call touched, or across the vault, newest first. Each change is listed with its time, the tool that made it, the name the app gave, and the member who signed the app in when [several people share the vault](#sharing-a-vault-with-several-people)
 - **Read a note as it was** — the whole text from before any of those changes, to check it or to copy one lost paragraph into the note as it is now
