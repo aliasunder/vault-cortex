@@ -1562,9 +1562,9 @@ Rules for these files:
   says so in its description. No test checks the live template, and only the
   maintainer can re-publish it.
 - **ARCHITECTURE.md's diagrams change with the design they show.** The
-  Component Diagram shows every process, database and route. A flow over
-  several steps, stores or parties gets its own diagram; a single step or a
-  lookup does not. Check that a changed diagram renders
+  Component Diagram shows every process, database and connection. A flow
+  across steps, stores or parties gets its own diagram; a single step does
+  not. Label each in its section's words, and check it renders
   (`@mermaid-js/mermaid-cli`).
 
 **Env var update checklist.** When adding, removing, or changing an env var
