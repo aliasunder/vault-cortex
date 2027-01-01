@@ -7,6 +7,8 @@ import { createHash, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
+import { readWritableStoredPath } from "../vault-operations/writable-folders.js"
+import type { WriteLimit } from "../vault-operations/writable-folders.js"
 
 // The code is a credential on its own and sits in the agent's transcript and
 // shell history, so its window is short: the agent prepares the file before it
@@ -97,7 +99,7 @@ export type UploadLinks = {
   createLink: (
     params: { path: string; overwrite: boolean; approvedBy: string | undefined },
     logger: Logger,
-  ) => UploadLink
+  ) => Promise<UploadLink>
   claimUpload: (code: string) => ClaimOutcome
   settleUpload: (params: { upload: ClaimedUpload; outcome: UploadOutcome }) => void
 }
@@ -112,6 +114,7 @@ export const createUploadLinks = ({
   maxFileBytes,
   proxyMaxBodyBytes,
   mcpJsonBodyLimitBytes,
+  writableFolders,
 }: {
   vaultPath: string
   uploadUrl: string
@@ -122,7 +125,7 @@ export const createUploadLinks = ({
   /** The largest body POST /mcp parses, so a link writes no larger text file
    *  than a client could already send. */
   mcpJsonBodyLimitBytes: number
-}): UploadLinks => {
+} & WriteLimit): UploadLinks => {
   const limits: UploadLimits = {
     ttlMinutes: UPLOAD_LINK_TTL_MINUTES,
     maxAttempts: MAX_UPLOAD_ATTEMPTS,
@@ -152,10 +155,17 @@ export const createUploadLinks = ({
   }
 
   /** Records a link for one write of a path, after the path checks a write
-   *  runs before it has content (resolveWritableFilePath refuses a traversing,
-   *  hidden or over-long path and a note). */
-  const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
-    const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
+   *  runs before it has content (resolveFileWritePath refuses a traversing,
+   *  hidden or over-long path and a note). The stored path is checked here, so
+   *  the agent hears of a refusal before it sends the file, and again by the
+   *  save, because the folder can change in between. */
+  const createLink: UploadLinks["createLink"] = async ({ path, overwrite, approvedBy }, logger) => {
+    const fullPath = assetOperations.resolveFileWritePath({ vaultPath, path })
+
+    // Awaited before the open links are counted: a wait between the count and
+    // the new record would let parallel calls pass MAX_OPEN_LINKS.
+    await readWritableStoredPath({ vaultPath, fullPath, writableFolders })
+
     const maxBytes = assetOperations.isImageOrPdfPath(fullPath)
       ? limits.maxImageOrPdfBytes
       : limits.maxTextBytes

@@ -352,6 +352,82 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("WRITABLE_FOLDERS (comma-separated)", () => {
+    const refusal = (problem: string): Error => {
+      return new Error(
+        `env-var: "WRITABLE_FOLDERS" ${problem}; leave it blank to allow writes in every folder`,
+      )
+    }
+
+    it.each([
+      { label: "an unset value", input: undefined },
+      { label: "an empty value", input: "" },
+      { label: "a whitespace-only value", input: "   " },
+    ])("sets no limit for $label", ({ input }) => {
+      expect(loadConfig({ WRITABLE_FOLDERS: input }).writableFolders).toBeNull()
+    })
+
+    it("reads every entry in the canonical spelling", () => {
+      const config = loadConfig({
+        WRITABLE_FOLDERS: " Inbox/ ,./Drafts,Area//Journal,Area\\Agent,Old\u202FNotes,",
+      })
+
+      expect(config.writableFolders).toEqual([
+        "Inbox",
+        "Drafts",
+        "Area/Journal",
+        "Area/Agent",
+        "Old Notes",
+      ])
+    })
+
+    it.each([
+      { label: "a single comma", input: "," },
+      { label: "commas separated by spaces", input: ", ," },
+    ])("stops the start on $label", ({ input }) => {
+      expect(() => loadConfig({ WRITABLE_FOLDERS: input })).toThrow(
+        refusal(`names no folder, got "${input}"`),
+      )
+    })
+
+    it.each([{ entry: "." }, { entry: "./" }, { entry: "./." }])(
+      'stops the start on "$entry", which limits nothing',
+      ({ entry }) => {
+        expect(() => loadConfig({ WRITABLE_FOLDERS: `Inbox,${entry}` })).toThrow(
+          refusal(`has an entry that names the whole vault, "${entry}"`),
+        )
+      },
+    )
+
+    it.each([
+      { label: "an absolute folder", entry: "/etc", reason: "absolute paths not allowed" },
+      { label: "a slash", entry: "/", reason: "folder name cannot be blank" },
+      {
+        label: "a folder above the vault",
+        entry: "../Other",
+        reason: "path traversal (..) not allowed",
+      },
+      {
+        label: "a path that leads back to the vault root",
+        entry: "Inbox/..",
+        reason: "path traversal (..) not allowed",
+      },
+    ])("stops the start on $label", ({ entry, reason }) => {
+      expect(() => loadConfig({ WRITABLE_FOLDERS: `Inbox,${entry}` })).toThrow(
+        refusal(`has an entry that names no vault folder, "${entry}" (${reason})`),
+      )
+    })
+
+    it.each([{ entry: ".obsidian" }, { entry: "Inbox/.agent" }, { entry: ".trash/Inbox" }])(
+      'stops the start on the hidden folder "$entry"',
+      ({ entry }) => {
+        expect(() => loadConfig({ WRITABLE_FOLDERS: `Inbox,${entry}` })).toThrow(
+          refusal(`has an entry that names a hidden folder, "${entry}"`),
+        )
+      },
+    )
+  })
+
   describe("ORPHAN_EXCLUDE_FOLDERS (comma-separated)", () => {
     it.each([
       { label: "an empty value", input: "" },

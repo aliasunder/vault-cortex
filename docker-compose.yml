@@ -134,6 +134,7 @@ services:
       UPLOAD_LINKS_ENABLED: ${UPLOAD_LINKS_ENABLED:-false}
       READONLY_MODE: ${READONLY_MODE:-false}
       DISABLED_TOOLS: ${DISABLED_TOOLS:-}
+      WRITABLE_FOLDERS: ${WRITABLE_FOLDERS:-}
       WINDOWS_MODE: ${WINDOWS_MODE:-false}
       MAX_FILE_BYTES: ${MAX_FILE_BYTES:-52428800}
       # API Gateway refuses a request body over 10 MB, a quota AWS doesn't

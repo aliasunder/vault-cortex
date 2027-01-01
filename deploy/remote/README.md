@@ -23,7 +23,7 @@ commands on your computer:
 Install Vault Cortex for me on my own server. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Keep folders off](#keep-folders-off-the-server) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Limit writes](#limit-writes-to-some-folders) · [Keep folders off](#keep-folders-off-the-server) · [Compare access](#compare-the-access-settings) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -533,9 +533,10 @@ and unchanged notes are not re-embedded.
 
 A restart runs a catch-up sync, then the server's startup: the server recreates
 the memory template files if the memory folder is missing (skipped when
-`MEMORY_ENABLED=false` or the server is [read-only](#read-only-mode)) and
-brings the search index up to date with the vault, including notes changed
-while it started. The command is the same for every setup method:
+`MEMORY_ENABLED=false`, the server is [read-only](#read-only-mode) or
+[`WRITABLE_FOLDERS`](#limit-writes-to-some-folders) is set and doesn't cover that
+folder) and brings the search index up to date with the vault, including notes
+changed while it started. The command is the same for every setup method:
 
 ```bash
 # Sync and the MCP server both restart:
@@ -764,7 +765,8 @@ server runs without it.
 
 When enabled, the server creates a memory folder (default: `About Me/`) with
 starter template files on first startup, and agents grow it from there. A
-[read-only](#read-only-mode) server creates no folder. See
+[read-only](#read-only-mode) server creates no folder, and neither does one that
+[may write only in other folders](#limit-writes-to-some-folders). See
 [Memory](../../README.md#memory) in the main README for how the layer works,
 and [templates/memory](../../templates/memory/README.md) for the file format.
 
@@ -837,6 +839,50 @@ column in the [README tools table](https://github.com/aliasunder/vault-cortex#to
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
 
+## Limit writes to some folders
+
+Set `WRITABLE_FOLDERS` in your `.env` to the folders the agent may write in,
+separated by commas, such as `WRITABLE_FOLDERS=Drafts/Inbox`, then
+[re-create the container](#restart), because a plain restart doesn't read
+`.env`. The agent can then create, edit and delete notes and files only in those
+folders and the ones below them. The limit holds for every client you connect.
+
+- **Spelling:** write each folder exactly as in your vault, letter case included,
+  with its path from the top (`Drafts/Inbox`, not `Inbox`). A misspelled one gives
+  no warning, and writes to the folder you meant are refused.
+- **`#` or `$` in a name:** with Compose, put the value in single quotes
+  (`WRITABLE_FOLDERS='Work/$Clients,Drafts'`). Unquoted, the name is cut there,
+  which can open a wider folder, or the whole vault, to writes. A comma always
+  splits a name, so list the folder above it.
+- **Moves and tag renames:** the agent can't move or rename a note or file, or
+  rename a tag, even inside a listed folder, because that also changes notes in
+  other folders.
+- **Memory:** the agent reads the memory files, but can change them only when the
+  list covers the memory folder too (`Drafts/Inbox,About Me`).
+
+**Check that the limit is on:** ask the agent to create one note in a listed
+folder and one in another folder, and name both folders as Obsidian shows them.
+The first is created. The second is refused with `write blocked`, or the agent
+says beforehand that it can't write there.
+
+- **Both are created:** the server is older than this setting
+  ([Updating](#updating)), `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)), or the value was cut at an unquoted `#` or `$`.
+- **Both are refused:** the listed folder is misspelled, or its name was cut at a
+  `#`, a `$` or a comma.
+
+**What the limit does not stop:**
+
+- The agent can still read and search every note. To keep a folder away from it,
+  [keep it off the server](#keep-folders-off-the-server).
+- In the listed folders it can also replace, edit and
+  [delete](#deleting-notes-and-files) the notes and files that are already there.
+  `DISABLED_TOOLS` can hide the edit and delete tools, but `vault_write_note` can
+  still replace a note.
+- A note can hold a script that a plugin runs in Obsidian, and the script can
+  change any note. In Dataview, leave **Enable JavaScript queries** off. In
+  Templater, add the listed folders to **Excluded folders**.
+
 ## Keep folders off the server
 
 List the folders the agent must not see, separated by commas:
@@ -856,6 +902,23 @@ without a warning.
 - **Notes the agent puts there:** a new note never reaches your other devices,
   and a moved one disappears from them. Restore the moved note in Obsidian under
   Settings → Sync → **Deleted files**.
+
+## Compare the access settings
+
+This table shows what the agent can still do with each setting on. The listed
+folders are the ones you name in that setting. Until you set it,
+`PROTECTED_PATHS` lists the memory folder and the daily notes folder.
+
+| Setting                                                           | Read                  | Search                | Create                                    | Edit                   | Move                          | Delete                 |
+| ----------------------------------------------------------------- | --------------------- | --------------------- | ----------------------------------------- | ---------------------- | ----------------------------- | ---------------------- |
+| `READONLY_MODE=true` ([details](#read-only-mode))                 | Allowed               | Allowed               | Stopped                                   | Stopped                | Stopped                       | Stopped                |
+| `WRITABLE_FOLDERS` ([details](#limit-writes-to-some-folders))     | Allowed               | Allowed               | Only in listed folders                    | Only in listed folders | Stopped                       | Only in listed folders |
+| `PROTECTED_PATHS` ([on by default](#configuration))               | Allowed               | Allowed               | Allowed                                   | Allowed                | Not in or into listed folders | Not in listed folders  |
+| `SYNC_EXCLUDED_FOLDERS` ([details](#keep-folders-off-the-server)) | Not in listed folders | Not in listed folders | Allowed, but not synced in listed folders | Not in listed folders  | Not out of listed folders     | Not in listed folders  |
+
+`SYNC_EXCLUDED_FOLDERS` keeps out only folders you list before the first start.
+`DISABLED_TOOLS` stops the tools you name, in the whole vault. With several
+settings on, an action goes ahead only when every one of them allows it.
 
 ## Deleting notes and files
 
@@ -950,6 +1013,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `UPLOAD_LINKS_ENABLED`      | `false`                                                     | Set `true` to add `vault_get_upload_link` and `/upload`, one-time links that save a file without sending it through the conversation (see [Upload links](#upload-links)). Needs the file tools and `vault_write_file`; read-only mode hides it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `READONLY_MODE`             | `false`                                                     | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only. Always on when `SYNC_MODE` is `pull-only` or `mirror-remote`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `DISABLED_TOOLS`            | none hidden                                                 | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `WRITABLE_FOLDERS`          | every folder                                                | Comma-separated folders the agent may write in, spelled exactly as in your vault (see [Limit writes to some folders](#limit-writes-to-some-folders)). Every write elsewhere is refused, and the tools that move notes or files or rename tags are hidden. Reading and search stay as they are. A blank value sets no limit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder                            | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR`               | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                                     | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |

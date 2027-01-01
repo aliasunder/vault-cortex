@@ -1,8 +1,8 @@
 /** Reads the names a path's entries are stored under, so the path checks
  *  judge the entry a path opens rather than its spelling.
  *  - The checks are readVisibleStoredPath's hidden check, memory-store's
- *    check of a memory file's stored name, isInsideProtectedFolderEntry and
- *    the file tools' note checks.
+ *    check of a memory file's stored name, isInsideProtectedFolderEntry,
+ *    readWritableStoredPath's folder check and the file tools' note checks.
  *  - findNewNameCollision judges the name a path would create instead.
  *  - Some mounts open one entry under several spellings, and only the folder
  *    listing holds the stored one.
@@ -29,6 +29,9 @@ export type StoredPath = Readonly<{
   /** The identity of each existing segment, in order: the first
    *  `identities.length` names exist. */
   identities: readonly EntryIdentity[]
+  /** How many names deep the path's last symbolic link lies: 1 for the first
+   *  name, and 0 when no existing name is a link. */
+  depthOfLastLink: number
 }>
 
 /** The names a path would add to the vault: every name past its last existing
@@ -73,8 +76,8 @@ export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolea
  *  - Otherwise each listed name is compared by identity, case-fold-equal names
  *    first, until a visible name matches. A hard link gives one entry several
  *    names, and atomicWriteFileExclusive links a dot-prefixed temp name to
- *    its target, so a hidden match counts only when no visible name carries
- *    the identity.
+ *    its target during a save, so a hidden match counts only when no visible
+ *    name carries the identity.
  *  - A listed name that disappears before its lstat is skipped.
  *  - Throws when no listed name carries the identity: the entry moved during
  *    the walk, or the mount reports inode 0. The message takes a filesystem
@@ -139,7 +142,7 @@ const refusesLinkTarget = (params: { entryPath: string; quotedPath: string }): b
 }
 
 /** Walks a path from `rootPath`, one segment at a time, and returns each
- *  existing segment's stored name and identity.
+ *  existing segment's stored name and identity, and where the last link is.
  *  - `fullPath` lies below `rootPath`, never at it: resolveSafePath and
  *    resolveStoredPath return paths below the vault root, and memoryFilePath
  *    returns paths below the memory folder.
@@ -154,6 +157,9 @@ export const readStoredPath = async (params: {
   const storedNames: string[] = []
   const identities: EntryIdentity[] = []
 
+  // Set again at each link, so the walk ends with the last one's depth
+  let depthOfLastLink = 0
+
   // Each stored name sets the folder the next segment is listed in, so the
   // segments are read in order.
   for (const [index, requestedName] of requestedNames.entries()) {
@@ -162,19 +168,25 @@ export const readStoredPath = async (params: {
     const entry = await readEntryOrNull(entryPath)
 
     if (!entry) {
-      return { names: [...storedNames, ...requestedNames.slice(index)], identities }
+      const names = [...storedNames, ...requestedNames.slice(index)]
+      return { names, identities, depthOfLastLink }
     }
-    if (entry.isSymbolicLink() && refusesLinkTarget({ entryPath, quotedPath })) {
-      throw new Error(
-        `path traversal blocked: "${quotedPath}" follows a link to the server's own files`,
-      )
+
+    if (entry.isSymbolicLink()) {
+      if (refusesLinkTarget({ entryPath, quotedPath })) {
+        throw new Error(
+          `path traversal blocked: "${quotedPath}" follows a link to the server's own files`,
+        )
+      }
+      depthOfLastLink = index + 1
     }
+
     const identity = { dev: entry.dev, ino: entry.ino }
 
     storedNames.push(await findStoredName({ folderPath, requestedName, identity, quotedPath }))
     identities.push(identity)
   }
-  return { names: storedNames, identities }
+  return { names: storedNames, identities, depthOfLastLink }
 }
 
 /** A folder's names, or none when no folder is at the path. The write or move

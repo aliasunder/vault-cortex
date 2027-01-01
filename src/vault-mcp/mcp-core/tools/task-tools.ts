@@ -16,6 +16,7 @@ import {
   NOTE_EXTENSION_ERROR_ENTRY,
   OPENING_BLOCK_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
+  describeWriteLimitErrorEntry,
 } from "./tool-description-text.js"
 import { taskMutations } from "../../vault-operations/task-mutations.js"
 
@@ -40,6 +41,7 @@ export const registerTaskTools = ({
     : "check the path's spelling and letter case"
   // The note-not-found Errors entry of both task write tools.
   const noteNotFoundErrorEntry = `- note not found — ${noteNotFoundRemedy}`
+  const writeLimitErrorEntry = describeWriteLimitErrorEntry(config)
 
   // The heading-not-found Errors entry of both task write tools, given what
   // each one lists: vault_update_task leaves out headings inside the moving
@@ -283,7 +285,7 @@ Behavior: The task is always created as todo, with its created date (➕) set to
 Errors: (messages use camelCase names, e.g. blockId for block_id)
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 - heading required for Kanban boards — pass heading with the target lane
 ${describeHeadingNotFoundErrorEntry("the note's headings")}
 - heading appears N times — an integer position needs a unique heading; use "top" or "bottom" (they place under the first match), or rename one section to make it unique
@@ -458,6 +460,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
           return taskMutations.createTask(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               statusRegistry: search.statusRegistry,
               description,
@@ -535,7 +538,7 @@ Behavior: status "done" has side effects by task kind:
 Errors: (messages use camelCase names, e.g. assignBlockId for assign_block_id)
 ${noteNotFoundErrorEntry}
 ${NOTE_EXTENSION_ERROR_ENTRY}
-${PATH_SAFETY_ERROR_ENTRY}
+${PATH_SAFETY_ERROR_ENTRY}${writeLimitErrorEntry}
 - exactly one of block_id or line is required — pass one, not both
 - block_id not found, or inside a fenced code block or %% %% comment — check the id${whenToolEnabledText("vault_list_tasks", " with vault_list_tasks")}, or target by line
 - block_id matches N task lines — the message lists the lines; target the intended task by line, then repair: on a regular note, give all but one line a new id with assign_block_id; on a Kanban board, where the plugin copies a sub-task's id onto its card, clear the sub-task's id (assign_block_id: null, by line) and give the card the id its links use, or a new one
@@ -755,6 +758,7 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, next_occur
           return taskMutations.updateTask(
             {
               vaultPath,
+              writableFolders: config.writableFolders,
               path,
               statusRegistry: search.statusRegistry,
               blockId: block_id,

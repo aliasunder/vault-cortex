@@ -53,7 +53,7 @@ walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE`, `WRITABLE_FOLDERS` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -73,7 +73,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 
 - **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; startup indexing and the watcher derive SQLite from the files, so the index can be deleted and built again at any time ([Indexing](#indexing)).
 - **Only startup indexing and the watcher write vault content to the index.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while it reads the vault. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
-- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served; the index database is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
+- **`READONLY_MODE`, `WRITABLE_FOLDERS` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served and, for `WRITABLE_FOLDERS`, which paths a write may take; the index database is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool and `vault_get_upload_link`, whose one-time link saves, with `vault_write_file`'s checks, a file too large to send inline; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
@@ -189,17 +189,22 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 - `bytes` — each result's on-disk file size, so agents can decide whether to read a note in full or use `outline`/`heading` mode before committing
 - `leading_callout` — the note's top-of-file callout when present (opt-in via `include_leading_callout` on `vault_search`; automatic on the rest)
 
-**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations), and the served tool set is the registry filtered through one AND-chain of predicates:
+**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations and, for a write tool, where it writes), and the served tool set is the registry filtered through one AND-chain of predicates, each of which only removes tools:
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
-2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
-3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
-4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
+2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because Obsidian Sync could replace an agent's edit there without keeping a copy.
+3. **Writable folders** — `WRITABLE_FOLDERS` keeps or removes each write tool by its `writeTarget`:
+   - Tools that write only at the given path stay; [Write limit](#path-traversal--boundary-enforcement) checks the path.
+   - Memory write tools stay when the list covers their folder.
+   - Tools that also change other notes go (moves, `vault_rename_tag`).
+4. **Per-tool disabling** — `DISABLED_TOOLS` removes individually named tools. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
+5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
-Two more rules hold around the predicate chain:
+Three more rules hold around the predicate chain:
 
 - **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. A test disables each tool in turn and checks that no served tool's description or input schema still names it.
 - **Unknown parameters are refused.** The gated wrapper builds each tool's input with `createStrictInputObject`, so a parameter the tool does not declare is rejected with an error naming the accepted ones. A tool with no parameters accepts any key.
+- **The `memory-review` prompt follows `vault_update_memory`.** It is registered only while that tool is served.
 
 ### Vault read/write
 
@@ -396,7 +401,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Auto-initialization:** a two-layer bootstrap, so growth beyond the seeded structure needs no manual setup:
 
-- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server is not read-only, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
+- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and the server may write there (it is not read-only, and `WRITABLE_FOLDERS`, when set, covers the folder), the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
 **Section names:** every section heading must end in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name, and `vault_get_memory`, `vault_update_memory` and `vault_delete_memory` refuse and name that heading. A lookup that accepted both forms would keep `## Tax` working, so nothing would prompt anyone to add the suffix and files would mix the two forms.
@@ -499,7 +504,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
-`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** item 4 under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
+`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** → Upload links under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
 
 - **The credential:** the code travels as `Authorization: Bearer <code>`, never in the URL, and the store keeps only its SHA-256.
 - **One upload per claim:** the route claims a code before it reads the body, so two requests with one code cannot both be admitted.
@@ -1751,6 +1756,17 @@ Docker hardening, and durability seatbelts above.
   - The file tools also refuse a stored name that is a note.
     `vault_write_file`'s checks of the stored name's kind are step 3 of its
     list under [Files](#files).
+- **Write limit** (`writable-folders.ts`): with `WRITABLE_FOLDERS` set, each
+  function that writes at a given path refuses a stored path outside the listed
+  folders, and one inside them with a symlink below its listed folder.
+  - The list reaches every such function as a required parameter (`WriteLimit`),
+    so a call that leaves it out does not compile.
+  - Names are compared exactly, except that the two encodings of an accented
+    letter count as one, as in Obsidian. The protected-path check below folds
+    letter case, because there a loose match only refuses more; here it would
+    allow more.
+  - Pruning after a delete stops at the listed folder, because removing that
+    folder would change the vault outside the list.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault

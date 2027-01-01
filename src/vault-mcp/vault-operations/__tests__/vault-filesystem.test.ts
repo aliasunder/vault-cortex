@@ -13,6 +13,7 @@ import {
   rename,
   symlink,
   link,
+  rmdir,
 } from "node:fs/promises"
 import { writeFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
@@ -33,7 +34,6 @@ vi.mock("node:fs/promises", { spy: true })
 // and assert the exact path
 vi.mock("node:crypto", { spy: true })
 import {
-  vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
@@ -47,11 +47,17 @@ import {
   resolveVaultRelativePath,
   tempSavePath,
   trashDomainLockKey,
+  vaultFs as limitedVaultFs,
 } from "../vault-filesystem.js"
+import { vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
-import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
+import {
+  stubFolderListing,
+  stubLstatAliases,
+  stubZeroInodes,
+} from "./helpers/stub-entry-identity.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
@@ -1146,7 +1152,7 @@ describe("a backslash in a name read from the vault", () => {
     // An empty folder the "\" would name if it were read as a separator
     await mkdir(join(vault, "a"))
 
-    const pruned = await pruneEmptyParents({ vaultPath: vault, path: "a\\b.md" }, logger)
+    const pruned = await pruneEmptyParents({ rootPath: vault, path: "a\\b.md" }, logger)
 
     expect(pruned).toBe(0)
     expect(await readdir(vault)).toEqual(["a"])
@@ -2628,6 +2634,91 @@ describe("deleteNote", () => {
       expect(pruned.prunedFolderCount).toBe(1)
     })
 
+    describe("with a write limit", () => {
+      const deleteWithLimit = (path: string, listedFolder = "Drafts/Inbox") => {
+        return limitedVaultFs.deleteNote(
+          {
+            vaultPath: vault,
+            path,
+            protectedPaths: [],
+            pruneEmptyFolders: true,
+            trashOption: "none",
+            writableFolders: [listedFolder],
+          },
+          logger,
+        )
+      }
+
+      it("keeps the listed folder when the delete empties it", async () => {
+        await mkdir(join(vault, "Drafts/Inbox"), { recursive: true })
+        await writeFile(join(vault, "Drafts/Inbox/only.md"), "body", "utf8")
+
+        const pruned = await deleteWithLimit("Drafts/Inbox/only.md")
+
+        expect(await folderExists("Drafts/Inbox/only.md")).toBe(false)
+        expect(await folderExists("Drafts/Inbox")).toBe(true)
+        expect(pruned.prunedFolderCount).toBe(0)
+      })
+
+      it("removes the emptied folders below the listed one", async () => {
+        await mkdir(join(vault, "Drafts/Inbox/2026/12"), { recursive: true })
+        await writeFile(join(vault, "Drafts/Inbox/2026/12/only.md"), "body", "utf8")
+
+        const pruned = await deleteWithLimit("Drafts/Inbox/2026/12/only.md")
+
+        expect(await folderExists("Drafts/Inbox/2026")).toBe(false)
+        expect(await folderExists("Drafts/Inbox")).toBe(true)
+        expect(pruned.prunedFolderCount).toBe(2)
+      })
+
+      it("prunes up to a folder stored with its accent in the other form", async () => {
+        const storedFolder = "Cafe\u0301"
+        await mkdir(join(vault, storedFolder, "2026"), { recursive: true })
+        await writeFile(join(vault, storedFolder, "2026/only.md"), "body", "utf8")
+
+        const pruned = await deleteWithLimit(`${storedFolder}/2026/only.md`, "Caf\u00e9")
+
+        expect(await folderExists(`${storedFolder}/2026`)).toBe(false)
+        expect(await folderExists(storedFolder)).toBe(true)
+        expect(pruned.prunedFolderCount).toBe(1)
+      })
+
+      it("logs a folder it could not remove by its path in the vault", async () => {
+        await mkdir(join(vault, "Drafts/Inbox/2026"), { recursive: true })
+        await writeFile(join(vault, "Drafts/Inbox/2026/only.md"), "body", "utf8")
+        vi.mocked(rmdir).mockRejectedValueOnce(new Error("folder is in use"))
+        const warnSpy = vi.spyOn(logger, "warn")
+        onTestFinished(() => warnSpy.mockRestore())
+
+        const pruned = await deleteWithLimit("Drafts/Inbox/2026/only.md")
+
+        expect(await folderExists("Drafts/Inbox/2026/only.md")).toBe(false)
+        expect(pruned.prunedFolderCount).toBe(0)
+        expect(warnSpy).toHaveBeenCalledTimes(1)
+        expect(warnSpy).toHaveBeenCalledWith("could not remove empty folder", {
+          folder: "Drafts/Inbox/2026",
+          error: "[Error]: folder is in use",
+        })
+      })
+
+      it("keeps the listed folder when the path spells it another way", async () => {
+        // The vault lists `Drafts` alone, and `drafts` opens the same folder, as
+        // on a disk that ignores letter case. The note is really in a second
+        // folder, because the disk under this test may tell the two apart.
+        await mkdir(join(vault, "Drafts/Inbox/2026"), { recursive: true })
+        await mkdir(join(vault, "drafts/Inbox/2026"), { recursive: true })
+        await writeFile(join(vault, "drafts/Inbox/2026/only.md"), "body", "utf8")
+        stubLstatAliases(new Map([[join(vault, "drafts"), join(vault, "Drafts")]]))
+        stubFolderListing({ folderPath: vault, listedNames: ["Drafts"] })
+
+        const pruned = await deleteWithLimit("drafts/Inbox/2026/only.md")
+
+        expect(await folderExists("Drafts/Inbox/2026")).toBe(false)
+        expect(await folderExists("Drafts/Inbox")).toBe(true)
+        expect(pruned.prunedFolderCount).toBe(1)
+      })
+    })
+
     it("never removes the vault root", async () => {
       await writeFile(join(vault, "root-note.md"), "body", "utf8")
 
@@ -2653,6 +2744,19 @@ describe("deleteNote", () => {
       expect(pruned.prunedFolderCount).toBe(0)
     })
 
+    it("stops at the root when the kept folder is not above the path", async () => {
+      await mkdir(join(vault, "A/B"), { recursive: true })
+
+      const pruned = await pruneEmptyParents(
+        { rootPath: vault, path: "A/B/gone.md", keptFolder: "Other" },
+        logger,
+      )
+
+      expect(pruned).toBe(2)
+      expect(await folderExists("A")).toBe(false)
+      expect(await folderExists("")).toBe(true)
+    })
+
     it("logs a warning and returns 0 without throwing when a folder cannot be removed", async () => {
       // A plain file where a parent folder is expected makes readdir throw
       // ENOTDIR — a real filesystem failure (no mocking), exercising the catch.
@@ -2660,7 +2764,7 @@ describe("deleteNote", () => {
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
 
-      const pruned = await pruneEmptyParents({ vaultPath: vault, path: "NotADir/note.md" }, logger)
+      const pruned = await pruneEmptyParents({ rootPath: vault, path: "NotADir/note.md" }, logger)
 
       expect(pruned).toBe(0)
       expect(warnSpy).toHaveBeenCalledTimes(1)
@@ -3878,7 +3982,7 @@ describe("deleteNote — trash behavior", () => {
       queuedSweepPrunes.push(
         withFileLock(trashDomainLockKey(vault), () => {
           return pruneEmptyParents(
-            { vaultPath: join(vault, ".trash"), path: "Projects/swept.md" },
+            { rootPath: join(vault, ".trash"), path: "Projects/swept.md" },
             logger,
           )
         }),

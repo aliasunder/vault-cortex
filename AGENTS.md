@@ -137,21 +137,25 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `vault-filesystem.ts`, even when it would work on any file, as an atomic
   write does.
 - **`mcp-core/`** — the MCP protocol surface.
-  - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
-    annotations in one leaf module with zero imports, so config validation and
-    tests read it without loading the tool layer.
+  - **`tool-registry.ts`** holds every tool's wire name, feature group, MCP
+    annotations and, for a write tool, where it writes, in one leaf module with
+    zero imports, so config validation and tests read it without loading the
+    tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
     (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
-    mode via each tool's own `readOnlyHint`, and the subtractive
-    `DISABLED_TOOLS` list. Each group registers through its gated
-    `registerTool`, which skips disabled names and injects the annotations. A
-    new gating axis is one new predicate, never new branching in group modules.
+    mode via each tool's own `readOnlyHint`, `WRITABLE_FOLDERS` via each write
+    tool's `writeTarget`, and the subtractive `DISABLED_TOOLS` list. Each group
+    registers through its gated `registerTool`, which skips disabled names and
+    injects the annotations. A new gating axis is one new predicate, never new
+    branching in group modules.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
     metadata all build on it, so a cross-reference disappears whenever its
-    target does.
+    target does. Text that suggests a write to a known folder also checks
+    `isFolderWritable` (`writable-folders.ts`), because `WRITABLE_FOLDERS`
+    leaves the note tools served.
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
@@ -851,7 +855,9 @@ the description and each parameter's Zod `.describe()` text.
 ### Adding a new tool
 
 1. **Registry entry** — add the name to `TOOL_NAMES`, then an entry to
-   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
+   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, annotations and, for a
+   write tool, `writeTarget`. Declare `"given-path"` only when the call changes
+   nothing but the path it names, because `WRITABLE_FOLDERS` keeps serving it.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool
@@ -861,10 +867,13 @@ the description and each parameter's Zod `.describe()` text.
    several spellings, so before the first read or write, inside the write
    lock (`utils/file-write-lock.ts`) for a write, check the names its
    entries are stored under:
-   - a note read: `readExistingNote`;
-   - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
-     which refuses hidden entries, or `assertVisibleStoredPath` when the
-     names aren't needed;
+   - a read: `readVisibleStoredPath` (`stored-path.ts`), which refuses hidden
+     entries, or `assertVisibleStoredPath` when the names aren't needed;
+   - an edit of an existing note: `readNoteToEdit` (`vault-filesystem.ts`);
+   - any other write: `readWritableStoredPath` (`writable-folders.ts`), which
+     also refuses a path outside `WRITABLE_FOLDERS`; add `& WriteLimit` to the
+     function's params. A writer that never calls the check compiles and ignores
+     the limit;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
@@ -878,6 +887,8 @@ the description and each parameter's Zod `.describe()` text.
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
+   - For a write tool, a call in `server-write-permissions.test.ts`, which
+     fails until every write tool has one.
    - For a path guard, in the data-layer function's test file: a test that
      makes `lstat` report the same entry for a second spelling
      (`stubLstatAliases` in
@@ -1160,8 +1171,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes one tool's words,
-  not just a number, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. Add a single combo to `SURFACE_COMBOS` instead
+  for a setting that changes one tool's words, not just a number, or one that
+  adds the same text whatever else is set.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1180,6 +1192,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   so an assertion on a whole tool result there spreads `resultMeta`.
 - `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
+- `server-write-permissions.test.ts` calls the write tools under each setting
+  that limits writes, and compares the whole vault before and after.
 - `server-oauth-integration.test.ts` holds OAuth flows.
 
 **When to split a test file:** when it holds distinct concerns that share

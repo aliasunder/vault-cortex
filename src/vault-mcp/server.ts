@@ -101,14 +101,16 @@ export const createShutdownHandler = ({
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
  * disabled, or read-only mode (a read-only server never writes to the vault,
- * even without a client's request).
+ * even without a client's request). The store itself writes no template
+ * outside WRITABLE_FOLDERS.
  */
 export const bootstrapMemoryIfEnabled = async (
   config: VaultConfig,
   vaultPath: string,
 ): Promise<void> => {
   if (!config.memoryEnabled || config.readOnlyMode) return
-  const memoryStore = createMemoryStore({ memoryDir: config.memoryDir })
+  const { memoryDir, writableFolders } = config
+  const memoryStore = createMemoryStore({ memoryDir, writableFolders })
   await memoryStore.bootstrapMemoryDir({ vaultPath }, logger)
 }
 
@@ -206,6 +208,7 @@ export const startServer = async (): Promise<void> => {
     installMethod: config.installMethod ?? "unknown",
     uploadLinksEnabled: config.uploadLinksEnabled,
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
+    writableFolders: config.writableFolders ?? "whole vault",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
     embeddingModel: config.embedderSettings.model,
@@ -400,6 +403,7 @@ export const startServer = async (): Promise<void> => {
       maxFileBytes: config.maxFileBytes,
       proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
+      writableFolders: config.writableFolders,
     })
 
     // Mounted only when the link tool is served, so with links off, in
@@ -413,6 +417,7 @@ export const startServer = async (): Promise<void> => {
           uploadLinks,
           resolveClientIp,
           logger,
+          writableFolders: config.writableFolders,
         }),
       )
     }

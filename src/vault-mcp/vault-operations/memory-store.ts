@@ -3,7 +3,7 @@
 
 import { readFile, readdir, mkdir, access } from "node:fs/promises"
 import { constants, type Dirent } from "node:fs"
-import { join, basename, resolve } from "node:path"
+import { join, basename, relative, resolve } from "node:path"
 import {
   joinNoteKeepingBlock,
   parseNoteSkippingUnreadableBlock,
@@ -13,10 +13,16 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile, checkNewNamesAndCreateParents } from "./vault-filesystem.js"
+import {
+  assertPathHasNoNul,
+  atomicWriteFile,
+  checkNewNamesAndCreateParents,
+} from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import { leadsToServerFolder } from "./server-folders.js"
 import type { NewNameCollision } from "./stored-path.js"
+import { readWritableStoredPath } from "./writable-folders.js"
+import type { WriteLimit } from "./writable-folders.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -202,8 +208,8 @@ type MemoryStore = Readonly<{
 
 // ── Factory ────────────────────────────────────────────────────
 
-export const createMemoryStore = (options: { memoryDir: string }): MemoryStore => {
-  const { memoryDir } = options
+export const createMemoryStore = (options: { memoryDir: string } & WriteLimit): MemoryStore => {
+  const { memoryDir, writableFolders } = options
 
   /** Large memory folders must not exhaust file handles by reading every file at once. */
   const memoryReadConcurrency = 16
@@ -373,6 +379,19 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const filePath = memoryFilePath(vaultPath, file)
     assertPathWithinMaxLength(`${memoryDir}/${file}.md`)
     return filePath
+  }
+
+  /** Refuses a memory path the write limit does not allow. With no limit it
+   *  checks nothing, because MEMORY_DIR can be a hidden folder, which
+   *  readWritableStoredPath refuses. The walk reaches the disk before a read
+   *  could wrap its error, so a NUL character is refused here. */
+  const assertWithinWriteLimit = async (params: {
+    vaultPath: string
+    fullPath: string
+  }): Promise<void> => {
+    if (!writableFolders) return
+    assertPathHasNoNul(relative(resolve(params.vaultPath), params.fullPath))
+    await readWritableStoredPath({ ...params, writableFolders })
   }
 
   /** The folder the vault already has in place of a missing memory folder,
@@ -1031,6 +1050,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // Serialize the read-modify-write so concurrent appends to the same file
     // don't clobber each other's entries (lost update).
     return withFileLock(filePath, async () => {
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: filePath })
+
       const date = params.date ?? DateTime.now().toISODate()
       const position = params.position ?? "top"
       const bullet = `- **${date}**: ${params.entry}`
@@ -1130,6 +1151,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // Serialize with concurrent updates/deletes to the same file so the
     // read-modify-write can't be interleaved and lose a write.
     return withFileLock(filePath, async () => {
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: filePath })
+
       const raw = await readMemoryFile({ vaultPath: params.vaultPath, file: params.file }, logger)
       const { textBeforeBody, body } = splitNoteKeepingBlock(raw)
       const lines = splitIntoLines(body)
@@ -1210,6 +1233,22 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       logger.warn("memory templates not written: the vault has the folder in another letter case", {
         memoryDir,
         existingFolder: folderCollision.existingPath,
+      })
+      return
+    }
+
+    const anyTemplatePath = memoryFilePath(params.vaultPath, "Me")
+
+    // The write limit can leave the memory folder out, or a link on the way to
+    // it can lead outside the folders that can be written. The templates share
+    // one folder, so checking one path covers them all. A refusal leaves them
+    // out and lets the server start.
+    try {
+      await assertWithinWriteLimit({ vaultPath: params.vaultPath, fullPath: anyTemplatePath })
+    } catch (error) {
+      logger.info("memory templates not written: the folder cannot be written", {
+        memoryDir,
+        error: describeError(error),
       })
       return
     }

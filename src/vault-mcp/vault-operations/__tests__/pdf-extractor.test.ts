@@ -422,7 +422,11 @@ describe("PDF extraction child", () => {
 
     expect(await extractor.readText({ path: "good.pdf" }, logger)).toEqual(expected)
     const requestLogger = { ...logger, warn: vi.fn() }
-    const { safeHandler } = createSafeHandlers({ vaultPath, isToolEnabled: () => false })
+    const { safeHandler } = createSafeHandlers({
+      vaultPath,
+      isToolEnabled: () => false,
+      hasWriteLimit: false,
+    })
     expect(
       await safeHandler(
         requestLogger,
@@ -478,7 +482,11 @@ describe("PDF extraction child", () => {
     // The path is 4,096 bytes, one more than any Linux filesystem accepts.
     const longPath = `${"a".repeat(4092)}.pdf`
     const requestLogger = { ...logger, warn: vi.fn() }
-    const { safeHandler } = createSafeHandlers({ vaultPath, isToolEnabled: () => false })
+    const { safeHandler } = createSafeHandlers({
+      vaultPath,
+      isToolEnabled: () => false,
+      hasWriteLimit: false,
+    })
 
     expect(
       await safeHandler(

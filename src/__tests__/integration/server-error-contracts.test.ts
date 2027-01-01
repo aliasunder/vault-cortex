@@ -3766,6 +3766,112 @@ describe("new-name error contracts", () => {
   }, 30_000)
 })
 
+// ── Write limit ──────────────────────────────────────────────
+
+// server-write-permissions.test.ts makes these calls with every write tool and
+// compares the vault before and after.
+describe("write blocked", () => {
+  it("names the folders that can be written, and a link on the way", async () => {
+    const server = await startServer(await freePort(), {
+      WRITABLE_FOLDERS: "Projects,About Me",
+    })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+    await symlink(join(server.vaultPath, "Boards"), join(server.vaultPath, "Projects/shared"))
+    await symlink(
+      join(server.vaultPath, "Orphan Note.md"),
+      join(server.vaultPath, "About Me/Linked.md"),
+    )
+
+    const outsideResult = await callTool({
+      client: limitedClient,
+      name: "vault_write_note",
+      args: { path: "Boards/new.md", body: "text" },
+    })
+    const linkedFolderResult = await callTool({
+      client: limitedClient,
+      name: "vault_write_note",
+      args: { path: "Projects/shared/new.md", body: "text" },
+    })
+    const linkedMemoryResult = await callTool({
+      client: limitedClient,
+      name: "vault_update_memory",
+      args: { file: "Linked", section: "Facts (newest first)", entry: "text" },
+    })
+
+    expect(outsideResult).toEqual(
+      toolErrorResult(
+        '[Error]: write blocked: "Boards/new.md" is outside the folders that can be written ("Projects", "About Me")',
+      ),
+    )
+    expect(linkedFolderResult).toEqual(
+      toolErrorResult(
+        '[Error]: write blocked: "Projects/shared/new.md" goes through a symbolic link',
+      ),
+    )
+    expect(linkedMemoryResult).toEqual(
+      toolErrorResult('[Error]: write blocked: "About Me/Linked.md" goes through a symbolic link'),
+    )
+  }, 30_000)
+
+  const MEMORY_WRITE_CALLS = [
+    {
+      name: "vault_update_memory",
+      args: { file: "Facts", section: "Home (newest first)", entry: "text" },
+    },
+    {
+      name: "vault_delete_memory",
+      args: {
+        file: "Facts",
+        section: "Home (newest first)",
+        date: "2026-01-02",
+        entry: "text",
+      },
+    },
+  ]
+
+  it("both memory write tools on a file name holding a NUL character", async () => {
+    const server = await startServer(await freePort(), { WRITABLE_FOLDERS: "About Me" })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+
+    for (const { name, args } of MEMORY_WRITE_CALLS) {
+      const result = await callTool({
+        client: limitedClient,
+        name,
+        args: { ...args, file: "Bad\u0000Name" },
+      })
+      expect(result).toEqual(
+        toolErrorResult(
+          "[Error]: EINVAL: a path cannot contain a NUL character, 'About Me/Bad\u0000Name.md'",
+        ),
+      )
+    }
+  }, 30_000)
+
+  it("both memory write tools on a memory file that links to the data folder", async () => {
+    const server = await startServer(await freePort(), { WRITABLE_FOLDERS: "About Me" })
+    onTestFinished(() => server.cleanup())
+    const limitedClient = await createTestClient(server.port)
+    onTestFinished(() => limitedClient.close())
+    const target = join(server.dataDir, "facts.md")
+    const memoryText = "# Facts\n\n## Home (newest first)\n\n- **2026-01-02**: text\n"
+    await writeFile(target, memoryText)
+    await symlink(target, join(server.vaultPath, "About Me/Facts.md"))
+
+    for (const call of MEMORY_WRITE_CALLS) {
+      expect(await callTool({ client: limitedClient, ...call })).toEqual(
+        toolErrorResult(
+          '[Error]: path traversal blocked: "About Me/Facts.md" follows a link to the server\'s own files',
+        ),
+      )
+    }
+    await expect(readFile(target, "utf8")).resolves.toBe(memoryText)
+  }, 30_000)
+})
+
 // ── Trash collisions ─────────────────────────────────────────
 
 describe("trash collisions", () => {

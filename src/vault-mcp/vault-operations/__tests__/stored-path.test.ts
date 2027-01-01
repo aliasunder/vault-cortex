@@ -109,6 +109,7 @@ describe("readStoredPath", () => {
         await readIdentity(join(vault, "Projects")),
         await readIdentity(join(vault, "Projects/Plan.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 
@@ -127,6 +128,7 @@ describe("readStoredPath", () => {
         await readIdentity(join(vault, "Projects")),
         await readIdentity(join(vault, "Projects/Plan.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 
@@ -151,7 +153,24 @@ describe("readStoredPath", () => {
         await readIdentity(notesFolder),
         await readIdentity(join(notesFolder, "Plan.md")),
       ],
+      depthOfLastLink: 0,
     })
+  })
+
+  it.each([
+    { label: "0 when no name is a link", path: "Projects/Sub/Plan.md", depthOfLastLink: 0 },
+    { label: "the depth of a linked folder", path: "Shared/Sub/Plan.md", depthOfLastLink: 1 },
+    { label: "the depth of a linked note", path: "Projects/Linked.md", depthOfLastLink: 2 },
+    { label: "the depth of the later of two links", path: "Shared/Linked.md", depthOfLastLink: 2 },
+    { label: "the depth of a link above a new note", path: "Shared/New.md", depthOfLastLink: 1 },
+  ])("reports $label", async ({ path, depthOfLastLink }) => {
+    const vault = await createVault({ "Projects/Sub/Plan.md": "plan" })
+    await symlink(join(vault, "Projects"), join(vault, "Shared"))
+    await symlink(join(vault, "Projects/Sub/Plan.md"), join(vault, "Projects/Linked.md"))
+
+    const storedPath = await readStoredPath({ rootPath: vault, fullPath: join(vault, path) })
+
+    expect(storedPath.depthOfLastLink).toBe(depthOfLastLink)
   })
 
   it("keeps the requested names from the first segment that does not exist", async () => {
@@ -165,6 +184,7 @@ describe("readStoredPath", () => {
     expect(storedPath).toEqual({
       names: ["Projects", "Missing", "new.md"],
       identities: [await readIdentity(join(vault, "Projects"))],
+      depthOfLastLink: 0,
     })
   })
 
@@ -179,6 +199,7 @@ describe("readStoredPath", () => {
     expect(storedPath).toEqual({
       names: ["Plan.md", "child.md"],
       identities: [await readIdentity(join(vault, "Plan.md"))],
+      depthOfLastLink: 0,
     })
   })
 
@@ -194,6 +215,7 @@ describe("readStoredPath", () => {
     expect(storedPath).toEqual({
       names: ["Projects", longName],
       identities: [await readIdentity(join(vault, "Projects"))],
+      depthOfLastLink: 0,
     })
   })
 
@@ -216,6 +238,7 @@ describe("readStoredPath", () => {
         await readIdentity(notesFolder),
         await readIdentity(join(notesFolder, "note.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 
@@ -241,6 +264,7 @@ describe("readStoredPath", () => {
         await readIdentity(notesFolder),
         await readIdentity(join(notesFolder, "note.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 
@@ -275,6 +299,7 @@ describe("readStoredPath", () => {
         await readIdentity(join(vault, "Projects")),
         await readIdentity(join(vault, "Projects/Plan.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 
@@ -327,6 +352,7 @@ describe("readVisibleStoredPath", () => {
         await readIdentity(notesFolder),
         await readIdentity(join(notesFolder, "note.md")),
       ],
+      depthOfLastLink: 0,
     })
   })
 })
@@ -339,6 +365,7 @@ describe("findNewNameCollision", () => {
     const storedPath = {
       names: ["Notes", "findings.md"],
       identities: [await readIdentity(join(vault, "Notes"))],
+      depthOfLastLink: 0,
     }
 
     expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
@@ -349,7 +376,11 @@ describe("findNewNameCollision", () => {
 
   it("reports the colliding folder, not the path below it", async () => {
     const vault = await createVault({ "Assets/photo.png": "photo" })
-    const storedPath = { names: ["assets", "2026", "photo.png"], identities: [] }
+    const storedPath = {
+      names: ["assets", "2026", "photo.png"],
+      identities: [],
+      depthOfLastLink: 0,
+    }
 
     expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
       newPath: "assets",
@@ -363,7 +394,7 @@ describe("findNewNameCollision", () => {
     expect(
       await findNewNameCollision({
         rootPath: vault,
-        storedPath: { names: ["Sinir.md"], identities: [] },
+        storedPath: { names: ["Sinir.md"], identities: [], depthOfLastLink: 0 },
       }),
     ).toBeNull()
   })
@@ -378,6 +409,7 @@ describe("findNewNameCollision", () => {
         storedPath: {
           names: ["Plan.md"],
           identities: [await readIdentity(join(vault, "Plan.md"))],
+          depthOfLastLink: 0,
         },
       }),
     ).toBeNull()
@@ -385,7 +417,7 @@ describe("findNewNameCollision", () => {
 
   it("skips the ignored name", async () => {
     const vault = await createVault({ "Plan.md": "plan" })
-    const storedPath = { names: ["plan.md"], identities: [] }
+    const storedPath = { names: ["plan.md"], identities: [], depthOfLastLink: 0 }
 
     expect(
       await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
@@ -394,7 +426,7 @@ describe("findNewNameCollision", () => {
 
   it("finds a third spelling beside the ignored name", async () => {
     const vault = await createVault({})
-    const storedPath = { names: ["plan.md"], identities: [] }
+    const storedPath = { names: ["plan.md"], identities: [], depthOfLastLink: 0 }
     stubFolderListing({ folderPath: vault, listedNames: ["Plan.md", "PLAN.md"] })
 
     expect(
@@ -408,7 +440,7 @@ describe("findNewNameCollision", () => {
     expect(
       await findNewNameCollision({
         rootPath: vault,
-        storedPath: { names: ["plan.md"], identities: [] },
+        storedPath: { names: ["plan.md"], identities: [], depthOfLastLink: 0 },
       }),
     ).toBeNull()
   })
@@ -419,6 +451,7 @@ describe("findNewNameCollision", () => {
     const storedPath = {
       names: ["Locked", "plan.md"],
       identities: [await readIdentity(lockedFolder)],
+      depthOfLastLink: 0,
     }
     onTestFinished(() => chmod(lockedFolder, 0o755))
     // Write and search permission alone, so a file could still be created there
@@ -438,6 +471,7 @@ describe("findNewNameCollision", () => {
         storedPath: {
           names: ["Plan.md", "note.md"],
           identities: [await readIdentity(join(vault, "Plan.md"))],
+          depthOfLastLink: 0,
         },
       }),
     ).toBeNull()

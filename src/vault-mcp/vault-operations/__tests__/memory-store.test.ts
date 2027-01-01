@@ -62,7 +62,7 @@ const createBlockedMemoryReads = async (vaultPath: string) => {
     return content
   })
   return {
-    store: createMemoryStore({ memoryDir }),
+    store: createMemoryStore({ memoryDir, writableFolders: null }),
     fileNames,
     fileContents,
     firstBatchStarted: firstBatchStarted.promise,
@@ -77,7 +77,7 @@ const {
   listMemoryFiles,
   listMemoryFileNames,
   deleteMemory,
-} = createMemoryStore({ memoryDir: "About Me" })
+} = createMemoryStore({ memoryDir: "About Me", writableFolders: null })
 
 let vault: string
 
@@ -476,6 +476,26 @@ describe("getMemory", () => {
 })
 
 describe("updateMemory", () => {
+  it("writes in a hidden memory folder while no write limit is set", async () => {
+    const hiddenStore = createMemoryStore({ memoryDir: ".memory", writableFolders: null })
+    await mkdir(join(vault, ".memory"))
+
+    await hiddenStore.updateMemory(
+      {
+        vaultPath: vault,
+        file: "Facts",
+        section: "Home (newest first)",
+        entry: "text",
+        date: "2026-05-08",
+      },
+      logger,
+    )
+
+    await expect(
+      hiddenStore.getMemory({ vaultPath: vault, file: "Facts", section: "Home" }, logger),
+    ).resolves.toBe("- **2026-05-08**: text")
+  })
+
   // Guards the dot-prefix rejection through the WRITE surface — a refactor of
   // updateMemory's file access that bypassed memoryFilePath would silently
   // start creating hidden files while the getMemory test stayed green.
@@ -894,7 +914,7 @@ created: 2026-01-01T00:00:00-05:00
   it("wraps the mkdir failure when a file sits where a parent of the memory folder belongs", async () => {
     // mkdir reports ENOTDIR, not EEXIST, when the file is a parent of the
     // folder it creates
-    const nestedStore = createMemoryStore({ memoryDir: "Meta/About Me" })
+    const nestedStore = createMemoryStore({ memoryDir: "Meta/About Me", writableFolders: null })
     const memoryFolder = join(vault, "Meta", "About Me")
     await writeFile(join(vault, "Meta"), "not a folder")
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
@@ -3604,7 +3624,7 @@ describe("listMemoryFileNames", () => {
 })
 
 describe("custom memoryDir", () => {
-  const customStore = createMemoryStore({ memoryDir: "Profile" })
+  const customStore = createMemoryStore({ memoryDir: "Profile", writableFolders: null })
 
   it("reads from the configured directory", async () => {
     const customVault = await mkdtemp(join(tmpdir(), "custom-mem-"))
@@ -3637,6 +3657,7 @@ describe("custom memoryDir", () => {
 describe("bootstrapMemoryDir", () => {
   const { bootstrapMemoryDir, listMemoryFiles } = createMemoryStore({
     memoryDir: "About Me",
+    writableFolders: null,
   })
 
   it("creates memory directory and template files when dir does not exist", async () => {
@@ -3651,6 +3672,33 @@ describe("bootstrapMemoryDir", () => {
       "Principles",
       "Routines",
     ])
+  })
+
+  it("writes no template through a link below the folder that can be written", async () => {
+    const root = await mkdtemp(join(tmpdir(), "bootstrap-link-"))
+    onTestFinished(() => rm(root, { recursive: true }))
+    const vaultPath = join(root, "vault")
+    const outsideFolder = join(root, "outside")
+    await mkdir(join(vaultPath, "Agent"), { recursive: true })
+    await mkdir(outsideFolder)
+    await symlink(outsideFolder, join(vaultPath, "Agent/shared"))
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+    const store = createMemoryStore({
+      memoryDir: "Agent/shared/Memory",
+      writableFolders: ["Agent"],
+    })
+
+    await store.bootstrapMemoryDir({ vaultPath }, logger)
+
+    expect(await readdir(outsideFolder)).toEqual([])
+    expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+      "memory templates not written: the folder cannot be written",
+      {
+        memoryDir: "Agent/shared/Memory",
+        error: '[Error]: write blocked: "Agent/shared/Memory/Me.md" goes through a symbolic link',
+      },
+    )
   })
 
   it("template files have correct frontmatter", async () => {
@@ -3794,7 +3842,8 @@ describe("bootstrapMemoryDir", () => {
     })
     await symlink(join(root, targetName), join(linkedVault, linkName))
 
-    await createMemoryStore({ memoryDir }).bootstrapMemoryDir({ vaultPath: linkedVault }, logger)
+    const linkedStore = createMemoryStore({ memoryDir, writableFolders: null })
+    await linkedStore.bootstrapMemoryDir({ vaultPath: linkedVault }, logger)
 
     expect(await readdir(join(root, "data"))).toEqual([])
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -5179,7 +5228,7 @@ const runMemoryWriteInChild = (memoryCall: string): string => {
       import { logger } from ${JSON.stringify(loggerUrl)};
       const vaultPath = await mkdtemp(join(tmpdir(), "memory-long-name-"));
       await mkdir(join(vaultPath, "About Me"));
-      const store = createMemoryStore({ memoryDir: "About Me" });
+      const store = createMemoryStore({ memoryDir: "About Me", writableFolders: null });
       const file = "a" + "\\u0316\\u0301".repeat(500000);
       try {
         await (${memoryCall});
@@ -5241,7 +5290,7 @@ describe("updateMemory with a long new section name", () => {
       const silentLogger = new Proxy({}, {
         get: (_target, property) => (property === "child" ? () => silentLogger : () => {}),
       });
-      const { updateMemory } = createMemoryStore({ memoryDir: "About Me" });
+      const { updateMemory } = createMemoryStore({ memoryDir: "About Me", writableFolders: null });
       await updateMemory(
         {
           vaultPath: ${JSON.stringify(vault)},
@@ -5286,7 +5335,7 @@ describe("updateMemory with a long new section name", () => {
       const silentLogger = new Proxy({}, {
         get: (_target, property) => (property === "child" ? () => silentLogger : () => {}),
       });
-      const { updateMemory } = createMemoryStore({ memoryDir: "About Me" });
+      const { updateMemory } = createMemoryStore({ memoryDir: "About Me", writableFolders: null });
       await updateMemory(
         {
           vaultPath: ${JSON.stringify(vault)},

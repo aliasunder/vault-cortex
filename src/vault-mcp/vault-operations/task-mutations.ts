@@ -10,7 +10,8 @@ import {
   parseNoteSkippingUnreadableBlock,
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
-import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
+import { resolveSafePath, atomicWriteFile, readNoteToEdit } from "./vault-filesystem.js"
+import type { WriteLimit } from "./writable-folders.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
@@ -77,7 +78,7 @@ type CreateTaskParams = {
   dependsOn?: string[] | undefined
   subtasks?: string[] | undefined
   format?: "emoji" | "dataview" | undefined
-}
+} & WriteLimit
 
 /** Where a checklist item written by this call landed — the handle for a
  *  follow-up update, since checklist items carry no block id. */
@@ -132,7 +133,7 @@ type UpdateTaskParams = {
    *  already holds. */
   nextBlockId?: string | undefined
   format?: "emoji" | "dataview" | undefined
-}
+} & WriteLimit
 
 /** The spawned next occurrence of a completed recurring task. It carries a
  *  block id only when the update named one with nextBlockId; otherwise `line`
@@ -1698,13 +1699,11 @@ const isKanbanBoardNote = (textBeforeBody: string): boolean => {
 }
 
 /** Reads the note a task edit changes. Callers hold the note's write lock. */
-const readNoteForTaskEdit = async (params: {
-  vaultPath: string
-  path: string
-  fullPath: string
-}): Promise<TaskNote> => {
-  const { vaultPath, path, fullPath } = params
-  const fileContent = await readExistingNote({ vaultPath, fullPath, path })
+const readNoteForTaskEdit = async (
+  params: { vaultPath: string; path: string; fullPath: string } & WriteLimit,
+): Promise<TaskNote> => {
+  const { vaultPath, path, fullPath, writableFolders } = params
+  const fileContent = await readNoteToEdit({ vaultPath, fullPath, path, writableFolders })
   const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
   return {
     path,
@@ -1887,6 +1886,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
     dependsOn,
     subtasks,
     format,
+    writableFolders,
   } = params
 
   assertCreateTaskParams(params)
@@ -1896,7 +1896,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
   return withExclusiveFileLock(fullPath, async () => {
     // A parent named by line is found on the note as read, and reported lines
     // are counted on the note as written.
-    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath })
+    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath, writableFolders })
     const { bodyLines, isKanbanBoard, writtenBodyStartLine } = note
     const headings = parseHeadings(bodyLines)
 
@@ -2656,6 +2656,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
     addSubtasks,
     assignBlockId: newBlockId,
     nextBlockId,
+    writableFolders,
   } = params
 
   assertUpdateTaskParams(params)
@@ -2664,7 +2665,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath })
+    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath, writableFolders })
     const { bodyLines, isKanbanBoard } = note
     const headings = parseHeadings(bodyLines)
 

@@ -3,6 +3,7 @@
 import { z } from "zod"
 import { describeNewNameLimits } from "../../obsidian-markdown/name-characters.js"
 import { createMemoryStore } from "../../vault-operations/memory-store.js"
+import { isFolderWritable } from "../../vault-operations/writable-folders.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -52,7 +53,18 @@ export const registerMemoryTools = ({
   search,
   config,
 }: ToolRegistrationContext): void => {
-  const memoryStore = createMemoryStore({ memoryDir: config.memoryDir })
+  const memoryStore = createMemoryStore({
+    memoryDir: config.memoryDir,
+    writableFolders: config.writableFolders,
+  })
+
+  // Both write tools are served only when the settings list the memory folder or
+  // a folder above it. A write is still refused for a link, or for a folder
+  // stored under another spelling than the settings', and the caller can change
+  // neither. The entry starts with a line break because it joins a list mid-way.
+  const writeLimitErrorEntry = config.writableFolders
+    ? "\n- write or path traversal blocked — the memory file is outside the folders that can be written, or behind a symbolic link; ask the vault's owner to change that"
+    : ""
 
   // A wrong file name's remedy names vault_list_memory_files only while it is
   // served; otherwise it falls back to a check that needs no tool.
@@ -69,8 +81,16 @@ export const registerMemoryTools = ({
   const memoryFileReadErrorEntry = `- cannot read memory file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
 
   // A heading without "(newest first)" is fixed in the note itself, so the
-  // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  // remedy names the note editor while it is served. With the memory folder left
+  // out of WRITABLE_FOLDERS no tool can fix it, but a read of the whole file
+  // still returns the section.
+  const memoryFolderWritable = isFolderWritable({
+    folder: config.memoryDir,
+    writableFolders: config.writableFolders,
+  })
+  const addMissingSuffixRemedy = memoryFolderWritable
+    ? `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+    : `for an H2 without "(newest first)", omit section, or ask the vault's owner to add that ending`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
@@ -371,7 +391,7 @@ ${MEMORY_FILE_NAME_ERROR_ENTRY}
 ${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
-${FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}${writeLimitErrorEntry}
 ${MEMORY_FOLDER_ERROR_ENTRY}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 
@@ -495,7 +515,7 @@ ${sectionNotFoundErrorEntry}
 - code or a comment in the entry holds another entry or section — close an open code block where its code ends, at its opening fence's indent, and retry; otherwise remove only the entry's lines with ${entryLinesRemovalMethod}.
 - refusing memory write, would shrink content — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
 ${memoryFileReadErrorEntry}
-${FILESYSTEM_ERROR_ENTRY}
+${FILESYSTEM_ERROR_ENTRY}${writeLimitErrorEntry}
 ${MEMORY_OPENING_BLOCK_ERROR_ENTRY}
 
 Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,

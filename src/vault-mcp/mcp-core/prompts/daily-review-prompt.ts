@@ -6,6 +6,7 @@
  *  in-note) is surfaced from the task index so the agent sees structured
  *  results instead of hand-parsing checkboxes. */
 
+import { dirname } from "node:path"
 import { DateTime } from "luxon"
 import { z } from "zod"
 import {
@@ -15,6 +16,8 @@ import {
   readDailyNotesConfig,
 } from "../../vault-operations/daily-notes.js"
 import type { DailyNoteResult } from "../../vault-operations/daily-notes.js"
+import { isFolderWritable } from "../../vault-operations/writable-folders.js"
+import { toCanonicalVaultPath } from "../../obsidian-markdown/vault-paths.js"
 import { describeErrorForLog } from "../../../utils/describe-error.js"
 import type { OutgoingLinkEntry, TaskEntry } from "../../search/search-index.js"
 import {
@@ -32,6 +35,12 @@ const PROMPT_NAMES = {
   DAILY_REVIEW: "daily-review",
 } as const
 export { PROMPT_NAMES as DAILY_REVIEW_PROMPT_NAMES }
+
+/** What decides which writes a review step may suggest. */
+type WriteSuggestionContext = Pick<
+  PromptRegistrationContext,
+  "config" | "isToolEnabled" | "formatEnabledToolList"
+>
 
 const DAILY_RECENT_LIMIT = 10
 const DAILY_TASK_LIMIT = 20
@@ -51,22 +60,115 @@ const formatOutgoingLink = (link: OutgoingLinkEntry): string => {
   return `- ${link.path}${titleSuffix}`
 }
 
+/** Which writes to the day's note can succeed.
+ *  - WRITABLE_FOLDERS leaves both tools served, so a served tool can still
+ *    refuse the note.
+ *  - A missing note has to be created before anything can be added to it. */
+const getDailyNoteWriteAccess = (params: {
+  dailyNote: DailyNoteResult
+  context: WriteSuggestionContext
+}): { canCreateDailyNote: boolean; canPatchDailyNote: boolean } => {
+  const { dailyNote, context } = params
+  const { config, isToolEnabled } = context
+  const folderWritable = isFolderWritable({
+    // A daily note format can hold "//" or "..", which a write resolves first
+    folder: dirname(toCanonicalVaultPath(dailyNote.path)),
+    writableFolders: config.writableFolders,
+  })
+  const canCreateDailyNote = folderWritable && isToolEnabled("vault_write_note")
+  const noteCanExist = dailyNote.exists || canCreateDailyNote
+  return {
+    canCreateDailyNote,
+    canPatchDailyNote: folderWritable && noteCanExist && isToolEnabled("vault_patch_note"),
+  }
+}
+
 /** The review's first line: the note under review, or how to create the
  *  missing one. */
 const formatDailyNoteLine = (params: {
   dailyNote: DailyNoteResult
-  canWriteNotes: boolean
+  canCreateDailyNote: boolean
 }): string => {
-  const { dailyNote, canWriteNotes } = params
+  const { dailyNote, canCreateDailyNote } = params
 
   if (dailyNote.exists) return `Daily note: \`${dailyNote.path}\``
 
   const missingNoteSentence = `No daily note found at \`${dailyNote.path}\`.`
 
-  if (!canWriteNotes) return missingNoteSentence
+  if (!canCreateDailyNote) return missingNoteSentence
 
   const templateClause = dailyNote.template ? `, from the template \`${dailyNote.template}\`` : ""
   return `${missingNoteSentence} If you'd like one, create it at that path with vault_write_note${templateClause}.`
+}
+
+/** Follow-ups go into the daily note when the agent can edit it, and otherwise to
+ *  the user. */
+const formatFollowUpsStep = (canPatchDailyNote: boolean): string => {
+  if (canPatchDailyNote) {
+    return "**Capture follow-ups** as concrete next actions; with my OK, append them to the daily note with vault_patch_note."
+  }
+  return "**Capture follow-ups** as concrete next actions and list them for me to record."
+}
+
+const formatMemoryStep = ({ config, isToolEnabled }: WriteSuggestionContext): string => {
+  if (!config.memoryEnabled) return ""
+  if (isToolEnabled("vault_update_memory")) {
+    return `**Surface durable facts** — any preference, decision, or fact worth remembering long-term — and propose saving it to ${config.memoryDir}/ memory via vault_update_memory (append-with-dates, newest-first). Confirm before writing.`
+  }
+  return "**Surface durable facts** — any preference, decision, or fact worth remembering long-term — and tell me so I can record them."
+}
+
+/** How a task gets changed: with a served tool, or by the user. The tasks come
+ *  from the whole vault, so with a write limit the tools refuse some of them. */
+const formatTaskUpdateDirective = ({
+  config,
+  isToolEnabled,
+  formatEnabledToolList,
+}: WriteSuggestionContext): string => {
+  const rescheduleTools = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
+  const taskWriteLimitSentence = config.writableFolders
+    ? " You can change only the tasks in folders where writes are allowed; flag the others so I can change them in Obsidian."
+    : ""
+
+  if (isToolEnabled("vault_update_task")) {
+    return `Update status, priority, or dates with vault_update_task.${taskWriteLimitSentence}`
+  }
+  if (rescheduleTools) {
+    return `Reschedule by editing the date with ${rescheduleTools}.${taskWriteLimitSentence}`
+  }
+  return "Flag what needs updating so I can change it in Obsidian."
+}
+
+/** The numbered steps of the review. A step suggests a write only when the agent
+ *  can make it, and otherwise asks for the answer in the conversation. */
+const describeReviewSteps = (params: {
+  dailyNoteExists: boolean
+  canPatchDailyNote: boolean
+  hasTaskData: boolean
+  context: WriteSuggestionContext
+}): string => {
+  const { dailyNoteExists, canPatchDailyNote, hasTaskData, context } = params
+  const reviewTasksStep = `**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? ${formatTaskUpdateDirective(context)}`
+  const scanForTasksStep = dailyNoteExists
+    ? "**Scan for tasks** — no structured tasks surfaced for this date. Look for informal action items or commitments in the daily note."
+    : ""
+  const noteContextSteps = dailyNoteExists
+    ? [
+        "**Follow the links** — read linked notes (see outgoing links above) for full context on what was referenced today.",
+        "**Pattern recognition** — look for recurring themes, repeated tasks, or persistent concerns across this note and recent activity.",
+      ]
+    : []
+
+  return [
+    "**Reconcile the day** — what got done, what's still open, what changed — cross-referencing the notes and links above.",
+    formatFollowUpsStep(canPatchDailyNote),
+    formatMemoryStep(context),
+    hasTaskData ? reviewTasksStep : scanForTasksStep,
+    ...noteContextSteps,
+  ]
+    .filter(Boolean)
+    .map((step, index) => `${index + 1}. ${step}`)
+    .join("\n")
 }
 
 /** Assembles the outgoing links section with a broken-link summary. */
@@ -178,7 +280,6 @@ export const registerDailyReviewPrompt = ({
         max_chars: maxCharsArg,
       }),
     },
-    // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
     trackedPromptHandler(search, async (args, requestContext) => {
       const reqLogger = parentLogger.child({
         requestId: requestContext.mcpReq.id,
@@ -347,57 +448,22 @@ export const registerDailyReviewPrompt = ({
           dueOrOverdue.tasks.length > 0 ||
           scheduledToday.tasks.length > 0 ||
           dailyNoteTasks.tasks.length > 0
-        // Write directives name only served tools; without them, the step
-        // falls back to conversational output.
-        const memoryStepText = isToolEnabled("vault_update_memory")
-          ? `**Surface durable facts** — any preference, decision, or fact worth remembering long-term — and propose saving it to ${config.memoryDir}/ memory via vault_update_memory (append-with-dates, newest-first). Confirm before writing.`
-          : "**Surface durable facts** — any preference, decision, or fact worth remembering long-term — and tell me so I can record them."
-        const memoryStep = config.memoryEnabled ? memoryStepText : ""
-        const rescheduleTools = formatEnabledToolList(["vault_patch_note", "vault_replace_in_note"])
-        const describeTaskUpdate = (): string => {
-          if (isToolEnabled("vault_update_task")) {
-            return "Update status, priority, or dates with vault_update_task."
-          }
-          if (rescheduleTools.length > 0) {
-            return `Reschedule by editing the date with ${rescheduleTools}.`
-          }
-          return ""
-        }
-        const taskUpdateDirective = describeTaskUpdate()
-        const taskReviewWithData =
-          taskUpdateDirective.length > 0
-            ? `**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? ${taskUpdateDirective}`
-            : "**Review tasks** — check the task summaries above. Are any blocked or need rescheduling? Flag what needs updating so I can change it in Obsidian."
-        const noDataFallback = dailyNote.exists
-          ? "**Scan for tasks** — no structured tasks surfaced for this date. Look for informal action items or commitments in the daily note."
-          : ""
-        const taskReviewStep = hasTaskData ? taskReviewWithData : noDataFallback
-        const noteContextSteps = dailyNote.exists
-          ? [
-              "**Follow the links** — read linked notes (see outgoing links above) for full context on what was referenced today.",
-              "**Pattern recognition** — look for recurring themes, repeated tasks, or persistent concerns across this note and recent activity.",
-            ]
-          : []
-        const reviewSection = [
-          "**Reconcile the day** — what got done, what's still open, what changed — cross-referencing the notes and links above.",
-          isToolEnabled("vault_patch_note")
-            ? "**Capture follow-ups** as concrete next actions; with my OK, append them to the daily note with vault_patch_note."
-            : "**Capture follow-ups** as concrete next actions and list them for me to record.",
-          memoryStep,
-          taskReviewStep,
-          ...noteContextSteps,
-        ]
-          .filter(Boolean)
-          .map((step, index) => `${index + 1}. ${step}`)
-          .join("\n")
+        const writeSuggestionContext = { config, isToolEnabled, formatEnabledToolList }
+        const { canCreateDailyNote, canPatchDailyNote } = getDailyNoteWriteAccess({
+          dailyNote,
+          context: writeSuggestionContext,
+        })
+        const reviewSection = describeReviewSteps({
+          dailyNoteExists: dailyNote.exists,
+          canPatchDailyNote,
+          hasTaskData,
+          context: writeSuggestionContext,
+        })
 
         const dailyReview = [
           "# Daily review",
           "",
-          formatDailyNoteLine({
-            dailyNote,
-            canWriteNotes: isToolEnabled("vault_write_note"),
-          }),
+          formatDailyNoteLine({ dailyNote, canCreateDailyNote }),
           "",
           "## Daily note",
           "",

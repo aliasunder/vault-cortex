@@ -19,7 +19,10 @@ import { createMemoryStore } from "../memory-store.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
-const { getMemoryEntries, updateMemory } = createMemoryStore({ memoryDir: "About Me" })
+const { getMemoryEntries, updateMemory } = createMemoryStore({
+  memoryDir: "About Me",
+  writableFolders: null,
+})
 
 /** Names no two of which are near misses of each other, which a write refuses. */
 const SECTIONS = ["Tools", "Daily rhythm", "Principles"] as const

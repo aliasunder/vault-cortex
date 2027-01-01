@@ -6,7 +6,8 @@ import { tmpdir } from "node:os"
 // Pass-through spies, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
-import { SectionEndLostError, vaultPatcher } from "../vault-patcher.js"
+import { SectionEndLostError } from "../vault-patcher.js"
+import { vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"

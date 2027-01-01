@@ -31,7 +31,13 @@ const createNote = (
   params: Pick<CreateNoteParams, "vaultPath" | "path" | "templatePath"> & Partial<CreateNoteParams>,
 ): ReturnType<typeof noteTemplates.createNote> => {
   return noteTemplates.createNote(
-    { body: "", dailyNotesFolder: undefined, windowsBindMount: false, ...params },
+    {
+      body: "",
+      dailyNotesFolder: undefined,
+      windowsBindMount: false,
+      writableFolders: null,
+      ...params,
+    },
     logger,
   )
 }

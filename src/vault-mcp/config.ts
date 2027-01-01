@@ -8,6 +8,7 @@ import envVar from "env-var"
 import { DateTime } from "luxon"
 import { formatObsidianDate } from "./obsidian-markdown/moment-format.js"
 import {
+  hasHiddenPathSegment,
   toForwardSlashes,
   toCanonicalVaultPath,
   toPlainSpaces,
@@ -81,6 +82,46 @@ const splitCommaSeparatedValues = (raw: string): string[] => {
  *  absolute paths and path traversal. */
 const parseVaultFolderList = (raw: string): string[] => {
   return splitCommaSeparatedValues(raw).map((folder) => vaultFolderName.parse(folder))
+}
+
+const writableFoldersError = (problem: string): Error => {
+  return new Error(
+    `env-var: "WRITABLE_FOLDERS" ${problem}; leave it blank to allow writes in every folder`,
+  )
+}
+
+/** Parses one WRITABLE_FOLDERS entry as a vault folder name. Refuses the vault
+ *  root, which would limit nothing, and a hidden folder, which the check of
+ *  each write refuses. */
+const parseWritableFolder = (entry: string): string => {
+  const folderResult = vaultFolderName.safeParse(entry)
+
+  if (!folderResult.success) {
+    const reasons = folderResult.error.issues.map((issue) => issue.message).join(", ")
+    throw writableFoldersError(`has an entry that names no vault folder, "${entry}" (${reasons})`)
+  }
+
+  const folder = folderResult.data
+
+  if (folder === ".") {
+    throw writableFoldersError(`has an entry that names the whole vault, "${entry}"`)
+  }
+  if (hasHiddenPathSegment(folder)) {
+    throw writableFoldersError(`has an entry that names a hidden folder, "${entry}"`)
+  }
+  return folder
+}
+
+/** Parses WRITABLE_FOLDERS: null, no limit, for a blank value. Every other
+ *  value must name at least one folder, so a mistyped limit stops the start
+ *  instead of leaving the vault open. */
+const parseWritableFolders = (setting: string | undefined): readonly string[] | null => {
+  if (!setting) return null
+
+  const entries = splitCommaSeparatedValues(setting)
+
+  if (entries.length === 0) throw writableFoldersError(`names no folder, got "${setting}"`)
+  return entries.map(parseWritableFolder)
 }
 
 /** Validates a DAILY_NOTES_FORMAT value by probe-rendering a fixed date.
@@ -414,6 +455,7 @@ const parseVaultFolderSettings = (
   | "dailyNotesFolder"
   | "dailyNotesFormat"
   | "protectedPathsOverride"
+  | "writableFolders"
   | "orphanExcludeFoldersOverride"
 > => {
   const memoryDirRaw = env.MEMORY_DIR?.trim()
@@ -429,6 +471,7 @@ const parseVaultFolderSettings = (
       ? validateDailyNotesFormat(dailyNotesFormatRaw)
       : undefined,
     protectedPathsOverride: protectedPathsRaw ? parseVaultFolderList(protectedPathsRaw) : null,
+    writableFolders: parseWritableFolders(env.WRITABLE_FOLDERS?.trim()),
     orphanExcludeFoldersOverride: orphanExcludeFoldersRaw
       ? parseVaultFolderList(orphanExcludeFoldersRaw)
       : null,
@@ -521,6 +564,14 @@ export type VaultConfig = Readonly<{
    *  when unset, in which case the protected set (memory dir + daily notes
    *  folder) is resolved per call. */
   protectedPathsOverride: readonly string[] | null
+  /** The only folders the server writes, creates or deletes in, besides the
+   *  `.trash/` a delete moves to, in vaultFolderName's spelling; null when
+   *  unset, which allows every folder.
+   *  - A tool that writes anywhere but the path it is given is hidden, and so
+   *    are the memory write tools unless the list covers the memory folder.
+   *  - Reading and search are not limited.
+   *  Set via WRITABLE_FOLDERS. */
+  writableFolders: readonly string[] | null
   /** Null uses per-call defaults; an empty list excludes no folders. */
   orphanExcludeFoldersOverride: readonly string[] | null
   serviceDocumentationUrl: string

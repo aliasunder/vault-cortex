@@ -135,6 +135,7 @@ const registerToolsCaptured = (
       maxFileBytes: params.config.maxFileBytes,
       proxyMaxBodyBytes: params.config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: params.config.writableFolders,
     })
   registerTools({ ...params, uploadLinks, server })
 
@@ -2209,6 +2210,7 @@ describe("vault_get_upload_link", () => {
       maxFileBytes: 52_428_800,
       proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: null,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2251,6 +2253,7 @@ describe("vault_get_upload_link", () => {
       maxFileBytes: 52_428_800,
       proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: null,
     })
     const [, config, handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2282,6 +2285,7 @@ describe("vault_get_upload_link", () => {
       maxFileBytes: 52_428_800,
       proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: null,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2303,6 +2307,7 @@ describe("vault_get_upload_link", () => {
       maxFileBytes: 52_428_800,
       proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: null,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
@@ -2327,6 +2332,7 @@ describe("vault_get_upload_link", () => {
       maxFileBytes: 52_428_800,
       proxyMaxBodyBytes: undefined,
       mcpJsonBodyLimitBytes: 5_242_880,
+      writableFolders: null,
     })
     const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
     const registrationLogCount = logs.length
@@ -2441,6 +2447,170 @@ describe("READONLY_MODE=true", () => {
     const fileTools = new Set<string>([TOOL_NAMES.VAULT_READ_FILE, TOOL_NAMES.VAULT_LIST_FILES])
     const expectedTools = READ_ONLY_TOOLS.filter((toolName) => !fileTools.has(toolName))
     expect(registeredNames.toSorted()).toEqual(expectedTools.toSorted())
+  })
+})
+
+describe("WRITABLE_FOLDERS", () => {
+  // Written out, so a tool that declares the wrong write target fails here
+  // instead of changing what the test expects.
+  const TOOLS_THAT_WRITE_THE_GIVEN_PATH: readonly string[] = [
+    "vault_create_task",
+    "vault_delete_file",
+    "vault_delete_note",
+    "vault_delete_span",
+    "vault_get_upload_link",
+    "vault_insert_at_anchor",
+    "vault_patch_note",
+    "vault_replace_in_note",
+    "vault_replace_span",
+    "vault_update_properties",
+    "vault_update_task",
+    "vault_write_file",
+    "vault_write_note",
+  ]
+
+  const listRegisteredNames = (env: Record<string, string>): string[] => {
+    return registerWithConfig(env)
+      .map(([toolName]) => toolName)
+      .toSorted()
+  }
+
+  it.each([
+    {
+      label: "read tools and given-path write tools",
+      env: { WRITABLE_FOLDERS: "Inbox" },
+      writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH,
+    },
+    {
+      label: "no upload link tool with links off",
+      env: { WRITABLE_FOLDERS: "Inbox", UPLOAD_LINKS_ENABLED: "false" },
+      writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH.filter((toolName) => {
+        return toolName !== "vault_get_upload_link"
+      }),
+    },
+    {
+      label: "memory write tools for a listed folder",
+      env: { WRITABLE_FOLDERS: "Inbox,About Me" },
+      writeTools: [
+        ...TOOLS_THAT_WRITE_THE_GIVEN_PATH,
+        "vault_update_memory",
+        "vault_delete_memory",
+      ],
+    },
+    {
+      label: "memory write tools below a listed folder",
+      env: { WRITABLE_FOLDERS: "Agent", MEMORY_DIR: "Agent/Memory" },
+      writeTools: [
+        ...TOOLS_THAT_WRITE_THE_GIVEN_PATH,
+        "vault_update_memory",
+        "vault_delete_memory",
+      ],
+    },
+    {
+      label: "no memory write tools for a hidden folder",
+      env: { WRITABLE_FOLDERS: "Agent", MEMORY_DIR: "Agent/.memory" },
+      writeTools: TOOLS_THAT_WRITE_THE_GIVEN_PATH,
+    },
+  ])("serves $label", ({ env, writeTools }) => {
+    expect(listRegisteredNames(env)).toEqual([...READ_ONLY_TOOLS, ...writeTools].toSorted())
+  })
+
+  it("serves the read tools alone in read-only mode, whatever is listed", () => {
+    expect(
+      listRegisteredNames({ WRITABLE_FOLDERS: "Inbox,About Me", READONLY_MODE: "true" }),
+    ).toEqual(READ_ONLY_TOOLS.toSorted())
+  })
+
+  it("does not serve a tool again that DISABLED_TOOLS turned off", () => {
+    expect(
+      listRegisteredNames({ WRITABLE_FOLDERS: "Inbox", DISABLED_TOOLS: "vault_delete_note" }),
+    ).toEqual(
+      [...READ_ONLY_TOOLS, ...TOOLS_THAT_WRITE_THE_GIVEN_PATH]
+        .filter((toolName) => toolName !== "vault_delete_note")
+        .toSorted(),
+    )
+  })
+
+  it.each([
+    {
+      label: "a read of the whole file when the memory folder is not listed",
+      writableFolders: "Inbox",
+      remedy: `for an H2 without "(newest first)", omit section, or ask the vault's owner to add that ending`,
+    },
+    {
+      label: "the note editor when the memory folder is listed",
+      writableFolders: "About Me",
+      remedy: `add the H2's "(newest first)" with vault_replace_in_note`,
+    },
+  ])("vault_get_memory's missing heading remedy names $label", ({ writableFolders, remedy }) => {
+    const getMemoryCall = registerWithConfig({ WRITABLE_FOLDERS: writableFolders }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_MEMORY,
+    )
+
+    if (!getMemoryCall) throw new Error("vault_get_memory is not registered")
+    const descriptionLines = requireDescription(
+      getMemoryCall[1],
+      TOOL_NAMES.VAULT_GET_MEMORY,
+    ).split("\n")
+
+    expect(descriptionLines.filter((line) => line.startsWith("- section not found"))).toEqual([
+      `- section not found — check the H2s the message lists; ${remedy}.`,
+    ])
+  })
+
+  it.each([
+    {
+      label: "adds where a note outside the list has to be fixed to",
+      env: { WRITABLE_FOLDERS: "Inbox" },
+      lastSentence:
+        "without the --- lines. A note outside the folders that can be written has to be fixed in Obsidian.",
+    },
+    {
+      label: "leaves the write limit out of",
+      env: {},
+      lastSentence: "without the --- lines.",
+    },
+  ])("$label the repair steps of an unreadable note", async ({ env, lastSentence }) => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "tool-definitions-write-limit-"))
+    onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
+    await writeFile(join(vaultPath, "broken.md"), "---\ntitle: [unclosed\n---\nBody\n", "utf8")
+    const readNoteCall = registerWithConfig(env, { vaultPath }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE,
+    )
+
+    if (!readNoteCall) throw new Error("vault_read_note is not registered")
+    const result = toToolResult(
+      await readNoteCall[2](
+        { path: "broken.md", properties_only: true },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]. To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, ${lastSentence}`,
+        },
+      ],
+      isError: true,
+    })
+  })
+
+  it("names no hidden tool in any served text", () => {
+    const registeredCalls = registerWithConfig({ WRITABLE_FOLDERS: "Inbox" })
+    const servedNames = new Set(registeredCalls.map(([toolName]) => toolName))
+    const hiddenNames = ALL_TOOL_NAMES.filter((toolName) => !servedNames.has(toolName))
+
+    const hiddenNamesInText = registeredCalls.flatMap(([toolName, toolConfig]) => {
+      const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
+      const servedText = `${requireDescription(toolConfig, toolName)}\n${schemaText}`
+      return hiddenNames
+        .filter((hiddenName) => new RegExp(`\\b${hiddenName}\\b`).test(servedText))
+        .map((hiddenName) => `${toolName} -> ${hiddenName}`)
+    })
+
+    expect(hiddenNamesInText).toEqual([])
   })
 })
 
@@ -3969,6 +4139,7 @@ describe("file tool handlers", () => {
           content: "{}",
           overwrite: true,
           windowsBindMount,
+          writableFolders: null,
         },
         // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
@@ -4051,6 +4222,7 @@ describe("file tool handlers", () => {
           properties: undefined,
           overwrite: undefined,
           windowsBindMount,
+          writableFolders: null,
         },
         // The handler builds its request logger inside the call, so the test
         // cannot hold that object to compare
@@ -4102,6 +4274,7 @@ describe("file tool handlers", () => {
         properties: { status: "new" },
         newNoteProperties: { author: "alice" },
         windowsBindMount: false,
+        writableFolders: null,
         templatePath: "Templates/Meeting.md",
         dailyNotesFolder: "Journal",
       },
@@ -4163,6 +4336,7 @@ describe("file tool handlers", () => {
           trashOption,
           recordTrashEntry: recordsTrashEntry ? recordTrashEntry : undefined,
           clearStaleTrashEntry: deleteTrashEntry,
+          writableFolders: null,
         },
         // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
@@ -6223,6 +6397,7 @@ describe("vault_write_note author property", () => {
         newNoteProperties,
         overwrite: false,
         windowsBindMount: false,
+        writableFolders: null,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),

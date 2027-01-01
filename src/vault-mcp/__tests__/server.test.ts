@@ -294,17 +294,27 @@ describe("startServer", () => {
   it.each([
     {
       label: "the Sync direction, and read-only mode on, when Obsidian Sync only pulls",
-      syncEnv: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+      env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
       loggedSettings: { syncMode: "pull-only", readOnlyMode: true },
     },
     {
       label: "the Sync direction as none without Obsidian Sync",
-      syncEnv: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
+      env: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
       loggedSettings: { syncMode: "none", readOnlyMode: false },
     },
-  ])("logs $label", async ({ syncEnv, loggedSettings }) => {
+    {
+      label: "the folders WRITABLE_FOLDERS lists",
+      env: { WRITABLE_FOLDERS: "Inbox,Drafts/Agent" },
+      loggedSettings: { writableFolders: ["Inbox", "Drafts/Agent"] },
+    },
+    {
+      label: "that the whole vault can be written",
+      env: { WRITABLE_FOLDERS: "" },
+      loggedSettings: { writableFolders: "whole vault" },
+    },
+  ])("logs $label", async ({ env, loggedSettings }) => {
     await stubStartupEnvironment()
-    for (const [name, value] of Object.entries(syncEnv)) vi.stubEnv(name, value)
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const stopStartup = new Error("controlled stop")
     vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
@@ -542,6 +552,7 @@ describe("bootstrapMemoryIfEnabled", () => {
       label: "when Obsidian Sync only pulls",
       env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
     },
+    { label: "when WRITABLE_FOLDERS leaves it out", env: { WRITABLE_FOLDERS: "Inbox" } },
   ])("creates nothing $label — the vault stays untouched", async ({ env }) => {
     const vault = await createTempVault()
 
@@ -550,6 +561,14 @@ describe("bootstrapMemoryIfEnabled", () => {
     // The writable-server test above proves the same call would otherwise
     // create the folder, so an empty vault here can't be a silent no-op.
     expect(await readdir(vault)).toEqual([])
+  })
+
+  it("creates the memory folder when WRITABLE_FOLDERS lists it", async () => {
+    const vault = await createTempVault()
+
+    await bootstrapMemoryIfEnabled(loadConfig({ WRITABLE_FOLDERS: "Inbox,About Me" }), vault)
+
+    expect(await readdir(vault)).toEqual(["About Me"])
   })
 
   it("creates nothing when the memory layer is disabled", async () => {

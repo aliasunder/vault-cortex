@@ -167,6 +167,10 @@
           "default": ""
         },
         {
+          "name": "WRITABLE_FOLDERS",
+          "description": "Comma-separated vault folders the server may write in, spelled exactly as in the vault. Every write elsewhere is refused, and the tools that also change other notes are hidden; reading and search stay as they are. Default: every folder can be written."
+        },
+        {
           "name": "MEMORY_DIR",
           "description": "Vault folder for structured memory files (About Me-style notes). Memory tools are hidden when MEMORY_ENABLED is false, but this value still feeds the defaults for PROTECTED_PATHS and ORPHAN_EXCLUDE_FOLDERS.",
           "default": "About Me"

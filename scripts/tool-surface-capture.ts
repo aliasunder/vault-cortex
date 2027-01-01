@@ -27,8 +27,11 @@ type SurfaceAxis = {
 /** Boolean config axes that change which tools are registered or the text of
  *  several tools. The snapshot combos are the cross-product of this array — a
  *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that adds, drops or rewords one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
+ *  - A setting that adds, drops or rewords one tool's text gets a single combo
+ *    in SURFACE_COMBOS instead, and so does one that hides tools and otherwise
+ *    adds the same text whatever else is set: crossing it with the axes would
+ *    double the baseline and pin no new text.
+ *  - A unit test covers a setting that only changes a number. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -76,8 +79,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Three more combos change one setting
- *  each:
+ *  several settings are flipped together. The other combos stand alone:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
@@ -87,12 +89,25 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason. */
+ *    vault_write_note and changes no other text, for the same reason.
+ *  - writable-folders: WRITABLE_FOLDERS hides the tools that write elsewhere and
+ *    adds one Errors entry to each write tool it leaves. Upload links are on,
+ *    so that vault_get_upload_link's entry is pinned too.
+ *  - writable-folders-memory: the same with the memory folder listed, which
+ *    serves the two memory write tools and their own entry. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
+  {
+    name: "writable-folders",
+    env: { WRITABLE_FOLDERS: "Inbox,Drafts/Agent", UPLOAD_LINKS_ENABLED: "true" },
+  },
+  {
+    name: "writable-folders-memory",
+    env: { WRITABLE_FOLDERS: "Inbox,About Me", UPLOAD_LINKS_ENABLED: "true" },
+  },
 ]
 
 const noop = (): void => {}
@@ -161,7 +176,10 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       maxFileBytes: config.maxFileBytes,
       proxyMaxBodyBytes: config.proxyMaxBodyBytes,
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
+      writableFolders: config.writableFolders,
     }),
+    // The two undefined arguments are the embedder and the reranker. A capture
+    // runs no search, so it needs neither.
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),
@@ -250,8 +268,9 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
   return errorsLines.reduce((sum, line) => sum + line.length + 1, 0)
 }
 
-/** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the five largest tool lists:
+/** The combos the size cap in `tool-surface-snapshot.test.ts` checks: the five
+ *  largest tool lists, and the two with a write limit, whose entries no other
+ *  combo has:
  *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
@@ -260,9 +279,11 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *    naming it.
  *  - embedding-off+upload-links holds the changes of embedding-off and of
  *    upload-links.
+ *  - writable-folders and writable-folders-memory add an Errors entry to each
+ *    write tool they serve.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these five, so its total is smaller than a checked total. Its average per
+ *  of these, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */
@@ -272,6 +293,8 @@ export const SIZE_CAPPED_COMBO_NAMES = [
   "author-property",
   "upload-links",
   "embedding-off+upload-links",
+  "writable-folders",
+  "writable-folders-memory",
 ] as const
 
 /** Byte-exact committed form: pre-serialized so vitest writes the file

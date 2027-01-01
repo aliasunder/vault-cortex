@@ -27,6 +27,7 @@ describe("createMcpServerFactory", () => {
         maxFileBytes: 52_428_800,
         proxyMaxBodyBytes: undefined,
         mcpJsonBodyLimitBytes: 5_242_880,
+        writableFolders: null,
       }),
       config: loadConfig({}),
     })
@@ -55,6 +56,7 @@ describe("createMcpServerFactory", () => {
         maxFileBytes: 52_428_800,
         proxyMaxBodyBytes: undefined,
         mcpJsonBodyLimitBytes: 5_242_880,
+        writableFolders: null,
       }),
       config: loadConfig({ DISABLED_TOOLS: Object.values(TOOL_NAMES).join(",") }),
     })

@@ -1,6 +1,7 @@
 /**
- * Holds Obsidian's rules for reading a path inside a vault, and the canonical
- * spelling the server's guards compare (toCanonicalVaultPath).
+ * Holds Obsidian's rules for reading a path inside a vault, and what the
+ * server's guards compare: the canonical spelling (toCanonicalVaultPath) and
+ * whether a folder holds a path (isInsideFolderNames).
  * - Obsidian reads `\` as a folder separator and a no-break space as a plain
  *   space, and hides dot-prefixed names.
  * - The functions are lexical and never check that a path stays inside the
@@ -79,4 +80,18 @@ export const isHiddenName = (name: string): boolean => {
 /** True when any segment of a POSIX vault-relative path is a hidden name. */
 export const hasHiddenPathSegment = (relativePath: string): boolean => {
   return relativePath.split("/").some(isHiddenName)
+}
+
+/** True when the path's names start with the folder's and go deeper. Names are
+ *  compared as passed, so a caller folds or composes both sides first. An empty
+ *  folder list holds nothing. */
+export const isInsideFolderNames = (params: {
+  pathNames: readonly string[]
+  folderNames: readonly string[]
+}): boolean => {
+  const { pathNames, folderNames } = params
+  const namesAFolder = folderNames.length > 0
+  const isDeeperThanFolder = pathNames.length > folderNames.length
+  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+  return namesAFolder && isDeeperThanFolder && startsWithFolder
 }

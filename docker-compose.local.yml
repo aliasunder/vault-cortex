@@ -59,6 +59,7 @@ services:
       # filesystem — change the mount to :rw to exercise writes for real.
       READONLY_MODE: ${READONLY_MODE:-false}
       DISABLED_TOOLS: ${DISABLED_TOOLS:-}
+      WRITABLE_FOLDERS: ${WRITABLE_FOLDERS:-}
       MEMORY_DIR: ${MEMORY_DIR:-About Me}
       TZ: ${TZ:-UTC}
       # Windows: set WINDOWS_MODE=true when developing against a vault on a C: drive

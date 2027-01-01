@@ -178,10 +178,12 @@ type ToolHandlerResult = {
 }
 
 /** The try/catch wrappers every tool handler runs inside, built for each
- *  McpServer from two inputs:
+ *  McpServer from three inputs:
  *  - the enabled tool set, because the remedies they add name tools a server
  *    may not serve;
- *  - the vault path, which a Node error's text must not show. */
+ *  - the vault path, which a Node error's text must not show;
+ *  - whether a write limit is set, because the repair steps for a properties
+ *    block can then name a write the limit refuses. */
 type SafeHandlers = {
   /** Wraps a handler with try/catch. A throw is logged as `tool_error` and
    *  returned as an isError result that holds only text, so the error's
@@ -225,14 +227,20 @@ const REPAIR_TOOLS_BY_KIND = {
 
 /** How an agent repairs a properties block the server refuses, by the kind
  *  of block. A server missing any tool the steps name points at Obsidian
- *  instead, so the error never names a tool the client cannot call. */
+ *  instead, so the error never names a tool the client cannot call. With a write
+ *  limit the steps can fail on a note that was only read. */
 const describePropertiesBlockRepair = (params: {
   kind: UnsupportedPropertiesBlockError["kind"]
   isToolEnabled: (name: ToolName) => boolean
+  hasWriteLimit: boolean
 }): string => {
   const repairToolsServed = REPAIR_TOOLS_BY_KIND[params.kind].every(params.isToolEnabled)
 
   if (!repairToolsServed) return "Fix the properties block in Obsidian."
+
+  const writeLimitSentence = params.hasWriteLimit
+    ? " A note outside the folders that can be written has to be fixed in Obsidian."
+    : ""
 
   switch (params.kind) {
     // The tag can be on a property the call does not name, so the step asks for
@@ -246,7 +254,7 @@ const describePropertiesBlockRepair = (params: {
     // be copied before the replace and put back after it
     case "invalid-yaml":
     case "not-key-value":
-      return "To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, without the --- lines."
+      return `To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, without the --- lines.${writeLimitSentence}`
   }
 }
 
@@ -316,8 +324,9 @@ export const toolInputErrorResult = (params: {
 export const createSafeHandlers = (params: {
   isToolEnabled: (name: ToolName) => boolean
   vaultPath: string
+  hasWriteLimit: boolean
 }): SafeHandlers => {
-  const { isToolEnabled, vaultPath } = params
+  const { isToolEnabled, vaultPath, hasWriteLimit } = params
 
   /** How to fix an error, or undefined when its own text stands:
    *  - a way around `---` lines a write would leave at the top of the note;
@@ -340,7 +349,7 @@ export const createSafeHandlers = (params: {
 
     if (overwriteNeedsBlockReplace) return describeOverwriteRepair(isToolEnabled)
     if (error instanceof UnsupportedPropertiesBlockError) {
-      return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
+      return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled, hasWriteLimit })
     }
     if (error instanceof SectionEndLostError) return describeSectionEndRemedy(isToolEnabled)
     if (error instanceof UnusableTemplateError) return UNUSABLE_TEMPLATE_REMEDY

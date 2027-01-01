@@ -6,7 +6,8 @@ import {
   joinNoteKeepingBlock,
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
-import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
+import { resolveSafePath, atomicWriteFile, readNoteToEdit } from "./vault-filesystem.js"
+import type { WriteLimit } from "./writable-folders.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
@@ -248,7 +249,6 @@ const findSectionPlacement = (params: {
 
 /** A note open for a body edit. */
 type PatchableNote = Readonly<{
-  fullPath: string
   textBeforeBody: string
   lines: string[]
   /** The 0-based file line `lines` starts on, so messages can name file lines. */
@@ -259,15 +259,16 @@ type PatchableNote = Readonly<{
 
 /** Reads a note for a body edit: the text before its body (the properties
  *  block, with LF line breaks), which the edit writes back without parsing,
- *  and its body lines. A path that opens a hidden entry is refused before the
+ *  and its body lines. A path readNoteToEdit refuses is refused before the
  *  read. Callers hold the note's write lock. */
-const readNoteForPatch = async (vaultPath: string, path: string): Promise<PatchableNote> => {
+const readNoteForPatch = async (
+  params: { vaultPath: string; path: string; fullPath: string } & WriteLimit,
+): Promise<PatchableNote> => {
+  const { vaultPath, path, fullPath, writableFolders } = params
   assertPathHasExtension(path, ".md")
-  const fullPath = resolveSafePath(vaultPath, path)
-  const fileContent = await readExistingNote({ vaultPath, fullPath, path })
+  const fileContent = await readNoteToEdit({ vaultPath, fullPath, path, writableFolders })
   const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
   return {
-    fullPath,
     textBeforeBody,
     // splitIntoLines normalizes CRLF-authored (Windows) notes to LF-only lines
     // so body matching and the empty-line handling after an edit stay
@@ -650,7 +651,7 @@ const patchNote = async (
     heading?: string | undefined
     headingLevel?: number | undefined
     includeChildren?: boolean | undefined
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<PatchNoteResult> => {
   const { path, operation, content, heading, headingLevel, includeChildren } = params
@@ -659,9 +660,9 @@ const patchNote = async (
     throw new Error("content cannot be empty")
   }
   assertNoControlCharacters(content, "content")
-  const lockPath = resolveSafePath(params.vaultPath, path)
-  return withExclusiveFileLock(lockPath, async () => {
-    const note = await readNoteForPatch(params.vaultPath, path)
+  const fullPath = resolveSafePath(params.vaultPath, path)
+  return withExclusiveFileLock(fullPath, async () => {
+    const note = await readNoteForPatch({ ...params, fullPath })
     // The control-character check allows `\r`, so content may hold `\r\n`
     // breaks; splitIntoLines turns them into the LF lines the body uses.
     const contentLines = splitIntoLines(content)
@@ -700,7 +701,7 @@ const patchNote = async (
       })
 
     const afterBytes = await writePatchedNote(
-      { fullPath: note.fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
+      { fullPath, textBeforeBody: note.textBeforeBody, lines: updatedLines },
       logger,
     )
     logger.info("patched note", {
@@ -728,7 +729,7 @@ const replaceInNote = async (
     oldText: string
     newText: string
     replaceAllOccurrences?: boolean | undefined
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<{ message: string; count: number }> => {
   const { path, oldText, newText, replaceAllOccurrences } = params
@@ -747,12 +748,9 @@ const replaceInNote = async (
   //   old_text "\r" would then match every line break in the body.
   const searchText = oldText.replaceAll("\r\n", "\n")
 
-  const lockPath = resolveSafePath(params.vaultPath, path)
-  return withExclusiveFileLock(lockPath, async () => {
-    const { fullPath, textBeforeBody, lines, beforeBytes } = await readNoteForPatch(
-      params.vaultPath,
-      path,
-    )
+  const fullPath = resolveSafePath(params.vaultPath, path)
+  return withExclusiveFileLock(fullPath, async () => {
+    const { textBeforeBody, lines, beforeBytes } = await readNoteForPatch({ ...params, fullPath })
 
     const body = lines.join("\n")
     const firstMatchOffset = body.indexOf(searchText)
@@ -811,7 +809,7 @@ const deleteSpan = async (
     startAnchor: string
     endAnchor?: string | undefined
     firstMatch?: boolean | undefined
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<string> => {
   const { path, startAnchor, endAnchor, firstMatch } = params
@@ -823,12 +821,9 @@ const deleteSpan = async (
     throw new Error("endAnchor cannot be empty")
   }
 
-  const lockPath = resolveSafePath(params.vaultPath, path)
-  return withExclusiveFileLock(lockPath, async () => {
-    const { fullPath, textBeforeBody, lines, beforeBytes } = await readNoteForPatch(
-      params.vaultPath,
-      path,
-    )
+  const fullPath = resolveSafePath(params.vaultPath, path)
+  return withExclusiveFileLock(fullPath, async () => {
+    const { textBeforeBody, lines, beforeBytes } = await readNoteForPatch({ ...params, fullPath })
 
     const { startLine, endLine } = resolveSpanLines({
       lines,
@@ -883,7 +878,7 @@ const replaceSpan = async (
     endAnchor?: string | undefined
     content: string
     firstMatch?: boolean | undefined
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<string> => {
   const { path, startAnchor, endAnchor, content, firstMatch } = params
@@ -899,12 +894,9 @@ const replaceSpan = async (
   }
   assertNoControlCharacters(content, "content")
 
-  const lockPath = resolveSafePath(params.vaultPath, path)
-  return withExclusiveFileLock(lockPath, async () => {
-    const { fullPath, textBeforeBody, lines, beforeBytes } = await readNoteForPatch(
-      params.vaultPath,
-      path,
-    )
+  const fullPath = resolveSafePath(params.vaultPath, path)
+  return withExclusiveFileLock(fullPath, async () => {
+    const { textBeforeBody, lines, beforeBytes } = await readNoteForPatch({ ...params, fullPath })
 
     const { startLine, endLine } = resolveSpanLines({
       lines,
@@ -970,7 +962,7 @@ const insertAtAnchor = async (
     position: "before" | "after"
     content: string
     firstMatch?: boolean | undefined
-  },
+  } & WriteLimit,
   logger: Logger,
 ): Promise<string> => {
   const { path, anchor, position, content, firstMatch } = params
@@ -983,12 +975,9 @@ const insertAtAnchor = async (
   }
   assertNoControlCharacters(content, "content")
 
-  const lockPath = resolveSafePath(params.vaultPath, path)
-  return withExclusiveFileLock(lockPath, async () => {
-    const { fullPath, textBeforeBody, lines, beforeBytes } = await readNoteForPatch(
-      params.vaultPath,
-      path,
-    )
+  const fullPath = resolveSafePath(params.vaultPath, path)
+  return withExclusiveFileLock(fullPath, async () => {
+    const { textBeforeBody, lines, beforeBytes } = await readNoteForPatch({ ...params, fullPath })
 
     const anchorLine = resolveAnchorLine({
       lines,
