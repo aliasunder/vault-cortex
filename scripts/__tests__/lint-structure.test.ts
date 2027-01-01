@@ -128,13 +128,36 @@ describe("single-use helpers", () => {
     })
   })
 
-  it("accepts a utils/ file with two importers, counting a type import and a re-export", () => {
+  it.each([
+    {
+      label: "a static import",
+      text: 'import { isPublic } from "../utils/public-address.js"\n',
+    },
+    {
+      label: "a type import",
+      text: 'import type { PublicAddress } from "../utils/public-address.js"\n',
+    },
+    {
+      label: "a re-export",
+      text: 'export { isPublic } from "../utils/public-address.js"\n',
+    },
+    {
+      label: "a dynamic import inside a function",
+      text: 'export const load = () => import("../utils/public-address.js")\n',
+    },
+    {
+      label: "an import inside a type",
+      text: 'export type Address = import("../utils/public-address.js").PublicAddress\n',
+    },
+    {
+      label: "an import below a regex literal that holds a backtick",
+      text: 'const quote = /[`"]/\nimport { isPublic } from "../utils/public-address.js"\n',
+    },
+  ])("accepts a utils/ file whose second importer has $label", ({ text }) => {
     const result = lintFiles({
-      "src/vault-mcp/oauth/utils/public-address.ts": "export type PublicAddress = string\n",
-      "src/vault-mcp/oauth/token-handler.ts":
-        'import type { PublicAddress } from "./utils/public-address.js"\n',
-      "src/vault-mcp/oauth/apps/app-address.ts":
-        'export type { PublicAddress } from "../utils/public-address.js"\n',
+      "src/vault-mcp/oauth/utils/public-address.ts": "",
+      "src/vault-mcp/oauth/token-handler.ts": 'import "./utils/public-address.js"\n',
+      "src/vault-mcp/oauth/apps/app-address.ts": text,
     })
     expect(result).toEqual(CLEAN_RESULT)
   })

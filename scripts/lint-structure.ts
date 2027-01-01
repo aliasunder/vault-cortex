@@ -373,6 +373,35 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
 ]
 
+/** The module a node imports: an import, an `export … from`, `import("./x.js")`
+ *  in code, or `import("./x.js").Name` in a type. */
+const findImportSpecifier = (node: ts.Node): ts.Node | undefined => {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier
+
+  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    return node.arguments[0]
+  }
+
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    return node.argument.literal
+  }
+  return undefined
+}
+
+/** Walks the syntax tree, because TypeScript's faster `preProcessFile` misses
+ *  an import that follows a regex literal holding a backtick. */
+const listImportSpecifiers = (sourceFile: ts.SourceFile): string[] => {
+  const specifiers: string[] = []
+  const collectSpecifiersFrom = (node: ts.Node): void => {
+    const specifier = findImportSpecifier(node)
+
+    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier.text)
+    ts.forEachChild(node, collectSpecifiersFrom)
+  }
+  collectSpecifiersFrom(sourceFile)
+  return specifiers
+}
+
 /** The modules of the tree that `text`, the source of `importerPath`, imports. */
 const listImportedPaths = ({
   importerPath,
@@ -383,10 +412,9 @@ const listImportedPaths = ({
   text: string
   textByPath: ReadonlyMap<string, string>
 }): string[] => {
-  return ts
-    .preProcessFile(text)
-    .importedFiles.filter(({ fileName }) => fileName.startsWith("."))
-    .map(({ fileName }) => join(dirname(importerPath), fileName).replace(IMPORT_EXTENSION, ".ts"))
+  return listImportSpecifiers(parseSource(importerPath, text))
+    .filter((specifier) => specifier.startsWith("."))
+    .map((specifier) => join(dirname(importerPath), specifier).replace(IMPORT_EXTENSION, ".ts"))
     .filter((importedPath) => textByPath.has(importedPath))
 }
 
