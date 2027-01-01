@@ -677,11 +677,12 @@ export const isNameListed = async (fullPath: string): Promise<boolean> => {
   return listedNames.includes(basename(fullPath))
 }
 
-/** Whether an empty source left its name in a rename that reported a failure.
- *  A folder that cannot be listed counts as still holding the name. */
-const hasEmptySourceLeft = async (fromPath: string, logger: Logger): Promise<boolean> => {
+/** Whether the source of a rename that reported a failure is still listed, so
+ *  the rename certainly did not happen. A folder that cannot be listed proves
+ *  nothing, so it counts as not listed. */
+const isSourceStillListed = async (fromPath: string, logger: Logger): Promise<boolean> => {
   try {
-    return !(await isNameListed(fromPath))
+    return await isNameListed(fromPath)
   } catch (error) {
     logger.warn("could not list a folder to see whether a failed rename was made", {
       path: fromPath,
@@ -698,10 +699,6 @@ export const renameToReservedName = async (
   params: { fromPath: string; toPath: string },
   logger: Logger,
 ): Promise<void> => {
-  // An empty source looks like the placeholder once it is at `toPath`, so its
-  // size is read before the reservation
-  const sourceStats = await lstatOrNull(params.fromPath)
-
   // Reserve the target atomically (O_EXCL) — it throws EEXIST if the target
   // exists, with no separate check for a concurrent writer to slip past. The
   // rename below replaces whatever is at the target, so a writer outside the
@@ -710,14 +707,14 @@ export const renameToReservedName = async (
   try {
     await rename(params.fromPath, params.toPath)
   } catch (renameError) {
-    // The reservation took but the rename failed — drop the placeholder so a
-    // failed write never strands a 0-byte file at the destination. A network
-    // disk can report a failure for a rename it carried out, and an empty
-    // source that left its name is then the file at `toPath`.
-    const isEmptySourceMoved =
-      sourceStats?.size === 0 && (await hasEmptySourceLeft(params.fromPath, logger))
-
-    if (!isEmptySourceMoved) await removeEmptyReservation(params.toPath, logger)
+    // The placeholder goes only when the source is still listed, so a failed
+    // write strands no 0-byte file. A network disk can report a failure for a
+    // rename it carried out, and the file at `toPath` is then the only copy,
+    // whatever size a cached lookup reports for it. An empty placeholder left
+    // behind costs nothing.
+    if (await isSourceStillListed(params.fromPath, logger)) {
+      await removeEmptyReservation(params.toPath, logger)
+    }
     throw renameError
   }
 }
@@ -1458,6 +1455,11 @@ const deleteCanonicalPath = async (
     // protected entry under a spelling they pass, so the entry the path opens
     // is judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    // The trash copy is named as the vault stores the file, as Obsidian names it,
+    // and a failed move to .trash/ finds the source under that name in its
+    // folder's listing
+    const storedRelativePath = storedPath.names.join("/")
+    const storedFullPath = join(params.vaultPath, ...storedPath.names)
     const opensProtectedEntry = await isInsideProtectedFolderEntry({
       vaultPath: params.vaultPath,
       storedPath,
@@ -1495,8 +1497,8 @@ const deleteCanonicalPath = async (
         return await moveToTrash(
           {
             vaultPath: params.vaultPath,
-            relativePath: canonicalPath,
-            fullPath,
+            relativePath: storedRelativePath,
+            fullPath: storedFullPath,
             recordTrashEntry: params.recordTrashEntry,
             clearStaleTrashEntry: params.clearStaleTrashEntry,
           },

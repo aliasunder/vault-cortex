@@ -3268,6 +3268,29 @@ describe("deleteNote — trash behavior", () => {
     await expect(stat(join(vault, "trash-me.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  // Only a disk that ignores letter case opens the note under another spelling
+  it.runIf(tempDiskIgnoresLetterCase)(
+    "names the trash copy as the vault stores the note when the path has another spelling",
+    async () => {
+      await mkdir(join(vault, "Notes"), { recursive: true })
+      await writeFile(join(vault, "Notes", "Plan.md"), "content", "utf8")
+
+      const result = await deleteNote(
+        {
+          vaultPath: vault,
+          path: "notes/plan.md",
+          protectedPaths: [],
+          pruneEmptyFolders: false,
+          trashOption: "local",
+        },
+        logger,
+      )
+
+      expect(result.trashLocation).toBe(".trash/Notes/Plan.md")
+      expect(await readdir(join(vault, ".trash", "Notes"))).toEqual(["Plan.md"])
+    },
+  )
+
   it("trashes a note named by a re-entrant traversal path at the canonical trash location", async () => {
     // The trash path is built from the vault-relative form — before the guard
     // canonicalized it, an aliased input baked its alias segments into the
