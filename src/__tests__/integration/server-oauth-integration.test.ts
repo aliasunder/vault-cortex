@@ -1246,16 +1246,30 @@ describe("scope-widening refresh", () => {
   }, 60_000)
 })
 
-// ── The sign-ins page ───────────────────────────────────
+// ── The owner's dashboard ───────────────────────────────
 
-describe("the sign-ins page", () => {
+describe("the owner's dashboard", () => {
   /** Matches a listed sign-in's ID. */
   const SIGN_IN_ID_PATTERN = /name="sign_in_id" value="([^"]+)"/g
+  const DASHBOARD_PASSWORD = "dashboard".repeat(4)
 
-  /** Matches the hidden field that holds an open page's ID. */
-  const PAGE_ID_PATTERN = /name="page_id" value="([^"]+)"/
+  /** Signs in as the page's script does at a local address, where a header carries the
+   *  session, and returns a function that sends a form with it. */
+  const signInToDashboard = async (port: number, password: string) => {
+    const pageAddress = `http://127.0.0.1:${port}/dashboard/sign-ins`
+    const signedIn = await fetch(pageAddress, {
+      method: "POST",
+      body: new URLSearchParams({ password }),
+    })
+    const sessionId = signedIn.headers.get("x-dashboard-session") ?? "(no session)"
+    const headers = { "x-dashboard-session": sessionId }
+    const post = (form: Record<string, string>): Promise<Response> => {
+      return fetch(pageAddress, { method: "POST", headers, body: new URLSearchParams(form) })
+    }
+    return { signedIn, post, headers }
+  }
 
-  it("comes with the security headers and is not cacheable, before and after a token", async () => {
+  it("comes with the security headers and is not cacheable, before and after signing in", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
     onTestFinished(server.cleanup)
@@ -1263,46 +1277,78 @@ describe("the sign-ins page", () => {
 
     const responses = [
       await fetch(pageAddress),
-      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: "wrong" }) }),
-      await fetch(pageAddress, { method: "POST", body: new URLSearchParams({ token: TOKEN_A }) }),
+      await fetch(pageAddress, {
+        method: "POST",
+        body: new URLSearchParams({ password: "wrong" }),
+      }),
+      await fetch(pageAddress, {
+        method: "POST",
+        body: new URLSearchParams({ password: TOKEN_A }),
+      }),
     ]
 
     const answers = await Promise.all(
       responses.map(async (response) => ({
         status: response.status,
-        isOpenPage: PAGE_ID_PATTERN.test(await response.text()),
+        heading: /<h1>([^<]*)</.exec(await response.text())?.[1],
         headers: readSecurityHeaders(response),
         cacheControl: response.headers.get("cache-control"),
       })),
     )
     expect(answers).toEqual(
       [
-        { status: 200, isOpenPage: false },
-        { status: 403, isOpenPage: false },
-        { status: 200, isOpenPage: true },
+        { status: 200, heading: "Vault Cortex dashboard" },
+        { status: 403, heading: "Vault Cortex dashboard" },
+        { status: 200, heading: "Signed-in apps" },
       ].map((answer) => ({
         ...answer,
-        headers: EXPECTED_OWNER_PAGE_HEADERS,
+        // With the consent page's document policy, Chrome would open a page at its top after
+        // Back.
+        headers: { ...EXPECTED_OWNER_PAGE_HEADERS, documentPolicy: null },
         cacheControl: "no-store, no-transform",
       })),
     )
   })
 
+  it("opens with DASHBOARD_PASSWORD once that is set, and with MCP_AUTH_TOKEN no more", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A, DASHBOARD_PASSWORD })
+    onTestFinished(server.cleanup)
+
+    const withToken = await signInToDashboard(port, TOKEN_A)
+    const withPassword = await signInToDashboard(port, DASHBOARD_PASSWORD)
+
+    expect([withToken.signedIn.status, withPassword.signedIn.status]).toEqual([403, 200])
+    expect(server.stdout() + server.stderr()).not.toContain(DASHBOARD_PASSWORD)
+  })
+
+  it("keeps a browser signed in over a restart, and lets no other in", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-dashboard-"))
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }))
+    const settings = { MCP_AUTH_TOKEN: TOKEN_A, INDEX_DB_PATH: join(dataDir, "search.db") }
+    const port = await freePort()
+    const before = await startServer(port, settings)
+    onTestFinished(before.cleanup)
+    const { headers } = await signInToDashboard(port, TOKEN_A)
+    await before.cleanup()
+
+    const after = await startServer(port, settings)
+    onTestFinished(after.cleanup)
+    const address = `http://127.0.0.1:${port}/dashboard/sign-ins`
+    const withSession = await fetch(address, { headers })
+    const withoutSession = await fetch(address)
+
+    expect(await withSession.text()).toContain("<h1>Signed-in apps</h1>")
+    expect(await withoutSession.text()).toContain("<h1>Vault Cortex dashboard</h1>")
+  }, 60_000)
+
   it("gives the steps of the install that INSTALL_METHOD names", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A, INSTALL_METHOD: "compose" })
     onTestFinished(server.cleanup)
-    const pageAddress = `http://127.0.0.1:${port}/oauth/sign-ins`
-    const openPage = await fetch(pageAddress, {
-      method: "POST",
-      body: new URLSearchParams({ token: TOKEN_A }),
-    })
-    const pageId = PAGE_ID_PATTERN.exec(await openPage.text())?.[1] ?? "(no page ID)"
+    const { post } = await signInToDashboard(port, TOKEN_A)
 
-    const secretPage = await fetch(pageAddress, {
-      method: "POST",
-      body: new URLSearchParams({ page_id: pageId, action: "create_secret", name: "maya" }),
-    })
+    const secretPage = await post({ action: "create_secret", name: "maya" })
 
     expect(await secretPage.text()).toContain(
       "<li>In that folder, run <code>docker compose up -d</code>.</li>",
@@ -1319,15 +1365,17 @@ describe("the sign-ins page", () => {
     const client = await registerClient(port)
     const tokens = await authorize({ port, client, authToken: TOKEN_A })
 
-    const answers = await Promise.all([
-      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`),
-      fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
-        method: "POST",
-        body: new URLSearchParams({ token: TOKEN_A }),
-      }),
-    ])
+    const answers = await Promise.all(
+      ["/dashboard", "/dashboard/sign-ins", "/oauth/sign-ins"].flatMap((path) => [
+        fetch(`http://127.0.0.1:${port}${path}`),
+        fetch(`http://127.0.0.1:${port}${path}`, {
+          method: "POST",
+          body: new URLSearchParams({ password: TOKEN_A }),
+        }),
+      ]),
+    )
 
-    expect(answers.map(({ status }) => status)).toEqual([404, 404])
+    expect(answers.map(({ status }) => status)).toEqual([404, 404, 404, 404, 404, 404])
     const session = await createTestClient(port, { bearer: tokens.access_token })
     onTestFinished(() => session.close())
     const { tools } = await session.listTools()
@@ -1343,15 +1391,8 @@ describe("the sign-ins page", () => {
     const phoneTokens = await authorize({ port, client, authToken: TOKEN_A })
     const phoneSession = await createTestClient(port, { bearer: phoneTokens.access_token })
     onTestFinished(() => phoneSession.close())
-    const post = async (form: Record<string, string>): Promise<string> => {
-      const response = await fetch(`http://127.0.0.1:${port}/oauth/sign-ins`, {
-        method: "POST",
-        body: new URLSearchParams(form),
-      })
-      return response.text()
-    }
-    const page = await post({ token: TOKEN_A })
-    const pageId = PAGE_ID_PATTERN.exec(page)?.[1] ?? "(no page ID)"
+    const { signedIn, post } = await signInToDashboard(port, TOKEN_A)
+    const page = await signedIn.text()
     /** The access token's subject, which is the ID of its sign-in. */
     const readSignInId = (accessToken: string): string => {
       const claims = verifyJwt({
@@ -1370,7 +1411,7 @@ describe("the sign-ins page", () => {
       [laptopId, phoneId].toSorted(),
     )
 
-    await post({ page_id: pageId, action: "sign_out", sign_in_id: laptopId })
+    await post({ action: "sign_out", sign_in_id: laptopId })
 
     expect(await mcpStatusWithBearer(port, laptopTokens.access_token)).toBe(401)
     const laptopRefresh = await refresh({

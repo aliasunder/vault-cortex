@@ -4,17 +4,18 @@
 
 import { DateTime } from "luxon"
 import type { InstallMethod } from "../../../../config.js"
+import { createDashboardPages } from "../../../../dashboard/dashboard-pages.js"
+import { listDashboardAddresses } from "../../../../dashboard/dashboard-addresses.js"
+import type { DashboardSection } from "../../../../dashboard/dashboard-section.js"
+import type { SignInReason } from "../../../../dashboard/pages/sign-in-page.js"
+import { createSessionTransport } from "../../../../dashboard/session-transport.js"
+import { renderInDashboard } from "../../../../dashboard/__tests__/helpers/render-in-dashboard.js"
 import { renderClosedRequestPage } from "../../../../oauth/pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "../../../../oauth/pages/consent-page.js"
-import {
-  renderOwnerTokenPage,
-  renderWrongAddressPage,
-} from "../../../../oauth/pages/owner-token-page.js"
 import { renderRefusedRequestPage } from "../../../../oauth/pages/refused-request-page.js"
 import {
-  renderNewSecretPage,
-  renderSignInsPage,
-  SIGN_INS_PAGE,
+  renderNewSecretPage as renderNewSecretBody,
+  renderSignInsPage as renderSignInsBody,
 } from "../../../../oauth/pages/sign-ins-page.js"
 import { renderUnknownClientPage } from "../../../../oauth/pages/unknown-client-page.js"
 import {
@@ -30,6 +31,13 @@ type PageWithValues = {
   render: (text: string) => string
 }
 
+const renderSignInsPage = (params: Parameters<typeof renderSignInsBody>[0]): string => {
+  return renderInDashboard(renderSignInsBody(params))
+}
+const renderNewSecretPage = (params: Parameters<typeof renderNewSecretBody>[0]): string => {
+  return renderInDashboard(renderNewSecretBody(params))
+}
+
 const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0] => {
   const signIn = {
     id: text,
@@ -41,7 +49,8 @@ const createSignInsList = (text: string): Parameters<typeof renderSignInsPage>[0
     signInCount: 1,
   }
   return {
-    pageId: text,
+    sectionPath: "/dashboard/sign-ins",
+    signOutPath: "/dashboard/sign-out",
     signIns: [
       signIn,
       {
@@ -137,22 +146,6 @@ const CONSENT_PAGES: ReadonlyArray<PageWithValues> = [
 
 const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
   {
-    label: "signed-in apps, before the token",
-    render: (text) => renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress: text }),
-  },
-  {
-    label: "signed-in apps, after a wrong token",
-    render: (text) => renderOwnerTokenPage({ ...SIGN_INS_PAGE, pageAddress: text, error: text }),
-  },
-  {
-    label: "signed-in apps at another address",
-    render: (text) => renderWrongAddressPage({ title: SIGN_INS_PAGE.title, pageAddress: text }),
-  },
-  {
-    label: "signed-in apps, the empty list",
-    render: (text) => renderSignInsPage({ ...createSignInsList(text), signIns: [] }),
-  },
-  {
     label: "signed-in apps, the empty list with an added person",
     render: (text) => {
       return renderSignInsPage({ ...createSignInsList(text), signIns: [], memberNames: [text] })
@@ -209,7 +202,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
       label: `a new secret, installed with ${installMethod ?? "something unknown"}`,
       render: (text: string) => {
         return renderNewSecretPage({
-          pageId: text,
+          sectionPath: "/dashboard/sign-ins",
           name: text,
           secret: text,
           mcpUrl: new URL(text, "https://vault.example"),
@@ -224,7 +217,7 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
     label: "the first new secret",
     render: (text) => {
       return renderNewSecretPage({
-        pageId: text,
+        sectionPath: "/dashboard/sign-ins",
         name: text,
         secret: text,
         mcpUrl: new URL(text, "https://vault.example"),
@@ -235,6 +228,62 @@ const SIGN_INS_PAGES: ReadonlyArray<PageWithValues> = [
     },
   },
 ]
+
+const createDashboardSection = (slug: string): DashboardSection => ({
+  slug,
+  formerPath: `/former/${slug}`,
+  isOn: true,
+  name: "A section",
+  title: "A section",
+  style: `.${slug}{margin:0}`,
+  scripts: [`document.querySelectorAll('.${slug}');`],
+  answer: () => ({ kind: "not_found" }),
+})
+
+const SIGN_IN_REASONS: ReadonlyArray<SignInReason | undefined> = [
+  undefined,
+  "wrong_password",
+  "too_many_wrong_passwords",
+  "session_ended",
+  "form_not_carried_out",
+]
+
+/** Each page of the dashboard itself, for one way of keeping the session. */
+const renderDashboardPages = (serverUrl: string) => {
+  const sections = [createDashboardSection("first"), createDashboardSection("second")]
+  const transport = createSessionTransport({ serverUrl: new URL(serverUrl), cookiePaths: [] })
+  const pages = createDashboardPages({ sections, serverUrl: new URL(serverUrl), transport })
+  const sectionPages = listDashboardAddresses(sections).flatMap((address) => [
+    { label: `signing out at ${address.basePath}`, html: pages.renderSignOut(address) },
+    {
+      label: `this browser signed out at ${address.basePath}`,
+      html: pages.renderSignedOut(address, { endedEverySession: false }),
+    },
+    {
+      label: `every browser signed out at ${address.basePath}`,
+      html: pages.renderSignedOut(address, { endedEverySession: true }),
+    },
+    { label: `nothing at ${address.basePath}`, html: pages.renderNotFound(address) },
+    { label: `${address.basePath} elsewhere`, html: pages.renderWrongAddress(address) },
+    ...sections.map((section) => ({
+      label: `section ${section.slug} at ${address.basePath}`,
+      html: pages.renderSection(address, { section, bodyHtml: "<h1>A section</h1>" }),
+    })),
+  ])
+  const signInPages = SIGN_IN_REASONS.map((reason) => ({
+    label: `signing in, ${reason ?? "for the first time"}`,
+    html: pages.renderSignIn(reason),
+  }))
+  return [...signInPages, ...sectionPages].map(({ label, html }) => ({
+    label: `dashboard on ${serverUrl}, ${label}`,
+    html,
+  }))
+}
+
+export const DASHBOARD_PAGES = {
+  https: renderDashboardPages("https://vault.example"),
+  localhost: renderDashboardPages("http://localhost:8000"),
+}
 
 const HOSTING_PLATFORMS = ["render", "railway", undefined] as const
 
@@ -306,6 +355,10 @@ export const PAGES_WITH_VALUES: ReadonlyArray<PageWithValues> = [
 ]
 
 const PAGES_OF_FIXED_TEXT = [
+  {
+    label: "signed-in apps, the empty list",
+    html: renderSignInsPage({ ...createSignInsList(""), signIns: [] }),
+  },
   { label: "a denied sign-in", html: renderAccessDeniedPage() },
   { label: "a request that is no longer open", html: renderClosedRequestPage() },
   { label: "an app the server doesn't know", html: renderUnknownClientPage() },
@@ -324,4 +377,6 @@ const PAGES_OF_FIXED_TEXT = [
 export const EVERY_PAGE: ReadonlyArray<{ label: string; html: string }> = [
   ...PAGES_WITH_VALUES.map(({ label, render }) => ({ label, html: render("a value") })),
   ...PAGES_OF_FIXED_TEXT,
+  ...DASHBOARD_PAGES.https,
+  ...DASHBOARD_PAGES.localhost,
 ]

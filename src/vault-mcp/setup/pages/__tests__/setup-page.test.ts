@@ -64,7 +64,7 @@ const runPageScript = (html: string, browserGlobals: object): void => {
       getElementById: () => ({ textContent: "" }),
     }),
     history: { replaceState: () => undefined },
-    location: { origin: "https://vault.example.com", pathname: "/setup" },
+    location: { origin: "https://vault.example.com", href: "https://vault.example.com/setup" },
     window: new EventTarget(),
     setTimeout,
     clearTimeout,
@@ -650,7 +650,7 @@ describe("a reload", () => {
     const replaceState = runPageWithHistorySpy(html)
 
     expect(replaceState).toHaveBeenCalledTimes(1)
-    expect(replaceState).toHaveBeenCalledWith(null, "", "/setup")
+    expect(replaceState).toHaveBeenCalledWith(null, "", "https://vault.example.com/setup")
   })
 
   it("of the first two-factor page sends the sign-in form again, which brings the code field back", () => {

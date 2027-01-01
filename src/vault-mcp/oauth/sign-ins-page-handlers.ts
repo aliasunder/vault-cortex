@@ -1,17 +1,22 @@
-/** /oauth/sign-ins: the page where the owner sees which apps are signed in, signs
- *  them out and makes a secret for a new person or device. owner-page-gate.ts opens
- *  it. */
+/** The dashboard's section Signed-in apps, where the owner sees which apps are signed in,
+ *  signs them out and makes a secret for a new person or device. */
 
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import type { InstallMethod } from "../config.js"
+import type {
+  DashboardSection,
+  SectionAnswer,
+  SectionRequest,
+} from "../dashboard/dashboard-section.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { createMemberSecret } from "./owner-page/new-member-secret.js"
-import type { OwnerPage } from "./owner-page/owner-page-gate.js"
 import {
   renderNewSecretPage,
   renderSignInsPage,
-  SIGN_INS_PAGE,
+  SIGN_INS_SCRIPTS,
+  SIGN_INS_STYLE,
+  SIGN_INS_TITLE,
   type LastAction,
 } from "./pages/sign-ins-page.js"
 
@@ -23,21 +28,27 @@ const formFieldToTexts = (field: unknown): string[] => {
   return [field].flat().filter((value) => typeof value === "string")
 }
 
-export const createSignInsPage = ({
+export const createSignInsSection = ({
+  isOn,
   serverUrl,
   installMethod,
   oauthProvider,
 }: {
+  isOn: boolean
   serverUrl: URL
   installMethod: InstallMethod | undefined
   oauthProvider: OAuthProvider
-}): OwnerPage => {
+}): DashboardSection => {
   const showLocalAddressNote = isLoopbackHostname(serverUrl.hostname)
 
-  /** The open page with the sign-ins as they are now. */
-  const renderList = (pageId: string, lastAction?: LastAction): string => {
-    return renderSignInsPage({
-      pageId,
+  /** The page with the sign-ins as they are now. */
+  const showList = (
+    { sectionPath, signOutPath }: SectionRequest,
+    lastAction?: LastAction,
+  ): SectionAnswer => {
+    const bodyHtml = renderSignInsPage({
+      sectionPath,
+      signOutPath,
       signIns: oauthProvider.listSignIns(),
       memberNames: oauthProvider.memberNames,
       // The server refuses to start when MEMBER_SECRETS has entries and
@@ -47,33 +58,32 @@ export const createSignInsPage = ({
       installMethod,
       lastAction,
     })
+    return { kind: "page", bodyHtml }
   }
 
-  const signOutAndRenderList = (
-    { pageId, signInIds }: { pageId: string; signInIds: ReadonlyArray<string> },
+  const signOutAndShowList = (
+    { request, signInIds }: { request: SectionRequest; signInIds: ReadonlyArray<string> },
     requestLogger: Logger,
-  ): string => {
-    if (signInIds.length === 0) {
-      return renderList(pageId, { kind: "nothing_ticked" })
-    }
+  ): SectionAnswer => {
+    if (signInIds.length === 0) return showList(request, { kind: "nothing_ticked" })
     const signedOut = oauthProvider.signOut(signInIds, requestLogger)
-    return renderList(pageId, { kind: "signed_out", signedOut })
+    return showList(request, { kind: "signed_out", signedOut })
   }
 
-  const createSecretAndRenderPage = (
-    { pageId, typedName }: { pageId: string; typedName: string },
+  const createAndShowSecret = (
+    { request, typedName }: { request: SectionRequest; typedName: string },
     requestLogger: Logger,
-  ): string => {
+  ): SectionAnswer => {
     const { memberNames } = oauthProvider
     const outcome = createMemberSecret({ typedName, memberNames })
 
     if (outcome.status !== "created") {
-      return renderList(pageId, { kind: "name_refused", typedName, refusal: outcome })
+      return showList(request, { kind: "name_refused", typedName, refusal: outcome })
     }
     const { name, secret } = outcome
     requestLogger.info("member_secret_created", { memberName: name })
-    return renderNewSecretPage({
-      pageId,
+    const bodyHtml = renderNewSecretPage({
+      sectionPath: request.sectionPath,
       name,
       secret,
       mcpUrl: new URL(MCP_PATH, serverUrl),
@@ -81,29 +91,41 @@ export const createSignInsPage = ({
       memberNames,
       installMethod,
     })
+    return { kind: "page", bodyHtml }
   }
 
-  const answerForm: OwnerPage["answerForm"] = ({ pageId, formFields }, requestLogger) => {
-    const { action, sign_in_id: tickedIds, name } = formFields
+  const answer: DashboardSection["answer"] = (request, requestLogger) => {
+    // Every form posts to the section's one address, which also answers when it is opened,
+    // so a tab the browser restores never lands on a 404.
+    if (request.subPath !== "/") return { kind: "not_found" }
+    if (!request.formFields) return showList(request)
+    const { action, sign_in_id: tickedIds, name } = request.formFields
     const sentName = typeof name === "string" ? name : ""
 
     switch (action) {
-      case undefined:
-        return renderList(pageId)
       case "sign_out":
-        return signOutAndRenderList(
-          { pageId, signInIds: formFieldToTexts(tickedIds) },
+        return signOutAndShowList(
+          { request, signInIds: formFieldToTexts(tickedIds) },
           requestLogger,
         )
       case "create_secret":
-        return createSecretAndRenderPage({ pageId, typedName: sentName }, requestLogger)
+        return createAndShowSecret({ request, typedName: sentName }, requestLogger)
       // The form on the page with a new secret sends the name the secret is for.
       case "show_list":
-        return renderList(pageId, { kind: "secret_shown", name: sentName })
+        return showList(request, { kind: "secret_shown", name: sentName })
       default:
-        return undefined
+        return { kind: "invalid_form" }
     }
   }
 
-  return { ...SIGN_INS_PAGE, logPrefix: "sign_ins_page", answerForm }
+  return {
+    slug: "sign-ins",
+    formerPath: "/oauth/sign-ins",
+    isOn,
+    name: "Signed-in apps",
+    title: SIGN_INS_TITLE,
+    style: SIGN_INS_STYLE,
+    scripts: SIGN_INS_SCRIPTS,
+    answer,
+  }
 }

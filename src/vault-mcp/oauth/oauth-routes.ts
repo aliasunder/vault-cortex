@@ -7,7 +7,6 @@ import type { ClientIpResolver } from "../http/client-ip.js"
 import { allowMethods } from "../http/middleware/allow-methods.js"
 import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
 import { refuseOtherSitePages } from "../http/middleware/refuse-other-site-pages.js"
-import { ownerPageHeaders } from "../http/middleware/security-headers.js"
 import { createSignInLimiter } from "../http/middleware/sign-in-limiter.js"
 import { isOtherSiteRequest } from "../http/utils/is-other-site-request.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
@@ -15,11 +14,6 @@ import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./middleware/oauth-error-handler.js"
 import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import {
-  createOwnerPageGates,
-  type OwnerPage,
-  type OwnerPageGate,
-} from "./owner-page/owner-page-gate.js"
 import { renderRefusedRequestPage } from "./pages/refused-request-page.js"
 import { createRegisterHandler } from "./register-handler.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
@@ -33,8 +27,6 @@ type OAuthRoutesOptions = {
    *  keep working whether this is true or false, because /token and /revoke
    *  never read it. */
   cimdEnabled: boolean
-  /** The pages MCP_AUTH_TOKEN opens. The address of a page that is left out answers 404. */
-  ownerPages: ReadonlyArray<OwnerPage>
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -46,12 +38,6 @@ type OAuthRoutesOptions = {
 //   sign-ins/pending-sign-ins.ts), and what is stored has its own
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
-
-// The largest form of the owner pages is the sign-ins page's. It sends the ID of every
-// ticked sign-in, and 200 of them take under 10 KB. The limit on wrong tokens needs the
-// parsed form, so the server reads up to this many bytes even from a request it then
-// refuses. A larger form gets a 413.
-const OWNER_PAGE_FORM_LIMIT_BYTES = 16 * 1024
 
 // How many of an endpoint's requests in a minute (sign-in-limiter.ts) may come from
 // pages on other sites.
@@ -67,7 +53,6 @@ export const createOAuthRoutes = ({
   oauthProvider,
   serviceDocumentationUrl,
   cimdEnabled,
-  ownerPages,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -225,43 +210,6 @@ export const createOAuthRoutes = ({
       logger: routeLogger,
     }),
   )
-
-  const mountOwnerPage = (gate: OwnerPageGate): void => {
-    // - Each post that is not exempt is counted, and the count is taken back when the
-    //   answer is a success. What stays counted is a wrong token, or the ID of a page
-    //   that is not open.
-    // - Someone without the right token gets the same answers whether the server's
-    //   token is long or short, so the answers never tell which it is.
-    const wrongTokenLimiter = createSignInLimiter({
-      ...limiterContext,
-      skip: gate.isExemptFromWrongTokenLimit,
-      skipSuccessfulRequests: true,
-      message: gate.tooManyWrongTokensPage,
-    })
-
-    router.use(gate.path, forbidCachingAndRewriting, ownerPageHeaders)
-    // Not limited, so the token field always loads.
-    router.get(gate.path, gate.showTokenForm)
-    router.post(
-      gate.path,
-      refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
-      // Before the limiter, which reads the form to tell which requests it must let
-      // through.
-      express.urlencoded({ extended: false, limit: OWNER_PAGE_FORM_LIMIT_BYTES }),
-      wrongTokenLimiter,
-      gate.handleForm,
-    )
-  }
-
-  const ownerPageGates = createOwnerPageGates({
-    ownerPages,
-    serverUrl,
-    oauthProvider,
-    resolveClientIp,
-    logger: routeLogger,
-  })
-
-  for (const gate of ownerPageGates) mountOwnerPage(gate)
 
   return router
 }

@@ -1,0 +1,228 @@
+/** The owner's dashboard: what its addresses answer, and the order in which a request is
+ *  checked. Every address shows the sign-in page until the owner is signed in, so none tells
+ *  a visitor which sections are on. */
+
+import express, { Router } from "express"
+import type { Request, RequestHandler, Response } from "express"
+import type { Logger } from "../../logger.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
+import { forbidCachingAndRewriting } from "../http/middleware/forbid-caching-and-rewriting.js"
+import { refuseOtherSitePages } from "../http/middleware/refuse-other-site-pages.js"
+import { ownerPageHeaders } from "../http/middleware/security-headers.js"
+import { createSignInLimiter } from "../http/middleware/sign-in-limiter.js"
+import { reachedLocalServerByAnotherName } from "../http/utils/is-other-site-request.js"
+import type { DashboardSessionsStore } from "../oauth/db/dashboard-sessions-store.js"
+import {
+  listDashboardAddresses,
+  SIGN_OUT_SUB_PATH,
+  type DashboardAddress,
+} from "./dashboard-addresses.js"
+import { createDashboardPages } from "./dashboard-pages.js"
+import type { DashboardSection, SectionRequest } from "./dashboard-section.js"
+import { createDashboardSessions, type DashboardSession } from "./dashboard-sessions.js"
+import { createDashboardSignIn, isSignInForm } from "./dashboard-sign-in.js"
+import { createSessionTransport } from "./session-transport.js"
+
+// The largest form is the one that signs apps out. It sends the ID of every ticked
+// sign-in, and 200 of them take under 10 KB. The limit on wrong passwords needs the parsed
+// form, so the server reads up to this many bytes even from a request it then refuses. A
+// larger form gets a 413.
+const FORM_LIMIT_BYTES = 16 * 1024
+
+/** Chrome opens a page with this header at its top, also after Back. The header is for the
+ *  consent page (security-headers.ts), and a long list here has to come back where it was. */
+const keepScrollPosition: RequestHandler = (_req, res, next) => {
+  res.removeHeader("Document-Policy")
+  next()
+}
+
+/** One request, and the address of the dashboard it came to. */
+type DashboardRequest = { req: Request; res: Response; address: DashboardAddress }
+
+export const createDashboardRoutes = ({
+  sections,
+  serverUrl,
+  authToken,
+  dashboardPassword,
+  sessionsStore,
+  resolveClientIp,
+  logger,
+}: {
+  /** In the order of the header. A section that is off belongs here too (collectPageCode). */
+  sections: ReadonlyArray<DashboardSection>
+  serverUrl: URL
+  authToken: string
+  dashboardPassword: string | undefined
+  sessionsStore: DashboardSessionsStore
+  resolveClientIp: ClientIpResolver
+  logger: Logger
+}): Router => {
+  const router = Router()
+  const addresses = listDashboardAddresses(sections)
+
+  if (addresses.length === 0) return router
+  const routeLogger = logger.child({ component: "dashboard-routes" })
+  const transport = createSessionTransport({
+    serverUrl,
+    cookiePaths: addresses.map(({ basePath }) => basePath),
+  })
+  const sessions = createDashboardSessions({ store: sessionsStore, authToken, dashboardPassword })
+  const signIn = createDashboardSignIn({ authToken, dashboardPassword, sessions, transport })
+  const pages = createDashboardPages({ sections, serverUrl, transport })
+
+  const createRequestLogger = (req: Request): Logger => {
+    return routeLogger.child({ clientIp: resolveClientIp(req) })
+  }
+
+  /** Answers the signed-in owner with what stands at the address, or with what came of a
+   *  form that was sent there. */
+  const answerOwner = async (
+    { req, res, address }: DashboardRequest,
+    formFields: SectionRequest["formFields"],
+    requestLogger: Logger,
+  ): Promise<void> => {
+    if (req.path === SIGN_OUT_SUB_PATH) {
+      res.type("html").send(pages.renderSignOut(address))
+      return
+    }
+    const opened = address.findSection(req.path)
+
+    if (!opened) {
+      res.status(404).type("html").send(pages.renderNotFound(address))
+      return
+    }
+    const { section, sectionPath, subPath } = opened
+    const signOutPath = address.basePath + SIGN_OUT_SUB_PATH
+    const query = URL.parse(req.originalUrl, serverUrl)?.searchParams ?? new URLSearchParams()
+    const answer = await section.answer(
+      { sectionPath, signOutPath, subPath, query, formFields },
+      requestLogger,
+    )
+
+    switch (answer.kind) {
+      case "page": {
+        const { bodyHtml } = answer
+        res.type("html").send(pages.renderSection(address, { section, bodyHtml }))
+        return
+      }
+      case "redirect":
+        res.redirect(303, answer.path)
+        return
+      case "not_found":
+        res.status(404).type("html").send(pages.renderNotFound(address))
+        return
+      case "invalid_form":
+        res.status(400).send("Invalid form submission.")
+        return
+    }
+  }
+
+  const answerSignOutForm = (
+    { res, address }: DashboardRequest,
+    { action, session }: { action: unknown; session: DashboardSession },
+    requestLogger: Logger,
+  ): void => {
+    switch (action) {
+      case "sign_out_here":
+        signIn.signOutHere({ session, res }, requestLogger)
+        res.type("html").send(pages.renderSignedOut(address, { endedEverySession: false }))
+        return
+      case "sign_out_everywhere":
+        signIn.signOutEverywhere(res, requestLogger)
+        res.type("html").send(pages.renderSignedOut(address, { endedEverySession: true }))
+        return
+      default:
+        res.status(400).send("Invalid form submission.")
+    }
+  }
+
+  const createOpenHandler = (address: DashboardAddress): RequestHandler => {
+    return async (req, res) => {
+      // refuseOtherSitePages would refuse the sign-in under another name, after the password
+      // had crossed the network. Only the name is checked here, because isOtherSiteRequest
+      // also flags a click on a link in Safari.
+      if (reachedLocalServerByAnotherName(req.headers.host, serverUrl)) {
+        res.status(403).type("html").send(pages.renderWrongAddress(address))
+        return
+      }
+      const requestLogger = createRequestLogger(req)
+      const visitor = signIn.identifyVisitor({ req, res }, requestLogger)
+
+      if (visitor.status === "not_signed_in") {
+        res.type("html").send(pages.renderSignIn())
+        return
+      }
+      if (visitor.status === "session_ended") {
+        res.status(401).type("html").send(pages.renderSignIn("session_ended"))
+        return
+      }
+      if (req.path === "/" && address.leadsTo) {
+        res.redirect(303, address.leadsTo)
+        return
+      }
+      await answerOwner({ req, res, address }, undefined, requestLogger)
+    }
+  }
+
+  const createFormHandler = (address: DashboardAddress): RequestHandler => {
+    return async (req, res) => {
+      const formFields: Record<string, unknown> = req.body ?? {}
+      const requestLogger = createRequestLogger(req)
+      const request = { req, res, address }
+
+      // Nothing else in a form with a password is carried out. The answer shows what stands
+      // at the address and leads nowhere, because a browser at http://localhost reads its new
+      // session from this answer.
+      if (isSignInForm(formFields)) {
+        if (!signIn.signIn({ formFields, res }, requestLogger)) {
+          res.status(403).type("html").send(pages.renderSignIn("wrong_password"))
+          return
+        }
+        await answerOwner(request, undefined, requestLogger)
+        return
+      }
+      const visitor = signIn.identifyVisitor({ req, res }, requestLogger)
+
+      if (visitor.status !== "signed_in") {
+        res.status(401).type("html").send(pages.renderSignIn("form_not_carried_out"))
+        return
+      }
+      if (req.path === SIGN_OUT_SUB_PATH) {
+        const { action } = formFields
+        answerSignOutForm(request, { action, session: visitor.session }, requestLogger)
+        return
+      }
+      await answerOwner(request, formFields, requestLogger)
+    }
+  }
+
+  // - One count over all addresses, so they don't add up to more tries.
+  // - Each post that is not exempt is counted, and the count is taken back when the answer
+  //   is a success. What stays counted is a wrong password, or a form without a session.
+  // - Someone without the right password gets the same answers whether it is long or short,
+  //   so the answers never tell which it is.
+  const wrongPasswordLimiter = createSignInLimiter({
+    resolveClientIp,
+    logger: routeLogger,
+    skip: signIn.isExemptFromLimit,
+    skipSuccessfulRequests: true,
+    message: pages.renderSignIn("too_many_wrong_passwords"),
+  })
+
+  for (const address of addresses) {
+    const endpoint = Router()
+    endpoint.use(forbidCachingAndRewriting, ownerPageHeaders, keepScrollPosition)
+    // Not limited, so the sign-in page always loads.
+    endpoint.get("/{*below}", createOpenHandler(address))
+    endpoint.post(
+      "/{*below}",
+      refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
+      // Before the limiter, which reads the form to tell which requests it must let through.
+      express.urlencoded({ extended: false, limit: FORM_LIMIT_BYTES }),
+      wrongPasswordLimiter,
+      createFormHandler(address),
+    )
+    router.use(address.basePath, endpoint)
+  }
+  return router
+}

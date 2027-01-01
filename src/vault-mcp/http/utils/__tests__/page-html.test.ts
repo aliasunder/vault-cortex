@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { SHOW_TOKEN_SCRIPT } from "../form-scripts.js"
-import { renderPageShell, renderTokenInput } from "../page-html.js"
+import { renderMessage, renderPageShell, renderTokenInput } from "../page-html.js"
 import { EVERY_PAGE, PAGES_WITH_VALUES } from "./helpers/every-page.js"
 
 const toHashSource = (text: string): string => {
@@ -34,6 +34,23 @@ describe("page document", () => {
 second();</script>
 </body>
 </html>`)
+  })
+
+  it("puts a header above the card", () => {
+    const html = renderPageShell({
+      title: "Page title",
+      style: "",
+      headerHtml: "<header>Page header</header>",
+      bodyHtml: "<p>Page body</p>",
+      scripts: [],
+    })
+
+    expect(html).toContain(`<body>
+<header>Page header</header>
+<main class="card">
+<p>Page body</p>
+</main>
+</body>`)
   })
 
   it("allows no script on a page that has none", () => {
@@ -115,11 +132,14 @@ describe("every page", () => {
     expect(html.match(LOADED_FILE_PATTERN)).toBeNull()
   })
 
-  it.each(EVERY_PAGE)("brings the Show button's script when it has the button: $label", (page) => {
-    const [script = ""] = readCodeBlocks(page.html, "script")
+  it.each(EVERY_PAGE.filter(({ html }) => html.includes('class="reveal"')))(
+    "brings the Show button's script with the button: $label",
+    ({ html }) => {
+      const [script = ""] = readCodeBlocks(html, "script")
 
-    expect(script.includes(SHOW_TOKEN_SCRIPT)).toBe(page.html.includes('class="reveal"'))
-  })
+      expect(script).toContain(SHOW_TOKEN_SCRIPT)
+    },
+  )
 
   // Chrome's own placeholder grey is hard to read on the dark field.
   it.each(PAGES_WITH_A_PLACEHOLDER)("shows a placeholder in a readable grey: $label", (page) => {
@@ -166,7 +186,30 @@ describe("token field", () => {
 
     // A button with no type submits its form.
     expect(BUTTON_PATTERN.exec(html)?.[0]).toBe(
-      '<button type="button" class="reveal" aria-label="Show or hide token">Show</button>',
+      '<button type="button" class="reveal" data-shows="token" aria-label="Show or hide token">Show</button>',
     )
+  })
+
+  it("is one that a password manager saves and fills in, when it is for a password", () => {
+    const html = renderTokenInput({ name: "password", id: "password" })
+
+    expect([FIELD_PATTERN.exec(html)?.[0], BUTTON_PATTERN.exec(html)?.[0]]).toEqual([
+      '<input type="password" id="password" name="password" required autocomplete="current-password">',
+      '<button type="button" class="reveal" data-shows="password" aria-label="Show or hide password">Show</button>',
+    ])
+  })
+})
+
+describe("message above a page", () => {
+  it("has the class of its tone, and a role that a screen reader announces", () => {
+    expect([
+      renderMessage({ tone: "notice", html: "It is <b>done</b>." }),
+      renderMessage({ tone: "error", html: "It failed." }),
+      renderMessage(undefined),
+    ]).toEqual([
+      '<div class="notice" role="status">It is <b>done</b>.</div>',
+      '<div class="error" role="status">It failed.</div>',
+      "",
+    ])
   })
 })

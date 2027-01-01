@@ -58,7 +58,7 @@ export const SHOW_TOKEN_SCRIPT = `
     const showButton = event.target.closest('.reveal');
 
     if (!showButton) return;
-    const tokenInput = showButton.form.elements.token;
+    const tokenInput = showButton.form.elements[showButton.dataset.shows];
     const isMasked = tokenInput.type === 'password';
     tokenInput.type = isMasked ? 'text' : 'password';
     showButton.textContent = isMasked ? 'Hide' : 'Show';
@@ -68,5 +68,6 @@ export const SHOW_TOKEN_SCRIPT = `
 /** Browser code that makes the tab forget the form that opened this page. A reload
  *  would otherwise send that form again, with everything typed into it, however long
  *  ago. Safari still sends the form on a reload. There the script helps only when the
- *  person leaves the page and comes back to it. */
-export const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.pathname);`
+ *  person leaves the page and comes back to it. The address stays whole, because what
+ *  stands after its `?` can be a search that a reload has to repeat. */
+export const FORGET_FORM_SCRIPT = `history.replaceState(null, '', location.href);`

@@ -21,8 +21,9 @@ import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndUpdateIndex } from "./search/file-watcher.js"
 import { createOAuthProvider, type OAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
-import type { OwnerPage } from "./oauth/owner-page/owner-page-gate.js"
-import { createSignInsPage } from "./oauth/sign-ins-page-handlers.js"
+import { createSignInsSection } from "./oauth/sign-ins-page-handlers.js"
+import { createDashboardRoutes } from "./dashboard/dashboard-routes.js"
+import type { DashboardSection } from "./dashboard/dashboard-section.js"
 import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
@@ -160,8 +161,9 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   }
 }
 
-/** The pages MCP_AUTH_TOKEN opens, without the ones that are turned off. */
-const createOwnerPages = ({
+/** The sections of the owner's dashboard in the order of its header, the ones that are
+ *  turned off included. */
+const createDashboardSections = ({
   config,
   serverUrl,
   oauthProvider,
@@ -169,13 +171,14 @@ const createOwnerPages = ({
   config: VaultConfig
   serverUrl: URL
   oauthProvider: OAuthProvider
-}): OwnerPage[] => {
-  const signInsPage = createSignInsPage({
+}): DashboardSection[] => {
+  const signInsSection = createSignInsSection({
+    isOn: config.signInsPageEnabled,
     serverUrl,
     installMethod: config.installMethod,
     oauthProvider,
   })
-  return config.signInsPageEnabled ? [signInsPage] : []
+  return [signInsSection]
 }
 
 /** The shortest keep-alive timeout Node accepts, because zero turns the timeout off. */
@@ -398,7 +401,17 @@ export const startServer = async (): Promise<void> => {
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
         cimdEnabled: config.cimdEnabled,
-        ownerPages: createOwnerPages({ config, serverUrl, oauthProvider }),
+        resolveClientIp,
+        logger,
+      }),
+    )
+    app.use(
+      createDashboardRoutes({
+        sections: createDashboardSections({ config, serverUrl, oauthProvider }),
+        serverUrl,
+        authToken,
+        dashboardPassword,
+        sessionsStore: oauthProvider.dashboardSessionsStore,
         resolveClientIp,
         logger,
       }),

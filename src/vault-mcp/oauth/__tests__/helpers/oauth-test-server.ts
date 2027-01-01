@@ -8,16 +8,15 @@ import type { Server } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
-import express from "express"
+import express, { type Express } from "express"
 import { onTestFinished, vi } from "vitest"
 import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelcontextprotocol/core"
-import { createClientIpResolver } from "../../../http/client-ip.js"
+import { createClientIpResolver, type ClientIpResolver } from "../../../http/client-ip.js"
 import { createErrorHandler } from "../../../http/middleware/error-handler.js"
 import { logger } from "../../../../logger.js"
-import type { InstallMethod, MemberSecret } from "../../../config.js"
-import { createOAuthProvider } from "../../oauth-provider.js"
+import type { MemberSecret } from "../../../config.js"
+import { createOAuthProvider, type OAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
-import { createSignInsPage } from "../../sign-ins-page-handlers.js"
 import { fetchPublicJson } from "../../utils/fetch-public-json.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist), never a
@@ -133,19 +132,22 @@ export const startOAuthServer = async ({
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
   cimdEnabled = true,
-  signInsPageEnabled = true,
-  installMethod,
   dbPath: existingDbPath,
+  mountMoreRoutes,
 }: {
   authToken?: string
   serverUrl?: URL
   memberSecrets?: ReadonlyArray<MemberSecret>
   cimdEnabled?: boolean
-  signInsPageEnabled?: boolean
-  installMethod?: InstallMethod | undefined
   /** The database of a server started earlier in the test, to start again on
    *  what it stored. */
   dbPath?: string
+  /** Mounts what stands beside the OAuth routes in a test, such as the dashboard. */
+  mountMoreRoutes?: (parts: {
+    app: Express
+    oauthProvider: OAuthProvider
+    resolveClientIp: ClientIpResolver
+  }) => void
 } = {}) => {
   const dir = await mkdtemp(join(tmpdir(), "oauth-endpoint-test-"))
   // Vitest runs these callbacks newest first, so the server registered below
@@ -163,7 +165,6 @@ export const startOAuthServer = async ({
     serverUrl,
     logger,
   })
-  const signInsPage = createSignInsPage({ serverUrl, installMethod, oauthProvider })
   const app = express()
   app.use(
     createOAuthRoutes({
@@ -171,11 +172,11 @@ export const startOAuthServer = async ({
       oauthProvider,
       serviceDocumentationUrl: "https://example.com",
       cimdEnabled,
-      ownerPages: signInsPageEnabled ? [signInsPage] : [],
       resolveClientIp,
       logger,
     }),
   )
+  mountMoreRoutes?.({ app, oauthProvider, resolveClientIp })
   app.use(createErrorHandler({ resolveClientIp }))
   const server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, () => resolve(listening))

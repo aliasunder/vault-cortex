@@ -1,32 +1,35 @@
-/** HTML for /oauth/sign-ins, where the owner sees which apps are signed in, signs
+/** HTML for the dashboard's section where the owner sees which apps are signed in, signs
  *  them out and makes a secret for a new person or device. It is written for an
- *  Obsidian user on a phone, in the same visual style as the consent page. */
+ *  Obsidian user on a phone. The dashboard draws the frame around it. */
 
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { InstallMethod } from "../../config.js"
-import { renderPressedButtonScript } from "../../http/utils/form-scripts.js"
+import { renderMessage, type PageMessage } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import { isAllowedMemberName } from "../owner-page/new-member-secret.js"
 import type { MemberNameRefusal } from "../owner-page/new-member-secret.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
-import {
-  renderMessage,
-  renderOwnerPageShell,
-  renderPageIdField,
-  type PageMessage,
-} from "../utils/owner-page-html.js"
-import type { OwnerPageIdentity } from "./owner-token-page.js"
 
-export const SIGN_INS_PAGE: OwnerPageIdentity = {
-  path: "/oauth/sign-ins",
-  title: "Signed-in apps",
-  purpose:
-    "See which apps are signed in to this server, sign them out, and add a person or device.",
-}
+export const SIGN_INS_TITLE = "Signed-in apps"
+
+/** "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
+ *  then there is nothing to press it for. A browser without :has() always shows the colour
+ *  and keeps the button in view. */
+export const SIGN_INS_STYLE = `
+  .apps{list-style:none}
+  .app{display:flex;gap:.85rem;padding:.8rem 0;border-top:1px solid #2e2e38;cursor:pointer}
+  .app input{margin-top:.1rem}
+  .app-text{flex:1;min-width:0}
+  .app-name{display:block;font-size:1rem;font-weight:500;color:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .app-detail{display:block;font-size:.875rem;line-height:1.45;color:#a1a1aa}
+  .sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}
+  .bar{position:sticky;bottom:0;background:#1c1c22;border-top:1px solid #2e2e38;padding-bottom:.75rem;margin-bottom:1rem}
+  .sign-out:not(:has(:checked)) .bar{position:static}
+`
 
 /** The name to show for an app whose own name is missing or has no visible
  *  character: the host of its metadata document's address, or its ID. */
@@ -229,11 +232,13 @@ const memberNameToGroupId = (memberName: string): string => {
 const LOST_DEVICE_ID = "lost-device"
 const UNKNOWN_APP_ID = "unknown-app"
 
-/** What to do about a lost device. The first step is the one this page can do. */
+/** What to do about a lost device. The first steps are the ones this dashboard can do. */
 const renderLostDeviceHelp = ({
+  signOutPath,
   hasMembers,
   isOpen,
 }: {
+  signOutPath: string
   hasMembers: boolean
   isOpen: boolean
 }): string => {
@@ -247,8 +252,10 @@ const renderLostDeviceHelp = ({
     isOpen,
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
+  <li>If you signed in to this dashboard on it, <a href="${signOutPath}">sign out every browser</a>.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how.</li>${memberStep}
+  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how.</li>
+  <li>If you set a <code>DASHBOARD_PASSWORD</code> and it could be saved on the device, change it too, in the same place as the token.</li>${memberStep}
 </ol>`,
   })
 }
@@ -384,13 +391,13 @@ const UNLISTED_APPS_NOTE =
  *  added, there is one list with no heading. */
 const renderSignIns = ({
   signIns,
-  pageId,
+  sectionPath,
   memberNames,
   installMethod,
   memberNamesWithOpenSteps,
 }: {
   signIns: ReadonlyArray<ListedSignIn>
-  pageId: string
+  sectionPath: string
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
   memberNamesWithOpenSteps: ReadonlyArray<string>
@@ -429,8 +436,7 @@ ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
     ? " An app listed twice was approved twice, such as on two computers."
     : ""
   const renewalHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
-  return `<form method="POST" action="${SIGN_INS_PAGE.path}" class="sign-out">
-  ${renderPageIdField(pageId)}
+  return `<form method="POST" action="${sectionPath}" class="sign-out">
   ${groupsHtml}
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
 </form>
@@ -523,7 +529,7 @@ const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | 
  *  buttons it has only the way back, because leaving the page loses the secret. The way
  *  back sends the name, for the list to say what is still to do. */
 export const renderNewSecretPage = ({
-  pageId,
+  sectionPath,
   name,
   secret,
   mcpUrl,
@@ -531,7 +537,7 @@ export const renderNewSecretPage = ({
   memberNames,
   installMethod,
 }: {
-  pageId: string
+  sectionPath: string
   name: string
   secret: string
   /** The address the new person's app connects to. */
@@ -556,9 +562,7 @@ export const renderNewSecretPage = ({
     ? `
     <p class="hint">This address works only on the server's own computer.</p>`
     : ""
-  return renderOwnerPageShell({
-    title: SIGN_INS_PAGE.title,
-    bodyHtml: `<h1>Secret for ${safeName}</h1>
+  return `<h1>Secret for ${safeName}</h1>
 <p>You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. ${safeName} can connect once steps 1 and 2 are done.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
@@ -573,13 +577,10 @@ export const renderNewSecretPage = ({
     ${renderCopyField({ value: secret, label: "the secret" })}
   </li>
 </ol>
-<form method="POST" action="${SIGN_INS_PAGE.path}">
-  ${renderPageIdField(pageId)}
+<form method="POST" action="${sectionPath}">
   <input type="hidden" name="name" value="${safeName}">
-  <button type="submit" name="action" value="show_list" class="primary">Back to the apps</button>
-</form>`,
-    scripts: [COPY_SCRIPT],
-  })
+  <button type="submit" name="action" value="show_list" class="primary" data-pressed="Opening…">Back to the apps</button>
+</form>`
 }
 
 type RefusedName = Extract<LastAction, { kind: "name_refused" }>
@@ -598,10 +599,10 @@ const refusalToText = (refusal: MemberNameRefusal): string => {
 /** The form that makes a secret. After a refused name it holds what was typed and puts
  *  the cursor there, which also brings the reason into view. */
 const renderNameForm = ({
-  pageId,
+  sectionPath,
   refusedName,
 }: {
-  pageId: string
+  sectionPath: string
   refusedName: RefusedName | undefined
 }): string => {
   const problem = refusedName
@@ -611,8 +612,7 @@ const renderNameForm = ({
   const refusedAttributes = refusedName
     ? ` value="${escapeHtml(refusedName.typedName)}" autofocus aria-invalid="true" aria-describedby="name-problem"`
     : ""
-  return `<form method="POST" action="${SIGN_INS_PAGE.path}">
-  ${renderPageIdField(pageId)}
+  return `<form method="POST" action="${sectionPath}">
   <label class="label" for="name">Name</label>${problem}
   <input type="text" id="name" name="name"${refusedAttributes} placeholder="alex" required autocomplete="off" autocapitalize="off" spellcheck="false">
   <button type="submit" name="action" value="create_secret" class="primary" data-pressed="Creating…">Create secret</button>
@@ -620,7 +620,8 @@ const renderNameForm = ({
 }
 
 type AddMemberParams = {
-  pageId: string
+  /** Where every form on the page posts to. */
+  sectionPath: string
   canAddMembers: boolean
   /** Whether to say that only the server's own computer can open its address. */
   showLocalAddressNote: boolean
@@ -628,7 +629,7 @@ type AddMemberParams = {
 }
 
 const renderAddMember = ({
-  pageId,
+  sectionPath,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -645,7 +646,7 @@ const renderAddMember = ({
   }
 
   const needsOpenForm = Boolean(refusedName)
-  const nameForm = renderNameForm({ pageId, refusedName })
+  const nameForm = renderNameForm({ sectionPath, refusedName })
   const { placeHtml } = installMethodToSettingSteps(installMethod)
   const formSteps = `<p>You then add the new entry to <code>MEMBER_SECRETS</code> yourself, ${placeHtml}, and apply the change.</p>
 ${nameForm}`
@@ -691,7 +692,12 @@ const LOCAL_TIMES_SCRIPT = `
   });
 `
 
+/** Browser code for the section's pages. */
+export const SIGN_INS_SCRIPTS: ReadonlyArray<string> = [LOCAL_TIMES_SCRIPT, COPY_SCRIPT]
+
 type SignInsPageParams = AddMemberParams & {
+  /** The page that signs browsers out of the dashboard. */
+  signOutPath: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   signIns: ReadonlyArray<ListedSignIn>
@@ -707,7 +713,8 @@ type SignInsPageParams = AddMemberParams & {
 export const renderSignInsPage = ({
   signIns,
   lastAction,
-  pageId,
+  sectionPath,
+  signOutPath,
   memberNames,
   canAddMembers,
   showLocalAddressNote,
@@ -737,10 +744,16 @@ export const renderSignInsPage = ({
   const parts = [
     renderMessage(lastActionToMessage(lastAction)),
     needsLead ? `<p>${lead}</p>` : "",
-    renderAddMember({ pageId, canAddMembers, showLocalAddressNote, installMethod, refusedName }),
+    renderAddMember({
+      sectionPath,
+      canAddMembers,
+      showLocalAddressNote,
+      installMethod,
+      refusedName,
+    }),
     renderSignIns({
       signIns,
-      pageId,
+      sectionPath,
       memberNames,
       installMethod,
       // A person's secret still works after their app is signed out.
@@ -748,15 +761,11 @@ export const renderSignInsPage = ({
     }),
     `<h2>Something wrong?</h2>
 <div class="folds">
-${renderLostDeviceHelp({ hasMembers, isOpen: isHelpOpen })}
+${renderLostDeviceHelp({ signOutPath, hasMembers, isOpen: isHelpOpen })}
 ${renderUnknownAppHelp({ hasMembers, isOpen: isHelpOpen })}
 ${renderChangeToken({ hasMembers, installMethod })}
 </div>`,
   ]
-  return renderOwnerPageShell({
-    title: SIGN_INS_PAGE.title,
-    bodyHtml: `<h1>${SIGN_INS_PAGE.title}</h1>
-${parts.filter(Boolean).join("\n")}`,
-    scripts: [LOCAL_TIMES_SCRIPT, COPY_SCRIPT, renderPressedButtonScript()],
-  })
+  return `<h1>${SIGN_INS_TITLE}</h1>
+${parts.filter(Boolean).join("\n")}`
 }

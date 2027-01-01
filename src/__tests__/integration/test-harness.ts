@@ -467,7 +467,8 @@ export const EXPECTED_SECURITY_HEADERS: SecurityHeaders = {
   poweredBy: null,
 }
 
-/** What the pages only the owner opens carry: the sign-ins page and the setup page. */
+/** What the pages only the owner opens carry: the setup page, and the dashboard but for its
+ *  document policy. */
 export const EXPECTED_OWNER_PAGE_HEADERS: SecurityHeaders = {
   ...EXPECTED_SECURITY_HEADERS,
   contentSecurityPolicy: "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",

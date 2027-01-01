@@ -31,23 +31,26 @@ const renderContentPolicy = ({ style, script }: { style: string; script: string 
 }
 
 /** The document around a page.
- *  - `title` and `bodyHtml` go in as they are, so the caller escapes whatever came from a
- *    request.
+ *  - `title`, `headerHtml` and `bodyHtml` go in as they are, so the caller escapes whatever
+ *    came from a request.
  *  - `style` and `scripts` must be fixed text. The page's content policy allows whatever
  *    they hold, so a request's value in one of them would be allowed too.
  *  - `scripts` is browser code in the order it runs. All of it goes into one `<script>`,
  *    so each script must end with a semicolon, and no two may declare the same top-level
  *    name.
  *  - The browser refuses a `<script>`, a `<style>`, a `style` attribute and a handler such
- *    as `onclick` in `bodyHtml`. */
+ *    as `onclick` in `headerHtml` and in `bodyHtml`. */
 export const renderPageShell = ({
   title,
   style,
+  headerHtml,
   bodyHtml,
   scripts,
 }: {
   title: string
   style: string
+  /** What stands above the page's card. */
+  headerHtml?: string
   bodyHtml: string
   scripts: ReadonlyArray<string>
 }): string => {
@@ -63,17 +66,26 @@ ${renderContentPolicy({ style, script })}
 <style>${style}</style>
 </head>
 <body>
-<main class="card">
+${headerHtml ? `${headerHtml}\n` : ""}<main class="card">
 ${bodyHtml}
 </main>${scriptTag}
 </body>
 </html>`
 }
 
-/** A masked field for a token, with a button that shows what was typed.
+/** What the server tells a person above the rest of a page. */
+export type PageMessage = { tone: "notice" | "error"; html: string }
+
+/** Each page styles the two tones as classes of their names. */
+export const renderMessage = (message: PageMessage | undefined): string => {
+  if (!message) return ""
+  return `<div class="${message.tone}" role="status">${message.html}</div>`
+}
+
+/** A masked field for a token or a password, with a button that shows what was typed.
  *  - The button works only on a page that passes SHOW_TOKEN_SCRIPT (form-scripts.ts) to
- *    renderPageShell. That script finds the field by its form name, `token`, so the field
- *    has to be in a form.
+ *    renderPageShell. That script finds the field by its form name, so the field has to be
+ *    in a form.
  *  - A screen reader needs a label for the field. Pass `id` when a `<label for>` points
  *    to the field, and `ariaLabel` when the page has no such label.
  *  - The consent page passes no `id`, so that no link can put the focus in its field.
@@ -83,13 +95,20 @@ ${bodyHtml}
  *    read on the dark field. The `opacity:1` beside it is for older Firefox versions, which
  *    fade every placeholder. */
 export const renderTokenInput = ({
+  name = "token",
   placeholder,
   ...labelSource
-}: { placeholder: string } & ({ id: string } | { ariaLabel: string })): string => {
+}: {
+  /** A password is one that the browser offers to save and fill in. */
+  name?: "token" | "password"
+  placeholder?: string
+} & ({ id: string } | { ariaLabel: string })): string => {
   const labelAttribute =
     "id" in labelSource ? `id="${labelSource.id}"` : `aria-label="${labelSource.ariaLabel}"`
+  const placeholderAttribute = placeholder ? ` placeholder="${placeholder}"` : ""
+  const autocomplete = name === "password" ? "current-password" : "off"
   return `<div class="token-input">
-    <input type="password" ${labelAttribute} name="token" placeholder="${placeholder}" required autocomplete="off">
-    <button type="button" class="reveal" aria-label="Show or hide token">Show</button>
+    <input type="password" ${labelAttribute} name="${name}"${placeholderAttribute} required autocomplete="${autocomplete}">
+    <button type="button" class="reveal" data-shows="${name}" aria-label="Show or hide ${name}">Show</button>
   </div>`
 }
