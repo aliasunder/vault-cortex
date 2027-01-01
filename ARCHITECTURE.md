@@ -1513,8 +1513,10 @@ it:
 - **Nothing mounted at or below it:** the server refuses to start.
 - **Only folders below it mounted:** the rest may hold only the folders on the
   way to them, which become read-only.
-- **A server running as root** is refused in that case, because root writes
-  through read-only modes.
+- **Anything else in that rest,** such as a file, a symlink or a `LOG_DIR`: the
+  server refuses to start.
+- **A server running as root** with only folders below mounted: refused,
+  because root writes through read-only modes.
 
 ### Docker runtime hardening
 
