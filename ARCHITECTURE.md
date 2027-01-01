@@ -665,7 +665,7 @@ Both models can be replaced, for a vault that is not in English. A replacement d
    - The two file-content legs contribute at half weight (0.5, applied to base term + bonus together) — a large file matching scattered common words across its chunks earns leg rank too easily, so a file result needs a strong match or corroboration from another leg to reach the top ranks
    - Ties break by path so equal scores order deterministically
 6. **Merged results** — FTS results keep their metadata and snippet, with the RRF score in place of the FTS score; vector-only results take their metadata from the notes or file-content tables and their snippet from the best-matching chunk's text
-   - The keyword snippet of a note or file with more than 32 KiB of text comes from its best-matching passage (`large-text-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
+   - The keyword snippet of a note, or of a file's search row, with more than 32 KiB of text comes from its best-matching passage (`large-text-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
 
 Filters apply inside SQL on every leg, before that leg's candidate limit, so each leg picks its top candidates from the notes that pass and closer matches the filters exclude cannot fill its result:
 

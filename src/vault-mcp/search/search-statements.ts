@@ -250,9 +250,9 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
 }
 
 /** Compiles the statements a search runs on this connection. registerSearchExtensions must have run
- *  on it, and the tables of each feature that is on must exist. Two queries are compiled at each
- *  search instead, because their SQL depends on its filters: fullTextSearch's, and the note vector
- *  scan with metadata filters (scanNoteVectors). */
+ *  on it, and the tables of each feature that is on must exist. Two places compile theirs at each
+ *  search instead, because the SQL depends on its filters: fullTextSearch, and the note vector scan
+ *  with metadata filters (scanNoteVectors). */
 export const prepareSearchStatements = (
   db: Database.Database,
   settings: SearchRetrievalSettings,

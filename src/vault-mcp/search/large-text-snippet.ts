@@ -43,6 +43,9 @@ const splitIntoParts = (text: string): string[] => {
   return parts
 }
 
+/** The snippet of one part. Parts are numbered from 1, in the order of the text. */
+type PartSnippetRow = { part_number: number; snippet: string }
+
 /** A snippet of a large text, in time that grows with its size and not with the square of it.
  *  - The text's parts go into a keyword table of their own, in memory, with the tokenizer of the
  *    index's keyword tables, and the snippet comes from the part that matches the query best.
@@ -55,29 +58,39 @@ export const buildLargeTextSnippet = (params: {
   snippetTokens: number
 }): string => {
   const { text, query, snippetTokens } = params
+  const parts = splitIntoParts(text)
   const partsDb = new Database(":memory:")
 
   try {
     partsDb.exec("CREATE VIRTUAL TABLE parts USING fts5(text, tokenize='porter unicode61')")
     const insertPartStmt = partsDb.prepare<[string]>("INSERT INTO parts (text) VALUES (?)")
     partsDb.transaction(() => {
-      for (const part of splitIntoParts(text)) insertPartStmt.run(part)
+      for (const part of parts) insertPartStmt.run(part)
     })()
 
-    const bestPartStmt = partsDb.prepare<[number, string], { snippet: string }>(
-      `SELECT snippet(parts, 0, '', '', '...', ?) AS snippet
+    const bestPartStmt = partsDb.prepare<[number, string], PartSnippetRow>(
+      `SELECT rowid AS part_number, snippet(parts, 0, '', '', '...', ?) AS snippet
        FROM parts WHERE parts MATCH ?
        ORDER BY rank, rowid LIMIT 1`,
     )
-    const openingStmt = partsDb.prepare<[number], { snippet: string }>(
-      "SELECT snippet(parts, 0, '', '', '...', ?) AS snippet FROM parts WHERE rowid = 1",
+    const openingStmt = partsDb.prepare<[number], PartSnippetRow>(
+      `SELECT rowid AS part_number, snippet(parts, 0, '', '', '...', ?) AS snippet
+       FROM parts WHERE rowid = 1`,
     )
 
     const snippetRow =
       bestPartStmt.get(snippetTokens, sanitizeFtsQueryAnyTerm(query)) ??
       bestPartStmt.get(snippetTokens, sanitizeFtsQuery(query)) ??
       openingStmt.get(snippetTokens)
-    return snippetRow?.snippet ?? ""
+
+    if (!snippetRow) return ""
+
+    // snippet() sees one part, so it gives no "..." where the snippet reaches the part's edge and
+    // the text goes on
+    const { part_number: partNumber, snippet } = snippetRow
+    const leadingMark = partNumber > 1 && !snippet.startsWith("...") ? "..." : ""
+    const trailingMark = partNumber < parts.length && !snippet.endsWith("...") ? "..." : ""
+    return `${leadingMark}${snippet}${trailingMark}`
   } finally {
     partsDb.close()
   }
