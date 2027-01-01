@@ -110,6 +110,10 @@ services:
       PROXY_MAX_BODY_BYTES: ${PROXY_MAX_BODY_BYTES:-}
       MAX_IMAGE_OUTPUT_BYTES: ${MAX_IMAGE_OUTPUT_BYTES:-49152}
       MAX_PDF_RENDER_PAGES: ${MAX_PDF_RENDER_PAGES:-5}
+      # Earlier versions of notes: whether to keep them, for how many days, and in how many bytes
+      VERSION_HISTORY_ENABLED: ${VERSION_HISTORY_ENABLED:-true}
+      VERSION_HISTORY_RETENTION_DAYS: ${VERSION_HISTORY_RETENTION_DAYS:-30}
+      VERSION_HISTORY_MAX_BYTES: ${VERSION_HISTORY_MAX_BYTES:-524288000}
       # Optional overrides. When unset, the server applies smart defaults
       # (<MEMORY_DIR> and <DAILY_NOTES_FOLDER> below are the resolved values, defaults "About Me" / "Daily Notes"):
       #   PROTECTED_PATHS           default: "<MEMORY_DIR>, <DAILY_NOTES_FOLDER>" (no deletes, and no moves out of or into them)

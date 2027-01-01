@@ -1076,6 +1076,82 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("version history settings", () => {
+    it.each([
+      { label: "unset", env: EMPTY_ENV },
+      {
+        // The deploy compose files pass a setting the user leaves out as a blank
+        label: "blank",
+        env: {
+          VERSION_HISTORY_ENABLED: "",
+          VERSION_HISTORY_RETENTION_DAYS: " ",
+          VERSION_HISTORY_MAX_BYTES: "",
+        },
+      },
+    ])("keeps 30 days and up to 500 MiB when the settings are $label", ({ env }) => {
+      expect(loadConfig(env)).toMatchObject({
+        versionHistoryEnabled: true,
+        versionHistoryRetentionDays: 30,
+        versionHistoryMaxBytes: 524_288_000,
+      })
+    })
+
+    it("takes each setting's own value", () => {
+      expect(
+        loadConfig({
+          VERSION_HISTORY_ENABLED: "false",
+          VERSION_HISTORY_RETENTION_DAYS: "7",
+          VERSION_HISTORY_MAX_BYTES: "1048576",
+        }),
+      ).toMatchObject({
+        versionHistoryEnabled: false,
+        versionHistoryRetentionDays: 7,
+        versionHistoryMaxBytes: 1_048_576,
+      })
+    })
+
+    it.each([
+      {
+        label: "VERSION_HISTORY_ENABLED=none",
+        env: { VERSION_HISTORY_ENABLED: "none" },
+        error: new EnvVarError(
+          '"VERSION_HISTORY_ENABLED" should be either "true", "false", "TRUE", "FALSE", 1, or 0',
+        ),
+      },
+      {
+        label: "VERSION_HISTORY_RETENTION_DAYS=0",
+        env: { VERSION_HISTORY_RETENTION_DAYS: "0" },
+        error: new Error('env-var: "VERSION_HISTORY_RETENTION_DAYS" must be greater than 0'),
+      },
+      {
+        label: "VERSION_HISTORY_RETENTION_DAYS=none",
+        env: { VERSION_HISTORY_RETENTION_DAYS: "none" },
+        error: new EnvVarError('"VERSION_HISTORY_RETENTION_DAYS" should be a valid integer'),
+      },
+      {
+        label: "VERSION_HISTORY_MAX_BYTES=500, meant in megabytes",
+        env: { VERSION_HISTORY_MAX_BYTES: "500" },
+        error: new Error(
+          'env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least 1048576 (1 MiB)',
+        ),
+      },
+      {
+        label: "VERSION_HISTORY_MAX_BYTES one byte under 1 MiB",
+        env: { VERSION_HISTORY_MAX_BYTES: "1048575" },
+        error: new Error(
+          'env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least 1048576 (1 MiB)',
+        ),
+      },
+      {
+        label: "VERSION_HISTORY_MAX_BYTES=500MB",
+        env: { VERSION_HISTORY_MAX_BYTES: "500MB" },
+        error: new EnvVarError('"VERSION_HISTORY_MAX_BYTES" should be a valid integer'),
+      },
+    ])("refuses $label", ({ env, error }) => {
+      expect(() => loadConfig(env)).toThrow(error)
+    })
+  })
+
   describe("TRUST_PROXY_HOPS", () => {
     it("defaults to 0 when unset", () => {
       const config = loadConfig(EMPTY_ENV)

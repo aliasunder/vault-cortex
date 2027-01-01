@@ -1,8 +1,8 @@
 import { describe, expect, it, onTestFinished } from "vitest"
 import { Settings } from "luxon"
-import { mtimeToIso } from "../mtime-to-iso.js"
+import { epochMsToIso } from "../epoch-ms-to-iso.js"
 
-describe("mtimeToIso", () => {
+describe("epochMsToIso", () => {
   const useUtc = (): void => {
     const previousZone = Settings.defaultZone
     Settings.defaultZone = "UTC"
@@ -13,15 +13,15 @@ describe("mtimeToIso", () => {
 
   it("converts a valid epoch ms to an ISO string", () => {
     useUtc()
-    expect(mtimeToIso(1700000000000)).toBe("2023-11-14T22:13:20.000Z")
+    expect(epochMsToIso(1700000000000)).toBe("2023-11-14T22:13:20.000Z")
   })
 
   it("rounds fractional milliseconds", () => {
     useUtc()
-    expect(mtimeToIso(1700000000000.7)).toBe("2023-11-14T22:13:20.001Z")
+    expect(epochMsToIso(1700000000000.7)).toBe("2023-11-14T22:13:20.001Z")
   })
 
-  it("throws on invalid mtime", () => {
-    expect(() => mtimeToIso(NaN)).toThrow(new Error("invalid mtime: NaN"))
+  it("throws on an invalid time", () => {
+    expect(() => epochMsToIso(NaN)).toThrow(new Error("invalid epoch milliseconds: NaN"))
   })
 })

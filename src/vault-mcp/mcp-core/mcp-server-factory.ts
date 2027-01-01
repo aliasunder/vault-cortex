@@ -9,6 +9,7 @@ import { McpServer } from "@modelcontextprotocol/server"
 import packageJson from "#package.json" with { type: "json" }
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
+import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
@@ -53,6 +54,7 @@ type McpServerFactoryOptions = {
   pdfExtractor: PdfExtractor
   bodyTagParser: Pick<BodyTagParser, "parse">
   uploadLinks: UploadLinks
+  versionHistory: VersionHistory
   config: VaultConfig
 }
 
@@ -62,6 +64,8 @@ export type CreateMcpServer = (params: {
   /** The member name the server's tools act under, or undefined when
    *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. */
   approvedBy: string | undefined
+  /** What the client calls itself. Nothing checks it. */
+  clientName: string | undefined
 }) => McpServer
 
 export const createMcpServerFactory = ({
@@ -70,11 +74,12 @@ export const createMcpServerFactory = ({
   pdfExtractor,
   bodyTagParser,
   uploadLinks,
+  versionHistory,
   config,
 }: McpServerFactoryOptions): CreateMcpServer => {
   const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
 
-  return ({ logger, approvedBy }) => {
+  return ({ logger, approvedBy, clientName }) => {
     const server = new McpServer(
       {
         name: "vault-cortex",
@@ -94,9 +99,11 @@ export const createMcpServerFactory = ({
       pdfExtractor,
       bodyTagParser,
       uploadLinks,
+      versionHistory,
       logger,
       config,
       approvedBy,
+      clientName,
     })
     registerPrompts({ server, vaultPath, search, logger, config })
     return server

@@ -20,7 +20,8 @@ import { DateTime } from "luxon"
 // make the host remove a file at the exact moment the sweep unlinks it.
 vi.mock("node:fs/promises", { spy: true })
 import { trashSweeper } from "../trash-sweeper.js"
-import { readTrashFileState, vaultFs } from "../vault-filesystem.js"
+import { readTrashFileState } from "../vault-filesystem.js"
+import { vaultFs } from "./helpers/writes-with-test-defaults.js"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { TrashEntry, TrashEntryStore } from "../../search/search-index.js"
 import { logger } from "../../../logger.js"

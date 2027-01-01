@@ -107,6 +107,9 @@ These may change in any release:
     `EMBEDDING_PASSAGE_PREFIX` change together with the default embedding model
   - `RERANKER_MODEL` and `RERANKER_DTYPE` change with the default reranker
 - Log format and log fields
+- How the earlier versions of notes are stored. A release that changes it starts
+  a new history, and the versions kept until then can no longer be read. The
+  release notes say so
 - What the dashboard's pages say, and every address of the dashboard that
   "Covered" does not list, such as `/dashboard/sign-out` or one with something
   after a `?`

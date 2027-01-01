@@ -28,9 +28,9 @@ export const resolveDeleteOptions = async (
   const { config, vaultPath, search } = params
   const protectedPaths = await resolveEffectiveProtectedPaths({ config, vaultPath }, logger)
 
-  // Under Obsidian Sync the setting is skipped and the note or file is deleted
-  // for good ("none", since "system" would land in .trash/): a server-side
-  // .trash/ never syncs back, and Sync's version history is the recovery path.
+  // Under Obsidian Sync the setting is skipped and the note or file is removed
+  // ("none", since "system" would land in .trash/): a server-side .trash/ never
+  // syncs back, and version history, the server's and Sync's, is the recovery path.
   const trashOption = config.obsidianSyncEnabled ? "none" : await readTrashConfig(vaultPath, logger)
 
   return {

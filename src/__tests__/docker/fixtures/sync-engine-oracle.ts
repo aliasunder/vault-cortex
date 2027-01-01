@@ -715,6 +715,8 @@ const runRenameScenarios = async (params: {
         pruneEmptyFolders: false,
         windowsBindMount: false,
         syncClient: { kind: "in-container", stateDbPath: vault.stateDbPath },
+        // Version history plays no part in what the Sync engine sees
+        changeRecorder: { recordChange: ({ applyChange }) => applyChange() },
       },
       silentLogger,
     )

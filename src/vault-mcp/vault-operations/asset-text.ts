@@ -1,3 +1,6 @@
+/** Builds the text form of an asset read: line window, output cap, PDF text and
+ *  open-failure wording. */
+
 import { pageTextByLines } from "../obsidian-markdown/lines.js"
 import type { LineWindow } from "../obsidian-markdown/lines.js"
 

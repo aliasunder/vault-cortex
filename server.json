@@ -269,6 +269,24 @@
           "default": "30"
         },
         {
+          "name": "VERSION_HISTORY_ENABLED",
+          "description": "Keep the earlier text of each note or text file a tool changes or deletes, in history.db on the data volume, and serve vault_list_versions, vault_read_version and vault_restore_version. When false, no more versions are kept and the ones already kept expire on their dates.",
+          "default": "true",
+          "format": "boolean"
+        },
+        {
+          "name": "VERSION_HISTORY_RETENTION_DAYS",
+          "description": "Days an earlier version is kept. Whole number, 1 or more.",
+          "default": "30",
+          "format": "number"
+        },
+        {
+          "name": "VERSION_HISTORY_MAX_BYTES",
+          "description": "The most disk space the earlier versions take, in bytes, at least 1048576 (1 MiB). Past it, the oldest versions go first.",
+          "default": "524288000",
+          "format": "number"
+        },
+        {
           "name": "SERVICE_DOCUMENTATION_URL",
           "description": "Override the OAuth service documentation URL exposed via discovery metadata.",
           "default": "https://github.com/aliasunder/vault-cortex"

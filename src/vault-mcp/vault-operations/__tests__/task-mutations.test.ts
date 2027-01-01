@@ -6,7 +6,9 @@ import { DateTime } from "luxon"
 // Pass-through spies, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts) and see which files were read
 vi.mock("node:fs/promises", { spy: true })
-import { taskMutations } from "../task-mutations.js"
+import { taskMutations as recordedTaskMutations } from "../task-mutations.js"
+import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
+import { taskMutations } from "./helpers/writes-with-test-defaults.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
@@ -11552,5 +11554,59 @@ title: Tasks
       ),
     )
     expect(await readTestNote(vault, "tasks.md")).toBe(SIMPLE_NOTE)
+  })
+})
+
+describe("version history", () => {
+  const BOARD = "# Tasks\n\n- [ ] Write the plan 🏁 delete ^plan\n"
+  const statusRegistry = DEFAULT_STATUS_REGISTRY
+
+  it("keeps the note's earlier text when a task is created", async () => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("TASKS.md", BOARD)
+
+    await recordedTaskMutations.createTask(
+      {
+        vaultPath,
+        path: "TASKS.md",
+        statusRegistry,
+        description: "Review the plan",
+        blockId: "review",
+        changeRecorder: startCall("vault_create_task"),
+      },
+      logger,
+    )
+
+    expect(describeHistory("TASKS.md")).toEqual([
+      { change: "edited", path: "TASKS.md", tool: "vault_create_task", earlierText: BOARD },
+    ])
+    expect(await isAsLastRecorded("TASKS.md")).toBe(true)
+  })
+
+  it.each([
+    { label: "edited", update: { description: "Write the whole plan" } },
+    { label: "deleted on completion", update: { status: "done" as const } },
+  ])("keeps the note's earlier text when a task is $label", async ({ update }) => {
+    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
+      await createTestHistory()
+    await writeOutside("TASKS.md", BOARD)
+
+    await recordedTaskMutations.updateTask(
+      {
+        vaultPath,
+        path: "TASKS.md",
+        statusRegistry,
+        blockId: "plan",
+        ...update,
+        changeRecorder: startCall("vault_update_task"),
+      },
+      logger,
+    )
+
+    expect(describeHistory("TASKS.md")).toEqual([
+      { change: "edited", path: "TASKS.md", tool: "vault_update_task", earlierText: BOARD },
+    ])
+    expect(await isAsLastRecorded("TASKS.md")).toBe(true)
   })
 })

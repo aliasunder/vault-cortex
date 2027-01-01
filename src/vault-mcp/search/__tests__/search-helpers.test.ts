@@ -4,7 +4,7 @@ import {
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { describe, it, expect } from "vitest"
 import { DateTime, Settings } from "luxon"
-import { mtimeToIso } from "../../../utils/mtime-to-iso.js"
+import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
 import {
   isString,
   coerceToArray,
@@ -398,7 +398,7 @@ describe("rowToMetadata", () => {
       folder: "Projects/Alpha",
       type: "note",
       created: "2024-01-01",
-      modified: mtimeToIso(1700000000000),
+      modified: epochMsToIso(1700000000000),
       bytes: 1024,
       properties: { status: "active" },
       leading_callout: {
@@ -581,7 +581,7 @@ describe("noteRowToSearchResult", () => {
       type: "note",
       kind: "note",
       created: "2024-01-01",
-      modified: mtimeToIso(1700000000000),
+      modified: epochMsToIso(1700000000000),
       bytes: 1024,
     })
   })
@@ -698,7 +698,7 @@ describe("fileContentRowToSearchResult", () => {
       type: null,
       kind: "file",
       extension: ".canvas",
-      modified: mtimeToIso(1700000000000),
+      modified: epochMsToIso(1700000000000),
       bytes: 2048,
     })
   })
@@ -725,7 +725,7 @@ describe("fileContentRowToSearchResult", () => {
       type: null,
       kind: "file",
       extension: undefined,
-      modified: mtimeToIso(1700000000000),
+      modified: epochMsToIso(1700000000000),
       bytes: 512,
     })
   })

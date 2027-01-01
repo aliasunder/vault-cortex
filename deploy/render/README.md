@@ -13,7 +13,9 @@ What you end up with:
   Sync connection.
 
 Your notes' home stays Obsidian Sync and your own devices; delete the
-service and you lose only the copy.
+service and you lose only the copy and the
+[earlier versions](../remote/README.md#version-history) of your notes that the
+server kept.
 
 Prefer your own VPS? Use the [remote quickstart](../remote/) instead.
 Curious how the container is put together?
@@ -274,6 +276,8 @@ release lists what changed since the last one, and an entry marked
   your Blueprint → **Settings → Disconnect Blueprint**, then the service →
   **Settings → Delete Service**. Deleting the service deletes the disk too.
   Your vault in Obsidian Sync is untouched — the container only held a copy.
+  The [earlier versions](../remote/README.md#version-history) of your notes that
+  the server kept are deleted with the disk.
 
 ## Configuration
 
@@ -439,7 +443,8 @@ names both vaults. Then do one of these:
 - To switch to the new vault, deploy the Blueprint again for it, then delete
   this service (see [Restart, stop, delete](#restart-stop-delete)). The new
   service downloads the new vault like a first deploy, and the old vault
-  stays in Obsidian Sync. Connect your MCP client to the new service's URL
+  stays in Obsidian Sync. The earlier versions of the old vault's notes are
+  deleted with the old disk. Connect your MCP client to the new service's URL
   with its `MCP_AUTH_TOKEN`. Removing only `/persist/config` would upload the
   old vault's notes into the new one.
 
@@ -454,8 +459,9 @@ deletions to your other devices. This happens only if something removed
   state, can't be removed by hand while the container keeps stopping. Deploy the
   Blueprint again, then delete this service (see
   [Restart, stop, delete](#restart-stop-delete)). The new service downloads the
-  vault from Obsidian Sync like a first deploy. Connect your MCP client to its
-  URL with its `MCP_AUTH_TOKEN`.
+  vault from Obsidian Sync like a first deploy. The earlier versions of your notes
+  are deleted with the old disk. Connect your MCP client to its URL with its
+  `MCP_AUTH_TOKEN`.
 
 **`First sync failed with N file(s) still waiting to download.`** The
 container stopped on purpose. Some files in your Obsidian Sync vault haven't

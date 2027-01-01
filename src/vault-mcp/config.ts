@@ -127,8 +127,8 @@ const readBlankAsUnset = (env: Record<string, string | undefined>, name: string)
 /** Matches a Hugging Face model id, `owner/name`, alone or followed by `@` and a commit.
  *  - Neither part of the id can start with a dot, so the id, which names a folder in the model
  *    cache, can't lead out of it.
- *  - The commit is a full hash. Downloaded files are never checked again, so a branch or a tag,
- *    which can move, would not fix the model's version. */
+ *  - The commit is a full hash. Downloaded weights are never checked again, so a branch or a
+ *    tag, which can move, would not fix the model's version. */
 const HUGGING_FACE_MODEL_RE = /^(?<model>\w[\w.-]*\/\w[\w.-]*)(?:@(?<commit>[0-9a-f]{40}))?$/
 
 /** Reads a setting that names a Hugging Face model. A blank setting means `defaultModel` with no
@@ -176,6 +176,42 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
       .default(DEFAULT_EMBEDDER_SETTINGS.passagePrefix)
       .asString(),
   }
+}
+
+/** The smallest size limit for version history. An empty history.db takes 48 KiB,
+ *  so a value meant in megabytes, such as 500, would keep only the last change,
+ *  and nobody would notice before a version is needed. */
+const MIN_VERSION_HISTORY_BYTES = 1024 * 1024
+
+/** Parses the three VERSION_HISTORY_* settings. A blank setting means the
+ *  default. */
+const parseVersionHistorySettings = (
+  env: Record<string, string | undefined>,
+): Pick<
+  VaultConfig,
+  "versionHistoryEnabled" | "versionHistoryRetentionDays" | "versionHistoryMaxBytes"
+> => {
+  const versionHistoryEnabled = readBlankAsUnset(env, "VERSION_HISTORY_ENABLED")
+    .default("true")
+    .asBool()
+  const versionHistoryRetentionDays = requireNonZero(
+    "VERSION_HISTORY_RETENTION_DAYS",
+    readBlankAsUnset(env, "VERSION_HISTORY_RETENTION_DAYS").default("30").asIntPositive(),
+  )
+
+  // 500 MiB is a tenth of the 5 GB disk the one-click hosts give the server, and
+  // holds more than three months of the heaviest use that was measured, about
+  // 140 MB a month.
+  const versionHistoryMaxBytes = readBlankAsUnset(env, "VERSION_HISTORY_MAX_BYTES")
+    .default("524288000")
+    .asIntPositive()
+
+  if (versionHistoryMaxBytes < MIN_VERSION_HISTORY_BYTES) {
+    throw new Error(
+      `env-var: "VERSION_HISTORY_MAX_BYTES" is in bytes and must be at least ${MIN_VERSION_HISTORY_BYTES} (1 MiB)`,
+    )
+  }
+  return { versionHistoryEnabled, versionHistoryRetentionDays, versionHistoryMaxBytes }
 }
 
 /** Parses RERANKER_MODEL and RERANKER_DTYPE. A blank setting means the default value, so a compose
@@ -523,11 +559,10 @@ export type VaultConfig = Readonly<{
    *  Set via READONLY_MODE, and always true when syncMode is one-way. */
   readOnlyMode: boolean
   /** Individual tools hidden from registration — the per-tool escape hatch.
-   *  Purely subtractive: it cannot re-enable a tool MEMORY_ENABLED,
-   *  FILE_TOOLS_ENABLED, or READONLY_MODE already hides, and it has no
-   *  effect on indexing, memory bootstrap, or the file watcher. Set via
-   *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
-   *  boot). */
+   *  Purely subtractive: it cannot re-enable a tool another setting already
+   *  hides, and it has no effect on indexing, memory bootstrap, or the file
+   *  watcher. Set via DISABLED_TOOLS (comma-separated tool names; unknown names
+   *  fail the boot). */
   disabledTools: ReadonlySet<ToolName>
   /** When true, vault_get_upload_link hands out one-time upload links and the
    *  server answers PUT /upload, so an agent with curl can send a file whose
@@ -665,6 +700,16 @@ export type VaultConfig = Readonly<{
    *  trash setting are swept — Obsidian's own trash entries are never
    *  touched. */
   trashRetentionDays: number | null
+  /** When true, the server keeps a file's text just before each change it makes,
+   *  and serves the version tools. When false it records nothing, hides the
+   *  tools and lets versions kept before expire. Set via
+   *  VERSION_HISTORY_ENABLED. */
+  versionHistoryEnabled: boolean
+  /** Days a version is kept. Set via VERSION_HISTORY_RETENTION_DAYS. */
+  versionHistoryRetentionDays: number
+  /** The most disk space version history takes; past it the oldest versions
+   *  leave first. Set via VERSION_HISTORY_MAX_BYTES. */
+  versionHistoryMaxBytes: number
   /** The property vault_write_note sets to the name of the member whose app
    *  creates a note, when the call left the property out; undefined turns
    *  the default off. Set via AUTHOR_PROPERTY. */
@@ -827,6 +872,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     maxImageOutputBytes,
     maxPdfRenderPages,
     trashRetentionDays,
+    ...parseVersionHistorySettings(env),
     obsidianSyncEnabled,
     syncMode,
     syncStateDbPath,

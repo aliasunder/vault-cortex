@@ -573,7 +573,7 @@ describe("PDF extraction child", () => {
 
   it("skips a page whose image exceeds the canvas pixel cap and renders the next page", async () => {
     const { vaultPath, extractor } = await startRealExtractor("probe-pdf-child-canvas-cap-")
-    // 6000 × 6000 is 36 million pixels, just over unpdf's default cap of 2^25 canvas pixels.
+    // 6000 × 6000 is 36 million pixels, just over the server's cap of 2^25 canvas pixels.
     const pdf = buildPdfFromPages([
       { content: "q 400 0 0 400 72 200 cm /Im1 Do Q", image: { width: 6000, height: 6000 } },
       { content: FILLED_RECTANGLE_CONTENT },

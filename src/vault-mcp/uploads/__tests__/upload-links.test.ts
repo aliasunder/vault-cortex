@@ -35,7 +35,10 @@ const createTestLinks = ({
 }
 
 const createTestLink = (uploadLinks: UploadLinks, path = "attachments/scan.pdf"): string => {
-  return uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger).code
+  return uploadLinks.createLink(
+    { path, overwrite: false, approvedBy: undefined, clientName: undefined },
+    logger,
+  ).code
 }
 
 /** Claims a code and fails the test unless the claim succeeds. */
@@ -84,7 +87,12 @@ describe("createLink", () => {
     const uploadLinks = createTestLinks()
 
     const link = uploadLinks.createLink(
-      { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
+      {
+        path: "attachments/scan.pdf",
+        overwrite: false,
+        approvedBy: undefined,
+        clientName: undefined,
+      },
       logger,
     )
 
@@ -116,7 +124,10 @@ describe("createLink", () => {
   ])("limits a link for $label to $maxBytes bytes", ({ path, maxBytes }) => {
     const uploadLinks = createTestLinks()
 
-    const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+    const link = uploadLinks.createLink(
+      { path, overwrite: false, approvedBy: undefined, clientName: undefined },
+      logger,
+    )
 
     expect(link.maxBytes).toBe(maxBytes)
   })
@@ -125,7 +136,12 @@ describe("createLink", () => {
     const uploadLinks = createTestLinks({ maxFileBytes: 1_000_000 })
 
     const link = uploadLinks.createLink(
-      { path: "boards/plan.canvas", overwrite: false, approvedBy: undefined },
+      {
+        path: "boards/plan.canvas",
+        overwrite: false,
+        approvedBy: undefined,
+        clientName: undefined,
+      },
       logger,
     )
 
@@ -141,7 +157,10 @@ describe("createLink", () => {
     ({ path, maxBytes }) => {
       const uploadLinks = createTestLinks({ proxyMaxBodyBytes: PROXY_BODY_LIMIT_BYTES })
 
-      const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+      const link = uploadLinks.createLink(
+        { path, overwrite: false, approvedBy: undefined, clientName: undefined },
+        logger,
+      )
 
       expect(link.maxBytes).toBe(maxBytes)
     },
@@ -154,7 +173,12 @@ describe("createLink", () => {
     })
 
     const link = uploadLinks.createLink(
-      { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
+      {
+        path: "attachments/scan.pdf",
+        overwrite: false,
+        approvedBy: undefined,
+        clientName: undefined,
+      },
       logger,
     )
 
@@ -255,7 +279,12 @@ describe("createLink", () => {
     const uploadLinks = createTestLinks()
 
     const { code } = uploadLinks.createLink(
-      { path: "attachments/scan.pdf", overwrite: true, approvedBy: "Robin" },
+      {
+        path: "attachments/scan.pdf",
+        overwrite: true,
+        approvedBy: "Robin",
+        clientName: "Test App",
+      },
       recordingLogger(logs),
     )
 
@@ -279,7 +308,12 @@ describe("claimUpload", () => {
   it("claims a pending link for the path, overwrite and approver it was made for", () => {
     const uploadLinks = createTestLinks()
     const { code } = uploadLinks.createLink(
-      { path: "attachments/photo.jpg", overwrite: true, approvedBy: "Robin" },
+      {
+        path: "attachments/photo.jpg",
+        overwrite: true,
+        approvedBy: "Robin",
+        clientName: "Test App",
+      },
       logger,
     )
 
@@ -292,6 +326,7 @@ describe("claimUpload", () => {
         maxBytes: TEST_MAX_FILE_BYTES,
         overwrite: true,
         approvedBy: "Robin",
+        clientName: "Test App",
       },
     })
   })
