@@ -58,15 +58,50 @@ describe("buildLargeTextSnippet", () => {
     expect(snippet).not.toContain("\uFFFD")
   })
 
-  it("finds every word, so none is lost where the text is cut", () => {
+  it.each([
+    { label: "spaces", separator: " " },
+    { label: "commas and no space", separator: "," },
+  ])("finds every word of a line with $label, so none is lost where it is cut", ({ separator }) => {
     const words = Array.from({ length: 1_500 }, (_, index) => `word${index}`)
-    const text = words.join(" ")
+    const text = words.join(separator)
 
     const foundWords = words.filter((word) => {
       return buildLargeTextSnippet({ text, query: word, snippetTokens: 1 }).includes(word)
     })
 
     expect(foundWords).toEqual(words)
+  })
+
+  it("takes the passage that satisfies closeMatchQuery over one that ranks better", () => {
+    const text = [
+      `${"harbor crane ".repeat(40)}\n`,
+      plainLines(1_000),
+      "The harbor at noon, and a crane.\n",
+      plainLines(1_000),
+    ].join("")
+    const params = { text, query: "harbor crane", snippetTokens: 7 }
+
+    const bestRanked = buildLargeTextSnippet(params)
+    const closeMatch = buildLargeTextSnippet({
+      ...params,
+      closeMatchQuery: "harbor AND noon AND crane",
+    })
+
+    expect(bestRanked).toBe("harbor crane harbor crane harbor crane harbor...")
+    expect(closeMatch).toBe("...The harbor at noon, and a crane...")
+  })
+
+  it("falls back to the query's words when no part satisfies closeMatchQuery", () => {
+    const text = `${plainLines(1_000)}A harbor in winter.\n${plainLines(1_000)}The crane stands.\n`
+
+    const snippet = buildLargeTextSnippet({
+      text,
+      query: "harbor",
+      snippetTokens: 4,
+      closeMatchQuery: "NEAR(harbor crane, 30)",
+    })
+
+    expect(snippet).toBe("...A harbor in winter...")
   })
 
   it("finds a common word when the query holds nothing else", () => {

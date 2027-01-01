@@ -18147,6 +18147,19 @@ describe("deep parts: a file's text past its search row", () => {
     expect(await hybridSearchPaths(fileIndex, "newword")).toEqual(["shrink.csv"])
   })
 
+  it("finds a deep match in a part full of the query's words without a long wait", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "flat.csv", `${filler(102_400)}\n${"flatword ".repeat(11_000)}\n`)
+
+    const start = process.threadCpuUsage()
+    const { results } = await fileIndex.hybridSearch({ query: "flatword flatword" }, logger)
+    const { user, system } = process.threadCpuUsage(start)
+
+    expect(results.map((result) => result.path)).toEqual(["flat.csv"])
+    // FTS5's snippet() over the whole part takes many times longer on any machine
+    expect((user + system) / 1000).toBeLessThan(500)
+  })
+
   it("snips only the deep part it returns, so a file's search costs about the same at 2 parts and at 40", async () => {
     /** Median main-thread CPU milliseconds of five searches after one warm-up. */
     const medianSearchCpuMs = async (fileIndex: SearchIndex): Promise<number> => {
