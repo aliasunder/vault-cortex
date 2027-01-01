@@ -111,6 +111,11 @@ const TAG_WITH_CODE_PATTERN = /<[^>]*\s(?:on[a-z]+|style)\s*=[^>]*>/gi
 const LOADED_FILE_PATTERN =
   /<(?:audio|embed|iframe|img|link|object|source|track|video)\b[^>]*>|\burl\(|@import\b/g
 
+/** Matches the tag of a button that sends a form. */
+const SUBMIT_BUTTON_PATTERN = /<button type="submit"[^>]*>/g
+
+const PAGES_WITH_A_FORM = EVERY_PAGE.filter(({ html }) => html.includes('<button type="submit"'))
+
 const PAGES_WITH_A_PLACEHOLDER = EVERY_PAGE.filter(({ html }) => html.includes(' placeholder="'))
 
 /** Matches the style rule for a field's placeholder, capturing its colour and opacity. */
@@ -140,6 +145,13 @@ describe("every page", () => {
       expect(script).toContain(SHOW_TOKEN_SCRIPT)
     },
   )
+
+  // renderPressedButtonScript puts that text on the button, and "undefined" without it.
+  it.each(PAGES_WITH_A_FORM)("has a text for each pressed button: $label", ({ html }) => {
+    const buttons = html.match(SUBMIT_BUTTON_PATTERN) ?? []
+
+    expect(buttons.filter((button) => !/ data-pressed="[^"]+"/.test(button))).toEqual([])
+  })
 
   // Chrome's own placeholder grey is hard to read on the dark field.
   it.each(PAGES_WITH_A_PLACEHOLDER)("shows a placeholder in a readable grey: $label", (page) => {
