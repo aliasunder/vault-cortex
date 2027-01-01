@@ -16,11 +16,12 @@
 
 import { execFileSync } from "node:child_process"
 import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, dirname, join, matchesGlob, relative, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { basename, dirname, join, matchesGlob, relative } from "node:path"
+import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import ts from "typescript"
 import { z } from "zod"
+import { isMainModule } from "./is-main-module.js"
 
 type CheckName =
   | "test-support-placement"
@@ -657,10 +658,7 @@ export const lintStructure = ({
   }
 }
 
-const entryPath = process.argv[1]
-const isMainModule = entryPath ? pathToFileURL(resolve(entryPath)).href === import.meta.url : false
-
-if (isMainModule) {
+if (isMainModule(import.meta.url)) {
   const repoRoot = fileURLToPath(new URL("..", import.meta.url))
   const { status, report } = lintStructure({ repoRoot, args: process.argv.slice(2) })
   console.log(report)

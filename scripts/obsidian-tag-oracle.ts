@@ -19,9 +19,8 @@
  * lists for them, the links it stores, and the headings and task lines it finds.
  */
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
 import { isRecord } from "../src/utils/is-record.js"
+import { isMainModule } from "./is-main-module.js"
 
 type WorkerTagEntry = { tag: string }
 
@@ -218,10 +217,7 @@ export const readOracleInputs = (inputsPath: string): LabelledInput[] => {
 
 // Importing this module must not run the command, so it runs only when this
 // file is the entry script.
-const entryPath = process.argv[1]
-const isMainModule = entryPath ? pathToFileURL(resolve(entryPath)).href === import.meta.url : false
-
-if (isMainModule) {
+if (isMainModule(import.meta.url)) {
   const [workerPath, inputsPath] = process.argv.slice(2)
 
   if (!workerPath || !inputsPath) {
