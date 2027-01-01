@@ -117,6 +117,8 @@ type RunContainerOptions = {
   volumes: string[]
   /** Publish the MCP port on an OS-assigned loopback port. */
   publishPort: boolean
+  /** Runs the server as this user in place of the image's. */
+  user?: string
 }
 
 export type ContainerHandle = {
@@ -138,12 +140,14 @@ export const runImageContainer = async ({
   env,
   volumes,
   publishPort,
+  user,
 }: RunContainerOptions): Promise<ContainerHandle> => {
   const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
   const volumeArgs = volumes.flatMap((spec) => ["-v", spec])
   // `127.0.0.1::<port>` leaves the host port to Docker; `publishedPort` reads
   // it back, so parallel runs never collide on a fixed port.
   const publishArgs = publishPort ? ["-p", `127.0.0.1::${CONTAINER_PORT}`] : []
+  const userArgs = user ? ["--user", user] : []
 
   const namedVolumes = await createNamedVolumes(volumes)
 
@@ -162,6 +166,7 @@ export const runImageContainer = async ({
     ...envArgs,
     ...volumeArgs,
     ...publishArgs,
+    ...userArgs,
     image,
   ])
 

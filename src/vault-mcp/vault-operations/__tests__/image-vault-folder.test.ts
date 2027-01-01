@@ -257,6 +257,19 @@ describe("guardImageVaultFolder", () => {
     )
   })
 
+  it("stops the start when the image's folder can't be resolved for a reason other than its absence", async () => {
+    const imageVaultFolder = await createImageVaultFolder(() => [])
+    const resolveError = Object.assign(new Error("EACCES: permission denied, realpath"), {
+      code: "EACCES",
+    })
+    vi.mocked(realpath).mockRejectedValueOnce(resolveError)
+
+    await expect(
+      guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
+    ).rejects.toBe(resolveError)
+    expect(readMountPoints).not.toHaveBeenCalled()
+  })
+
   it("lets the start go on when an image built from this one removed its folder", async () => {
     const vaultPath = await createImageVaultFolder(() => [])
     const imageVaultFolder = join(vaultPath, "..", "removed-vault")

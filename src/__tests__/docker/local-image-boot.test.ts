@@ -196,6 +196,29 @@ describe("local image boot", () => {
   )
 
   it(
+    "refuses to start as root when just a folder below the vault folder is mounted",
+    async () => {
+      const { name, cleanup } = await runImageContainer({
+        name: uniqueName("mount-below-root"),
+        image: IMAGE,
+        env: { ...BASE_ENV, MEMORY_ENABLED: "false" },
+        volumes: [`${uniqueName("work")}:/vault/Work`],
+        publishPort: false,
+        user: "0",
+      })
+      onTestFinished(cleanup)
+
+      await waitForStopped({ name, deadlineMs: STOP_DEADLINE_MS })
+
+      expect(await containerExitCode(name)).toBe(1)
+      expect(await containerLogs(name)).toContain(
+        "Only folders below /vault are mounted, and the server can still write outside them, as root can, so a note there would be lost with the container. Run the container as another user, or mount your vault folder or a volume at /vault.",
+      )
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  it(
     "writes only to the mounted folder when just a folder below the vault folder is mounted, and refuses a note in a LOG_DIR inside the vault folder",
     async () => {
       const workVolume = uniqueName("work")
