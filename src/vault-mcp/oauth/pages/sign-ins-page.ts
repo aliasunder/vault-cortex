@@ -216,8 +216,8 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
   }
 }
 
-const formatNames = (names: ReadonlyArray<string>): string => {
-  return new Intl.ListFormat("en").format(names)
+const formatList = (items: ReadonlyArray<string>): string => {
+  return new Intl.ListFormat("en").format(items)
 }
 
 /** The line that opens the steps for removing a person. Other text quotes it. */
@@ -231,6 +231,9 @@ const memberNameToGroupId = (memberName: string): string => {
 
 const LOST_DEVICE_ID = "lost-device"
 const UNKNOWN_APP_ID = "unknown-app"
+
+/** The line that opens the steps for a new MCP token. Other text quotes it. */
+const CHANGE_TOKEN_SUMMARY = "Change your MCP token"
 
 /** What to do about a lost device. The first steps are the ones this dashboard can do. */
 const renderLostDeviceHelp = ({
@@ -254,7 +257,7 @@ const renderLostDeviceHelp = ({
   <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
   <li>If you signed in to this dashboard on it, <a href="${signOutPath}">sign out every browser</a>.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how.</li>
+  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “${CHANGE_TOKEN_SUMMARY}” below says how.</li>
   <li>If you set a <code>DASHBOARD_PASSWORD</code> and it could be saved on the device, change it too, in the same place as the token.</li>${memberStep}
 </ol>`,
   })
@@ -464,7 +467,7 @@ const renderChangeToken = ({
     ? " Other people sign in again with their own secrets, which stay the same."
     : ""
   return renderFold({
-    summary: "Change your MCP token",
+    summary: CHANGE_TOKEN_SUMMARY,
     bodyHtml: `<p>This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
 ${steps}`,
   })
@@ -496,10 +499,10 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   })
   const stillApprove =
     approverNames.length > 0
-      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you ${formatNames(removeLinks)}.`
+      ? `${escapeHtml(formatList(approverNames))} can still approve apps, until you ${formatList(removeLinks)}.`
       : ""
   return [
-    `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
+    `Signed out ${escapeHtml(formatList(labelsWithCounts))}.`,
     stillApprove,
     `There is more to do if you <a href="#${LOST_DEVICE_ID}">lost a device</a> or <a href="#${UNKNOWN_APP_ID}">didn't know an app</a>.`,
   ]
@@ -553,7 +556,7 @@ export const renderNewSecretPage = ({
   const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
       : `If the setting already has entries, keep them, with a comma between entries.`
 
   // Two entries with one name stop the server from starting.
@@ -733,7 +736,7 @@ export const renderSignInsPage = ({
   })
   const lead = [
     "These apps have access to your notes.",
-    hasMembers ? `${formatNames(memberLinks)} can approve apps too.` : "",
+    hasMembers ? `${formatList(memberLinks)} can approve apps too.` : "",
     "If you lost a device, sign out every app that could be on it.",
   ]
     .filter(Boolean)
