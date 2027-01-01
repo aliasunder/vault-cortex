@@ -165,15 +165,18 @@ describe("signing in to the dashboard", () => {
   // Safari sends the form again when the page it led to is reloaded. With a page of the
   // dashboard as the answer, a reload would sign in a browser that was signed out since.
   it.each([
-    { way: "on https", serverUrl: HTTPS_URL, answer: { status: 303, body: "See Other" } },
+    {
+      way: "on https",
+      serverUrl: HTTPS_URL,
+      answer: { status: 303, body: "See Other. Redirecting to #signed-in" },
+    },
     { way: "at http://localhost", serverUrl: LOCAL_URL, answer: { status: 204, body: "" } },
   ])("answers a right password with no page $way", async ({ serverUrl, answer }) => {
     const server = await startDashboardServer({ serverUrl })
 
     const response = await openBrowser(server).post(SIGN_INS, { password: LONG_TOKEN })
 
-    const body = (await response.text()).split(". Redirecting to")[0]
-    expect({ status: response.status, body }).toEqual(answer)
+    expect({ status: response.status, body: await response.text() }).toEqual(answer)
   })
 
   // A browser resolves it against the address it posted to, so it can name no other server.

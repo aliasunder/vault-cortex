@@ -136,7 +136,13 @@ export const openBrowser = (server: DashboardTestServer) => {
     ): Promise<Response> => {
       const ticked = staysSignedIn ? { stay_signed_in: "yes" } : {}
       const answer = await send(path, { password: server.password, ...ticked }, options)
-      return answer.status >= 400 ? answer : visit(path, options)
+
+      if (answer.status >= 400) return answer
+      // On https the answer says where to go, seen from the address that was posted to. At
+      // http://localhost it says nothing, and the page's script opens that address again.
+      const postedTo = new URL(path, server.serverUrl)
+      const next = new URL(answer.headers.get("location") ?? "", postedTo)
+      return visit(next.pathname + next.search, options)
     },
     /** What the browser sends as its session at a path, for a request made without it. */
     readSessionHeaders,

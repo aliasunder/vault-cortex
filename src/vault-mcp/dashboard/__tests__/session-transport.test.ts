@@ -97,11 +97,14 @@ describe("a dashboard on https", () => {
     })
 
     // A browser goes by the last line for each path.
-    expect(sent.cookies.slice(-COOKIE_PATHS.length)).toEqual(
-      COOKIE_PATHS.map((path) => {
+    expect(sent.cookies).toEqual([
+      ...COOKIE_PATHS.map((path) => {
+        return `vault_cortex_dashboard=abc; Max-Age=${THIRTY_DAYS_AND_A_MINUTE_S}; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
+      }),
+      ...COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
       }),
-    )
+    ])
   })
 
   it("names the cookie after the port that PUBLIC_URL has", async () => {
