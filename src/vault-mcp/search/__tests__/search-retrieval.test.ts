@@ -14,6 +14,19 @@ import {
 } from "./helpers/file-backed-index.js"
 import { WORD_EMBEDDER } from "./helpers/word-embedder.js"
 
+/** Opens a read-only connection of its own to the index, with its search statements prepared. */
+const openReadOnlyContext = (params: {
+  indexDbPath: string
+  settings: SearchRetrievalSettings
+}) => {
+  const db = new Database(params.indexDbPath, { readonly: true })
+  onTestFinished(() => {
+    db.close()
+  })
+  registerSearchExtensions(db)
+  return { db, statements: prepareSearchStatements(db, params.settings) }
+}
+
 /** Runs one retrieval through a read-only connection of its own. */
 const retrieveThroughReadOnlyConnection = async (params: {
   indexDbPath: string
@@ -21,24 +34,17 @@ const retrieveThroughReadOnlyConnection = async (params: {
   request: Pick<SearchRetrievalParams, "query" | "filters">
 }): Promise<SearchRetrieval> => {
   const { indexDbPath, settings, request } = params
-  const db = new Database(indexDbPath, { readonly: true })
-  onTestFinished(() => {
-    db.close()
-  })
-  registerSearchExtensions(db)
+  const context = openReadOnlyContext({ indexDbPath, settings })
   const queryVector = await WORD_EMBEDDER.embedQuery(request.query)
 
-  return retrieveSearchCandidates(
-    { db, statements: prepareSearchStatements(db, settings) },
-    {
-      ...request,
-      rankingLimit: 20,
-      snippetTokens: 30,
-      includeLeadingCallout: false,
-      queryEmbedding: Buffer.from(queryVector.buffer),
-      needsRerankTexts: true,
-    },
-  )
+  return retrieveSearchCandidates(context, {
+    ...request,
+    rankingLimit: 20,
+    snippetTokens: 30,
+    includeLeadingCallout: false,
+    queryEmbedding: Buffer.from(queryVector.buffer),
+    needsRerankTexts: true,
+  })
 }
 
 const createKitchenIndex = async (options?: Parameters<typeof createFileBackedIndex>[0]) => {
@@ -110,47 +116,46 @@ describe("retrieveSearchCandidates", () => {
   )
 
   it("builds snippets only for the files the keyword search keeps", async () => {
-    const matchingFiles = 30
+    const matchingFileCount = 30
+    const pathsBestFirst = Array.from(
+      { length: matchingFileCount },
+      (_, place) => `logs/tides-${matchingFileCount - 1 - place}.csv`,
+    )
     const { index, indexDbPath } = await createFileBackedIndex()
-    for (let i = 0; i < matchingFiles; i++) {
+    for (let i = 0; i < matchingFileCount; i++) {
       await indexFile(index, {
         path: `logs/tides-${i}.csv`,
-        // - A snippet costs the square of a word's occurrences, far more than the match.
+        // - A snippet's cost grows with the square of how often the word occurs, so it far exceeds
+        //   the cost of the match.
         // - Each file is shorter than the one before and ranks above it, so each is the best
         //   match so far when the search reaches it.
-        content: `${"high tide ".repeat(2_000)}${"calm ".repeat(200 * (matchingFiles - i))}`,
+        content: `${"high tide ".repeat(1_000)}${"calm ".repeat(200 * (matchingFileCount - i))}`,
       })
     }
-    const db = new Database(indexDbPath, { readonly: true })
-    onTestFinished(() => {
-      db.close()
-    })
-    registerSearchExtensions(db)
-    const statements = prepareSearchStatements(db, FILE_BACKED_INDEX_SETTINGS)
+    const context = openReadOnlyContext({ indexDbPath, settings: FILE_BACKED_INDEX_SETTINGS })
 
     const [threeFilesMs = 0, everyFileMs = 0] = measureCpuMedians({
-      sizes: [1, matchingFiles],
+      sizes: [1, matchingFileCount],
       // The keyword search keeps three files for each result
       prepareRun: (rankingLimit) => () => {
-        const { candidates } = retrieveSearchCandidates(
-          { db, statements },
-          {
-            query: "tide",
-            filters: undefined,
-            rankingLimit,
-            snippetTokens: 30,
-            includeLeadingCallout: false,
-            queryEmbedding: null,
-            needsRerankTexts: false,
-          },
+        const { candidates } = retrieveSearchCandidates(context, {
+          query: "tide",
+          filters: undefined,
+          rankingLimit,
+          snippetTokens: 30,
+          includeLeadingCallout: false,
+          queryEmbedding: null,
+          needsRerankTexts: false,
+        })
+        expect(candidates.map((candidate) => candidate.path)).toEqual(
+          pathsBestFirst.slice(0, rankingLimit),
         )
-        expect(candidates).toHaveLength(rankingLimit)
       },
       rounds: 3,
     })
 
     expect(threeFilesMs).toBeLessThan(everyFileMs / 4)
-  })
+  }, 60_000)
 
   it("reads no rows of a feature the settings turn off", async () => {
     const { indexDbPath } = await createKitchenIndex()

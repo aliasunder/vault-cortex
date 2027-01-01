@@ -84,9 +84,9 @@ type FileKeywordStatements = Readonly<{
   /** Files one of whose deep parts satisfies the deep query, each by its best part. It excludes no
    *  file whose search row matches, so the caller runs it only when searchRows returns no file. */
   searchDeepParts: Database.Statement<[DeepPartSearchParams], DeepPartHitRow>
-  /** A fixed-length snippet of one deep part, for the reranker. The part's rowid is a BigInt, because
-   *  better-sqlite3 binds a number as REAL, and beside a MATCH, FTS5 ignores a REAL rowid and returns
-   *  every matching part. */
+  /** A fixed-length snippet of one deep part, for the reranker.
+   *  - The part's rowid is a BigInt, because better-sqlite3 binds a number as REAL.
+   *  - Beside a MATCH, FTS5 ignores a REAL rowid and returns every matching part. */
   selectDeepRerankSnippet: Database.Statement<[string, bigint], { snippet: string }>
   /** Metadata for a file only its vectors found. */
   selectMetadata: Database.Statement<[string], Omit<FileContentFtsRow, "snippet">>
@@ -172,11 +172,14 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
     //    before ORDER BY/LIMIT, so a folder-scoped search sees every in-folder match, not just
     //    those that rank inside the candidate window vault-wide. Callers bind "%" when no folder
     //    filter applies.
-    // 2. the outer query joins the kept files back to the FTS table under the same MATCH, so
-    //    snippet() runs on those only. It takes its column by index, and 2 is the content column.
+    // 2. The outer query joins the kept files back to the FTS table under the same MATCH, so
+    //    snippet() runs on those only. In one step it would also run on each file that a better
+    //    match pushes out later. file_content is joined through best_files' path, because the FTS
+    //    table's path would look up every matching file again.
+    // snippet() takes its column by index, and 2 is the content column.
     searchRows: db.prepare<[FileRowSearchParams], FileContentFtsRow>(
       `WITH best_files AS (
-         SELECT file_content_fts.rowid AS file_rowid, rank AS file_rank
+         SELECT file_content_fts.rowid AS file_rowid, fc.path AS file_path, rank AS file_rank
          FROM file_content_fts
          JOIN file_content fc ON fc.path = file_content_fts.path
          WHERE file_content_fts MATCH @query
@@ -187,7 +190,7 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
               snippet(file_content_fts, 2, '', '', '...', @snippetTokens) AS snippet
        FROM best_files
        JOIN file_content_fts ON file_content_fts.rowid = best_files.file_rowid
-       JOIN file_content fc ON fc.path = file_content_fts.path
+       JOIN file_content fc ON fc.path = best_files.file_path
        WHERE file_content_fts MATCH @query
        ORDER BY best_files.file_rank, fc.path`,
     ),

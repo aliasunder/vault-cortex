@@ -306,7 +306,8 @@ export const fullTextSearch = (
   // 2. The outer query joins the kept notes back to the FTS table under the same
   //    MATCH, so snippet() runs on those only. In one step it would also run on
   //    each note that a better match pushes out later, and a snippet of a large
-  //    note can take over a second.
+  //    note can take over a second. Notes are joined through best_notes' path,
+  //    because the FTS table's path would look up every matching note again.
   //
   // n.title is the note's title alone, while notes_fts.title also holds its
   // aliases. snippet() takes its column by index, and 2 is the content column.
@@ -315,7 +316,7 @@ export const fullTextSearch = (
   // queryParams lists every bound parameter.
   const sql = `
     WITH best_notes AS (
-      SELECT notes_fts.rowid as note_rowid, rank as note_rank,
+      SELECT notes_fts.rowid as note_rowid, n.path as note_path, rank as note_rank,
              ${EXACT_NAME_MATCH_SQL} as is_exact_name
       FROM notes_fts
       JOIN notes n ON n.path = notes_fts.path
@@ -331,7 +332,7 @@ export const fullTextSearch = (
            n.bytes${includeLeadingCallout ? ", n.leading_callout" : ""}
     FROM best_notes
     JOIN notes_fts ON notes_fts.rowid = best_notes.note_rowid
-    JOIN notes n ON n.path = notes_fts.path
+    JOIN notes n ON n.path = best_notes.note_path
     WHERE notes_fts MATCH ?
     ORDER BY best_notes.is_exact_name DESC, best_notes.note_rank, n.path
   `

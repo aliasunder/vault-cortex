@@ -1868,16 +1868,21 @@ describe("fullTextSearch", () => {
   })
 
   it("builds snippets only for the notes it returns", () => {
-    const matchingNotes = 30
+    const matchingNoteCount = 30
+    const pathsBestFirst = Array.from(
+      { length: matchingNoteCount },
+      (_, place) => `logs/tides-${matchingNoteCount - 1 - place}.md`,
+    )
     const manyNotesIndex = createSearchIndex(":memory:")
-    for (let i = 0; i < matchingNotes; i++) {
+    for (let i = 0; i < matchingNoteCount; i++) {
       manyNotesIndex.upsertNote(
         withBodyTags({
           filePath: `logs/tides-${i}.md`,
-          // - A snippet costs the square of a word's occurrences, far more than the match.
+          // - A snippet's cost grows with the square of how often the word occurs, so it far exceeds
+          //   the cost of the match.
           // - Each note is shorter than the one before and ranks above it, so each is the best
           //   match so far when the search reaches it.
-          rawContent: `${"high tide ".repeat(2_000)}${"calm ".repeat(200 * (matchingNotes - i))}`,
+          rawContent: `${"high tide ".repeat(1_000)}${"calm ".repeat(200 * (matchingNoteCount - i))}`,
           fileStat: testStat(1000),
         }),
         logger,
@@ -1885,16 +1890,16 @@ describe("fullTextSearch", () => {
     }
 
     const [oneNoteMs = 0, everyNoteMs = 0] = measureCpuMedians({
-      sizes: [1, matchingNotes],
+      sizes: [1, matchingNoteCount],
       prepareRun: (limit) => () => {
         const results = manyNotesIndex.fullTextSearch({ query: "tide", limit }, logger)
-        expect(results).toHaveLength(limit)
+        expect(results.map((result) => result.path)).toEqual(pathsBestFirst.slice(0, limit))
       },
       rounds: 3,
     })
 
     expect(oneNoteMs).toBeLessThan(everyNoteMs / 4)
-  })
+  }, 60_000)
 
   it("respects custom snippet_tokens", () => {
     const short = index.fullTextSearch({ query: "burnout", snippet_tokens: 5 }, logger)
