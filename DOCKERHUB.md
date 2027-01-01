@@ -49,7 +49,8 @@
 - **[Tasks](https://github.com/aliasunder/vault-cortex#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by topic, status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
 - **[Obsidian-native](https://github.com/aliasunder/vault-cortex#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](https://github.com/aliasunder/vault-cortex#daily-notes). The agent can [read just one section](https://github.com/aliasunder/vault-cortex#tools) of a long note, edit a single line or property in place, and move notes and files without breaking the links to them, even while Obsidian is closed. The link graph is there too: backlinks, outgoing links, and orphan detection across the vault.
 - **[Files](https://github.com/aliasunder/vault-cortex#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and small images and PDFs can be saved; with upload links on, an agent that can run `curl` saves larger ones. Any non-markdown file can be deleted or moved.
-- **[On your terms](https://github.com/aliasunder/vault-cortex#configuration)** — make the whole server read-only, [give the agent only part of your vault](https://github.com/aliasunder/vault-cortex#data-integrity), [put back a note it changed or deleted](https://github.com/aliasunder/vault-cortex#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](https://github.com/aliasunder/vault-cortex#search-in-another-language).
+- **[Version history](https://github.com/aliasunder/vault-cortex#version-history)** — every change an agent makes is recorded. For 30 days the agent can list what changed, read a note as it was, and put the earlier text back, even for a note it deleted. It works with or without Obsidian Sync, and each change is listed with the tool, the member and the name the app gave.
+- **[On your terms](https://github.com/aliasunder/vault-cortex#configuration)** — make the whole server read-only, [give the agent only part of your vault](https://github.com/aliasunder/vault-cortex#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](https://github.com/aliasunder/vault-cortex#search-in-another-language).
 - **[Guided workflows](https://github.com/aliasunder/vault-cortex#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
 **Tested across a 15-day trip through Europe.** 30+ sessions from a phone, 216 tool calls, zero laptop access needed. Writes in one session were immediately available in the next, across cities and days.
@@ -60,6 +61,27 @@
 ## Quick Start
 
 See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quick-start) for local setup (2 minutes with Docker), one-click hosting on Render or Railway, remote deployment with Obsidian Sync, and MCP client configuration.
+
+## Version History
+
+Ask your agent what it changed today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
+
+- **See what changed** — in one note, in every file a single call touched, or across the vault, newest first. Each change is listed with its time, the tool that made it, the name the app gave, and the member who signed the app in when [several people share the vault](https://github.com/aliasunder/vault-cortex#sharing-a-vault-with-several-people)
+- **Read a note as it was** — the whole text from before any of those changes, to check it or to copy one lost paragraph into the note as it is now
+- **Put the earlier text back** — in one step, for a note that was edited, overwritten or deleted. If you have edited the note in Obsidian since a tool last changed it, the server stops and says so first, so the agent can ask you. Putting a version back is recorded like any other change, so that can be taken back too
+
+**What you can count on:**
+
+- **Every note is covered,** whatever its size, and so is every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
+- **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused and the note stays as it is
+- **Versions are kept for 30 days by default, up to 500 MiB in all,** with the oldest removed first. They live on the server, outside your vault, so they never sync to your devices or show up in search
+- **It works with or without Obsidian Sync.** With Sync, [its own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and the edits you make yourself
+
+Set `VERSION_HISTORY_ENABLED=false` to hide the version tools and keep no new versions. The [local](https://github.com/aliasunder/vault-cortex/tree/main/deploy/local/README.md#version-history) and [remote](https://github.com/aliasunder/vault-cortex/tree/main/deploy/remote/README.md#version-history) guides say how to keep versions for longer, give them more space, or delete them.
+
+See [ARCHITECTURE.md → Version history](https://github.com/aliasunder/vault-cortex/blob/main/ARCHITECTURE.md#version-history) for how a change is recorded, stored and put back.
+
+---
 
 ## Tools
 
