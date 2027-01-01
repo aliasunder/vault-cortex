@@ -151,12 +151,6 @@ const formatUploadLink = (link: UploadLink): string => {
   )
 }
 
-/** True when a restore puts back a text file that is not a note. */
-const canRestoreTextFiles = ({
-  canRestoreVersions,
-  canRestoreNonNoteFiles,
-}: RestoreAvailability): boolean => canRestoreVersions && canRestoreNonNoteFiles
-
 /** What vault_write_file and vault_get_upload_link say of a file they replace,
  *  starting with a space because it follows a sentence. It calls an overwrite
  *  permanent only while no tool can find a version. */
@@ -169,7 +163,7 @@ const buildReplacedFileRecoveryText = (
     ? " The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks."
     : ""
 
-  if (canRestoreTextFiles(restoreAvailability)) {
+  if (restoreAvailability.canRestoreNonNoteFiles) {
     const imageOrPdfText = syncRecoverySentence
       ? `.${syncRecoverySentence}`
       : "; a replaced image or PDF cannot."
@@ -193,7 +187,7 @@ const buildDeletedFileVersionsSentence = (
 ): string => {
   const retentionDays = config.versionHistoryRetentionDays
 
-  if (canRestoreTextFiles(restoreAvailability)) {
+  if (restoreAvailability.canRestoreNonNoteFiles) {
     return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${retentionDays} days${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
   }
   if (restoreAvailability.canReadVersions) {
@@ -646,7 +640,7 @@ ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
 - cannot move symlinked file — its target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}.
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
@@ -749,7 +743,7 @@ Behavior: A visible folder containing no files — or one that doesn't exist, or
 
 Errors:
 - absolute, traversal or hidden path blocked — the vault root itself (e.g. ".") is refused too; use a vault-relative folder outside hidden ones such as .obsidian, and omit folder to list the whole vault.
-${GLOB_TIMEOUT_ERROR_ENTRY}
+${GLOB_TIMEOUT_ERROR_ENTRY}.
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON with files (array of { path, extension, bytes }, sorted by path; extension is "(none)" for a file without one), extension_counts (counts keyed by extension, e.g. { ".png": 3 }, over the full filtered set), total (full filtered count), and truncated (true when total exceeds limit).${whenToolEnabledText(

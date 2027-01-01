@@ -475,7 +475,9 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
   ])
 
   const earlierNoteTextEntry = buildEarlierNoteTextEntry(getRestoreAvailability({ isToolEnabled }))
-  const deleteMemoryBehaviorSection = earlierNoteTextEntry && `\n\nBehavior:${earlierNoteTextEntry}`
+  const deleteMemoryBehaviorSection = earlierNoteTextEntry
+    ? `\n\nBehavior:${earlierNoteTextEntry}`
+    : ""
 
   registerTool(
     TOOL_NAMES.VAULT_DELETE_MEMORY,

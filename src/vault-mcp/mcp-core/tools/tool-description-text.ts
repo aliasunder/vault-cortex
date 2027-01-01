@@ -121,7 +121,7 @@ export const LISTING_FILESYSTEM_ERROR_ENTRY =
 /** The Errors entry of a listing tool that filters by glob: a glob still
  *  matching at the deadline, or one waiting behind too many others, is refused. */
 export const GLOB_TIMEOUT_ERROR_ENTRY =
-  "- glob matching timed out — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry."
+  "- glob matching timed out — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry"
 
 /** The Errors entry of a tool that reads stored index rows back through the
  *  parsers in search-helpers.ts: a SQLite engine failure or a row the server
@@ -137,7 +137,7 @@ export const INDEX_ENGINE_ERROR_ENTRY =
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
-  "- cannot change only the letter case of the folder — the message says what to do."
+  "- cannot change only the letter case of the folder — the message says what to do"
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.
@@ -194,7 +194,7 @@ export const buildEarlierNoteTextSentence = ({
  *  because it joins a list. */
 export const buildEarlierNoteTextEntry = (restoreAvailability: RestoreAvailability): string => {
   const earlierTextSentence = buildEarlierNoteTextSentence(restoreAvailability)
-  return earlierTextSentence && `\n- ${earlierTextSentence}`
+  return earlierTextSentence ? `\n- ${earlierTextSentence}` : ""
 }
 
 /** What both move tools say of the other notes a move changes, starting with a

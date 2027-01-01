@@ -563,7 +563,7 @@ Behavior: A nonexistent folder or no glob matches returns an empty array, not an
 
 Errors:
 - absolute, traversal or hidden path blocked — use a vault-relative folder outside hidden folders, or omit folder to list the whole vault.
-${GLOB_TIMEOUT_ERROR_ENTRY}
+${GLOB_TIMEOUT_ERROR_ENTRY}.
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md", "Projects/plan.md"]).`,
@@ -1435,7 +1435,7 @@ Errors:
 - note not found at old_path — ${noteNotFoundRemedy}.
 ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}.
 ${NOTE_EXTENSION_ERROR_ENTRY}.
 - absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
