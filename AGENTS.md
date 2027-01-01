@@ -77,7 +77,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
-    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore)
+    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore; the model capability folder, with its tool operations at the root)
       pdf-*.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use; notably utils/page-html (the document that pages share, with its content policy, and their token field), utils/form-scripts (the browser code their forms share)
     mcp-core/ # MCP protocol surface; notably mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets)
@@ -219,17 +219,21 @@ match the specifier, and confirm any new rule fires on a deliberately added
 violation.
 
 **A file's name and folder show what kind of file it is.** This covers every new
-file and every file a change already touches; never reorganise a folder on its
-own. Lint checks the handler, route and page endings, where middleware and pages
-go, and that `utils/` and `pages/` never import the folder above them.
+file and every file a change already touches. A pull request reorganises a
+folder only when that is its one concern, never beside a behaviour change. Lint
+checks the handler, route and page endings, where middleware and pages go, and
+that `utils/` and `pages/` never import the folder above them.
+`npm run lint:structure` checks where files sit and how many files use a helper.
 
 - **Main logic** stays at the top of the folder, or, when the folder covers more
   than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
-  who is asking, `oauth/sign-ins/` for what a person approved). A file is main
+  who is asking, `oauth/sign-ins/` for what a person approved). In a capability
+  folder it always goes in a subject subfolder, because that folder's root is
+  its public surface (below). A file is main
   logic when it is a step you would name while explaining to a newcomer how the
   folder does its job. In `oauth/`, checking an app's document against the rules
   is such a step, and telling whether an IP address is public is a detail inside
-  one, so it goes in `oauth/utils/`.
+  one.
 - **Request handlers** (`-handler`, `-handlers`) and **functions returning a
   `Router`** (`-routes`): the top of the domain folder.
 - **Express middleware:** `http/middleware/` when any route can use it, else the
@@ -240,9 +244,41 @@ go, and that `utils/` and `pages/` never import the folder above them.
   schema or database file is named for what it sets up.
 - **Helpers without Express:** `src/utils/` with no domain (admission below),
   named for their function; `http/utils/` when any route can use them; else the
-  domain's `utils/`. A small domain helper used in one place goes in the file
-  that uses it.
+  domain's `utils/`, and only once a second file of that domain imports them
+  (the table below).
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
+
+**What kind a function is decides where it lives.** Two facts decide the kind,
+in this order: what the header sentence of the function's file says that file is
+for, then who imports the function. An importer is a production file with a
+runtime or a type import.
+
+| Kind                          | Test                                                                   | Home                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | Its own file at the root of its capability folder, named for it         |
+| Step of the main logic        | You would name it while explaining how the folder does its job         | A named file in a subject subfolder, also with one importer             |
+| Part of a module's stated job | The module's header sentence covers it                                 | That module, exported from it                                           |
+| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                          |
+| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported only inside the domain                  |
+| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                            |
+| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | The lower layer's module that owns the concept, never a `utils/` folder |
+
+- Wrong: a compression helper in `version-history/utils/` that one file imports.
+- Right: private functions of the module that stores the texts.
+- If folding a function into its one caller would make that file's header need
+  an "and", the function is a step: it gets a named file in a subject subfolder.
+
+**A capability folder's root is its public surface.**
+`vault-operations/version-history/` is the model, and
+`scripts/lint-structure.ts` lists the folders that follow it.
+
+- The root holds one file per tool operation, the folder's factory when it has
+  one, and the contract files other folders import, each named in the script's
+  list.
+- Everything else sits in a subfolder named for its subject (`recording/`,
+  `retention/`) or its kind (`db/`, `utils/`).
+- No other folder imports a subfolder at runtime (lint-enforced; type-only
+  imports and tests exempt).
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
@@ -258,13 +294,19 @@ clears one of two bars:
 Premature-abstraction guard: if the only way to explain the helper is "the part of
 `someFunction` that does X," it fails bar (2) — it's a _fragment_, not a primitive,
 so keep it private until a second caller appears. Markdown logic is domain — it
-goes in `obsidian-markdown/`, never `src/utils/`.
+goes in `obsidian-markdown/`, never `src/utils/`. The structure check refuses a
+`src/utils/` file that one domain alone imports, unless the named list in
+`scripts/lint-structure.ts` admits it under bar (2).
 
 **Export style** depends on what kind of module it is:
 
-- **Operation / data-layer modules** — anything that performs vault or index
-  operations — export a **single namespace object** so call sites self-document
-  which module an operation belongs to: `vaultFs.readNote(…)`,
+- **Tool operations in a capability folder** are exported by their full name,
+  one per file named for it: `restore-version.ts` exports `restoreVersion`, so
+  the tool, the file and the function map one to one and the root lists what the
+  folder does.
+- **Other operation / data-layer modules** — anything else that performs vault
+  or index operations — export a **single namespace object** so call sites
+  self-document which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
   One operation is enough for a namespace. Stateful modules use a
@@ -524,6 +566,16 @@ The rest are the author's responsibility at write time.
   converters go input noun → output noun. No trailing `Of`
   (`laneRecordOf` → `findLaneRecord`); rename an existing one only when a
   change already touches it. A docstring never excuses a vague name.
+- An exported name reads complete at its call site, and the file's name never
+  stands in for part of it: `restore-version.ts` exports `restoreVersion`, never
+  `restore`. Private functions need no such prefix.
+- A function that acts and also returns a value returns an object whose field
+  names the value (`{ nameAdvisories }`, `{ isStillOverLimit }`), or is named
+  for what it returns. Never a bare boolean or array from a command.
+- One word means one thing within a folder. Use the domain's word for each act
+  (a change is recorded, its earlier text is stored, an operation is pruned),
+  never an everyday stand-in (`keep`, `make room`, `made`), and never one name
+  for two things at two layers.
 - Booleans are named for the affirmative state: `hardLinksSupported: false`,
   never `hardLinksUnsupported: true`. Guard booleans name the action they
   control (`needsStatusFilter`). A double negative is a smell.
@@ -741,6 +793,14 @@ The rest are the author's responsibility at write time.
   new shell script's path there. ShellCheck cannot read
   `#!/command/with-contenv sh`, so s6 scripts that start with it carry
   `# shellcheck shell=sh`. A disable directive gets a comment saying why.
+- **Structure check** (`npm run lint:structure`, lint-staged + CI) covers what
+  ESLint cannot see: a test support file beside tests, a `utils/` file one file
+  imports, a `src/utils/` file one domain imports, a `complexity` disable, a
+  loose file at the root of `vault-operations/`, and a capability folder's root
+  files. Fix a violation. `scripts/structure-baseline.json` holds the ones from
+  before the check and only shrinks, and CI refuses an added entry. The named
+  list in `scripts/lint-structure.ts` is the one way to allow a file, with its
+  reason beside it.
 
 ### Comments
 
@@ -858,7 +918,8 @@ the description and each parameter's Zod `.describe()` text.
    `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
-   says. Write the description and input schema to the rules in "MCP tool
+   says: in a capability folder, a file of its own at the folder's root, named
+   for the function. Write the description and input schema to the rules in "MCP tool
    definitions" above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
