@@ -32,22 +32,23 @@ const changedSinceMessage = (path: string): string => {
 }
 
 /** Creates the file of a deleted path again. It gets the permission bits it had,
- *  less those carriedMode never gives a new file. */
+ *  less those carriedMode never gives a new file. `sourcePath` is a name the
+ *  vault had, whose characters the new name may hold with no advice on them. */
 const createRestoredFile = async (
   params: {
     vaultPath: string
     fullPath: string
     path: string
+    sourcePath: string | undefined
     text: Buffer
     modeBefore: number | null
     windowsBindMount: boolean
   } & ChangeRecording,
   logger: Logger,
 ): Promise<void> => {
-  const { vaultPath, fullPath, path, text, modeBefore, windowsBindMount, changeRecorder } = params
-  // The vault had this name before, so a character that no new name may hold is
-  // allowed in it, and no advice on the name is due
-  await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath: path })
+  const { vaultPath, fullPath, path, sourcePath, text, modeBefore, windowsBindMount } = params
+  const { changeRecorder } = params
+  await checkNewNamesAndCreateParents({ vaultPath, fullPath, sourcePath })
 
   // A Windows-drive bind mount ignores Unix modes
   const restoresMode = modeBefore !== null && !windowsBindMount
@@ -114,11 +115,18 @@ const restoreVersion = async (
         throw new Error(`not a file: "${path}" is a link that leads nowhere`)
       }
 
+      // Only an edit or a delete at this path shows that the vault had this name
+      // and lost it. Any other entry leaves the name to the ordinary check,
+      // because a copy at a moved file's old path would add a second file with it
+      const hadThisName =
+        version.path === path && (version.change === "edited" || version.change === "deleted")
+
       await createRestoredFile(
         {
           vaultPath,
           fullPath,
           path,
+          sourcePath: hadThisName ? path : undefined,
           text,
           modeBefore: version.modeBefore,
           windowsBindMount,
@@ -131,8 +139,9 @@ const restoreVersion = async (
     }
 
     if (currentState.kind === "other") {
-      // The text of a note is always kept, so only a folder can be in its way
-      const obstacle = path.endsWith(".md")
+      // The text of a note is always kept, so only a folder can be in its way. The
+      // name is judged as readFileState judges it, by the spelling opened
+      const obstacle = fullPath.endsWith(".md")
         ? "a folder has this name now"
         : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)

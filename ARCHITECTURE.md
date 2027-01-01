@@ -1697,7 +1697,8 @@ Docker hardening, and durability seatbelts above.
     - Links to a name holding one of `# ^ [ ] |` may not work.
   - **A name the vault already has is never checked,** and a move or rename
     may keep a colon or a control character that the path it leaves already
-    holds.
+    holds. A restore may give a deleted note or file its old name again,
+    whatever characters it holds.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating

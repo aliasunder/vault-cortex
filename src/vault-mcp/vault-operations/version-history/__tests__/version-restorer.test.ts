@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { existsSync } from "node:fs"
 import { chmod, link, lstat, mkdir, readFile, readdir, rm, stat, symlink } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -222,6 +223,38 @@ describe("restoreVersion", () => {
       ],
     })
     expect(await readText("Work/Plan.md")).toBe("first")
+  })
+
+  it("names the old path when it creates a moved note again that was deleted", async () => {
+    const { deleteFile, moveFile, readText, restore, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan.md", "first")
+    await moveFile({ oldPath: "Plan.md", newPath: "Work/Plan.md" })
+    await deleteFile("Work/Plan.md")
+
+    // The newest entry is the delete, and the one before it is the move
+    expect(await restore({ path: "Work/Plan.md", versionIndex: 1 })).toEqual({
+      path: "Work/Plan.md",
+      outcome: "restored",
+      bytes: 5,
+      advisories: [
+        'The text is from when the file was at "Plan.md", so a relative link in it can lead elsewhere now.',
+      ],
+    })
+    expect(await readText("Work/Plan.md")).toBe("first")
+  })
+
+  it("refuses a colon in a copy at a moved note's old path, and leaves the moved note", async () => {
+    const { moveFile, readText, restore, vaultPath, writeOutside } = await createRestorableVault()
+    await writeOutside("Plan: draft.md", "first")
+    await moveFile({ oldPath: "Plan: draft.md", newPath: "Plan.md" })
+
+    await expect(restore({ path: "Plan: draft.md" })).rejects.toThrow(
+      new Error(
+        'EINVAL: Obsidian does not allow ":" in a name, and Obsidian Sync skips "Plan: draft.md" on every other device; use a name without ":"',
+      ),
+    )
+    expect(existsSync(join(vaultPath, "Plan: draft.md"))).toBe(false)
+    expect(await readText("Plan.md")).toBe("first")
   })
 
   it("makes a copy at the old path of a moved note, and leaves the moved note", async () => {
