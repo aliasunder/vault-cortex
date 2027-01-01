@@ -266,9 +266,11 @@ goes in `obsidian-markdown/`, never `src/utils/`.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  A module with only one operation still exports a namespace. Stateful modules
-  use a **factory-closure** returning that object (`createSearchIndex`,
+  One operation is enough for a namespace. Stateful modules use a
+  **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
+  The `search/` query modules instead export functions that
+  `createSearchIndex` returns.
 - **Parser, small-helper, and config-reader modules** — the
   `obsidian-markdown/` parsers (`frontmatter`, `headings`, `callouts`,
   `lines`), `utils/`, and the config readers (`daily-notes`,
@@ -377,7 +379,8 @@ search.hybridSearch({ query, filters }, reqLogger) // search: the SearchIndex on
 
 **info vs debug boundary:** one summary line per tool call or lifecycle event
 (startup, shutdown, an indexing pass) is `info`. One line per file, from the
-file watcher or while a start indexes the vault, is `debug`.
+file watcher or while a start indexes the vault, is `debug`; a failure is
+`warn` or `error`.
 
 **Log content and security:**
 
@@ -1012,6 +1015,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   `src/__tests__/runs-as-root.ts`. In a root shell, such as a cloud session,
   run these tests with `npm run test:as-nobody`, which takes the same
   arguments as `vitest run`.
+- `npm test -- <file> --silent=false` shows a passing test's output.
 - Tests read as a behavioral spec: one focused `it()` per behavior, named
   so a failure identifies the regressed behavior without reading the
   body, and matching what is asserted. For every guard or invariant,
@@ -1512,8 +1516,8 @@ A PR title takes its type from the table in
 [CONTRIBUTING.md → Pull Request Process](./CONTRIBUTING.md#pull-request-process).
 `feat` and `fix` are only for what this repo ships: the server's Docker images
 and the `vault-cortex` npm CLI. Claude Code hooks, dev scripts and other local
-tooling never take them, so they stay out of the changelog's Features and Bug
-Fixes.
+tooling never take them, because the changelog would list them under Features
+or Bug Fixes.
 
 ### Files that track feature surface
 
@@ -1530,12 +1534,14 @@ Before you finish or review any PR, walk the list in
 The most common changes:
 
 - A new tool in an existing category updates the tool tables in `README.md`
-  and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), the Tool Reference page
-  in `.devin/wiki.json`, and the tool-surface snapshot. A new file tool also
-  joins each `FILE_TOOLS_ENABLED` tool list (`git grep vault_move_file`).
+  and `ARCHITECTURE.md`, `DOCKERHUB.md`, the Tool Reference page in
+  `.devin/wiki.json`, and the tool-surface snapshot. A new file tool also joins
+  each `FILE_TOOLS_ENABLED` tool list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - A new CLI command updates `cli/README.md` (its command list and section), the
   README's two "Set up with the CLI?" lines, and every guide step it replaces.
+- A new endpoint or credential kind, or a changed protection, updates
+  `SECURITY.md`.
 
 Rules for these files:
 
@@ -1547,10 +1553,8 @@ Rules for these files:
   the source changes, run the script named in the file's CONTRIBUTING.md entry.
 - **A PR that edits a table under
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
-  says so in its description. No test checks the live template, and only the
-  maintainer can re-publish it.
+  says so in its description, so the maintainer re-publishes the template.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk
-[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables),
-which lists every surface.
+[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables).

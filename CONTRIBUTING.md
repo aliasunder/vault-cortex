@@ -662,34 +662,33 @@ the pinned version:
 
 ## Files that track feature surface
 
-Each file in this list describes part of the project or is generated from it,
-so a change elsewhere can leave it out of date. Before you finish a PR, walk
-the list and update each file whose entry names your change.
+Each file below describes part of the project or is generated from it. Before
+you finish a PR, update each file whose entry names your change.
 [AGENTS.md](./AGENTS.md#files-that-track-feature-surface) names the files for
 the most common changes and holds more rules for editing them.
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
-- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose.
-- `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered, a static foundations sketch
-- `server.json`: Description changes, and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names, with `deploy/local/.env.example`). `description` allows 100 code points, so em dashes are safe (CI guards it).
-- `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
-- `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
-- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules and tools — never capability narratives, counts, or tuning values. A generated page tends to leave out what its purpose doesn't name, so the Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names).
-- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — run `npm run snapshot:update` and commit the result in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
-- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
-- `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. A PR that edits a table under [Railway template](#railway-template) follows the steps there
+- `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes
+- `ROADMAP.md`: A priority moves between Planned and Exploring, or a non-goal is decided. Not updated per feature PR: periodic passes remove completed Planned entries, and shipped items never move to Delivered
+- `server.json`: Description changes (100 code points at most; CI guards it), and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names)
+- `Dockerfile`: The `server.json` description changes — update the `image.description` labels to match, here and in `deploy.yml`
+- `assets/social-preview.svg` + `.png`: Feature category changes — edit the SVG, then run `npm run render:social-preview`
+- `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). A purpose says what the page covers and which modules and tools, never capability narratives, counts, or tuning values. The Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names)
+- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions, or a dependency bump that changes the MCP SDK's schema serialization — run `npm run snapshot:update` and commit the result in the same PR
+- `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in each affected folder
+- `render.yaml` + `deploy/render/` + `deploy/railway/`: The image tag or a shipped default changes (plan, disk size, hop count, health path, port), or a variable the image needs at boot is added or renamed. For a table under [Railway template](#railway-template), follow the steps there
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
-- `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
+- `cli/README.md` (the npmjs.com page): A CLI command or flag, the feature description, or a search capability changes
 - `llms-install.md`: A setup path, a CLI command it runs, `.env`, a client's sign-in, or a section it links changes. Link files there, never folders. Before a change merges, fresh agents on mid-tier models follow its final text in throwaway folders
-- `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
+- `cli/src/rules/env-templates.ts`: A `deploy/*/.env.example` file changes — run `npm run sync:cli-env-blocks`
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
-- `GOVERNANCE.md`: Access to a sensitive resource changes — a registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. The Access list and Continuity paragraph name concrete credentials, so they must track the workflows' secrets
-- `SECURITY.md`: The attack surface or its protections change — a new endpoint, auth layer, guard, scanner, or credential kind. The scope, hardening, setup-mode, and Secrets Management sections state what the code and CI actually do, and a stale claim here misleads vulnerability reporters
-- `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed.
-- `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` whenever README.md changes. Do not edit manually.
-- `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
+- `GOVERNANCE.md`: A registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. Update the Access list and the Continuity paragraph
+- `SECURITY.md`: The attack surface or a protection changes, such as a new endpoint, auth layer, guard, scanner, or credential kind. Update every section it affects
+- `VERSIONING.md`: A route, image tag, volume path or vault convention the server reads is added or removed, a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed
+- `DOCKERHUB.md`: `README.md` changes — run `npm run generate:dockerhub-readme`. Do not edit manually
+- `.github/workflows/dockerhub-description.yml`: The `server.json` description changes — update the Docker Hub short description to match (100 UTF-8 **bytes** at most; CI guards it)
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it
 
 ## Environment variables
 
