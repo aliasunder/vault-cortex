@@ -64,7 +64,11 @@ export const createOAuthRoutes = ({
     return isOtherSiteRequest({ headers: req.headers, serverUrl })
   }
 
-  const limiterContext = { resolveClientIp, logger: routeLogger }
+  const limiterContext = {
+    resolveClientIp,
+    logger: routeLogger,
+    logMessage: "oauth_rate_limited",
+  } as const
 
   const discoveryDocuments = createDiscoveryDocuments({
     serverUrl,
