@@ -2400,7 +2400,7 @@ describe("vault_get_upload_link", () => {
     })
 
     expect(behaviorLine).toBe(
-      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 1000000 bytes for an image or a PDF and 1000000 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions); a replaced image or PDF cannot.",
     )
   })
 
@@ -2412,7 +2412,7 @@ describe("vault_get_upload_link", () => {
     })
 
     expect(behaviorLine).toBe(
-      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 10485760 bytes for an image or a PDF and 5242880 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.",
+      "Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 10485760 bytes for an image or a PDF and 5242880 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions); a replaced image or PDF cannot.",
     )
   })
 })
@@ -4945,6 +4945,55 @@ describe("version history settings", () => {
       )
     },
   )
+
+  const SYNC_RECOVERY_TEXT =
+    " The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks."
+  const READ_REPLACED_FILE_TEXT =
+    " vault_read_version can show the text of a replaced UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions)."
+
+  it.each([
+    {
+      label: "the restore while one is served",
+      env: {},
+      recoveryText:
+        " A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions); a replaced image or PDF cannot.",
+    },
+    {
+      label: "the read while no restore is served",
+      env: { DISABLED_TOOLS: "vault_write_note" },
+      recoveryText: READ_REPLACED_FILE_TEXT,
+    },
+    {
+      label: "no way back while version history is off",
+      env: { VERSION_HISTORY_ENABLED: "false" },
+      recoveryText: " No tool puts a replaced file back.",
+    },
+    {
+      label: "the restore and Obsidian Sync's history under OBSIDIAN_SYNC=true",
+      env: { OBSIDIAN_SYNC: "true" },
+      recoveryText: ` A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 30 days (find the version with vault_list_versions).${SYNC_RECOVERY_TEXT}`,
+    },
+    {
+      label: "the read and Obsidian Sync's history while no restore is served",
+      env: { OBSIDIAN_SYNC: "true", DISABLED_TOOLS: "vault_write_note" },
+      recoveryText: `${READ_REPLACED_FILE_TEXT}${SYNC_RECOVERY_TEXT}`,
+    },
+    {
+      label: "only Obsidian Sync's history while version history is off",
+      env: { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" },
+      recoveryText: ` No tool puts a replaced file back.${SYNC_RECOVERY_TEXT}`,
+    },
+  ])("vault_get_upload_link names $label", ({ env, recoveryText }) => {
+    const behaviorLine = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName: "vault_get_upload_link",
+      linePrefix: "Behavior:",
+    })
+
+    expect(behaviorLine).toBe(
+      `Behavior: Prepare the file before asking: the link writes one file at path, once, within 3 minutes, up to 52428800 bytes for an image or a PDF and 5242880 bytes for any other file. The upload gets the checks of a write: an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; 3 refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost, so check with vault_list_files before asking for another.${recoveryText}`,
+    )
+  })
 
   it("offers a restore for notes only while vault_write_file is disabled", () => {
     const env = { DISABLED_TOOLS: "vault_write_file" }

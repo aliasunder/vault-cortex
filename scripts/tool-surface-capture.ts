@@ -86,9 +86,11 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    those references disappear and their fallback text renders when the
  *    tools are disabled.
  *  - obsidian-sync: OBSIDIAN_SYNC changes only the text of the two delete tools,
- *    the two move tools and vault_write_file (vault-crud-tools.ts and
- *    asset-tools.ts), so one combo pins it; crossing it with the axes would double
- *    the baseline without adding a rendered state.
+ *    the two move tools, vault_write_file and vault_get_upload_link
+ *    (vault-crud-tools.ts and asset-tools.ts), so one combo pins it; crossing it
+ *    with the axes would double the baseline to add one state. That state is
+ *    vault_get_upload_link, which needs upload links on and then says what
+ *    vault_write_file says; tool-definitions.test.ts checks it.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
  *    vault_write_note and changes no other text, for the same reason.
  *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version

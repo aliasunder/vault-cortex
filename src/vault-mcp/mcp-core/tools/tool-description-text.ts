@@ -106,8 +106,8 @@ export const PRUNE_KEEPS_FOLDER_SENTENCE =
 export const PRUNE_BEST_EFFORT_SENTENCE =
   "Pruning is best-effort: a folder that can't be removed never fails the call."
 
-/** How the two delete tools and vault_write_file name the way to a version, right
- *  after they say that a tool restores or shows it. */
+/** How a tool that deletes a note or file, or replaces a file, names the way to a
+ *  version, right after it says that a tool restores or shows it. */
 export const FIND_VERSION_CLAUSE = " (find the version with vault_list_versions)"
 
 /** What both move tools say of the other notes a move changes. The moved file is

@@ -157,9 +157,9 @@ const canRestoreTextFiles = ({
   canRestoreNonNoteFiles,
 }: RestoreAvailability): boolean => canRestoreVersions && canRestoreNonNoteFiles
 
-/** What vault_write_file says of the file it replaces, starting with a space
- *  because it follows a sentence. It calls an overwrite permanent only while no
- *  tool can find a version. */
+/** What vault_write_file and vault_get_upload_link say of a file they replace,
+ *  starting with a space because it follows a sentence. It calls an overwrite
+ *  permanent only while no tool can find a version. */
 const buildReplacedFileRecoveryText = (
   config: VaultConfig,
   restoreAvailability: RestoreAvailability,
@@ -404,6 +404,8 @@ Returns: by file type:
     ? "write notes with vault_write_note"
     : "ask the vault's owner to write it in Obsidian"
 
+  const replacedFileRecoveryText = buildReplacedFileRecoveryText(config, restoreAvailability)
+
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
@@ -415,7 +417,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${buildReplacedFileRecoveryText(config, restoreAvailability)}
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${replacedFileRecoveryText}
 
 Errors:
 - file already exists — set overwrite: true to replace it
@@ -488,7 +490,7 @@ Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true 
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.${replacedFileRecoveryText}
 
 Errors:
 - path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
