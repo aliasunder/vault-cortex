@@ -10,17 +10,20 @@ export const refuseOtherSitePages = ({
   serverUrl,
   resolveClientIp,
   logger,
+  logMessage,
 }: {
   serverUrl: URL
   resolveClientIp: ClientIpResolver
   logger: Logger
+  /** The log line for each refused request. */
+  logMessage: "oauth_origin_rejected" | "dashboard_origin_rejected"
 }): RequestHandler => {
   return (req, res, next) => {
     if (!isOtherSiteRequest({ headers: req.headers, serverUrl })) {
       next()
       return
     }
-    logger.warn("oauth_origin_rejected", {
+    logger.warn(logMessage, {
       clientIp: resolveClientIp(req),
       origin: req.headers.origin,
     })

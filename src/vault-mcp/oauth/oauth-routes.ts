@@ -201,7 +201,12 @@ export const createOAuthRoutes = ({
   router.use("/oauth/decide", forbidCachingAndRewriting)
   router.post(
     "/oauth/decide",
-    refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
+    refuseOtherSitePages({
+      serverUrl,
+      resolveClientIp,
+      logger: routeLogger,
+      logMessage: "oauth_origin_rejected",
+    }),
     createSignInLimiter(limiterContext),
     express.urlencoded({ extended: false }),
     createConsentDecisionHandler({

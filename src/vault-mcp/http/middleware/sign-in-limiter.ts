@@ -24,7 +24,7 @@ export const createSignInLimiter = ({
   resolveClientIp: ClientIpResolver
   logger: Logger
   /** The log line for each refused request. */
-  logMessage?: "oauth_rate_limited" | "setup_rate_limited"
+  logMessage?: "oauth_rate_limited" | "setup_rate_limited" | "dashboard_rate_limited"
 } & Partial<
   Pick<Options, "limit" | "message" | "skip" | "skipSuccessfulRequests">
 >): RateLimitRequestHandler => {

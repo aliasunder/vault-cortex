@@ -231,6 +231,7 @@ export const createDashboardRoutes = ({
   const wrongPasswordLimiter = createSignInLimiter({
     resolveClientIp,
     logger: routeLogger,
+    logMessage: "dashboard_rate_limited",
     skip: dashboardSignIn.isExemptFromLimit,
     skipSuccessfulRequests: true,
     message: pages.renderSignIn("too_many_wrong_passwords"),
@@ -245,7 +246,12 @@ export const createDashboardRoutes = ({
       EVERY_PATH,
       // First, so that a form from another origin costs the server no more than a look at its
       // headers.
-      refuseOtherSitePages({ serverUrl, resolveClientIp, logger: routeLogger }),
+      refuseOtherSitePages({
+        serverUrl,
+        resolveClientIp,
+        logger: routeLogger,
+        logMessage: "dashboard_origin_rejected",
+      }),
       // Before the limiter, which reads the form to tell which requests it must let through.
       express.urlencoded({ extended: false, limit: FORM_LIMIT_BYTES }),
       wrongPasswordLimiter,

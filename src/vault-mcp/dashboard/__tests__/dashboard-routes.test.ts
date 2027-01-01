@@ -632,6 +632,18 @@ describe("a form and the session it comes with", () => {
     expect((await readPage(await browser.open("/dashboard/notes"))).heading).toBe("Notes at /")
   })
 
+  it("is logged when it comes from another site, with the client's address", async () => {
+    const logs: LogCall[] = []
+    const browser = openBrowser(await startDashboardServer())
+    recordingLogger(logs)
+    const origin = "https://other.example"
+
+    await browser.post(SIGN_INS, { action: "x" }, { clientIp: VISITOR_IP, headers: { origin } })
+
+    const data = { component: "dashboard-routes", clientIp: VISITOR_IP, origin }
+    expect(logs).toEqual([{ level: "warn", message: "dashboard_origin_rejected", data }])
+  })
+
   // The order of the checks: first where the form comes from, then its size, then the limit.
   it("is refused for where it comes from before it is read", async () => {
     const browser = openBrowser(await startDashboardServer())
@@ -707,6 +719,25 @@ describe("the limit on wrong passwords", () => {
           message: "Too many wrong passwords. Wait a minute, then try again.",
         }),
         headers: ["5;w=60", "5", "0"],
+      },
+    ])
+  })
+
+  it("is logged once used up, after each wrong password", async () => {
+    const logs: LogCall[] = []
+    const server = await startDashboardServer()
+    recordingLogger(logs)
+
+    await useUpLimit(server)
+
+    const data = { component: "dashboard-routes", clientIp: VISITOR_IP }
+    const wrongPassword = { level: "warn", message: "dashboard_bad_password", data }
+    expect(logs).toEqual([
+      ...FIVE_ADDRESSES.map(() => wrongPassword),
+      {
+        level: "warn",
+        message: "dashboard_rate_limited",
+        data: { ...data, path: SIGN_INS, limit: 5 },
       },
     ])
   })
