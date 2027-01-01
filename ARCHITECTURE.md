@@ -546,7 +546,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **Replacement:** a child that crashes, misses its deadline or is left holding over three quarters of its data limit is replaced on the next request.
 - **Scheduling:** one request at a time; tool reads go first, then a PDF's first read for search, then the reads of later pages.
 - **Visible limits:**
-  - A PDF page that needs more than 2^25 canvas pixels, such as an A4 page scanned at 600 dpi, is skipped with an error.
+  - A raw read leaves out a PDF page that needs more than 2^25 canvas pixels, such as an A4 page scanned at 600 dpi, and logs the error.
   - A PDF page whose images decode past the data limit fails the read, or renders partly white with no error.
   - A progressive JPEG above roughly 80 to 100 megapixels fails.
   - The server holds about 3.7 times the delivered image bytes per read, so a raised `MAX_IMAGE_OUTPUT_BYTES` costs that much more.
