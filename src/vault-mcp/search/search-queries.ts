@@ -12,7 +12,7 @@ import {
   matchesDailyNoteName,
 } from "../obsidian-markdown/moment-format.js"
 import { sanitizeFtsQuery } from "./fts-query.js"
-import { buildLargeNoteSnippet, LARGE_NOTE_BYTES } from "./large-note-snippet.js"
+import { buildLargeTextSnippet, LARGE_TEXT_BYTES } from "./large-text-snippet.js"
 import type { Reranker } from "./reranker.js"
 import {
   rowToMetadata,
@@ -297,7 +297,7 @@ export const fullTextSearch = (
     sanitizedQuery,
     ...noteFilterSql.parameters,
     limit,
-    LARGE_NOTE_BYTES,
+    LARGE_TEXT_BYTES,
     sanitizedQuery,
   ]
 
@@ -328,7 +328,7 @@ export const fullTextSearch = (
       LIMIT ?
     )
     SELECT n.path, n.title,
-           CASE WHEN n.bytes <= ?
+           CASE WHEN octet_length(n.content) <= ?
                 THEN snippet(notes_fts, 2, '', '', '...', ${Number(snippetTokens)})
            END as snippet,
            best_notes.is_exact_name,
@@ -353,7 +353,7 @@ export const fullTextSearch = (
         NoteRow,
         "path" | "title" | "tags" | "body_tags" | "folder" | "type" | "created" | "mtime" | "bytes"
       > & {
-        /** Null for a large note, whose snippet buildLargeNoteSnippet cuts from its stored text. */
+        /** Null for a large note, whose snippet buildLargeTextSnippet cuts from its stored text. */
         snippet: string | null
         is_exact_name: number
         rank_score: number
@@ -383,8 +383,8 @@ export const fullTextSearch = (
     const storedNote = selectNoteTextStmt.get(path)
 
     if (!storedNote) throw new Error(`matched note has no stored text: ${path}`)
-    return buildLargeNoteSnippet({
-      noteText: storedNote.content,
+    return buildLargeTextSnippet({
+      text: storedNote.content,
       query: params.query,
       snippetTokens,
     })

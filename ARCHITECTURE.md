@@ -657,7 +657,6 @@ Both models can be replaced, for a vault that is not in English. A replacement d
 1. **Note FTS5** keyword search (`fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-   - The snippet of a note over 100 KiB comes from its best-matching passage (`large-note-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
 2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active):
    - When no file's search row matches, the leg returns the files whose [deep parts](#files) do
 3. **Note vector search** — query embedding → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
@@ -666,6 +665,7 @@ Both models can be replaced, for a vault that is not in English. A replacement d
    - The two file-content legs contribute at half weight (0.5, applied to base term + bonus together) — a large file matching scattered common words across its chunks earns leg rank too easily, so a file result needs a strong match or corroboration from another leg to reach the top ranks
    - Ties break by path so equal scores order deterministically
 6. **Merged results** — FTS results keep their metadata and snippet, with the RRF score in place of the FTS score; vector-only results take their metadata from the notes or file-content tables and their snippet from the best-matching chunk's text
+   - The keyword snippet of a note or file with more than 32 KiB of text comes from its best-matching passage (`large-text-snippet.ts`), because the cost of FTS5's `snippet()` grows with the square of how often the query's words occur in the text.
 
 Filters apply inside SQL on every leg, before that leg's candidate limit, so each leg picks its top candidates from the notes that pass and closer matches the filters exclude cannot fill its result:
 
@@ -900,7 +900,7 @@ flowchart TD
 | `vector-table-compaction.ts`                             | Moves vectors out of the emptiest blocks of a vector table, so the slots of deleted vectors do not pile up                                                                                                                                                            |
 | `search-helpers.ts`                                      | Pure row mappers and tag comparison                                                                                                                                                                                                                                   |
 | `fts-query.ts`                                           | FTS5 query sanitization                                                                                                                                                                                                                                               |
-| `large-note-snippet.ts`                                  | The snippet of a note too large for FTS5's `snippet()`                                                                                                                                                                                                                |
+| `large-text-snippet.ts`                                  | The snippet of a text too large for FTS5's `snippet()`                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                                  | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                    |
 | `chunker.ts`, `embedder.ts`, `search-models.ts`          | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                   |
 | `model-loader.ts`                                        | Loading each search model once, on first use, with the 512-token input limit and the 5 s query wait both share                                                                                                                                                        |

@@ -49,9 +49,13 @@ type FileRowSearchParams = {
   /** The query as sanitizeFtsQuery writes it. */
   query: string
   folderPattern: string
+  maxSnippetTextBytes: number
   snippetTokens: number
   limit: number
 }
+
+/** A file whose search row matches. The snippet is null for a text over maxSnippetTextBytes. */
+type FileRowHitRow = Omit<FileContentFtsRow, "snippet"> & { snippet: string | null }
 
 /** The named parameters of the deep-part search. */
 type DeepPartSearchParams = {
@@ -80,7 +84,9 @@ type VectorStatements<HitRow> = Readonly<{
 
 type FileKeywordStatements = Readonly<{
   /** Files whose search row matches. */
-  searchRows: Database.Statement<[FileRowSearchParams], FileContentFtsRow>
+  searchRows: Database.Statement<[FileRowSearchParams], FileRowHitRow>
+  /** The text of a file's search row. */
+  selectText: Database.Statement<[string], { content: string }>
   /** Files one of whose deep parts satisfies the deep query, each by its best part. It excludes no
    *  file whose search row matches, so the caller runs it only when searchRows returns no file. */
   searchDeepParts: Database.Statement<[DeepPartSearchParams], DeepPartHitRow>
@@ -177,7 +183,7 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
     //    match pushes out later. file_content is joined through best_files' path, because the FTS
     //    table's path would look up every matching file again.
     // snippet() takes its column by index, and 2 is the content column.
-    searchRows: db.prepare<[FileRowSearchParams], FileContentFtsRow>(
+    searchRows: db.prepare<[FileRowSearchParams], FileRowHitRow>(
       `WITH best_files AS (
          SELECT file_content_fts.rowid AS file_rowid, fc.path AS file_path, rank AS file_rank
          FROM file_content_fts
@@ -187,12 +193,17 @@ const prepareFileKeywordStatements = (db: Database.Database): FileKeywordStateme
          ORDER BY rank, fc.path LIMIT @limit
        )
        SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_fts, 2, '', '', '...', @snippetTokens) AS snippet
+              CASE WHEN octet_length(fc.content) <= @maxSnippetTextBytes
+                   THEN snippet(file_content_fts, 2, '', '', '...', @snippetTokens)
+              END AS snippet
        FROM best_files
        JOIN file_content_fts ON file_content_fts.rowid = best_files.file_rowid
        JOIN file_content fc ON fc.path = best_files.file_path
        WHERE file_content_fts MATCH @query
        ORDER BY best_files.file_rank, fc.path`,
+    ),
+    selectText: db.prepare<[string], { content: string }>(
+      "SELECT content FROM file_content WHERE path = ?",
     ),
     // Strategy, in three steps:
     // 1. matched_parts: every deep part in the folder that satisfies the deep query (its terms

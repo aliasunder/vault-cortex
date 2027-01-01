@@ -157,6 +157,34 @@ describe("retrieveSearchCandidates", () => {
     expect(threeFilesMs).toBeLessThan(everyFileMs / 4)
   }, 60_000)
 
+  it.each([
+    { label: "the whole text of a 32,768-byte file", bytes: 32_768, snippet: "harbor alpha..." },
+    { label: "the best part of a 32,769-byte file", bytes: 32_769, snippet: "harbor omega" },
+  ])("takes a file's snippet from $label", async ({ bytes, snippet }) => {
+    // snippet() takes the first of two equal matches. The file's last part is the shortest, so the
+    // keyword ranking puts its match first.
+    const opening = "harbor alpha\n"
+    const ending = "\nharbor omega"
+    const filler = "x ".repeat(bytes).slice(0, bytes - opening.length - ending.length)
+    const { index, indexDbPath } = await createFileBackedIndex()
+    await indexFile(index, { path: "logs/harbor-log.csv", content: opening + filler + ending })
+
+    const { candidates } = retrieveSearchCandidates(
+      openReadOnlyContext({ indexDbPath, settings: FILE_BACKED_INDEX_SETTINGS }),
+      {
+        query: "harbor",
+        filters: undefined,
+        rankingLimit: 1,
+        snippetTokens: 2,
+        includeLeadingCallout: false,
+        queryEmbedding: null,
+        needsRerankTexts: false,
+      },
+    )
+
+    expect(candidates.map((candidate) => candidate.snippet)).toEqual([snippet])
+  })
+
   it("reads no rows of a feature the settings turn off", async () => {
     const { indexDbPath } = await createKitchenIndex()
     const request = { query: "dough", filters: undefined }

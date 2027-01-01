@@ -1902,8 +1902,8 @@ describe("fullTextSearch", () => {
   }, 60_000)
 
   it.each([
-    { label: "the whole text of a 102,400-byte note", bytes: 102_400, snippet: "harbor alpha..." },
-    { label: "the best part of a 102,401-byte note", bytes: 102_401, snippet: "...harbor omega" },
+    { label: "the whole text of a 32,768-byte note", bytes: 32_768, snippet: "harbor alpha..." },
+    { label: "the best part of a 32,769-byte note", bytes: 32_769, snippet: "harbor omega" },
   ])("takes the snippet from $label", ({ bytes, snippet }) => {
     // snippet() takes the first of two equal matches. The note's last part is the shortest, so the
     // keyword ranking puts its match first.

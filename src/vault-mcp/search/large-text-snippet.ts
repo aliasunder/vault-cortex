@@ -1,11 +1,10 @@
 import Database from "better-sqlite3"
 import { sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "./fts-query.js"
-import { MAX_SEARCH_ROW_TEXT_BYTES } from "./search-row-text.js"
 
-/** A note over this size gets its snippet from buildLargeNoteSnippet, because the cost of FTS5's
- *  snippet() grows with the square of how often the query's words occur in the text. It equals the
- *  size of a file's search row, so no snippet costs more than a file's. */
-export const LARGE_NOTE_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
+/** A text over this size gets its snippet from buildLargeTextSnippet, because the cost of FTS5's
+ *  snippet() grows with the square of how often the query's words occur in the text. Near this size,
+ *  both cost about the same for a question with one common word in it. */
+export const LARGE_TEXT_BYTES = 32 * 1024
 
 /** Small enough that a part full of the query's words takes tens of milliseconds at most, and far
  *  longer than the longest snippet, which is 64 words. */
@@ -44,25 +43,25 @@ const splitIntoParts = (text: string): string[] => {
   return parts
 }
 
-/** A snippet of a large note, in time that grows with the note's size and not with its square.
- *  - The note's parts go into a keyword table of their own, in memory, with the tokenizer of
- *    notes_fts, and the snippet comes from the part that matches the query best.
+/** A snippet of a large text, in time that grows with its size and not with the square of it.
+ *  - The text's parts go into a keyword table of their own, in memory, with the tokenizer of the
+ *    index's keyword tables, and the snippet comes from the part that matches the query best.
  *  - Any content word of the query can match, because the words can lie in different parts. A query
  *    of common words alone has none, so there all of them must match.
- *  - With no match in the text, as for a note found by its title, it is the start of the note. */
-export const buildLargeNoteSnippet = (params: {
-  noteText: string
+ *  - With no match in the text, as for a note found by its title, it is the start of the text. */
+export const buildLargeTextSnippet = (params: {
+  text: string
   query: string
   snippetTokens: number
 }): string => {
-  const { noteText, query, snippetTokens } = params
+  const { text, query, snippetTokens } = params
   const partsDb = new Database(":memory:")
 
   try {
     partsDb.exec("CREATE VIRTUAL TABLE parts USING fts5(text, tokenize='porter unicode61')")
     const insertPartStmt = partsDb.prepare<[string]>("INSERT INTO parts (text) VALUES (?)")
     partsDb.transaction(() => {
-      for (const part of splitIntoParts(noteText)) insertPartStmt.run(part)
+      for (const part of splitIntoParts(text)) insertPartStmt.run(part)
     })()
 
     const bestPartStmt = partsDb.prepare<[number, string], { snippet: string }>(

@@ -1501,32 +1501,35 @@ This is a note with many words that should be truncated when using a small snipp
         ":memory:",
         createHybridMockEmbedder(),
         recordingReranker,
+        { fileToolsEnabled: true },
       )
       const noteASourceVersion = rerankIndex.upsertNote(
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
         logger,
       )
       await rerankIndex.embedNote({ sourceVersion: noteASourceVersion, notePath: "a.md" }, logger)
-      // Not embedded yet, so the reranker reads its keyword snippet, which keeps
-      // the one 50,000-character word whole
-      rerankIndex.upsertNote(
-        withBodyTags({
-          filePath: "long.md",
-          rawContent: `findmeword ${"z".repeat(50_000)}`,
-          fileStat: testStat(2000),
-        }),
+      // The match lies past the file's search row, so the reranker reads a snippet of its deep
+      // part, which keeps the one 50,000-character word whole
+      const longFileContent = `${"x ".repeat(51_200)}\nfindmeword ${"z".repeat(50_000)}`
+      rerankIndex.upsertNonMdFile("long.txt", longFileContent.length)
+      rerankIndex.upsertFileContent(
+        {
+          filePath: "long.txt",
+          rawContent: longFileContent,
+          fileStat: testStat(2000, longFileContent.length),
+        },
         logger,
       )
 
       const { results, reranked } = await rerankIndex.hybridSearch({ query: "findmeword" }, logger)
 
       expect(reranked).toBe(true)
-      expect(results.map((result) => result.path)).toEqual(["a.md", "long.md"])
-      // The snippet's first 32,768 code points stay, so its query match does too
+      expect(results.map((result) => result.path)).toEqual(["a.md", "long.txt"])
+      // The text's first 32,768 code points stay, so its query match does too
       expect(recordingReranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("findmeword", [
         // The chunk keeps the body's leading newline after the title prefix
         "Career Goals\n\n\nI aspire to build meaningful products and grow as a technical leader.\nMy targets include shipping a major open source project.",
-        `findmeword ${"z".repeat(50_000)}`.slice(0, 32_768),
+        `long\n\nfindmeword ${"z".repeat(50_000)}`.slice(0, 32_768),
       ])
     })
 
@@ -2658,9 +2661,9 @@ describe("hybridSearch — ranking tuning", () => {
       },
       logger,
     )
-    // The file is not embedded, so the reranker reads its keyword snippet,
+    // The match lies past the file's search row, so the reranker reads a snippet of its deep part,
     // which keeps the one 50,000-character word whole
-    const longFileContent = `findmeword ${"z".repeat(50_000)}`
+    const longFileContent = `${"x ".repeat(51_200)}\nfindmeword ${"z".repeat(50_000)}`
     prefixIndex.upsertNonMdFile("docs/long.txt", longFileContent.length)
     prefixIndex.upsertFileContent(
       {
@@ -2677,7 +2680,7 @@ describe("hybridSearch — ranking tuning", () => {
     // toward the limit, so the text is cut after the label is added
     expect(capturingReranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("findmeword", [
       "Career\n\n\nCareer goals and aspirations.",
-      `File: ${longFileContent}`.slice(0, 32_768),
+      `File: long\n\nfindmeword ${"z".repeat(50_000)}`.slice(0, 32_768),
     ])
   })
 

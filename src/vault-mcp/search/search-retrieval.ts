@@ -17,6 +17,7 @@ import {
   folderLikePattern,
   IndexIntegrityError,
 } from "./search-helpers.js"
+import { buildLargeTextSnippet, LARGE_TEXT_BYTES } from "./large-text-snippet.js"
 import type { FileContentFtsRow } from "./search-helpers.js"
 import type { VectorHit, SearchResult, HybridSearchResult, SearchFilters } from "./search-index.js"
 import { buildNoteFilterSql, fullTextSearch } from "./search-queries.js"
@@ -345,14 +346,32 @@ const searchFileKeywords = (
   // one prepared statement covers both cases instead of needing a second,
   // filter-free one.
   const folderPattern = params.folderPathPattern ?? "%"
+
+  // Reads one file's text at a time, so a search never holds the texts of all its large files
+  const buildSnippetFromStoredText = (path: string): string => {
+    const storedFile = fileKeywords.selectText.get(path)
+
+    if (!storedFile) throw new Error(`matched file has no stored text: ${path}`)
+    return buildLargeTextSnippet({
+      text: storedFile.content,
+      query: params.query,
+      snippetTokens: params.snippetTokens,
+    })
+  }
+
   const searchRowMatches = fileKeywords.searchRows
     .all({
       query: sanitizedQuery,
       folderPattern,
+      maxSnippetTextBytes: LARGE_TEXT_BYTES,
       snippetTokens: params.snippetTokens,
       limit: params.limit,
     })
-    .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
+    .map((searchRowMatch) => ({
+      ...searchRowMatch,
+      snippet: searchRowMatch.snippet ?? buildSnippetFromStoredText(searchRowMatch.path),
+      deep_part_rowid: null,
+    }))
 
   // A query some file's search row answers returns only those files. Deep parts serve a lookup no
   // search row answers, such as a ticket deep in an export; searching them for every query would

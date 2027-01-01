@@ -4,14 +4,14 @@ import {
   measureCpuMedians,
   TIMING_FLOOR_MS,
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
-import { buildLargeNoteSnippet } from "../large-note-snippet.js"
+import { buildLargeTextSnippet } from "../large-text-snippet.js"
 
 /** Lines that share no word with the queries below. */
 const plainLines = (count: number): string => "The garden needs water again today.\n".repeat(count)
 
-describe("buildLargeNoteSnippet", () => {
+describe("buildLargeTextSnippet", () => {
   it("returns the passage that holds most of the query's words, wherever it lies", () => {
-    const noteText = [
+    const text = [
       plainLines(2_000),
       "A harbor is quiet in winter.\n",
       plainLines(2_000),
@@ -19,8 +19,8 @@ describe("buildLargeNoteSnippet", () => {
       plainLines(2_000),
     ].join("")
 
-    const snippet = buildLargeNoteSnippet({
-      noteText,
+    const snippet = buildLargeTextSnippet({
+      text,
       query: "harbor crane with the copper bell",
       snippetTokens: 12,
     })
@@ -29,9 +29,9 @@ describe("buildLargeNoteSnippet", () => {
   })
 
   it("matches another form of a word, as the keyword search does", () => {
-    const noteText = `${plainLines(3_000)}Two boats were renamed last spring.\n${plainLines(3_000)}`
+    const text = `${plainLines(3_000)}Two boats were renamed last spring.\n${plainLines(3_000)}`
 
-    const snippet = buildLargeNoteSnippet({ noteText, query: "renaming", snippetTokens: 6 })
+    const snippet = buildLargeTextSnippet({ text, query: "renaming", snippetTokens: 6 })
 
     expect(snippet).toBe("...Two boats were renamed last spring...")
   })
@@ -39,59 +39,59 @@ describe("buildLargeNoteSnippet", () => {
   it.each([
     { label: "none of its words is in the text", query: "lighthouse" },
     { label: "it holds only common words", query: "to the" },
-  ])("returns the start of the note when $label", ({ query }) => {
-    const noteText = `First line of the note.\n${plainLines(3_000)}`
+  ])("returns the start of the text when $label", ({ query }) => {
+    const text = `First line of the note.\n${plainLines(3_000)}`
 
-    const snippet = buildLargeNoteSnippet({ noteText, query, snippetTokens: 5 })
+    const snippet = buildLargeTextSnippet({ text, query, snippetTokens: 5 })
 
     expect(snippet).toBe("First line of the note...")
   })
 
   it("finds a word in a text with no line break or space, and splits no emoji", () => {
     // The leading letter puts every full-length cut inside an emoji
-    const noteText = `x${"🌊".repeat(20_000)} harbor ${"🌊".repeat(20_000)}`
+    const text = `x${"🌊".repeat(20_000)} harbor ${"🌊".repeat(20_000)}`
 
-    const snippet = buildLargeNoteSnippet({ noteText, query: "harbor", snippetTokens: 5 })
+    const snippet = buildLargeTextSnippet({ text, query: "harbor", snippetTokens: 5 })
 
     expect(snippet).toContain("harbor")
     // SQLite gives back half an emoji as U+FFFD
     expect(snippet).not.toContain("\uFFFD")
   })
 
-  it("finds every word, so none is lost where the note is cut", () => {
+  it("finds every word, so none is lost where the text is cut", () => {
     const words = Array.from({ length: 1_500 }, (_, index) => `word${index}`)
-    const noteText = words.join(" ")
+    const text = words.join(" ")
 
     const foundWords = words.filter((word) => {
-      return buildLargeNoteSnippet({ noteText, query: word, snippetTokens: 1 }).includes(word)
+      return buildLargeTextSnippet({ text, query: word, snippetTokens: 1 }).includes(word)
     })
 
     expect(foundWords).toEqual(words)
   })
 
   it("finds a common word when the query holds nothing else", () => {
-    const noteText = `${plainLines(3_000)}Will signs for us.\n${plainLines(3_000)}`
+    const text = `${plainLines(3_000)}Will signs for us.\n${plainLines(3_000)}`
 
-    const snippet = buildLargeNoteSnippet({ noteText, query: "Will", snippetTokens: 4 })
+    const snippet = buildLargeTextSnippet({ text, query: "Will", snippetTokens: 4 })
 
     expect(snippet).toBe("...today.\nWill signs for...")
   })
 
-  it("takes time that grows with the note's size, not with its square", () => {
+  it("takes time that grows with the text's size, not with its square", () => {
     const sizes = [100_000, 800_000]
 
     const medians = measureCpuMedians({
       sizes,
       prepareRun: (size) => {
-        const noteText = "high tide ".repeat(size / 10)
+        const text = "high tide ".repeat(size / 10)
         return () => {
-          buildLargeNoteSnippet({ noteText, query: "tide", snippetTokens: 30 })
+          buildLargeTextSnippet({ text, query: "tide", snippetTokens: 30 })
         }
       },
     })
 
     assertLinearGrowth({
-      label: "buildLargeNoteSnippet",
+      label: "buildLargeTextSnippet",
       sizes,
       medians,
       floorMs: TIMING_FLOOR_MS,
