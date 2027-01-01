@@ -10,7 +10,7 @@
   "pages": [
     {
       "title": "Overview",
-      "purpose": "What Vault Cortex is and does, drawn from the current README.md: its opening paragraph, and every item of its 'What you get' list, version history (the earlier text of what an agent changes, listed, read and put back) among them. The ways to run it are covered on the Deployment page. Summarize the README's value proposition as it stands at index time rather than a fixed capability list."
+      "purpose": "What Vault Cortex is and does, drawn from the current README.md: its opening paragraph, and every item of its 'What you get' list, version history among them. The ways to run it are covered on the Deployment page. Summarize the README's value proposition as it stands at index time rather than a fixed capability list."
     },
     {
       "title": "Getting Started",
