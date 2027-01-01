@@ -386,7 +386,7 @@ describe("POST /setup — MCP token gate", () => {
     expect(harness.logs.at(-1)).toEqual({
       level: "warn",
       message: "setup_rate_limited",
-      data: { component: "setup-routes", clientIp: "127.0.0.1" },
+      data: { component: "setup-routes", clientIp: "127.0.0.1", path: "/setup", limit: 5 },
     })
   })
 

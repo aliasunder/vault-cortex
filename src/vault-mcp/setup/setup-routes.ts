@@ -4,12 +4,12 @@
  *  which forbids caching for every response. */
 
 import express, { Router } from "express"
-import type { NextFunction, Request, Response } from "express"
-import { ipKeyGenerator, rateLimit } from "express-rate-limit"
+import type { Request, Response } from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import { removeTypedTokenWhitespace, safeEqual } from "../../auth.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
+import { createSignInLimiter } from "../http/middleware/sign-in-limiter.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {
@@ -122,31 +122,13 @@ export const createSetupRoutes = ({
     return pending
   }
 
-  // 5/min per client IP, the same budget as the OAuth endpoints. Sign-in and
-  // two-factor submissions call Obsidian's API, so an unlimited endpoint
-  // would relay password guesses from this server's address. ipKeyGenerator
-  // keys an IPv6 address by its /56, because one host often holds a /64.
-  const limiter = rateLimit({
-    windowMs: 60 * 1000,
-    limit: 5,
-    // The same rate-limit headers as the OAuth endpoints' limiters.
-    standardHeaders: true,
-    legacyHeaders: false,
-    keyGenerator: (req: Request) => ipKeyGenerator(resolveClientIp(req)),
-    handler: (
-      req: Request,
-      res: Response,
-      _next: NextFunction,
-      options: { statusCode: number },
-    ) => {
-      routeLogger.warn("setup_rate_limited", {
-        clientIp: resolveClientIp(req),
-      })
-      res
-        .status(options.statusCode)
-        .type("html")
-        .send(renderSetupPage({ kind: "rate-limited" }))
-    },
+  // Sign-in and two-factor submissions call Obsidian's API, so without a limit this server
+  // would pass on guesses of a password from its own address.
+  const limiter = createSignInLimiter({
+    resolveClientIp,
+    logger: routeLogger,
+    logMessage: "setup_rate_limited",
+    message: renderSetupPage({ kind: "rate-limited" }),
   })
 
   const isInsecureTransport = (req: Request): boolean => {

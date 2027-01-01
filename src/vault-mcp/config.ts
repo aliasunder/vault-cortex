@@ -1,7 +1,7 @@
 /** The settings the rest of the server reads, validated and typed once by
- *  loadConfig, and the MEMBER_SECRETS, DASHBOARD_PASSWORD and PUBLIC_URL parsers.
- *  The entry points, server.ts and setup-server.ts, read their own connection
- *  settings and apply those parsers to them. */
+ *  loadConfig, the secrets people sign in with (loadSignInSecrets), and the PUBLIC_URL
+ *  parser. The entry points, server.ts and setup-server.ts, read their own connection
+ *  settings. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -397,6 +397,36 @@ export const parseDashboardPassword = ({
     throw new Error(`${DASHBOARD_PASSWORD_ERROR_PREFIX} is the same as a secret in MEMBER_SECRETS`)
   }
   return password
+}
+
+/** The secrets people sign in with. They are not in VaultConfig, which every tool group
+ *  receives. */
+export type SignInSecrets = {
+  authToken: string
+  memberSecrets: ReadonlyArray<MemberSecret>
+  dashboardPassword: string | undefined
+}
+
+/** Reads the sign-in secrets, each checked against those before it. Setup mode reads them
+ *  here too, so it refuses a value that the full server would refuse, before the user types
+ *  an Obsidian password. */
+export const loadSignInSecrets = (
+  env: Record<string, string | undefined> = process.env,
+): SignInSecrets => {
+  const settings = envVar.from(env)
+  // Trimmed, so that a stray space or newline around MCP_AUTH_TOKEN in .env can't silently
+  // break every sign-in. No working token has one.
+  const authToken = settings.get("MCP_AUTH_TOKEN").required().asString().trim()
+  const memberSecrets = parseMemberSecrets({
+    memberSecretsSetting: settings.get("MEMBER_SECRETS").asString(),
+    authToken,
+  })
+  const dashboardPassword = parseDashboardPassword({
+    dashboardPasswordSetting: settings.get("DASHBOARD_PASSWORD").asString(),
+    authToken,
+    memberSecrets,
+  })
+  return { authToken, memberSecrets, dashboardPassword }
 }
 
 /** Parses PUBLIC_URL, the address clients sign in through and every token and

@@ -33,9 +33,8 @@ import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
   isGuessableToken,
   loadConfig,
+  loadSignInSecrets,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
-  parseDashboardPassword,
-  parseMemberSecrets,
   parsePublicUrl,
   type VaultConfig,
 } from "./config.js"
@@ -187,22 +186,7 @@ const SHORTEST_KEEP_ALIVE_TIMEOUT_MS = 1
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
-  // Trim so a stray trailing space or newline on MCP_AUTH_TOKEN in .env
-  // can't silently break every auth attempt — a valid token has no
-  // surrounding whitespace.
-  const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Read here, not in loadConfig, because these secrets are compared with MCP_AUTH_TOKEN
-  // and with each other, and none of the three settings may enter VaultConfig, which
-  // every tool group receives.
-  const memberSecrets = parseMemberSecrets({
-    memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
-    authToken,
-  })
-  const dashboardPassword = parseDashboardPassword({
-    dashboardPasswordSetting: env.get("DASHBOARD_PASSWORD").asString(),
-    authToken,
-    memberSecrets,
-  })
+  const { authToken, memberSecrets, dashboardPassword } = loadSignInSecrets()
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {

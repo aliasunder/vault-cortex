@@ -10,7 +10,7 @@ import type { ClientIpResolver } from "../client-ip.js"
 
 // How many requests a minute one client IP may send to each sign-in endpoint.
 // A complete sign-in sends at most two to any one of them, so 5 leaves room
-// for a burst of reconnects and still stops token guessing.
+// for a burst of reconnects and still stops guessing.
 const SIGN_IN_REQUEST_LIMIT = 5
 
 /** Limits the requests to an address where somebody can try a token or a password.
@@ -18,10 +18,13 @@ const SIGN_IN_REQUEST_LIMIT = 5
 export const createSignInLimiter = ({
   resolveClientIp,
   logger,
+  logMessage = "oauth_rate_limited",
   ...limiterOptions
 }: {
   resolveClientIp: ClientIpResolver
   logger: Logger
+  /** The log line for each refused request. */
+  logMessage?: "oauth_rate_limited" | "setup_rate_limited"
 } & Partial<
   Pick<Options, "limit" | "message" | "skip" | "skipSuccessfulRequests">
 >): RateLimitRequestHandler => {
@@ -52,7 +55,7 @@ export const createSignInLimiter = ({
     ) => {
       const requestPath =
         URL.parse(req.originalUrl, "http://localhost")?.pathname ?? "(unparseable path)"
-      logger.warn("oauth_rate_limited", {
+      logger.warn(logMessage, {
         clientIp: resolveClientIp(req),
         path: requestPath,
         // Tells which limiter refused, because some endpoints also have a
