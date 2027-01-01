@@ -93,7 +93,7 @@ jobs:
       # needs no `|| '<value>'` fallback here. The existing fallbacks stay;
       # priority_docs needs its README.md fallback, because an empty value
       # disables priority docs.
-      - uses: aliasunder/umm-actually@2627db0f0be20fa75a48e563de09ebc2cffbe24f # v1.0.0
+      - uses: aliasunder/umm-actually@79be93f450482e62966262056c3fcef003a60c61 # v1.0.1
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
