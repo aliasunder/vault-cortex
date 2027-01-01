@@ -126,20 +126,16 @@ describe("guardImageVaultFolder", () => {
   })
 
   it.skipIf(runsAsRoot)(
-    "takes the write permission from every folder that isn't mounted when only a folder below is mounted, and keeps the modes in the mount",
+    "takes the write permission from the folders on the way to a mount, and keeps the modes in the mount",
     async () => {
       const imageVaultFolder = await createImageVaultFolder((folder) => [
         join(folder, "Areas", "My Work"),
       ])
       const areasFolder = join(imageVaultFolder, "Areas")
-      const logFolder = join(imageVaultFolder, "logs")
       await mkdir(join(areasFolder, "My Work", "Plans"), { recursive: true, mode: 0o755 })
-      await mkdir(join(logFolder, "private"), { recursive: true, mode: 0o755 })
-      await chmod(join(logFolder, "private"), 0o700)
       onTestFinished(async () => {
         // A read-only folder can't be emptied until its owner may write again.
         await chmod(areasFolder, 0o755)
-        await chmod(logFolder, 0o755)
       })
       const warnSpy = spyOnWarnings()
 
@@ -147,15 +143,11 @@ describe("guardImageVaultFolder", () => {
 
       expect({
         vault: await readMode(imageVaultFolder),
-        logs: await readMode(logFolder),
-        "logs/private": await readMode(join(logFolder, "private")),
         Areas: await readMode(areasFolder),
         "Areas/My Work": await readMode(join(areasFolder, "My Work")),
         "Areas/My Work/Plans": await readMode(join(areasFolder, "My Work", "Plans")),
       }).toEqual({
         vault: 0o555,
-        logs: 0o555,
-        "logs/private": 0o500,
         Areas: 0o555,
         "Areas/My Work": 0o755,
         "Areas/My Work/Plans": 0o755,
@@ -170,11 +162,15 @@ describe("guardImageVaultFolder", () => {
   it.skipIf(runsAsRoot)(
     "keeps a folder's sticky bit when it takes the folder's write permission",
     async () => {
-      const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
-      await mkdir(join(imageVaultFolder, "Work"))
+      const imageVaultFolder = await createImageVaultFolder((folder) => [
+        join(folder, "shared", "Work"),
+      ])
       const sharedFolder = join(imageVaultFolder, "shared")
-      await mkdir(sharedFolder)
+      await mkdir(join(sharedFolder, "Work"), { recursive: true })
       await chmod(sharedFolder, 0o1777)
+      onTestFinished(async () => {
+        await chmod(sharedFolder, 0o755)
+      })
       spyOnWarnings()
 
       await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
@@ -184,65 +180,49 @@ describe("guardImageVaultFolder", () => {
     },
   )
 
-  it.skipIf(runsAsRoot)("keeps the mode of a file in a folder it makes read-only", async () => {
-    const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
-    await mkdir(join(imageVaultFolder, "Work"))
-    const logFolder = join(imageVaultFolder, "logs")
-    const logFile = join(logFolder, "vault-cortex.log")
-    await mkdir(logFolder)
-    await writeFile(logFile, "")
-    await chmod(logFile, 0o644)
-    onTestFinished(async () => {
-      await chmod(logFolder, 0o755)
-    })
-    spyOnWarnings()
-
-    await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
-
-    expect({
-      logs: await readMode(logFolder),
-      "logs/vault-cortex.log": await readMode(logFile),
-    }).toEqual({ logs: 0o555, "logs/vault-cortex.log": 0o644 })
-  })
-
-  it.skipIf(runsAsRoot)(
-    "refuses the start when a symlink in the read-only part leads to a writable folder outside every mount",
-    async () => {
-      const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
-      await mkdir(join(imageVaultFolder, "Work"))
+  it.each([
+    {
+      label: "a file, such as a note",
+      createEntry: (entryPath: string) => writeFile(entryPath, "Lost with the container."),
+    },
+    {
+      // The logger creates LOG_DIR before the guard runs, and its logs would be lost too.
+      label: "a folder with no mount below it, such as a LOG_DIR",
+      createEntry: (entryPath: string) => mkdir(entryPath),
+    },
+    {
       // An image built from this one that keeps a vault folder elsewhere in its own disk.
-      const linkedFolder = join(imageVaultFolder, "..", "kept-elsewhere")
-      await mkdir(linkedFolder, { mode: 0o755 })
-      const linkPath = join(imageVaultFolder, "Notes")
-      await symlink(linkedFolder, linkPath)
+      label: "a symlink to a folder outside every mount",
+      createEntry: async (entryPath: string) => {
+        const linkedFolder = join(entryPath, "..", "..", "kept-elsewhere")
+        await mkdir(linkedFolder)
+        await symlink(linkedFolder, entryPath)
+      },
+    },
+    {
+      label: "a symlink to the mounted folder",
+      createEntry: (entryPath: string) => symlink(join(entryPath, "..", "Work"), entryPath),
+    },
+  ])(
+    "refuses the start, leaving the modes alone, when the part outside the mounts holds $label",
+    async ({ createEntry }) => {
+      const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
+      await mkdir(join(imageVaultFolder, "Work"), { mode: 0o755 })
+      const entryPath = join(imageVaultFolder, "Notes")
+      await createEntry(entryPath)
       spyOnWarnings()
 
       await expect(
         guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger),
       ).rejects.toThrow(
         new Error(
-          `${linkPath} links to ${linkedFolder}, which is not mounted, so a note written there would be lost with the container. In Docker, mount a folder or a volume at ${linkedFolder}, or at the vault folder.`,
+          `Only folders below ${imageVaultFolder} are mounted, but ${entryPath} is outside them, so what the server writes there would be lost with the container. In Docker, mount your vault folder or a volume at ${imageVaultFolder}.`,
         ),
       )
-      expect(await readMode(linkedFolder)).toBe(0o755)
-    },
-  )
-
-  it.skipIf(runsAsRoot)(
-    "keeps the mounted folder's mode when a symlink outside the mount points to it",
-    async () => {
-      const imageVaultFolder = await createImageVaultFolder((folder) => [join(folder, "Work")])
-      const workFolder = join(imageVaultFolder, "Work")
-      await mkdir(workFolder, { mode: 0o755 })
-      await symlink(workFolder, join(imageVaultFolder, "Work shortcut"))
-      spyOnWarnings()
-
-      await guardImageVaultFolder({ vaultPath: imageVaultFolder, imageVaultFolder }, logger)
-
       expect({
         vault: await readMode(imageVaultFolder),
-        Work: await readMode(workFolder),
-      }).toEqual({ vault: 0o555, Work: 0o755 })
+        Work: await readMode(join(imageVaultFolder, "Work")),
+      }).toEqual({ vault: 0o755, Work: 0o755 })
     },
   )
 

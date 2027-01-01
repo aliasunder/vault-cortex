@@ -244,7 +244,7 @@ describe("local image boot", () => {
   )
 
   it(
-    "writes only to the mounted folder when just a folder below the vault folder is mounted, and refuses a note in a LOG_DIR inside the vault folder",
+    "writes only to the mounted folder when just a folder below the vault folder is mounted",
     async () => {
       const workVolume = uniqueName("work")
       // The image has no `/vault/My Work`, so Docker would leave the volume to root.
@@ -253,9 +253,8 @@ describe("local image boot", () => {
         name: uniqueName("mount-below"),
         image: IMAGE,
         // With memory on, the start would stop, because the server can't create the
-        // memory folder in the read-only top level. The server owns the LOG_DIR it
-        // creates, so only the guard keeps notes out of that folder.
-        env: { ...BASE_ENV, MEMORY_ENABLED: "false", LOG_DIR: "/vault/logs" },
+        // memory folder in the read-only top level.
+        env: { ...BASE_ENV, MEMORY_ENABLED: "false" },
         // The kernel's list of mounts spells the space as an escape.
         volumes: [`${workVolume}:/vault/My Work`],
         publishPort: true,
@@ -273,11 +272,6 @@ describe("local image boot", () => {
         name: "vault_write_note",
         args: { path: "Lost.md", body: "Would be lost with the container." },
       })
-      const logFolder = await callServerTool({
-        port,
-        name: "vault_write_note",
-        args: { path: "logs/Lost.md", body: "Would be lost with the container." },
-      })
 
       expect(below).toEqual({ isError: false, text: "Wrote My Work/Kept.md" })
       // The write goes to a temporary file with a random name first.
@@ -287,12 +281,30 @@ describe("local image boot", () => {
           /^\[Error\]: EACCES: permission denied, open '\.[\w-]+\.tmp'\. Ask the vault's owner to fix the file's or folder's permissions\.$/,
         ),
       })
-      expect(logFolder).toEqual({
-        isError: true,
-        text: expect.stringMatching(
-          /^\[Error\]: EACCES: permission denied, open 'logs\/\.[\w-]+\.tmp'\. Ask the vault's owner to fix the file's or folder's permissions\.$/,
-        ),
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "refuses to start with a LOG_DIR inside the vault folder when just a folder below it is mounted",
+    async () => {
+      const workVolume = uniqueName("work")
+      await changeOwner(workVolume, SERVER_USER)
+      const { name, cleanup } = await runImageContainer({
+        name: uniqueName("mount-below-log-dir"),
+        image: IMAGE,
+        env: { ...BASE_ENV, MEMORY_ENABLED: "false", LOG_DIR: "/vault/logs" },
+        volumes: [`${workVolume}:/vault/Work`],
+        publishPort: false,
       })
+      onTestFinished(cleanup)
+
+      await waitForStopped({ name, deadlineMs: STOP_DEADLINE_MS })
+
+      expect(await containerExitCode(name)).toBe(1)
+      expect(await containerLogs(name)).toContain(
+        "Only folders below /vault are mounted, but /vault/logs is outside them, so what the server writes there would be lost with the container. In Docker, mount your vault folder or a volume at /vault.",
+      )
     },
     TEST_TIMEOUT_MS,
   )

@@ -35,7 +35,7 @@ const isWritable = async (folderPath: string): Promise<boolean> => {
 }
 
 /** The real path, or undefined when nothing is at the path, as when an image
- *  built from this one removed its folder or a symlink is broken. */
+ *  built from this one removed its folder. */
 const findRealPath = async (path: string): Promise<string | undefined> => {
   try {
     return await realpath(path)
@@ -60,65 +60,46 @@ const makeFolderReadOnly = async (folderPath: string): Promise<void> => {
   }
 }
 
-/** Makes the folder and every folder below it read-only, and leaves out what is
- *  mounted, because that is the user's own. Returns the symlinks it found in those
- *  folders, which it does not follow. Throws when a folder can't be listed, or
- *  when a writable one can't be changed. */
+/** Makes the folder and the folders below it read-only, and leaves out what is
+ *  mounted, because that is the user's own. With only folders below the vault
+ *  mounted, the stock image holds nothing else in that part but the folders that
+ *  Docker creates on the way to each mount. So any other entry refuses the start:
+ *  a file, a symlink, or a folder with no mount below it, a LOG_DIR included.
+ *  What the server writes in it, or through it, would be lost with the container.
+ *  Throws too when a folder can't be listed, or a writable one can't be changed. */
 const makeUnmountedFoldersReadOnly = async (params: {
   folderPath: string
   mountPoints: ReadonlyArray<string>
-}): Promise<string[]> => {
-  const { folderPath, mountPoints } = params
+  vaultPath: string
+}): Promise<void> => {
+  const { folderPath, mountPoints, vaultPath } = params
 
-  if (mountPoints.includes(folderPath)) return []
+  if (mountPoints.includes(folderPath)) return
+
+  const dirents = await readdir(folderPath, { withFileTypes: true })
+  const entries = dirents.map((dirent) => {
+    return { entryPath: join(folderPath, dirent.name), isFolder: dirent.isDirectory() }
+  })
+  const unexpectedEntry = entries.find(({ entryPath, isFolder }) => {
+    const leadsToMount = mountPoints.some((mountPoint) => {
+      return isAtOrBelow({ path: mountPoint, folderPath: entryPath })
+    })
+    return !isFolder || !leadsToMount
+  })
+
+  if (unexpectedEntry) {
+    throw new Error(
+      `Only folders below ${vaultPath} are mounted, but ${unexpectedEntry.entryPath} is outside them, so what the server writes there would be lost with the container. In Docker, mount your vault folder or a volume at ${vaultPath}.`,
+    )
+  }
 
   // A folder that the server can't write to needs no change. Changing its mode
   // would fail when another user owns it or its disk is read-only.
   if (await isWritable(folderPath)) await makeFolderReadOnly(folderPath)
 
-  const entries = await readdir(folderPath, { withFileTypes: true })
-  const links = entries
-    .filter((entry) => entry.isSymbolicLink())
-    .map((entry) => join(folderPath, entry.name))
-  const subfolders = entries.filter((entry) => entry.isDirectory())
-
-  for (const subfolder of subfolders) {
-    const linksBelow = await makeUnmountedFoldersReadOnly({
-      folderPath: join(folderPath, subfolder.name),
-      mountPoints,
-    })
-    links.push(...linksBelow)
+  for (const { entryPath } of entries) {
+    await makeUnmountedFoldersReadOnly({ folderPath: entryPath, mountPoints, vaultPath })
   }
-  return links
-}
-
-/** Refuses the start when a symlink in an unmounted folder leads to a folder
- *  outside every mount that the server can still write to. The server follows
- *  such a link, so a note written through it would be lost with the container.
- *  A link to a file needs no check, because a write goes to a temporary file in
- *  the link's own, read-only folder first. */
-const refuseWritableLinkedFolder = async (params: {
-  linkPath: string
-  mountPoints: ReadonlyArray<string>
-}): Promise<void> => {
-  const { linkPath, mountPoints } = params
-  const targetPath = await findRealPath(linkPath)
-
-  if (!targetPath) return
-
-  const isMounted = mountPoints.some((mountPoint) => {
-    return isAtOrBelow({ path: targetPath, folderPath: mountPoint })
-  })
-
-  if (isMounted) return
-
-  const target = await stat(targetPath)
-
-  if (!target.isDirectory() || !(await isWritable(targetPath))) return
-
-  throw new Error(
-    `${linkPath} links to ${targetPath}, which is not mounted, so a note written there would be lost with the container. In Docker, mount a folder or a volume at ${targetPath}, or at the vault folder.`,
-  )
 }
 
 /** Refuses the start when the vault is the image's own folder, or a folder in it,
@@ -127,15 +108,12 @@ const refuseWritableLinkedFolder = async (params: {
  *  folder, before this check runs. It lets these starts go on:
  *  - The vault is outside the image's folder, or is mounted, itself or as part of
  *    a mounted folder.
- *  - Only folders below the vault are mounted. Every folder that isn't mounted
- *    becomes read-only, so that a note there is refused instead of lost. The
- *    server can't add to such a folder either:
- *    - With memory on and no memory folder yet, the start stops later, when the
- *      server creates that folder.
- *    - A LOG_DIR there gets no new log file, so file logging stops the next day.
- *    Root can write to a read-only folder, so a server that runs as root is
- *    refused in this case. So is a start where a symlink in those folders leads
- *    to a folder outside every mount that the server can write to. */
+ *  - Only folders below the vault are mounted, and the rest holds nothing but the
+ *    folders on the way to them. That rest becomes read-only, so that a note
+ *    there is refused instead of lost, and with memory on and no memory folder
+ *    yet, the start stops later, when the server creates that folder. Root can
+ *    write to a read-only folder, so a server that runs as root is refused in
+ *    this case. */
 export const guardImageVaultFolder = async (
   params: {
     vaultPath: string
@@ -184,9 +162,7 @@ export const guardImageVaultFolder = async (
     "only folders below the vault folder are mounted, so the server makes the rest of it read-only, because a note there would be lost with the container",
     { vaultPath },
   )
-  const links = await makeUnmountedFoldersReadOnly({ folderPath: realVaultPath, mountPoints })
-
-  for (const linkPath of links) await refuseWritableLinkedFolder({ linkPath, mountPoints })
+  await makeUnmountedFoldersReadOnly({ folderPath: realVaultPath, mountPoints, vaultPath })
 
   // Root ignores the modes just set, so the guard can't keep its notes out of
   // the container's own disk.
