@@ -4,7 +4,8 @@
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib"
 
 /** zstd's settings for a difference, which it makes by using the other text as
- *  its dictionary.
+ *  its dictionary
+ *  (https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine).
  *  - The default tables index only the last megabyte or so of a dictionary, so
  *    a small edit to a larger text came out at a tenth of that text. Tables of
  *    2^20 entries index about 8 MB.

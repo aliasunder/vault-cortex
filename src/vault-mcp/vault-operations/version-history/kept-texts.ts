@@ -1,6 +1,9 @@
 /** Stores and reads the earlier texts. A text is stored whole, or as its
  *  difference to a whole text of the same path, which takes far less room for a
- *  large note that changes often. */
+ *  large note that changes often. Mercurial's revlog mixes the two in the same
+ *  way (https://www.mercurial-scm.org/wiki/Revlog), but takes each difference to
+ *  the version before; here each is to a whole text, so removing one text never
+ *  rewrites another. */
 
 import { DateTime } from "luxon"
 import { describeError } from "../../../utils/describe-error.js"
