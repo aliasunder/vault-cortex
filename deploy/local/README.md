@@ -10,7 +10,7 @@ commands on your computer:
 Install Vault Cortex for me on this computer. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Upload links](#upload-links) · [Read-only](#read-only-mode) · [Create-only](#create-only-mode) · [One folder](#point-the-server-at-one-folder) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Reranking](#rerank-in-another-language) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -346,10 +346,15 @@ docker restart vault-cortex
 >   latest image on the way.
 > - **Compose:** run `docker compose up -d`, which re-creates services whose
 >   configuration changed. If your `docker-compose.yml` has no `env_file: .env`
->   line, first add it above `environment:`. Without that line, a setting the file
->   doesn't name never reaches the server, and no message says so.
+>   line, first add it above `environment:`. Without that line, a setting
+>   `docker-compose.yml` doesn't name never reaches the server, and no message
+>   says so.
 > - **`docker run`:** remove the container (`docker rm -f vault-cortex`) and
 >   re-run the command from [Setup](#setup).
+>
+> An app keeps the list of tools it read when it connected. After a change that
+> shows or hides tools, start a new chat or coding session in each app. If the
+> list is still the old one, reconnect the app.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot. If the vault folder is
@@ -498,9 +503,11 @@ server runs without it.
 
 When enabled, the server creates a memory folder (default: `About Me/`) with
 starter template files on first startup, and agents grow it from there. A
-[read-only](#read-only-mode) server creates no folder. See
-[Memory](../../README.md#memory) in the main README for how the layer works,
-and [templates/memory](../../templates/memory/README.md) for the file format.
+[read-only](#read-only-mode) server creates no folder. A
+[create-only](#create-only-mode) server creates it, but agents can't add to
+those files, so you fill them in Obsidian. See [Memory](../../README.md#memory)
+in the main README for how the layer works, and
+[templates/memory](../../templates/memory/README.md) for the file format.
 
 ## File Tools
 
@@ -538,9 +545,13 @@ up to that size, and the agent is told that size before it sends.
 
 ## Read-only mode
 
-Set `READONLY_MODE=true` in your `.env` to hide every tool that edits,
-creates, moves, or deletes notes or files. The memory folder is not auto-created.
-Connected clients can read and search but never edit.
+Set `READONLY_MODE=true` in your `.env` to hide every tool that edits, creates,
+moves, or deletes notes or files, then re-create the container as
+**Changed `.env`?** under [Restart](#restart) says. Connected clients can read
+and search but never edit. The memory folder is not auto-created. The server also stops
+removing the notes and files it moved to `.trash`. When you turn the mode off,
+it removes the old ones at once (see **Trash** under
+[Create-only mode](#create-only-mode)).
 
 **Want one agent to only read while others write?** Set up a second install of
 the same vault, as [Run more than one vault](#run-more-than-one-vault)
@@ -554,6 +565,49 @@ keeps writes on but removes deleting and moving notes. Names match the Tool
 column in the [README tools table](https://github.com/aliasunder/vault-cortex#tools).
 It only ever takes tools away: it can't bring back one that read-only mode
 or another setting has already hidden.
+
+## Create-only mode
+
+Set `CREATE_ONLY_MODE=true` in your `.env` to let the agent add to your vault
+without touching what is already there, then re-create the container as
+**Changed `.env`?** under [Restart](#restart) says. The agent can still read and
+search the whole vault, and create notes and files. It can't change, replace,
+move or delete one that exists, not even one it has just created. To correct or
+delete a note the agent made, use Obsidian.
+
+The mode holds for every client you connect. To limit only one agent, leave the
+mode off here and connect that agent to a second install, set up as
+[Read-only mode](#read-only-mode) describes but with `CREATE_ONLY_MODE=true` in
+place of `READONLY_MODE=true`.
+
+**Tasks and memory:** the tools that add a task or a memory entry are hidden,
+because each changes an existing note, and so is `memory-review`, the prompt
+that proposes memory entries. The agent can still read your tasks and memory,
+and create a new note with tasks or a new memory file. If the memory folder is
+missing, the server still creates it with its starter files ([Memory](#memory)).
+
+**Trash:** the server stops removing the notes and files it moved to
+[`.trash`](#deleting-notes-and-files). When you turn the mode off, it removes at
+once everything it moved there more than `TRASH_RETENTION_DAYS` days ago. To keep
+it all, set `TRASH_RETENTION_DAYS=none` first.
+
+**Check that the mode is on:** ask the agent to use Vault Cortex to create a note,
+and then to replace its text. The note appears, and its text stays the same.
+
+- If the text changes, the server is older than this setting
+  ([Updating](#updating)), or `.env` never reached it (see **Changed `.env`?**
+  under [Restart](#restart)).
+- If no note appears, the server may be [read-only](#read-only-mode).
+
+**What the mode does not stop:**
+
+- A new note or file can hold a script, and a script in Obsidian can change any
+  note:
+  - **Dataview:** keep **Enable JavaScript queries** off.
+  - **Templater:** keep **Trigger Templater on new file creation** off, and leave
+    the **User scripts folder** setting blank.
+- Obsidian and every other program on your computer change the vault as before,
+  and so does an agent that can edit files itself, such as Claude Code.
 
 ## Point the server at one folder
 
@@ -656,6 +710,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                    |
 | `UPLOAD_LINKS_ENABLED`      | `false`                                       | Set `true` to add `vault_get_upload_link` and `/upload`, one-time links that save a file without sending it through the conversation (see [Upload links](#upload-links)). Needs the file tools and `vault_write_file`; `READONLY_MODE` hides it                                                                                                                                                                                         |
 | `READONLY_MODE`             | `false`                                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                                                        |
+| `CREATE_ONLY_MODE`          | `false`                                       | Set `true` to let the agent read and create notes and files, but never change, replace, move or delete one that exists (see [Create-only mode](#create-only-mode)). `READONLY_MODE` wins when both are on                                                                                                                                                                                                                               |
 | `DISABLED_TOOLS`            | none hidden                                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                                                               |
 | `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder              | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected                                                    |
 | `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR` | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                                                                   |

@@ -6,7 +6,8 @@ import { createMemoryStore } from "../../vault-operations/memory-store.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { createStrictInputObject, toolInputErrorResult } from "./tool-helpers.js"
+import { createStrictInputObject } from "./tool-helpers.js"
+import { toolInputErrorResult } from "./tool-error-results.js"
 import {
   FILESYSTEM_ERROR_ENTRY,
   formatServedSentencesLine,
@@ -69,9 +70,15 @@ export const registerMemoryTools = ({
   const memoryFileReadErrorEntry = `- cannot read memory file — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
 
   // A heading without "(newest first)" is fixed in the note itself, so the
-  // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  // remedy names the note editor while it is served, and the vault's owner
+  // otherwise.
+  const addMissingSuffixRemedy = isToolEnabled("vault_replace_in_note")
+    ? `add the H2's "(newest first)" with vault_replace_in_note`
+    : `ask the vault's owner to add "(newest first)" to an H2 that lacks it`
   const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
+  // A read without section returns that heading's entries too, so it needs no edit.
+  const readSectionNotFoundErrorEntry =
+    '- section not found — check the H2s the message lists; for an H2 that lacks "(newest first)", leave section out to read the whole file.'
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -121,13 +128,13 @@ When to use: Reading user preferences, principles, opinions, or other persistent
 Behavior:
 - No args reads every file, joined by --- lines, which can be large.
 - Entries come back in the order the file holds them, which is newest first when entries were added at the top.
-- With no memory files yet, a read returns an empty string; with on_or_after, an empty match returns { entries: [], total: 0, on_or_after }.
+- With no memory files yet, a call without file returns an empty string; with on_or_after, an empty match returns { entries: [], total: 0, on_or_after }.
 
 Errors:
 - section or on_or_after requires a file — add file
 - memory file not found — ${memoryFileNotFoundRemedy}
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-${sectionNotFoundErrorEntry}
+${readSectionNotFoundErrorEntry}
 - date must be a real ISO calendar date — on_or_after must be a valid YYYY-MM-DD date
 - cannot read memory file, or cannot list memory folder (on a call without file) — ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 
@@ -299,7 +306,6 @@ ${recallReturnsLead} In keyword-only mode search_mode is always "fts" and rerank
           .number()
           .int()
           .min(1)
-          .optional()
           .default(50)
           .describe("Cap on returned entries (default 50)."),
       },
@@ -401,7 +407,6 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
             .describe("ISO YYYY-MM-DD date (defaults to today in the server's timezone)"),
           position: z
             .enum(["top", "bottom"])
-            .optional()
             .default("top")
             .describe('Insert position (default "top" = newest first)'),
         })

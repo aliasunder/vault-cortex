@@ -24,11 +24,16 @@ type SurfaceAxis = {
   label: string
 }
 
-/** Boolean config axes that change which tools are registered or the text of
- *  several tools. The snapshot combos are the cross-product of this array — a
- *  new gating axis in config.ts must be added here, or its states go unpinned.
- *  A setting that adds, drops or rewords one tool's text gets a single combo in
- *  SURFACE_COMBOS instead. A unit test covers one that only changes a number. */
+/** The boolean settings that change which tools are registered or the text of
+ *  several tools. The snapshot combos are the cross-product of this array, so a
+ *  new one in config.ts must be added here, or its states go unpinned. Three
+ *  kinds of setting stay out:
+ *  - One that adds, drops or rewords one tool's text gets a single combo in
+ *    SURFACE_COMBOS.
+ *  - One whose own text is the same whatever else is set, such as
+ *    CREATE_ONLY_MODE, also gets a single combo. Crossing it with the axes would
+ *    double the baseline and pin no new text.
+ *  - One that only changes a number gets a unit test. */
 const SURFACE_AXES: readonly SurfaceAxis[] = [
   { envVar: "READONLY_MODE", flippedValue: "true", label: "readonly" },
   { envVar: "MEMORY_ENABLED", flippedValue: "false", label: "memory-off" },
@@ -76,8 +81,7 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Three more combos change one setting
- *  each:
+ *  several settings are flipped together. The other combos stand alone:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
@@ -87,12 +91,16 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    it; crossing it with the axes would double the baseline without adding a
  *    rendered state.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason. */
+ *    vault_write_note and changes no other text, for the same reason.
+ *  - create-only: CREATE_ONLY_MODE hides the tools that change what exists and
+ *    takes `overwrite` and its text out of the tools that create. Upload links
+ *    are on, so that vault_get_upload_link's text is pinned too. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
+  { name: "create-only", env: { CREATE_ONLY_MODE: "true", UPLOAD_LINKS_ENABLED: "true" } },
 ]
 
 const noop = (): void => {}
@@ -126,9 +134,9 @@ export type SurfaceCapture = {
  * and instructions a connected client sees — the SDK's own schema
  * serialization, not a re-derived copy. The server description is captured too,
  * but nothing else mcp-server-factory.ts sets, such as the icons and the declared
- * capabilities. The search index is an empty in-memory database and the vault
- * path is never read: registration only declares metadata, and no tool handler
- * runs.
+ * capabilities. The search index is an empty in-memory database with no
+ * embedding model and no reranker, and the vault path is never read: registration
+ * only declares metadata, and no tool handler runs.
  */
 export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCapture> => {
   const config = loadConfig(combo.env)
@@ -261,8 +269,8 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
  *  - embedding-off+upload-links holds the changes of embedding-off and of
  *    upload-links.
  *
- *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these five, so its total is smaller than a checked total. Its average per
+ *  Every other combo drops tools, or drops or shortens text, from one of these
+ *  five, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */

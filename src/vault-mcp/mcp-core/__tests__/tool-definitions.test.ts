@@ -225,6 +225,14 @@ const requireDescription = (
   return toolConfig.description
 }
 
+/** Everything a client reads about a tool: its description, and its input
+ *  schema as JSON Schema, which carries every .describe() text, nested objects
+ *  included. */
+const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
+  const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
+  return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
+}
+
 /** The part of a tool's description from startMarker up to (not including)
  *  endMarker — one section, so a test can assert it whole. */
 const extractDescriptionSection = (params: {
@@ -467,8 +475,14 @@ describe("registerTools", () => {
   })
 
   it("vault_write_note description documents null-deletes-key contract", () => {
-    const [, config] = requireCall(TOOL_NAMES.VAULT_WRITE_NOTE)
-    expect(config.description).toContain("keys set to null removed")
+    const mergeRule = findDescriptionLine({
+      registeredCalls: calls,
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      linePrefix: "- Properties merge",
+    })
+    expect(mergeRule).toBe(
+      "- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.",
+    )
   })
 
   it("vault_write_note description documents the already-exists error", () => {
@@ -875,20 +889,18 @@ describe("sentences shared across sibling tools", () => {
   })
 
   it("no tool restates Obsidian's properties as frontmatter", () => {
-    // The schema's .describe() texts reach the client too, so they are scanned
-    // as JSON Schema alongside the description.
     const toolsSayingFrontmatter = calls
-      .filter(([toolName, config]) => {
-        const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
-        return servedText.toLowerCase().includes("frontmatter")
+      .filter((registeredCall) => {
+        return collectServedText(registeredCall).toLowerCase().includes("frontmatter")
       })
       .map(([toolName]) => toolName)
     expect(toolsSayingFrontmatter).toEqual([])
   })
 
   it("every tool names the two roles it sends a caller to the same way", () => {
-    const unexpectedRoleWordings = calls.flatMap(([toolName, config]) => {
-      const servedText = `${requireDescription(config, toolName)}\n${JSON.stringify(z.toJSONSchema(config.inputSchema))}`
+    const unexpectedRoleWordings = calls.flatMap((registeredCall) => {
+      const [toolName] = registeredCall
+      const servedText = collectServedText(registeredCall)
       const wrongForms = [
         "vault owner",
         "vault operator",
@@ -2160,7 +2172,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
     expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
-      `${sharedStart} For a larger file, use vault_get_upload_link.${sharedEnd}`,
+      `${sharedStart} For a file of more than a few KB on a machine where you can run curl, use vault_get_upload_link instead.${sharedEnd}`,
     )
   })
 })
@@ -2441,6 +2453,124 @@ describe("READONLY_MODE=true", () => {
     const fileTools = new Set<string>([TOOL_NAMES.VAULT_READ_FILE, TOOL_NAMES.VAULT_LIST_FILES])
     const expectedTools = READ_ONLY_TOOLS.filter((toolName) => !fileTools.has(toolName))
     expect(registeredNames.toSorted()).toEqual(expectedTools.toSorted())
+  })
+})
+
+describe("CREATE_ONLY_MODE=true", () => {
+  const CREATE_TOOLS = [
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    TOOL_NAMES.VAULT_WRITE_FILE,
+    TOOL_NAMES.VAULT_WRITE_NOTE,
+  ]
+
+  const registerCreateOnly = (extraEnv: Record<string, string> = {}): RegisterToolCall[] => {
+    return registerWithConfig({ CREATE_ONLY_MODE: "true", ...extraEnv })
+  }
+
+  const findToolsNamingOverwrite = (registeredCalls: RegisterToolCall[]): string[] => {
+    return registeredCalls
+      .filter((registeredCall) => /overwrit/i.test(collectServedText(registeredCall)))
+      .map(([toolName]) => toolName)
+  }
+
+  it("registers the read tools and the three tools that create", () => {
+    const registeredNames = registerCreateOnly().map(([toolName]) => toolName)
+    expect(registeredNames.toSorted()).toEqual([...READ_ONLY_TOOLS, ...CREATE_TOOLS].toSorted())
+  })
+
+  it("registers no write tool together with READONLY_MODE", () => {
+    const registeredNames = registerCreateOnly({ READONLY_MODE: "true" }).map(
+      ([toolName]) => toolName,
+    )
+    expect(registeredNames.toSorted()).toEqual(READ_ONLY_TOOLS.toSorted())
+  })
+
+  it("no served text names overwriting, which three of the same tools do with the mode off", () => {
+    expect(findToolsNamingOverwrite(registerCreateOnly())).toEqual([])
+
+    const namingToolsWithModeOff = findToolsNamingOverwrite(calls)
+    expect(CREATE_TOOLS.filter((toolName) => namingToolsWithModeOff.includes(toolName))).toEqual(
+      CREATE_TOOLS,
+    )
+  })
+
+  // "Replacing a whole note's body" offers an overwrite without the word, so
+  // the lines that say what a tool is for are compared whole.
+  it.each([
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      purpose: "Create a markdown note.",
+      whenToUse: "When to use: Saving text as a new note, or starting a note from a template.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+      purpose: "Create a non-markdown file.",
+      whenToUse:
+        "When to use: Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools. For .md notes use vault_write_note.",
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      purpose:
+        "Get a one-time link that uploads a file's bytes straight to the vault, so a large image, PDF or other file never passes through the conversation.",
+      whenToUse:
+        "When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64 to vault_write_file. For .md notes use vault_write_note.",
+    },
+  ])("$toolName is offered for creating alone", ({ toolName, purpose, whenToUse }) => {
+    const registeredCalls = registerCreateOnly()
+    const description = registeredCalls.find(([name]) => name === toolName)?.[1].description
+
+    expect(description?.split("\n")[0]).toBe(purpose)
+    expect(findDescriptionLine({ registeredCalls, toolName, linePrefix: "When to use:" })).toBe(
+      whenToUse,
+    )
+  })
+
+  it.each([
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_NOTE,
+      inputsWithModeOff: ["path", "body", "properties", "overwrite", "template"],
+      inputsWithModeOn: ["path", "body", "properties", "template"],
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+      inputsWithModeOff: ["path", "content", "overwrite"],
+      inputsWithModeOn: ["path", "content"],
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+      inputsWithModeOff: ["path", "overwrite"],
+      inputsWithModeOn: ["path"],
+    },
+  ])(
+    "$toolName takes overwrite only with the mode off",
+    ({ toolName, inputsWithModeOff, inputsWithModeOn }) => {
+      const readInputNames = (registeredCalls: RegisterToolCall[]): string[] => {
+        const toolCall = registeredCalls.find(([name]) => name === toolName)
+        return Object.keys(toolCall?.[1].inputSchema.shape ?? {})
+      }
+
+      expect(readInputNames(calls)).toEqual(inputsWithModeOff)
+      expect(readInputNames(registerCreateOnly())).toEqual(inputsWithModeOn)
+    },
+  )
+
+  it.each(CREATE_TOOLS)("%s is marked destructive only with the mode off", (toolName) => {
+    const readAnnotations = (registeredCalls: RegisterToolCall[]) => {
+      return registeredCalls.find(([name]) => name === toolName)?.[1].annotations
+    }
+
+    expect(readAnnotations(calls)).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
+    expect(readAnnotations(registerCreateOnly())).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
   })
 })
 
@@ -4049,7 +4179,7 @@ describe("file tool handlers", () => {
           path: "Inbox.md",
           body: "# Inbox\n",
           properties: undefined,
-          overwrite: undefined,
+          overwrite: false,
           windowsBindMount,
         },
         // The handler builds its request logger inside the call, so the test
@@ -5067,25 +5197,27 @@ describe("DISABLED_TOOLS", () => {
     expect(describeTool(disabledTool)).not.toContain(disabledTool)
   })
 
-  it("no served tool's text names a tool DISABLED_TOOLS turned off", () => {
-    // The input schema as JSON Schema carries every .describe() text, nested
-    // objects included, the way a client receives it.
-    const collectServedText = ([toolName, toolConfig]: RegisterToolCall): string => {
-      const schemaText = JSON.stringify(z.toJSONSchema(toolConfig.inputSchema))
-      return `${requireDescription(toolConfig, toolName)}\n${schemaText}`
+  it.each([
+    { label: "by default", env: {} },
+    { label: "in create-only mode", env: { CREATE_ONLY_MODE: "true" } },
+  ])("no served tool's text names a tool that is not served, $label", ({ env }) => {
+    // Each entry reads "naming tool -> tool that is not served"; \b keeps
+    // vault_search from matching inside vault_search_by_tag.
+    const findToolsNamingHiddenOnes = (disabledTool: string): string[] => {
+      const registeredCalls = registerWithConfig({ ...env, DISABLED_TOOLS: disabledTool })
+      const servedNames = new Set(registeredCalls.map(([toolName]) => toolName))
+      const hiddenNames = ALL_TOOL_NAMES.filter((toolName) => !servedNames.has(toolName))
+      const hiddenNamesPattern = new RegExp(`\\b(?:${hiddenNames.join("|")})\\b`, "g")
+
+      return registeredCalls.flatMap((registeredCall) => {
+        const namedHiddenTools = collectServedText(registeredCall).match(hiddenNamesPattern) ?? []
+        return namedHiddenTools.map((hiddenTool) => `${registeredCall[0]} -> ${hiddenTool}`)
+      })
     }
 
-    // Each entry reads "naming tool -> disabled tool"; \b keeps vault_search
-    // from matching inside vault_search_by_tag.
-    const findToolsNaming = (disabledTool: string): string[] => {
-      const disabledToolPattern = new RegExp(`\\b${disabledTool}\\b`)
-      const namingCalls = registerWithConfig({ DISABLED_TOOLS: disabledTool }).filter(
-        (registeredCall) => disabledToolPattern.test(collectServedText(registeredCall)),
-      )
-      return namingCalls.map(([namingTool]) => `${namingTool} -> ${disabledTool}`)
-    }
+    const hiddenToolMentions = new Set(ALL_TOOL_NAMES.flatMap(findToolsNamingHiddenOnes))
 
-    expect(ALL_TOOL_NAMES.flatMap(findToolsNaming)).toEqual([])
+    expect([...hiddenToolMentions]).toEqual([])
   })
 
   const listFilesWhenToUse = (disabledTools: string): string | undefined => {

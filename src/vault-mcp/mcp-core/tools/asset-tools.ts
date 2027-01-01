@@ -311,21 +311,52 @@ Returns: by file type:
     ? "write notes with vault_write_note"
     : "ask the vault's owner to write it in Obsidian"
 
+  // The parts of vault_write_file's description that say what happens to an
+  // existing file. A part that create-only mode leaves out is "" there, and
+  // otherwise starts with the comma, space or line break that joins it to the text
+  // before it.
+  const existingFileText = config.createOnlyMode
+    ? {
+        opener: "Create a non-markdown file.",
+        overwriteArgument: "",
+        whenToUse:
+          "Saving a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or a small image or PDF, from a client without local file tools.",
+        readFirstSentence: "",
+        replacedFileSentence: "",
+        fileExistsRemedy:
+          "after a call that got no answer, check the file, which may be yours; otherwise pass another path",
+        concurrentWriteErrorEntry: CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
+        binaryFileErrorEntry: "",
+      }
+    : {
+        opener: "Create a non-markdown file, or with overwrite: true replace one.",
+        overwriteArgument: ", overwrite: true",
+        whenToUse:
+          "Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.",
+        readFirstSentence:
+          " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.",
+        replacedFileSentence: " An overwrite keeps no copy of the replaced file.",
+        fileExistsRemedy: "set overwrite: true to replace it",
+        concurrentWriteErrorEntry: "- concurrent write in progress — re-read the file and retry",
+        binaryFileErrorEntry:
+          "\n- cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path",
+      }
+
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
       title: "Write File",
-      description: `Create a non-markdown file, or with overwrite: true replace one.
+      description: `${existingFileText.opener}
 
-Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}", overwrite: true })
+Example: vault_write_file({ path: "Boards/Roadmap.canvas", content: "{\\"nodes\\":[],\\"edges\\":[]}"${existingFileText.overwriteArgument} })
 Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's bytes in base64>" })
 
-When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+When to use: ${existingFileText.whenToUse}${whenToolEnabledText("vault_read_file", existingFileText.readFirstSentence)}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a file of more than a few KB on a machine where you can run curl, use vault_get_upload_link instead.")}${existingFileText.replacedFileSentence}
 
 Errors:
-- file already exists — set overwrite: true to replace it
+- file already exists — ${existingFileText.fileExistsRemedy}
 - path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
 - content is not valid base64 — send standard base64 with = padding
 - content is not a <format> file — use the extension of the format the message names
@@ -333,10 +364,9 @@ Errors:
 - file ends early — send the whole file
 - cannot write file, that path is not a file — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
-- concurrent write in progress — re-read the file and retry
+${existingFileText.concurrentWriteErrorEntry}
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
-- invalid .canvas JSON, JSON or .base YAML — fix what the message names
-- cannot overwrite, it holds binary data — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
+- invalid .canvas JSON, JSON or .base YAML — fix what the message names${existingFileText.binaryFileErrorEntry}
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
@@ -352,11 +382,12 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         content: z
           .string()
           .describe("The file's complete text; for an image or a PDF, its bytes in base64."),
-        overwrite: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Allow replacing an existing file (default: false)."),
+        ...(!config.createOnlyMode && {
+          overwrite: z
+            .boolean()
+            .default(false)
+            .describe("Allow replacing an existing file (default: false)."),
+        }),
       },
     },
     async ({ path, content, overwrite }, reqLogger) => {
@@ -365,7 +396,14 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         reqLogger,
         () => {
           return assetOperations.writeAssetContent(
-            { vaultPath, path, content, overwrite, windowsBindMount: config.windowsBindMount },
+            {
+              vaultPath,
+              path,
+              content,
+              // Create-only mode leaves overwrite out of the input, so a missing one means false.
+              overwrite: overwrite === true,
+              windowsBindMount: config.windowsBindMount,
+            },
             reqLogger,
           )
         },
@@ -377,14 +415,22 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
     },
   )
 
+  // The parts of vault_get_upload_link's description that say what happens to an
+  // existing file. The example starts with a line break and is "" when left out.
+  const uploadOverExistingFileText = config.createOnlyMode
+    ? { overwriteExample: "", fileExistsRemedy: "ask for a link to another path" }
+    : {
+        overwriteExample: `\nExample: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })`,
+        fileExistsRemedy: "ask for a new link with overwrite: true",
+      }
+
   registerTool(
     TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     {
       title: "Get Upload Link",
       description: `Get a one-time link that uploads a file's bytes straight to the vault, so a large image, PDF or other file never passes through the conversation.
 
-Example: vault_get_upload_link({ path: "attachments/scan.pdf" })
-Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })
+Example: vault_get_upload_link({ path: "attachments/scan.pdf" })${uploadOverExistingFileText.overwriteExample}
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
@@ -396,7 +442,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - too many upload links are already waiting or being uploaded — use one, or wait for one to expire
 ${FILESYSTEM_ERROR_ENTRY}
 
-Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ask for a new link with overwrite: true.`,
+Returns: JSON with url, method (PUT), headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused; after "file already exists", ${uploadOverExistingFileText.fileExistsRemedy}.`,
       inputSchema: {
         path: z
           .string()
@@ -404,18 +450,25 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
           .describe(
             'Vault-relative path the upload writes, including the extension (e.g. "attachments/scan.pdf"). Must NOT end in ".md". Parent folders are created as needed. Use the exact letter case.',
           ),
-        overwrite: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Allow the upload to replace an existing file (default: false)."),
+        ...(!config.createOnlyMode && {
+          overwrite: z
+            .boolean()
+            .default(false)
+            .describe("Allow the upload to replace an existing file (default: false)."),
+        }),
       },
     },
     async ({ path, overwrite }, reqLogger) => {
       reqLogger.info("tool_call", { path, overwrite })
       return safeHandler(
         reqLogger,
-        async () => uploadLinks.createLink({ path, overwrite, approvedBy }, reqLogger),
+        async () => {
+          return uploadLinks.createLink(
+            // Create-only mode leaves overwrite out of the input, so a missing one means false.
+            { path, overwrite: overwrite === true, approvedBy },
+            reqLogger,
+          )
+        },
         (link) => {
           reqLogger.info("tool_result", { outcome: "link_created" })
           return formatUploadLink(link)
@@ -492,7 +545,6 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           ),
         prune_empty_folders: z
           .boolean()
-          .optional()
           .default(false)
           .describe(
             "When true, also remove parent folders the delete leaves empty. Default false.",
@@ -593,7 +645,6 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
           ),
         prune_empty_folders: z
           .boolean()
-          .optional()
           .default(false)
           .describe("When true, also remove parent folders the move leaves empty. Default false."),
       },
@@ -695,13 +746,7 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .max(MAX_GLOB_LENGTH)
           .optional()
           .describe('Glob pattern for file paths (e.g. "**/*diagram*").'),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .default(50)
-          .describe("Max entries returned (default 50)."),
+        limit: z.number().int().min(1).default(50).describe("Max entries returned (default 50)."),
       },
     },
     async ({ folder, extensions, glob, limit }, reqLogger) => {

@@ -11,7 +11,8 @@ import type { Logger } from "../../logger.js"
 import { TOOL_NAMES, TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
 import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
-import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
+import { createSafeHandlers } from "./tools/tool-error-results.js"
+import { createStrictInputObject } from "./tools/tool-helpers.js"
 import type { RegisterGatedTool, ToolRegistrationContext } from "./tools/tool-helpers.js"
 import { registerVaultCrudTools } from "./tools/vault-crud-tools.js"
 import { registerSearchTools } from "./tools/search-tools.js"
@@ -28,16 +29,18 @@ const uploadLinksServed = (config: VaultConfig): boolean => {
 }
 
 /** One AND-chain of independent predicates over the registry decides the
- *  tool surface. Each axis contributes one predicate: the flag-gated groups
- *  (memory, asset), the upload-link setting, read-only mode — which keeps exactly the tools whose own
- *  `readOnlyHint` annotation says they don't write — and the DISABLED_TOOLS
- *  per-tool list. Subtractive only: no predicate can re-enable a tool
- *  another predicate removed. */
+ *  tool surface. Subtractive only: no predicate can re-enable a tool another
+ *  predicate removed.
+ *  - Read-only mode keeps exactly the tools whose own `readOnlyHint` annotation
+ *    says they don't write.
+ *  - Create-only mode also keeps the write tools that can create without
+ *    changing anything that exists. */
 const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
+  if (config.createOnlyMode && entry.changesExisting === "always") return false
   if (config.disabledTools.has(entry.name)) return false
   return true
 }
@@ -54,10 +57,11 @@ export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolNa
 const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
+  config: Pick<VaultConfig, "createOnlyMode">
   search: Pick<SearchIndex, "trackForegroundWork">
   parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, parentLogger } = params
+  const { server, enabledToolNames, config, search, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -82,7 +86,11 @@ const createGatedRegisterTool = (params: {
       {
         ...toolConfig,
         inputSchema,
-        annotations: entry.annotations,
+        annotations: {
+          ...entry.annotations,
+          // No tool served in create-only mode can change what exists
+          destructiveHint: entry.annotations.destructiveHint && !config.createOnlyMode,
+        },
       },
       trackedHandler,
     )
@@ -124,6 +132,7 @@ export const registerTools = (params: {
     registerTool: createGatedRegisterTool({
       server: params.server,
       enabledToolNames,
+      config: params.config,
       search: params.search,
       parentLogger: params.logger,
     }),

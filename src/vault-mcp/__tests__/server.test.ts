@@ -294,17 +294,22 @@ describe("startServer", () => {
   it.each([
     {
       label: "the Sync direction, and read-only mode on, when Obsidian Sync only pulls",
-      syncEnv: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
+      env: { OBSIDIAN_SYNC: "true", SYNC_MODE: "pull-only" },
       loggedSettings: { syncMode: "pull-only", readOnlyMode: true },
     },
     {
       label: "the Sync direction as none without Obsidian Sync",
-      syncEnv: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
+      env: { OBSIDIAN_SYNC: "false", SYNC_MODE: "pull-only" },
       loggedSettings: { syncMode: "none", readOnlyMode: false },
     },
-  ])("logs $label", async ({ syncEnv, loggedSettings }) => {
+    {
+      label: "create-only mode when it is on",
+      env: { CREATE_ONLY_MODE: "true" },
+      loggedSettings: { createOnlyMode: true, readOnlyMode: false },
+    },
+  ])("logs $label", async ({ env, loggedSettings }) => {
     await stubStartupEnvironment()
-    for (const [name, value] of Object.entries(syncEnv)) vi.stubEnv(name, value)
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const stopStartup = new Error("controlled stop")
     vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
@@ -521,10 +526,13 @@ describe("bootstrapMemoryIfEnabled", () => {
     return vault
   }
 
-  it("creates the memory folder with template files on a writable server", async () => {
+  it.each([
+    { label: "on a writable server", env: {} },
+    { label: "in create-only mode", env: { CREATE_ONLY_MODE: "true" } },
+  ])("creates the memory folder with template files $label", async ({ env }) => {
     const vault = await createTempVault()
 
-    await bootstrapMemoryIfEnabled(loadConfig({}), vault)
+    await bootstrapMemoryIfEnabled(loadConfig(env), vault)
 
     const memoryFiles = await readdir(join(vault, "About Me"))
     expect(memoryFiles.toSorted()).toEqual([

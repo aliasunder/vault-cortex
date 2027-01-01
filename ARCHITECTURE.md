@@ -53,7 +53,7 @@ walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE`, `CREATE_ONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -73,7 +73,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 
 - **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; startup indexing and the watcher derive SQLite from the files, so the index can be deleted and built again at any time ([Indexing](#indexing)).
 - **Only startup indexing and the watcher write vault content to the index.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while it reads the vault. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
-- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served; the index database is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
+- **`READONLY_MODE`, `CREATE_ONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide which tools are served and with which inputs; the index database is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool and `vault_get_upload_link`, whose one-time link saves, with `vault_write_file`'s checks, a file too large to send inline; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
 - **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; without hard links, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
@@ -189,16 +189,17 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 - `bytes` — each result's on-disk file size, so agents can decide whether to read a note in full or use `outline`/`heading` mode before committing
 - `leading_callout` — the note's top-of-file callout when present (opt-in via `include_leading_callout` on `vault_search`; automatic on the rest)
 
-**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations), and the served tool set is the registry filtered through one AND-chain of predicates:
+**Tool gating (registry-driven):** every tool is one entry in a declarative registry (`tool-registry.ts` — name, feature group, MCP annotations and, for a write tool, when it changes what exists), and the served tool set is the registry filtered through one AND-chain of predicates:
 
 1. **Group toggles** — `MEMORY_ENABLED=false` removes the memory group (reads included), `FILE_TOOLS_ENABLED=false` removes the file tools.
-2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
-3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
-4. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
+2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write. The memory bootstrap is skipped. The one-way sync modes (`SYNC_MODE=pull-only` and `mirror-remote`) turn it on too, because the Sync client uploads nothing in them and can replace the server's copy without keeping a conflict copy, so an agent's edit could be lost.
+3. **Create-only mode** — `CREATE_ONLY_MODE=true` hides every write tool whose registry entry says `changesExisting: "always"`. The three that create a note or file (`vault_write_note`, `vault_write_file`, `vault_get_upload_link`) lose their `overwrite` input, and without it the save functions refuse a path that exists ([Data integrity](#data-integrity)).
+4. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
+5. **Upload links** — `vault_get_upload_link` is served only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, since every upload goes through that tool's write path.
 
 Two more rules hold around the predicate chain:
 
-- **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. A test disables each tool in turn and checks that no served tool's description or input schema still names it.
+- **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. The `memory-review` prompt is served only while `vault_update_memory` is. A test disables each tool in turn and checks that no served tool's description or input schema names a tool that is not served.
 - **Unknown parameters are refused.** The gated wrapper builds each tool's input with `createStrictInputObject`, so a parameter the tool does not declare is rejected with an error naming the accepted ones. A tool with no parameters accepts any key.
 
 ### Vault read/write
@@ -253,7 +254,7 @@ Every tool handles a note's properties block by the same rules, so a write never
   - **A tag rename** changes only the property the server reads tags from, and refuses a note whose block a merge would write again whole.
 - **Property names** in a merge match exactly, except `tags` and `aliases`, which the server reads from the first key so spelled in any letter case: `tags` sent to a note that has only `Tags` changes `Tags`. On a note that has both `Tags` and `tags`, an update that names only one is refused unless it sets a value for the first, because the server can't tell which key the call means.
 - **Results** are checked when body text could become the properties block. With no properties to write, a body that starts with `---` lines becomes that block, and the write is refused when the server could not read or keep it. That happens with a new body that starts with those lines, an edit that removes the text above them (deleting a heading), or a call that removes every property.
-- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
+- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-error-results.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
@@ -499,7 +500,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - An existing file is refused without `overwrite`, and with it when the path is of item 5's kinds and the file holds the NUL byte item 5 refuses.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
-`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Tool gating** item 4 under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
+`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) let a file too large for base64 reach the vault without passing through the model. Both exist only while the link tool is served (**Upload links** in the **Tool gating** list under [MCP Tools](#mcp-tools)). The tool checks the path as item 1 above does and returns the link's URL and a `curl` command; the route writes the body through `assetOperations.writeAssetBytes`, which runs items 2–4 above on the raw bytes. [SECURITY.md → Upload links](./SECURITY.md#upload-links) states the code's strength, the attempt limit and why the route has no rate limit.
 
 - **The credential:** the code travels as `Authorization: Bearer <code>`, never in the URL, and the store keeps only its SHA-256.
 - **One upload per claim:** the route claims a code before it reads the body, so two requests with one code cannot both be admitted.
@@ -1632,7 +1633,8 @@ Docker hardening, and durability seatbelts above.
   - **Retention sweep:** once a day the server deletes the files it trashed
     under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
     only while it is still the unchanged one the server trashed, so a file
-    Obsidian later trashed under the same name is left alone.
+    Obsidian later trashed under the same name is left alone. The sweep does
+    not run in read-only or create-only mode.
 - **Verify-then-preflight-then-commit move** (`mover.ts`): three rules
   keep a move from losing content or links:
   - **The backlink set is settled first.** Under the lock, a move scans
@@ -1831,7 +1833,7 @@ Docker hardening, and durability seatbelts above.
 #### Error boundary + info-leak prevention
 
 - **`safeHandler()`** (built per server by `createSafeHandlers` in
-  `tool-helpers.ts`): wraps every MCP tool handler with try/catch. Errors
+  `tool-error-results.ts`): wraps every MCP tool handler with try/catch. Errors
   return a structured `isError` response with the error's name and message,
   plus one remedy sentence for a raw filesystem or search-index error
   (`coded-error-remedy.ts`, keyed on the error's code and syscall) or

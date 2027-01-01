@@ -6,6 +6,16 @@ import { TOOL_REGISTRY } from "./tool-registry.js"
 import type { ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./utils/tool-availability.js"
 
+/** What a client can do with the vault, as the words before "an Obsidian vault". */
+const describeAccess = (params: {
+  servesWriteTools: boolean
+  writesOnlyCreate: boolean
+}): string => {
+  if (!params.servesWriteTools) return "Read and search"
+  if (params.writesOnlyCreate) return "Read, search, and add to"
+  return "Read, write, and search"
+}
+
 /** Metadata names only served tools; memory and search framing follow config. */
 export const buildServerMetadata = (
   config: VaultConfig,
@@ -14,12 +24,16 @@ export const buildServerMetadata = (
   const { isToolEnabled, whenToolEnabledText } = createToolAvailability(enabledToolNames)
 
   const searchDescription = config.embeddingEnabled ? "hybrid search" : "full-text search"
-  // Keyed on the enabled set, not config.readOnlyMode — the lint rule
-  // enforces this; see utils/tool-availability.ts.
+  // Keyed on the enabled set, not config.readOnlyMode, which lint bans here
+  // (ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS in eslint.config.ts); see
+  // utils/tool-availability.ts.
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )
-  const accessDescription = servesWriteTools ? "Read, write, and search" : "Read and search"
+  // The enabled set cannot tell whether writes only create, because DISABLED_TOOLS
+  // can leave vault_write_note as the only write tool, with `overwrite` still working.
+  const writesOnlyCreate = servesWriteTools && config.createOnlyMode
+  const accessDescription = describeAccess({ servesWriteTools, writesOnlyCreate })
   const markdownClause = servesWriteTools
     ? "Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs."
     : "Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available."
@@ -55,6 +69,12 @@ export const buildServerMetadata = (
 
   if (namedWriteTools.length > 0) {
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
+  }
+
+  if (writesOnlyCreate) {
+    sentences.push(
+      "Writes only create: an existing note or file cannot be changed, replaced, moved or deleted.",
+    )
   }
 
   const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""

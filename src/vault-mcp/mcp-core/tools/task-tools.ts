@@ -143,7 +143,6 @@ Returns: JSON { total, tasks }, or with query { tasks, search_mode } ("hybrid" w
           .describe('Restrict to one note (vault-relative path ending ".md", case-sensitive)'),
         top_level_only: z
           .boolean()
-          .optional()
           .default(false)
           .describe(
             "When true, only top-level tasks (depth 0) are returned — excludes indented sub-tasks and checklist items. Default false.",

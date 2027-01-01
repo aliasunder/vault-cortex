@@ -2,11 +2,14 @@
  *  HTTP transport against a real server with a real vault on disk.
  *
  *  Assertion style:
- *  - Listings, search results and prompt output drawn from the shared fixture
- *    vault are checked with `toContain`. The fixture grows whenever a tool or
+ *  - Listings without a filter, search results and prompt output drawn from the
+ *    shared fixture vault are checked with `toContain`. The fixture grows whenever a tool or
  *    scenario is added, so a whole-output assertion would fail on every
  *    addition without a wiring bug. Exact output is pinned by the unit tests
  *    beside each module.
+ *  - A listing with a filter is compared whole, because an answer that ignores
+ *    the filter still contains the expected note. Paths come from the vault on
+ *    disk where the filter is a folder.
  *  - One note's content, and output a test controls end to end (a note it
  *    wrote, an error message), are asserted exactly. */
 
@@ -40,6 +43,7 @@ import {
   mcpInitStatus,
   callTool,
   textContent,
+  uploadLinkSchema,
   readSecurityHeaders,
   EXPECTED_OWNER_PAGE_HEADERS,
   EXPECTED_SECURITY_HEADERS,
@@ -196,6 +200,67 @@ it("indexes a note written after startup once the file watcher reports it", asyn
   }
   expect(await searchUntilFound()).toEqual(["watcher-smoke.md"])
 }, 30_000)
+
+/** The entries of the fixture memory file's first section, as the memory tools return them. */
+const EDITOR_SETTINGS_ENTRIES = `- **2026-01-12**: Prefers dark mode in all editors
+- **2026-01-08**: Uses Vim keybindings in VS Code
+- **2026-01-01**: Font size 14px for coding`
+
+/** The fixture memory file without its properties, as vault_get_memory returns it. */
+const PREFERENCES_BODY = `> [!info] Scope of this file
+> Test memory file for integration testing.
+
+# Preferences
+
+## Editor settings (newest first)
+
+${EDITOR_SETTINGS_ENTRIES}
+
+## Workflow settings (newest first)
+
+- **2026-01-10**: Enables format on save
+- **2026-01-02**: Uses 2-space indentation`
+
+/** The notes of the vault's Projects folder on disk, in the order the server lists paths. */
+const listProjectNotes = async (vaultPath: string): Promise<string[]> => {
+  const fileNames = await readdir(join(vaultPath, "Projects"))
+  return fileNames
+    .filter((fileName) => fileName.endsWith(".md"))
+    .map((fileName) => `Projects/${fileName}`)
+    .toSorted()
+}
+
+/** The paths of a JSON array of notes, sorted, because the tools order them by modified time. */
+const readSortedPaths = (result: CallToolResult): string[] => {
+  return z
+    .array(z.object({ path: z.string() }))
+    .parse(JSON.parse(textContent(result)))
+    .map((note) => note.path)
+    .toSorted()
+}
+
+/** The paths vault_search returned, best match first. */
+const readFoundPaths = (result: CallToolResult): string[] => {
+  return z
+    .object({ results: z.array(z.object({ path: z.string() })) })
+    .parse(JSON.parse(textContent(result)))
+    .results.map((found) => found.path)
+}
+
+/** The block IDs of the cards that stand directly in a board lane, in their order. */
+const listCardBlockIds = (result: CallToolResult): Array<string | undefined> => {
+  return textContent(result)
+    .split("\n")
+    .filter((line) => line.startsWith("- ["))
+    .map((cardLine) => cardLine.split(" ^").at(-1))
+}
+
+/** The line of a note's text that ends in the given block ID. */
+const findTaskLine = (result: CallToolResult, blockId: string): string | undefined => {
+  return textContent(result)
+    .split("\n")
+    .find((line) => line.endsWith(` ^${blockId}`))
+}
 
 /** Extract joined text from a prompt result's messages. */
 const promptText = (result: Awaited<ReturnType<Client["getPrompt"]>>): string => {
@@ -451,9 +516,7 @@ describe.each([
         args: { folder: "Projects" },
       })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("Projects/alpha.md")
-      expect(text).not.toContain("Orphan Note.md")
+      expect(JSON.parse(textContent(result))).toEqual(await listProjectNotes(vaultPath))
     })
 
     it("vault_list_notes — glob is relative to the folder", async () => {
@@ -475,7 +538,9 @@ describe.each([
         args: { query: "integration testing" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      const foundPaths = readFoundPaths(result)
+      expect(foundPaths).toContain("Projects/alpha.md")
+      expect(foundPaths).not.toContain("Orphan Note.md")
     })
 
     it("vault_search_by_tag", async () => {
@@ -485,7 +550,11 @@ describe.each([
         args: { tag: "project" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      expect(readSortedPaths(result)).toEqual([
+        "Projects/alpha.md",
+        "Projects/beta.md",
+        "Projects/board.md",
+      ])
     })
 
     // The startup update fills body tags in the background, so the two tests
@@ -564,7 +633,7 @@ describe.each([
         args: { folder: "Projects" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      expect(readSortedPaths(result)).toEqual(await listProjectNotes(vaultPath))
     })
 
     it("vault_list_property_keys", async () => {
@@ -586,9 +655,10 @@ describe.each([
         args: { key: "status" },
       })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("active")
-      expect(text).toContain("planning")
+      expect(JSON.parse(textContent(result))).toEqual([
+        { value: "active", count: 1 },
+        { value: "planning", count: 1 },
+      ])
     })
 
     it("vault_search_by_property", async () => {
@@ -598,7 +668,7 @@ describe.each([
         args: { key: "status", value: "active" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      expect(readSortedPaths(result)).toEqual(["Projects/alpha.md"])
     })
 
     it("vault_get_backlinks", async () => {
@@ -608,7 +678,12 @@ describe.each([
         args: { path: "Projects/beta.md" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Projects/alpha.md")
+      const linkingNote = await stat(join(vaultPath, "Projects/alpha.md"))
+      expect(JSON.parse(textContent(result))).toEqual({
+        path: "Projects/beta.md",
+        backlinks: [{ path: "Projects/alpha.md", title: "Project Alpha", bytes: linkingNote.size }],
+        count: 1,
+      })
     })
 
     it("vault_get_backlinks lists the note that embeds an image", async () => {
@@ -639,15 +714,38 @@ describe.each([
         args: { path: "Projects/alpha.md" },
       })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("Projects/beta.md")
-      expect(text).toContain("About Me/Preferences.md")
+      const memoryFile = await stat(join(vaultPath, "About Me/Preferences.md"))
+      const linkedProject = await stat(join(vaultPath, "Projects/beta.md"))
+      expect(JSON.parse(textContent(result))).toEqual({
+        path: "Projects/alpha.md",
+        outgoing_links: [
+          {
+            path: "About Me/Preferences.md",
+            title: "Preferences",
+            exists: true,
+            kind: "note",
+            bytes: memoryFile.size,
+            daily_note_forward_ref: false,
+          },
+          {
+            path: "Projects/beta.md",
+            title: "Project Beta",
+            exists: true,
+            kind: "note",
+            bytes: linkedProject.size,
+            daily_note_forward_ref: false,
+          },
+        ],
+        count: 2,
+      })
     })
 
     it("vault_find_orphans", async () => {
       const result = await callTool({ client, name: "vault_find_orphans" })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Orphan Note")
+      const orphanPaths = readSortedPaths(result)
+      expect(orphanPaths).toContain("Orphan Note.md")
+      expect(orphanPaths).not.toContain("Projects/beta.md")
     })
   })
 
@@ -664,10 +762,7 @@ describe.each([
     it("vault_get_memory — all", async () => {
       const result = await callTool({ client, name: "vault_get_memory" })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("dark mode")
-      expect(text).toContain("Vim keybindings")
-      expect(text).toContain("Font size 14px")
+      expect(textContent(result)).toContain(PREFERENCES_BODY)
     })
 
     it("vault_get_memory — file + section", async () => {
@@ -677,7 +772,7 @@ describe.each([
         args: { file: "Preferences", section: "Editor settings" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("Vim keybindings")
+      expect(textContent(result)).toBe(EDITOR_SETTINGS_ENTRIES)
     })
 
     it("vault_get_memory — on_or_after returns structured entries", async () => {
@@ -754,7 +849,20 @@ describe.each([
         args: { query: "dark mode" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("dark mode")
+      expect(JSON.parse(textContent(result))).toEqual({
+        entries: [
+          {
+            file: "Preferences",
+            section: "Editor settings (newest first)",
+            date: "2026-01-12",
+            text: "- **2026-01-12**: Prefers dark mode in all editors",
+          },
+        ],
+        total: 1,
+        truncated: false,
+        search_mode: "fts",
+        reranked: false,
+      })
     })
 
     it("vault_update_memory + vault_delete_memory cycle", async () => {
@@ -777,7 +885,9 @@ describe.each([
         name: "vault_get_memory",
         args: { file: "Preferences", section: "Editor settings" },
       })
-      expect(textContent(verifyResult)).toContain("Integration test entry — SDK Client")
+      expect(textContent(verifyResult)).toBe(
+        `- **${testDate}**: Integration test entry — SDK Client\n${EDITOR_SETTINGS_ENTRIES}`,
+      )
 
       const deleteResult = await callTool({
         client,
@@ -797,7 +907,7 @@ describe.each([
         name: "vault_get_memory",
         args: { file: "Preferences", section: "Editor settings" },
       })
-      expect(textContent(afterDelete)).not.toContain("Integration test entry — SDK Client")
+      expect(textContent(afterDelete)).toBe(EDITOR_SETTINGS_ENTRIES)
     })
   })
 
@@ -886,6 +996,7 @@ describe.each([
     })
 
     it("vault_create_task — creates a card and verifies via readback", async () => {
+      const dateBeforeWrite = DateTime.now().toISODate()
       const createResult = await callTool({
         client,
         name: "vault_create_task",
@@ -897,17 +1008,20 @@ describe.each([
           priority: "medium",
         },
       })
+      const dateAfterWrite = DateTime.now().toISODate()
       expect(createResult.isError).not.toBe(true)
-      const createJson = JSON.parse(textContent(createResult))
+      // The server stamps its own date, so the test may cross midnight around the call
+      const possibleDates = [dateBeforeWrite, dateAfterWrite]
       // Non-Kanban note: default position is bottom of the Tasks section
-      expect(createJson).toEqual({
+      const possibleResults = possibleDates.map((date) => ({
         path: "Projects/alpha.md",
         line: 22,
         description: "Integration test task",
         block_id: "integ-test-task",
         heading: "Tasks",
-        changes: [`created: (none) → ${DateTime.now().toISODate()}`, "priority: (none) → medium"],
-      })
+        changes: [`created: (none) → ${date}`, "priority: (none) → medium"],
+      }))
+      expect(possibleResults).toContainEqual(JSON.parse(textContent(createResult)))
 
       // Verify the created task is in the file via vault_read_note
       const readback = await callTool({
@@ -915,10 +1029,10 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/alpha.md", heading: "Tasks" },
       })
-      const readbackText = textContent(readback)
-      expect(readbackText).toContain("Integration test task")
-      expect(readbackText).toContain("^integ-test-task")
-      expect(readbackText).toContain("🔼")
+      const possibleTaskLines = possibleDates.map(
+        (date) => `- [ ] Integration test task 🔼 ➕ ${date} ^integ-test-task`,
+      )
+      expect(possibleTaskLines).toContain(findTaskLine(readback, "integ-test-task"))
     })
 
     it("vault_list_tasks — top_level_only excludes sub-tasks", async () => {
@@ -1062,7 +1176,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/alpha.md", heading: "Tasks" },
       })
-      expect(textContent(readback)).toMatch(/First task for Alpha.*⏫/)
+      expect(findTaskLine(readback, "alpha-task-1")).toBe(
+        "- [ ] First task for Alpha ⏫ ➕ 2026-01-10 📅 2026-02-20 ^alpha-task-1",
+      )
     })
 
     it("vault_update_task — completing a recurring task spawns the next occurrence", async () => {
@@ -1135,7 +1251,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/recurring.md", heading: "Habits" },
       })
-      expect(textContent(setReadback)).toContain("🏁 keep")
+      expect(findTaskLine(setReadback, "temp-task")).toBe(
+        "- [ ] Temp task 🏁 keep ➕ 2026-01-01 ^temp-task",
+      )
 
       const clearResult = await callTool({
         client,
@@ -1190,7 +1308,9 @@ describe.each([
       // The section carries tasks mutated by prior integration tests in
       // the same server boot (the ✅ date from the recurrence test is not
       // available here), so only the created task's line is asserted.
-      expect(textContent(readback)).toContain(`🏁 delete ➕ ${todayDate} ^disposable`)
+      expect(findTaskLine(readback, "disposable")).toBe(
+        `- [ ] Disposable task 🏁 delete ➕ ${todayDate} ^disposable`,
+      )
     })
 
     it("vault_create_task — integer position inserts at the specified slot", async () => {
@@ -1214,12 +1334,7 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/board.md", heading: "Active" },
       })
-      const activeText = textContent(readback)
-      const topLevelCards = activeText.split("\n").filter((cardLine) => /^- \[/.test(cardLine))
-      expect(topLevelCards.map((cardLine) => cardLine.includes("Position test card"))).toEqual([
-        true,
-        false,
-      ])
+      expect(listCardBlockIds(readback)).toEqual(["pos-test", "board-active-1"])
     })
 
     it("vault_update_task — same-lane reorder via position", async () => {
@@ -1254,11 +1369,8 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Projects/board.md", heading: "Active" },
       })
-      const activeText = textContent(readback)
-      const topLevelCards = activeText.split("\n").filter((cardLine) => /^- \[/.test(cardLine))
-      expect(topLevelCards.length).toBeGreaterThanOrEqual(2)
-      expect(topLevelCards[0]?.includes("Reorder test card")).toBe(false)
-      expect(topLevelCards[1]?.includes("Reorder test card")).toBe(true)
+      // "pos-test" is the card the test above created in this lane
+      expect(listCardBlockIds(readback)).toEqual(["pos-test", "reorder-test", "board-active-1"])
     })
 
     it("vault_create_task — a Kanban sub-task is written without a block id", async () => {
@@ -1423,7 +1535,11 @@ describe.each([
         args: { date: "2026-01-15" },
       })
       expect(result.isError).not.toBe(true)
-      expect(textContent(result)).toContain("integration test results")
+      expect(JSON.parse(textContent(result))).toEqual({
+        path: "Daily Notes/2026-01-15.md",
+        content: await readFile(join(vaultPath, "Daily Notes/2026-01-15.md"), "utf8"),
+        exists: true,
+      })
     })
   })
 
@@ -1617,7 +1733,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterWrite)).toContain("Created by integration test.")
+      expect(textContent(afterWrite)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nRemovable line.\n",
+      )
 
       // patch
       const patchResult = await callTool({
@@ -1635,7 +1753,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterPatch)).toContain("Appended line.")
+      expect(textContent(afterPatch)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nRemovable line.\n\nAppended line.\n",
+      )
 
       // replace — verify the replacement happened
       const replaceResult = await callTool({
@@ -1653,8 +1773,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterReplace)).toContain("Replaced line.")
-      expect(textContent(afterReplace)).not.toContain("Appended line.")
+      expect(textContent(afterReplace)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nRemovable line.\n\nReplaced line.\n",
+      )
 
       // delete_span — verify the line was removed
       const deleteSpanResult = await callTool({
@@ -1671,8 +1792,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterSpan)).not.toContain("Removable line")
-      expect(textContent(afterSpan)).toContain("Replaced line.")
+      expect(textContent(afterSpan)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nReplaced line.\n",
+      )
 
       // replace_span — verify anchor-based replacement
       const replaceSpanResult = await callTool({
@@ -1690,8 +1812,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterReplaceSpan)).toContain("Span-replaced line.")
-      expect(textContent(afterReplaceSpan)).not.toContain("Replaced line.")
+      expect(textContent(afterReplaceSpan)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nSpan-replaced line.\n",
+      )
 
       // insert_at_anchor — verify anchor-based insertion
       const insertResult = await callTool({
@@ -1710,8 +1833,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md" },
       })
-      expect(textContent(afterInsert)).toContain("Inserted line.")
-      expect(textContent(afterInsert)).toContain("Span-replaced line.")
+      expect(textContent(afterInsert)).toBe(
+        "# Test Write\n\nCreated by integration test.\n\nSpan-replaced line.\nInserted line.\n",
+      )
 
       // update_properties — verify frontmatter merged
       const propsResult = await callTool({
@@ -1728,7 +1852,7 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-write.md", properties_only: true },
       })
-      expect(textContent(afterProps)).toContain("scratch")
+      expect(JSON.parse(textContent(afterProps))).toEqual({ tags: ["test"], type: "scratch" })
 
       // move
       const moveResult = await callTool({
@@ -1751,7 +1875,9 @@ describe.each([
         name: "vault_read_note",
         args: { path: "Scratch/test-moved.md" },
       })
-      expect(textContent(afterMoveNew)).toContain("Span-replaced line.")
+      expect(textContent(afterMoveNew)).toBe(
+        "---\ntags:\n  - test\ntype: scratch\n---\n# Test Write\n\nCreated by integration test.\n\nSpan-replaced line.\nInserted line.\n",
+      )
 
       // delete — the fixture vault sets trashOption "local", so the note
       // moves to .trash/ rather than being unlinked; assert that outcome
@@ -1870,9 +1996,13 @@ describe.each([
       })
 
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("Boards/test.canvas")
-      expect(text).not.toContain("sketch.png")
+      const canvas = await stat(join(vaultPath, "Boards/test.canvas"))
+      expect(JSON.parse(textContent(result))).toEqual({
+        files: [{ path: "Boards/test.canvas", extension: ".canvas", bytes: canvas.size }],
+        extension_counts: { ".canvas": 1 },
+        total: 1,
+        truncated: false,
+      })
     })
 
     it("vault_read_file — text", async () => {
@@ -3077,7 +3207,7 @@ describe.each(READ_ONLY_SETTINGS)("$label", ({ env }) => {
       args: { path: "Projects/alpha.md" },
     })
     expect(result.isError).not.toBe(true)
-    expect(textContent(result)).toContain("Project Alpha")
+    expect(textContent(result)).toBe(await readFile(join(vaultPath, "Projects/alpha.md"), "utf8"))
   })
 
   it("search works", async () => {
@@ -3166,7 +3296,7 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
       name: "vault_read_note",
       args: { path: "Scratch/disabled-test.md" },
     })
-    expect(textContent(readback)).toContain("DISABLED_TOOLS test")
+    expect(textContent(readback)).toBe("# Test\n\nWritten during DISABLED_TOOLS test.\n")
   })
 })
 
@@ -3353,11 +3483,6 @@ describe("UPLOAD_LINKS_ENABLED=true", () => {
     }
   })
 
-  const uploadLinkSchema = z.object({
-    url: z.string(),
-    headers: z.object({ Authorization: z.string() }),
-  })
-
   it("lists the default tools and vault_get_upload_link", async () => {
     expect(await toolNames(client)).toEqual(
       [...DEFAULT_TOOL_NAMES, "vault_get_upload_link"].toSorted(),
@@ -3416,18 +3541,14 @@ describe("PROXY_MAX_BODY_BYTES with upload links on", () => {
     }
   })
 
-  const uploadLinkSchema = z.object({
-    url: z.string(),
-    headers: z.object({ Authorization: z.string() }),
-    max_bytes: z.number(),
-  })
+  const linkWithMaxBytesSchema = uploadLinkSchema.extend({ max_bytes: z.number() })
 
   it("gives an image link the proxy's limit and refuses a larger image", async () => {
     const path = "Scratch/too-large.png"
     onTestFinished(() => rm(join(vaultPath, path), { force: true }))
 
     const linkResult = await callTool({ client, name: "vault_get_upload_link", args: { path } })
-    const link = uploadLinkSchema.parse(JSON.parse(textContent(linkResult)))
+    const link = linkWithMaxBytesSchema.parse(JSON.parse(textContent(linkResult)))
     const uploaded = await fetch(link.url, {
       method: "PUT",
       headers: link.headers,
@@ -3951,7 +4072,7 @@ describe("notes from the vault's templates", () => {
     })
 
     expect(textContent(written)).toBe(
-      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. Replace them in the new note.",
+      "Wrote Work/Kickoff.md. The template's Templater commands (<% %>) were written as they are, because the server does not run them. They still have to be replaced in the new note.",
     )
     expect(await readFile(join(server.vaultPath, "Work/Kickoff.md"), "utf8")).toBe(
       "# Kickoff\n<% tp.date.now() %>\n",
@@ -4134,6 +4255,7 @@ describe("trash retention sweep gating", () => {
 
   it.each([
     { label: "READONLY_MODE=true", envOverrides: { READONLY_MODE: "true" } },
+    { label: "CREATE_ONLY_MODE=true", envOverrides: { CREATE_ONLY_MODE: "true" } },
     { label: "OBSIDIAN_SYNC=true", envOverrides: { OBSIDIAN_SYNC: "true" } },
     { label: "TRASH_RETENTION_DAYS=none", envOverrides: { TRASH_RETENTION_DAYS: "none" } },
   ])(

@@ -30,6 +30,7 @@ import {
   freePort,
   callTool,
   textContent,
+  uploadLinkSchema,
 } from "./test-harness.js"
 import {
   buildEmptyStreamPdf,
@@ -6549,9 +6550,7 @@ it("answers an upload to a new name holding a colon with the refusal", async () 
     name: "vault_get_upload_link",
     args: { path: "Uploads/scan 10:30.csv" },
   })
-  const link = z
-    .object({ url: z.string(), headers: z.object({ Authorization: z.string() }) })
-    .parse(JSON.parse(textContent(linkResult)))
+  const link = uploadLinkSchema.parse(JSON.parse(textContent(linkResult)))
 
   const answer = await fetch(link.url, { method: "PUT", headers: link.headers, body: "a,b\n" })
 

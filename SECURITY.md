@@ -166,8 +166,9 @@ mechanism-level detail.
 ### Signed-in client access
 
 A signed-in client can read, write, delete and move visible notes and files,
-except that the protected folders refuse deletes and moves. `READONLY_MODE`
-and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)).
+except that the protected folders refuse deletes and moves. `READONLY_MODE`,
+`CREATE_ONLY_MODE` and `DISABLED_TOOLS` narrow that (see
+[Read-only mode](#read-only-mode) and [Create-only mode](#create-only-mode)).
 These effects are by design:
 
 - `vault_read_file` returns any visible non-markdown file whose bytes are
@@ -214,9 +215,9 @@ These effects are by design:
   time — clients never see a write surface, not even to be rejected.
 - `SYNC_MODE=pull-only` and `mirror-remote` (remote image) turn read-only
   mode on too, whatever `READONLY_MODE` says.
-- The memory template bootstrap (the one server-initiated vault write)
-  is also skipped; only infrastructure writes outside the vault (search
-  index, OAuth database) remain.
+- The server's own changes to the vault are also skipped: the memory template
+  bootstrap and the removal of old files from `.trash/`. Only infrastructure
+  writes outside the vault (search index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
 - The file tools that write, delete or move refuse a markdown note in any
@@ -230,6 +231,31 @@ These effects are by design:
   input schema still names it.
 - Unknown tool names stop the server at startup rather than silently
   disabling nothing.
+
+### Create-only mode
+
+While `CREATE_ONLY_MODE` is on, no client can change, replace, move or delete a
+note or file that exists, whichever token or member secret it signed in with:
+
+- Every tool that does is hidden at registration, including the ones that add a
+  task or a memory entry to a note.
+- `vault_write_note`, `vault_write_file` and `vault_get_upload_link` are served
+  without their `overwrite` input. A call that sends it is refused, and so is a
+  write to a path that exists, an upload included.
+- The server deletes nothing from `.trash/`.
+- `READONLY_MODE` wins when both are on.
+
+These are by design:
+
+- Reads and search cover the whole vault.
+- A client can create any visible note or file, including a memory file that later
+  sessions read.
+- A new note or file can hold code that a plugin runs in Obsidian, outside the
+  server's control, such as a `dataviewjs` block or a
+  [Templater](https://community.obsidian.md/plugins/templater-obsidian) script.
+- Under Obsidian Sync, a client can create a note or file at the path of one that
+  has not reached the server yet, and Sync can then keep only the client's
+  ([how to recover a note](./deploy/remote/README.md#create-only-mode)).
 
 ### TOCTOU race prevention
 
@@ -728,6 +754,9 @@ a real fixture vault on disk. Security-relevant coverage:
   at registration (verified by asserting each write tool is absent and reads
   still work); `DISABLED_TOOLS` removes exactly the named tools (verified by
   asserting survivors by name, not just count); unknown names reject the boot
+- **Create-only mode on disk** — every write tool is called on a note or file
+  that exists, and the whole vault, hidden entries included, is the same
+  afterwards. Without the setting, each of those calls changes its file
 - **Write mutation integrity** — each write tool (patch, replace, delete,
   move, update properties) is read back after the call to prove the mutation
   happened; a silent no-op fails the test

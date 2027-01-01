@@ -1,11 +1,13 @@
-/** Declarative tool registry — the single home of every tool's name, group,
- *  and MCP annotations. Gating derives from this data: the orchestrator
- *  filters the registry through the config predicates (group flags,
- *  read-only mode via `readOnlyHint`, DISABLED_TOOLS) to compute the enabled
- *  set, and the registration wrapper injects each tool's annotations so group
- *  modules never restate them. A pure leaf module with zero imports, so
- *  config validation and tests can consume it without loading the tool or
- *  vault-operations layers. */
+/** Declarative tool registry — the single home of every tool's name, group and
+ *  MCP annotations and, for a write tool, of when it changes what exists.
+ *  tool-definitions.ts derives two things from it, so group modules never
+ *  restate them:
+ *  - the enabled set, by filtering the registry through the config predicates
+ *    (`isEntryEnabled`);
+ *  - the annotations each client gets (`createGatedRegisterTool`).
+ *
+ *  A pure leaf module with zero imports, so config validation and tests can
+ *  consume it without loading the tool or vault-operations layers. */
 
 export const TOOL_NAMES = {
   VAULT_READ_NOTE: "vault_read_note",
@@ -51,26 +53,37 @@ export const TOOL_NAMES = {
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES]
 
 /** Feature group a tool registers under. "memory" and "asset" are the
- *  flag-gated groups (MEMORY_ENABLED, FILE_TOOLS_ENABLED); the rest are
- *  always on. */
+ *  flag-gated groups (MEMORY_ENABLED, FILE_TOOLS_ENABLED); the rest have no
+ *  switch of their own. */
 export type ToolGroup = "vault-crud" | "search" | "memory" | "daily-note" | "task" | "asset"
 
-type ToolAnnotations = {
-  readOnlyHint: boolean
+type ToolAnnotations<ReadOnlyHint extends boolean> = {
+  readOnlyHint: ReadOnlyHint
   destructiveHint: boolean
   idempotentHint: boolean
   openWorldHint: boolean
 }
 
+/** When a write tool changes a note or file that is already there, which decides
+ *  whether the server offers it while CREATE_ONLY_MODE is on:
+ *  - "only-with-overwrite": only a call with `overwrite: true` can, so the tool
+ *    is served without that input and creates new notes and files.
+ *  - "always": any call can, also one that only adds a line to a note. */
+type ChangesExisting = "only-with-overwrite" | "always"
+
+/** A write tool has to say when it changes what exists, so an entry without
+ *  `changesExisting` does not compile. */
 export type RegistryEntry = {
   name: ToolName
   group: ToolGroup
-  annotations: ToolAnnotations
-}
+} & (
+  | { annotations: ToolAnnotations<true>; changesExisting?: never }
+  | { annotations: ToolAnnotations<false>; changesExisting: ChangesExisting }
+)
 
 /** Every read tool shares this shape: pure vault reads are idempotent, and
  *  no tool reaches beyond the vault (closed world). */
-const READ_ONLY_ANNOTATIONS: ToolAnnotations = {
+const READ_ONLY_ANNOTATIONS: ToolAnnotations<true> = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
@@ -79,7 +92,7 @@ const READ_ONLY_ANNOTATIONS: ToolAnnotations = {
 
 /** Write tools that can overwrite or remove existing content, where a replay
  *  is not safe (a second delete fails, a second patch double-applies). */
-const DESTRUCTIVE_WRITE_ANNOTATIONS: ToolAnnotations = {
+const DESTRUCTIVE_WRITE_ANNOTATIONS: ToolAnnotations<false> = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: false,
@@ -88,7 +101,7 @@ const DESTRUCTIVE_WRITE_ANNOTATIONS: ToolAnnotations = {
 
 /** Write tools that only add lines to a note — never overwrite or remove
  *  existing content — where a replay duplicates the addition. */
-const ADDITIVE_WRITE_ANNOTATIONS: ToolAnnotations = {
+const ADDITIVE_WRITE_ANNOTATIONS: ToolAnnotations<false> = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
@@ -109,46 +122,55 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_WRITE_NOTE,
     group: "vault-crud",
+    changesExisting: "only-with-overwrite",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_PATCH_NOTE,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_DELETE_SPAN,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_REPLACE_SPAN,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: ADDITIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_DELETE_NOTE,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_MOVE_NOTE,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: {
       readOnlyHint: false,
       // Shallow merge overwrites matching keys (destructive), but the same
@@ -161,6 +183,7 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_RENAME_TAG,
     group: "vault-crud",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
@@ -236,6 +259,7 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_UPDATE_MEMORY,
     group: "memory",
+    changesExisting: "always",
     annotations: {
       readOnlyHint: false,
       // Append-only: entries are inserted, never overwritten or deleted
@@ -253,6 +277,7 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_DELETE_MEMORY,
     group: "memory",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
@@ -268,11 +293,13 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_CREATE_TASK,
     group: "task",
+    changesExisting: "always",
     annotations: ADDITIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_UPDATE_TASK,
     group: "task",
+    changesExisting: "always",
     annotations: {
       readOnlyHint: false,
       // Status and priority changes remove existing signifiers, not just add
@@ -294,24 +321,28 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   {
     name: TOOL_NAMES.VAULT_WRITE_FILE,
     group: "asset",
+    changesExisting: "only-with-overwrite",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     // Mints a code that lets a later upload write or, with overwrite, replace
-    // a file, so it carries the write tool's annotations; each call mints a
-    // new code, so it is not idempotent.
+    // a file, so it carries the write tool's `changesExisting` and annotations;
+    // each call mints a new code, so it is not idempotent.
     name: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     group: "asset",
+    changesExisting: "only-with-overwrite",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_DELETE_FILE,
     group: "asset",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {
     name: TOOL_NAMES.VAULT_MOVE_FILE,
     group: "asset",
+    changesExisting: "always",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },
   {

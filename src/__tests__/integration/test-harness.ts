@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolResult } from "@modelcontextprotocol/client"
 import type { ChildProcess } from "node:child_process"
+import { z } from "zod"
 
 // The length of a generated token (64 characters), so the harness boots
 // like a documented install: /mcp's failed sign-in limiter stays off unless
@@ -90,7 +91,8 @@ export const freePort = (): Promise<number> =>
 
 /** The server's whole environment, built from scratch so a developer's own
  *  settings (VAULT_PATH, READONLY_MODE, …) never reach the server under test.
- *  Only PATH and HOME pass through. */
+ *  Only PATH and HOME pass through, and TZ when it is set, so the server and a
+ *  test that expects its date stamp the same day. */
 const buildServerEnv = (
   port: number,
   vaultPath: string,
@@ -109,6 +111,7 @@ const buildServerEnv = (
   PATH: process.env.PATH ?? "",
   HOME: process.env.HOME ?? "",
   NODE_ENV: "test",
+  ...(process.env.TZ && { TZ: process.env.TZ }),
   ...overrides,
 })
 
@@ -395,6 +398,12 @@ export const callTool = async ({
     timeoutMs === undefined ? undefined : { timeout: timeoutMs },
   )
 }
+
+/** What vault_get_upload_link returns that an upload needs. */
+export const uploadLinkSchema = z.object({
+  url: z.string(),
+  headers: z.object({ Authorization: z.string() }),
+})
 
 /** Join all text blocks from a tool result into a single string. */
 export const textContent = (result: CallToolResult): string =>

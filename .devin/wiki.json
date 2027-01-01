@@ -22,7 +22,7 @@
     },
     {
       "title": "Configuration Reference",
-      "purpose": "All environment variables as defined in config.ts and the .env.example files, the VaultConfig type, and how configuration differs across the deployment modes. Enumerate the variables from the source at index time, and say what each is for from the Configuration tables and how-to sections of deploy/local/README.md and deploy/remote/README.md ('Search in another language', 'Read-only mode', the local guide's 'Point the server at one folder' and the remote guide's 'Keep folders off the server' among them)."
+      "purpose": "All environment variables as defined in config.ts and the .env.example files, the VaultConfig type, and how configuration differs across the deployment modes. Enumerate the variables from the source at index time, and say what each is for from the Configuration tables and how-to sections of deploy/local/README.md and deploy/remote/README.md ('Search in another language', 'Read-only mode', 'Create-only mode', the local guide's 'Point the server at one folder' and the remote guide's 'Keep folders off the server' among them)."
     },
     {
       "title": "Architecture",

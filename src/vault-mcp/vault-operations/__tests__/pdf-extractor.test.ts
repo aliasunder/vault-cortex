@@ -10,7 +10,7 @@ import { logger } from "../../../logger.js"
 import { buildMinimalPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
 import { pdfRequestSchema } from "../pdf-extraction-protocol.js"
 import { createPdfExtractor, type PdfExtractor } from "../pdf-extractor.js"
-import { createSafeHandlers } from "../../mcp-core/tools/tool-helpers.js"
+import { createSafeHandlers } from "../../mcp-core/tools/tool-error-results.js"
 import {
   buildInterlacedRgba16Png,
   buildManyOperatorPdf,

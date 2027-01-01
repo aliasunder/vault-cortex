@@ -330,17 +330,15 @@ Returns: JSON with results array (${searchResultFieldsText}), total (results ret
         })
           .optional()
           .describe("Optional structured filters"),
-        limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
+        limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
         snippet_tokens: z
           .number()
           .int()
           .min(1)
-          .optional()
           .default(30)
           .describe("Snippet length in words, not model tokens (default 30)"),
         include_leading_callout: z
           .boolean()
-          .optional()
           .default(false)
           .describe("If true, include each result's leading callout."),
       },
@@ -403,12 +401,8 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
           .string()
           .min(1)
           .describe('Tag, "#" optional (e.g. "project", "session-log", "project/vault-cortex")'),
-        exact: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Match only the tag itself (default: false)"),
-        limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
+        exact: z.boolean().default(false).describe("Match only the tag itself (default: false)"),
+        limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
     async ({ tag, exact, limit }, reqLogger) => {
@@ -515,10 +509,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
       inputSchema: {
         sort_by: z
           .enum(["created", "modified"])
-          .optional()
           .default("modified")
           .describe('Timestamp to sort by (default "modified")'),
-        limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
+        limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
     async ({ sort_by, limit }, reqLogger) => {
@@ -576,12 +569,8 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
           .describe(
             `Folder path (e.g. "Projects"${config.memoryEnabled ? `, "${config.memoryDir}"` : ""})`,
           ),
-        recursive: z
-          .boolean()
-          .optional()
-          .default(true)
-          .describe("Include subfolders (default: true)"),
-        limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
+        recursive: z.boolean().default(true).describe("Include subfolders (default: true)"),
+        limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
     async ({ folder, recursive, limit }, reqLogger) => {
@@ -677,13 +666,7 @@ Returns: JSON array of { value, count } sorted by count descending, then by valu
       inputSchema: {
         key: z.string().min(1).describe('Property key name (e.g. "status", "type", "tags").'),
         folder: z.string().min(1).optional().describe('Restrict to a folder (e.g. "Projects")'),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .default(50)
-          .describe("Max values to return (default 50)."),
+        limit: z.number().int().min(1).default(50).describe("Max values to return (default 50)."),
       },
     },
     async ({ key, folder, limit }, reqLogger) => {
@@ -756,7 +739,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         key: z.string().min(1).describe('Property key name (e.g. "status", "type", "tags").'),
         value: z.string().min(1).describe('Value to match (e.g. "active", "4", "1e-7").'),
         folder: z.string().min(1).optional().describe('Restrict to a folder (e.g. "Projects")'),
-        limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
+        limit: z.number().int().min(1).default(20).describe("Max results (default 20)"),
       },
     },
     async ({ key, value, folder, limit }, reqLogger) => {
@@ -966,7 +949,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
           .describe(
             `Folder paths to exclude (e.g. Projects; default: ${orphanDefaultsText.folders})`,
           ),
-        limit: z.number().int().min(1).optional().default(50).describe("Max results (default 50)"),
+        limit: z.number().int().min(1).default(50).describe("Max results (default 50)"),
       },
     },
     async ({ exclude_folders, limit }, reqLogger) => {

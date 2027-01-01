@@ -55,7 +55,7 @@ assets/ # Not shipped in Docker
 scripts/ # Dev and ops helpers (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
-  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
+  tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES or SURFACE_COMBOS (see "Integration tests — when to add")
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links, the %% comment rule and the heading rules against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander); layers under "CLI layering"
   adapters/ # The outside world: Docker, files, prompts, the clipboard, the Obsidian API
@@ -137,16 +137,21 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `vault-filesystem.ts`, even when it would work on any file, as an atomic
   write does.
 - **`mcp-core/`** — the MCP protocol surface.
-  - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
-    annotations in one leaf module with zero imports, so config validation and
-    tests read it without loading the tool layer.
+  - **`tool-registry.ts`** holds every tool's wire name, feature group, MCP
+    annotations and, for a write tool, when it changes what exists, in one leaf
+    module with zero imports, so config validation and tests read it without
+    loading the tool layer.
   - **`tool-definitions.ts`** computes the enabled tool set by filtering the
     registry through one AND-chain of predicates: group flags
     (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), `UPLOAD_LINKS_ENABLED`, read-only
-    mode via each tool's own `readOnlyHint`, and the subtractive
-    `DISABLED_TOOLS` list. Each group registers through its gated
-    `registerTool`, which skips disabled names and injects the annotations. A
-    new gating axis is one new predicate, never new branching in group modules.
+    mode via each tool's own `readOnlyHint`, create-only mode via each write
+    tool's `changesExisting`, and the subtractive `DISABLED_TOOLS` list. Each
+    group registers through its gated `registerTool`, which skips disabled
+    names and injects the annotations. A new gating axis is one new predicate,
+    never new branching in group modules. The one exception is a setting that
+    keeps a tool served with fewer inputs, as create-only mode does: that tool's
+    group module reads the setting (`config.createOnlyMode`) to build its schema
+    and its text.
   - **`utils/tool-availability.ts`** says how text may name a tool, given the
     enabled set: `isToolEnabled`, `whenToolEnabledText` and
     `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
@@ -155,8 +160,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
-    `tool-helpers.ts` holds the registration plumbing and the `format*`
-    helpers for result text built per call. The text after a write (its
+    `tool-helpers.ts` holds the registration plumbing and the `format*` helpers
+    for result text built per call. `tool-error-results.ts` holds what a failed
+    call returns: the error's text and its remedy. The text after a write (its
     confirmation, then any advisories) is built with
     `utils/write-result-text.ts`, because `PUT /upload` returns it too.
     `tool-description-text.ts` holds description text that two or more tool
@@ -851,11 +857,16 @@ the description and each parameter's Zod `.describe()` text.
 ### Adding a new tool
 
 1. **Registry entry** — add the name to `TOOL_NAMES`, then an entry to
-   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
+   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, annotations and, for a
+   write tool, `changesExisting`. Declare `"only-with-overwrite"` only when a
+   call without `overwrite: true` changes nothing that exists, because
+   `CREATE_ONLY_MODE` keeps serving that tool.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says. Write the description and input schema to the rules in "MCP tool
-   definitions" above.
+   definitions" above. In create-only mode, an `"only-with-overwrite"` tool
+   leaves `overwrite` out of its input schema and all text about replacing out of
+   its description.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
    several spellings, so before the first read or write, inside the write
@@ -878,6 +889,8 @@ the description and each parameter's Zod `.describe()` text.
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
+   - For a write tool, a call in `server-write-permissions.test.ts` that changes
+     something that exists. A test there fails until every write tool has one.
    - For a path guard, in the data-layer function's test file: a test that
      makes `lstat` report the same entry for a second spelling
      (`stubLstatAliases` in
@@ -1160,8 +1173,9 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
-  snapshot combos cover it. For a setting that changes one tool's words,
-  not just a number, add a single combo to `SURFACE_COMBOS` instead.
+  snapshot combos cover it. A setting gets a single combo in `SURFACE_COMBOS`
+  instead when it changes one tool's words, not just a number, or when its own
+  text reads the same under every other setting, as `CREATE_ONLY_MODE`'s does.
 - New prompt → assembly test verifying live vault data, not just the
   instruction wrapper.
 
@@ -1180,6 +1194,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
   so an assertion on a whole tool result there spreads `resultMeta`.
 - `server-error-contracts.test.ts` holds error paths, on the default config
   unless only another setting raises the error.
+- `server-write-permissions.test.ts` calls the write tools under a setting that
+  limits what they may change, and compares the whole vault before and after.
 - `server-oauth-integration.test.ts` holds OAuth flows.
 
 **When to split a test file:** when it holds distinct concerns that share

@@ -38,8 +38,8 @@ const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
 //   the process runs. The SDK advertises true unless it is told otherwise, and
 //   would then hold a stream open for every client that asks to hear about
 //   changes (subscriptions/listen). Its limit of 1,024 such streams counts per
-//   handler, and the path without sessions builds one per request, so nothing
-//   would bound them there.
+//   handler, and sessionless-handler.ts builds a handler for each request, so
+//   nothing would bound them there.
 // - The SDK adds the completions capability itself when a prompt argument has
 //   a completer, the function that suggests its values.
 const SERVER_CAPABILITIES = {

@@ -4,8 +4,9 @@
  *  different groups share. Text only one group states stays in that group's
  *  module. `formatServedSentencesLine` joins sentences that depend on the
  *  enabled tool set. All of it is built at registration; the text a handler
- *  returns per call is in tool-helpers.ts. tool-definitions.test.ts fails when
- *  a sibling's copy drifts. */
+ *  returns per call is in tool-helpers.ts, and what a failed call returns is in
+ *  tool-error-results.ts. tool-definitions.test.ts fails when a sibling's copy
+ *  drifts. */
 
 import type { VaultConfig } from "../../config.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"

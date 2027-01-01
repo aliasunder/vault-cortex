@@ -739,7 +739,7 @@ const rewriteCanvasContent = (params: {
  *  - "could not rewrite": the rewrite would leave `---` lines at the top of
  *    the note that the server cannot keep as properties. The error keeps its
  *    class, because the tool layer picks the remedy it appends by that class
- *    (tool-helpers.ts).
+ *    (tool-error-results.ts).
  *  - "could not read": any other failure. */
 const buildMoveAbortError = (params: { subject: string; error: unknown }): Error => {
   const { subject, error } = params

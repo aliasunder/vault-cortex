@@ -101,7 +101,8 @@ export const createShutdownHandler = ({
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
  * disabled, or read-only mode (a read-only server never writes to the vault,
- * even without a client's request).
+ * even without a client's request). Create-only mode does not stop it, because
+ * it only adds files to a folder that is missing.
  */
 export const bootstrapMemoryIfEnabled = async (
   config: VaultConfig,
@@ -200,6 +201,7 @@ export const startServer = async (): Promise<void> => {
     memoryEnabled: config.memoryEnabled,
     fileToolsEnabled: config.fileToolsEnabled,
     readOnlyMode: config.readOnlyMode,
+    createOnlyMode: config.createOnlyMode,
     syncMode: config.syncMode ?? "none",
     cimdEnabled: config.cimdEnabled,
     signInsPageEnabled: config.signInsPageEnabled,
@@ -248,7 +250,8 @@ export const startServer = async (): Promise<void> => {
     },
   })
 
-  // Before the watcher starts, so its template writes are not held and re-read.
+  // Runs before the watcher starts, because the watcher would record the new
+  // template files as changes and read them a second time.
   await bootstrapMemoryIfEnabled(config, vaultPath)
 
   // Both live until SIGTERM, when the shutdown handler closes them
@@ -402,8 +405,7 @@ export const startServer = async (): Promise<void> => {
       mcpJsonBodyLimitBytes: MCP_JSON_BODY_LIMIT_BYTES,
     })
 
-    // Mounted only when the link tool is served, so with links off, in
-    // read-only mode or with vault_write_file disabled, PUT /upload is a 404
+    // Mounted only when the link tool is served; otherwise PUT /upload is a 404
     // like any unknown address.
     if (computeEnabledToolNames(config).has(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)) {
       app.use(
@@ -460,9 +462,13 @@ export const startServer = async (): Promise<void> => {
 
     // Started after listen so a large trash backlog (unlinks at bind-mount
     // latency) can never stall /healthz past container health-check budgets.
-    // Sync deploys never trash (their deletes skip .trash/ and remove the note
-    // for good) and a read-only server never modifies the vault, so neither runs.
-    const trashBookkeepingEnabled = !config.readOnlyMode && !config.obsidianSyncEnabled
+    // The orphan purge and the retention sweep below do not run on these servers,
+    // where no tool moves a file to .trash/:
+    // - with Obsidian Sync, whose deletes skip .trash/ and remove the note for good
+    // - in read-only mode, which never modifies the vault
+    // - in create-only mode, which deletes nothing that is in the vault folder
+    const trashBookkeepingEnabled =
+      !config.obsidianSyncEnabled && !config.readOnlyMode && !config.createOnlyMode
 
     // The orphan purge drops rows whose .trash/ entry is gone. It runs once at
     // boot, whatever TRASH_RETENTION_DAYS says.
