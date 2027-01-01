@@ -326,6 +326,7 @@ jobs:
           VAULT_NAME: ${{ secrets.VAULT_NAME }}
           VAULT_PASSWORD: ${{ secrets.VAULT_PASSWORD }}
           MEMBER_SECRETS: ${{ secrets.MEMBER_SECRETS }}
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
           GHCR_USER: ${{ vars.GHCR_USER }}
           EMBEDDING_ENABLED: ${{ vars.EMBEDDING_ENABLED }}
           RERANK_MODE: ${{ vars.RERANK_MODE }}
@@ -422,6 +423,7 @@ jobs:
           if [ -n "$RERANKER_MODEL" ]; then echo "RERANKER_MODEL=$RERANKER_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$RERANKER_DTYPE" ]; then echo "RERANKER_DTYPE=$RERANKER_DTYPE" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MEMBER_SECRETS" ]; then echo "MEMBER_SECRETS=$MEMBER_SECRETS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$DASHBOARD_PASSWORD" ]; then echo "DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$AUTHOR_PROPERTY" ]; then echo "AUTHOR_PROPERTY=$AUTHOR_PROPERTY" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$CIMD_ENABLED" ]; then echo "CIMD_ENABLED=$CIMD_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$SIGN_INS_PAGE_ENABLED" ]; then echo "SIGN_INS_PAGE_ENABLED=$SIGN_INS_PAGE_ENABLED" >> "$RUNNER_TEMP/lightsail.env"; fi
