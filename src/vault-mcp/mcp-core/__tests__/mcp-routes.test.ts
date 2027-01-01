@@ -560,7 +560,25 @@ describe("createMcpRoutes — POST /mcp", () => {
       })
     })
 
-    it("instructions omit vault_read_file when FILE_TOOLS_ENABLED is false", async () => {
+    it("instructions offer a restore of notes only when DISABLED_TOOLS hides vault_write_file", async () => {
+      const disabledConfig = loadConfig({ DISABLED_TOOLS: "vault_write_file" })
+      const harness = await setupHarness({ config: disabledConfig })
+      vi.mocked(isInitializeRequest).mockReturnValue(true)
+      await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders },
+        body: JSON.stringify(initializeBody),
+      })
+      expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
+        instructions: SERVER_OPTIONS.instructions.replace(
+          "To take back a change made",
+          "To take back a change to a note made",
+        ),
+      })
+    })
+
+    it("instructions omit vault_read_file and offer a restore of notes only when FILE_TOOLS_ENABLED is false", async () => {
       const disabledConfig = loadConfig({ FILE_TOOLS_ENABLED: "false" })
       const harness = await setupHarness({ config: disabledConfig })
       vi.mocked(isInitializeRequest).mockReturnValue(true)
