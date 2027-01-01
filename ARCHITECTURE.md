@@ -1506,13 +1506,17 @@ The local target (`:latest`) has no s6, no init chain and no sync; tini runs
 the MCP server as PID 1's only child.
 
 The image creates `/vault` for the server's user, because Docker gives a new,
-empty volume the owner of the image's folder at that path. The server refuses
-to start on that folder while nothing is mounted at or below it, because notes
-written there would be lost with the container. When only folders below it are
-mounted, the rest of `/vault` may hold only the folders on the way to them, and
-the server makes those read-only. Anything else there, such as a file, a
-symlink or a `LOG_DIR`, refuses the start, and so does a server running as
-root, which writes through read-only modes.
+empty volume the owner of the image's folder at that path. Notes written to that
+folder outside a mount would be lost with the container, so the server guards
+it:
+
+- **Nothing mounted at or below it:** the server refuses to start.
+- **Only folders below it mounted:** the rest of `/vault` may hold only the
+  folders on the way to them, and the server makes that rest read-only.
+  Anything else there, such as a file, a symlink or a `LOG_DIR`, refuses the
+  start.
+- **A server running as root** is refused in that case, because root writes
+  through read-only modes.
 
 ### Docker runtime hardening
 
