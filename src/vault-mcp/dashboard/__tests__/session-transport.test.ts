@@ -24,9 +24,28 @@ const readSentHeaders = async (publicUrl: string, step: SendStep) => {
     next()
   })
   const { headers } = await fetch(`${baseUrl}/page`)
+  return readSessionFrom(headers)
+}
+
+const readSessionFrom = (headers: Headers) => ({
+  cookies: headers.getSetCookie().map((line) => line.replace(/Expires=[^;]+/, "Expires=DATE")),
+  sessionHeader: headers.get("x-dashboard-session"),
+})
+
+/** The whole answer to a right password. */
+const readSignInAnswer = async (publicUrl: string, session: typeof STAYING) => {
+  const transport = createSessionTransport({
+    serverUrl: new URL(publicUrl),
+    cookiePaths: COOKIE_PATHS,
+  })
+  const baseUrl = await serveWithMiddleware((_req, res) => {
+    transport.answerSignIn(res, session, "/dashboard/sign-ins?find=plan")
+  })
+  const response = await fetch(`${baseUrl}/page`, { redirect: "manual" })
   return {
-    cookies: headers.getSetCookie().map((line) => line.replace(/Expires=[^;]+/, "Expires=DATE")),
-    sessionHeader: headers.get("x-dashboard-session"),
+    status: response.status,
+    location: response.headers.get("location"),
+    ...readSessionFrom(response.headers),
   }
 }
 
@@ -44,12 +63,12 @@ const readReceivedIds = async (publicUrl: string, headers: Record<string, string
 }
 
 describe("a dashboard on https", () => {
-  it("sends a ticked session's cookie once for each address, with an end date", async () => {
-    const sent = await readSentHeaders("https://vault.example", (transport, res) => {
-      transport.sendNewSession(res, STAYING)
-    })
+  it("leads on to the asked address with one cookie for each address, and an end date", async () => {
+    const answer = await readSignInAnswer("https://vault.example", STAYING)
 
-    expect(sent).toEqual({
+    expect(answer).toEqual({
+      status: 303,
+      location: "/dashboard/sign-ins?find=plan",
       cookies: COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=abc; Max-Age=${THIRTY_DAYS_AND_A_MINUTE_S}; Path=${path}; Expires=DATE; HttpOnly; Secure; SameSite=Lax`
       }),
@@ -58,16 +77,17 @@ describe("a dashboard on https", () => {
   })
 
   it("sends a session's cookie without an end date when the box was not ticked", async () => {
-    const sent = await readSentHeaders("https://vault.example", (transport, res) => {
-      transport.sendNewSession(res, SHORT)
+    const { cookies } = await readSignInAnswer("https://vault.example", SHORT)
+    const laterAnswer = await readSentHeaders("https://vault.example", (transport, res) => {
       transport.extendSession(res, SHORT)
     })
 
-    expect(sent.cookies).toEqual(
+    expect(cookies).toEqual(
       COOKIE_PATHS.map((path) => {
         return `vault_cortex_dashboard=abc; Path=${path}; HttpOnly; Secure; SameSite=Lax`
       }),
     )
+    expect(laterAnswer.cookies).toEqual([])
   })
 
   it("clears the cookie of both addresses, also in an answer that just extended it", async () => {
@@ -84,9 +104,7 @@ describe("a dashboard on https", () => {
   })
 
   it("names the cookie after the port that PUBLIC_URL has", async () => {
-    const sent = await readSentHeaders("https://vault.example:8443", (transport, res) => {
-      transport.sendNewSession(res, SHORT)
-    })
+    const sent = await readSignInAnswer("https://vault.example:8443", SHORT)
     const received = await readReceivedIds("https://vault.example:8443", {
       cookie: "vault_cortex_dashboard=other; vault_cortex_dashboard_8443=abc",
     })
@@ -111,12 +129,11 @@ describe("a dashboard on https", () => {
 describe("a dashboard on http://localhost", () => {
   const PUBLIC_URL = "http://localhost:8000"
 
-  it("sends a new session in a header, and never a cookie", async () => {
-    const sent = await readSentHeaders(PUBLIC_URL, (transport, res) => {
-      transport.sendNewSession(res, STAYING)
-    })
+  // The page's script opens the asked address again once it has stored the ID.
+  it("names a new session in a header, with no cookie and no page", async () => {
+    const answer = await readSignInAnswer(PUBLIC_URL, STAYING)
 
-    expect(sent).toEqual({ cookies: [], sessionHeader: "abc" })
+    expect(answer).toEqual({ status: 204, location: null, cookies: [], sessionHeader: "abc" })
   })
 
   it("sends nothing for a session in use, because the browser keeps no end date", async () => {

@@ -54,14 +54,14 @@ export const openFakeTab = ({
   /** How the browser came to the address. */
   visit?: "navigate" | "back_forward" | "reload"
   /** What the server sends for each request, or nothing when it can't be reached. */
-  answer?: (request: { address: string; sessionId: string | undefined }) => Answer
+  answer?: (request: { method: string; address: string; sessionId: string | undefined }) => Answer
   /** Whether the written page has a field with `autofocus`. */
   hasAutofocus?: boolean
 }) => {
   const url = new URL(address, ORIGIN)
   const sessionStorage = createStorage(tabStorage)
   const localStorage = createStorage(sharedStorage)
-  const requests: unknown[] = []
+  const requests: Array<{ method: string; address: string; headers: object; fields?: unknown }> = []
   const navigations: string[] = []
   const shown: string[] = []
   /** Where the script scrolled to, and "field" when it put the cursor in the field. */
@@ -83,8 +83,9 @@ export const openFakeTab = ({
     options: { method?: string; body?: URLSearchParams; headers: Record<string, string> },
   ) => {
     const requestUrl = new URL(requestAddress, url)
+    const method = options.method ?? "GET"
     requests.push({
-      method: options.method ?? "GET",
+      method,
       address: requestUrl.pathname + requestUrl.search,
       headers: { ...options.headers },
       ...(options.body ? { fields: [...options.body] } : {}),
@@ -96,6 +97,7 @@ export const openFakeTab = ({
       session,
       redirectedTo,
     } = answer({
+      method,
       address: requestUrl.pathname + requestUrl.search,
       sessionId: options.headers["X-Dashboard-Session"],
     })

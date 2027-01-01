@@ -93,7 +93,7 @@ export const createDashboardRoutes = ({
     }
     const { section, sectionPath, subPath } = opened
     const signOutPath = address.basePath + SIGN_OUT_SUB_PATH
-    const query = URL.parse(req.originalUrl, serverUrl)?.searchParams ?? new URLSearchParams()
+    const { searchParams: query } = new URL(req.originalUrl, serverUrl)
     const answer = await section.answer(
       { sectionPath, signOutPath, subPath, query, formFields },
       requestLogger,
@@ -170,15 +170,15 @@ export const createDashboardRoutes = ({
       const requestLogger = createRequestLogger(req)
       const request = { req, res, address }
 
-      // Nothing else in a form with a password is carried out. The answer shows what stands
-      // at the address and leads nowhere, because a browser at http://localhost reads its new
-      // session from this answer.
+      // Nothing else in a form with a password is carried out.
       if (isSignInForm(formFields)) {
-        if (!signIn.signIn({ formFields, res }, requestLogger)) {
+        // Without the origin, so that the answer can lead to no other server.
+        const { pathname, search } = new URL(req.originalUrl, serverUrl)
+        const askedAddress = pathname + search
+
+        if (!signIn.signIn({ formFields, askedAddress, res }, requestLogger)) {
           res.status(403).type("html").send(pages.renderSignIn("wrong_password"))
-          return
         }
-        await answerOwner(request, undefined, requestLogger)
         return
       }
       const visitor = signIn.identifyVisitor({ req, res }, requestLogger)

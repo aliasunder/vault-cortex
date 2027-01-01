@@ -181,26 +181,30 @@ describe("sending a form at http://localhost", () => {
       ],
       stored: { tab: undefined, shared: "new" },
     },
-  ])("keeps a new session's ID $label, and no earlier one", async ({ fields, stored }) => {
+  ])("keeps a new session's ID $label, and opens the address with it", async (testCase) => {
+    const { fields, stored } = testCase
     const tab = openFakeTab({
       address: "/dashboard/sign-ins?find=plan",
-      answer: ({ address }) => ({ html: `answer of ${address}`, session: "new" }),
-    })
-    // An ID of each kind, left from before.
-    const earlierIds = openFakeTab({
+      // An ID of each kind, left from before.
       tabStorage: { [SESSION_KEY]: "old" },
       sharedStorage: { [SESSION_KEY]: "old" },
-      answer: () => ({ session: "new" }),
+      answer: ({ method, sessionId }) => {
+        return method === "POST" ? { session: "new" } : { html: `opened with ${sessionId}` }
+      },
     })
-    await vi.waitFor(() => expect(earlierIds.shown).toHaveLength(1))
+    await vi.waitFor(() => expect(tab.shown).toEqual(["opened with old"]))
 
     tab.pressButton({ fields })()
-    earlierIds.pressButton({ fields })()
-    await vi.waitFor(() => expect(earlierIds.shown).toHaveLength(2))
+    await vi.waitFor(() => expect(tab.shown).toEqual(["opened with old", "opened with new"]))
 
-    // Its form names no address, so it goes to the one that was asked for.
-    expect(tab.shown).toEqual(["answer of /dashboard/sign-ins?find=plan"])
-    expect([tab.readStoredIds(), earlierIds.readStoredIds()]).toEqual([stored, stored])
+    expect(tab.readStoredIds()).toEqual(stored)
+    // The form names no address, so it goes to the one that was asked for.
+    const requestedAddresses = tab.requests.map(({ method, address }) => `${method} ${address}`)
+    expect(requestedAddresses).toEqual([
+      "GET /dashboard/sign-ins?find=plan",
+      "POST /dashboard/sign-ins?find=plan",
+      "GET /dashboard/sign-ins?find=plan",
+    ])
   })
 
   it("goes to the address the answer names", async () => {

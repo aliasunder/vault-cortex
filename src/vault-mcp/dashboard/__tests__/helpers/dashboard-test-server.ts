@@ -116,17 +116,27 @@ export const openBrowser = (server: DashboardTestServer) => {
     return response
   }
 
+  /** Opens an address and follows where it leads. */
+  const visit = async (path: string, options: RequestOptions = {}): Promise<Response> => {
+    const response = await send(path, undefined, options)
+    const location = response.headers.get("location")
+    return location ? visit(location, options) : response
+  }
+
   return {
     open: (path: string, options: RequestOptions = {}) => send(path, undefined, options),
     post: (path: string, form: FormFields, options: RequestOptions = {}) => {
       return send(path, form, options)
     },
-    signIn: (
+    /** Sends the sign-in page's form, and returns what the browser shows after a right
+     *  password, or the refusal. */
+    signIn: async (
       path = "/dashboard",
       { staysSignedIn = false, ...options }: RequestOptions & { staysSignedIn?: boolean } = {},
-    ) => {
+    ): Promise<Response> => {
       const ticked = staysSignedIn ? { stay_signed_in: "yes" } : {}
-      return send(path, { password: server.password, ...ticked }, options)
+      const answer = await send(path, { password: server.password, ...ticked }, options)
+      return answer.status >= 400 ? answer : visit(path, options)
     },
     /** What the browser sends as its session at a path, for a request made without it. */
     readSessionHeaders,

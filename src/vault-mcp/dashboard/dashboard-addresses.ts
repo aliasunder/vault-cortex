@@ -18,8 +18,7 @@ export type DashboardAddress = {
   linkedSections: ReadonlyArray<{ section: DashboardSection; path: string }>
   /** Where its section is now, for an address from before the dashboard. */
   movedTo?: string
-  /** What stands at a path below `basePath`, "/" being `basePath` itself. There, a dashboard
-   *  has its first section. */
+  /** What stands at a path below `basePath`, "/" being `basePath` itself. */
   findSection: (path: string) => OpenedSection | undefined
 }
 
@@ -43,8 +42,8 @@ export const listDashboardAddresses = (
 
   if (!firstSection) return []
   const findSection = (path: string): OpenedSection | undefined => {
-    const [, slug = "", ...pathBelow] = path.split("/")
-    const section = slug ? sectionsOn.find((candidate) => candidate.slug === slug) : firstSection
+    const [, slug, ...pathBelow] = path.split("/")
+    const section = sectionsOn.find((candidate) => candidate.slug === slug)
     return (
       section && {
         section,

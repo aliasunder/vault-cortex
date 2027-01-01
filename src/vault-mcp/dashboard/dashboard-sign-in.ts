@@ -19,8 +19,12 @@ type FormFields = Readonly<Record<string, unknown>>
 export type DashboardSignIn = {
   /** Tells who sent a request, and writes down that their session was used. */
   identifyVisitor: (params: { req: Request; res: Response }, requestLogger: Logger) => Visitor
-  /** Signs the browser in when the form's password is right, and returns whether it was. */
-  signIn: (params: { formFields: FormFields; res: Response }, requestLogger: Logger) => boolean
+  /** Signs the browser in when the form's password is right, and returns whether it was.
+   *  The answer is sent then. */
+  signIn: (
+    params: { formFields: FormFields; askedAddress: string; res: Response },
+    requestLogger: Logger,
+  ) => boolean
   signOutHere: (params: { session: DashboardSession; res: Response }, requestLogger: Logger) => void
   signOutEverywhere: (res: Response, requestLogger: Logger) => void
   /** Decides only what the limit on wrong passwords applies to. */
@@ -67,13 +71,13 @@ export const createDashboardSignIn = ({
     return { status: "signed_in", session: use.session }
   }
 
-  const signIn: DashboardSignIn["signIn"] = ({ formFields, res }, requestLogger) => {
+  const signIn: DashboardSignIn["signIn"] = ({ formFields, askedAddress, res }, requestLogger) => {
     if (!isRightPassword(formFields.password)) {
       requestLogger.warn("dashboard_bad_password")
       return false
     }
     const staysSignedIn = formFields.stay_signed_in === "yes"
-    transport.sendNewSession(res, sessions.startSession({ staysSignedIn }))
+    transport.answerSignIn(res, sessions.startSession({ staysSignedIn }), askedAddress)
     requestLogger.info("dashboard_signed_in", { staysSignedIn })
     return true
   }

@@ -36,7 +36,6 @@ import {
   type CodeExchangeRequest,
   type PendingSignIns,
 } from "./sign-ins/pending-sign-ins.js"
-import { safeEqual } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import { isGuessableToken, type MemberSecret } from "../config.js"
 
@@ -69,8 +68,7 @@ export type OAuthProvider = {
   resolveApprovedBy: (signInId: string) => string | undefined
   exchangeRefreshToken: ActiveSignIns["exchangeRefreshToken"]
   revokeToken: ActiveSignIns["revokeToken"]
-  /** Whether a typed token is MCP_AUTH_TOKEN. A member secret is not. */
-  isServerToken: (submittedToken: string) => boolean
+  /** Whether MCP_AUTH_TOKEN is short enough to guess. */
   serverTokenIsGuessable: boolean
   /** The names MEMBER_SECRETS lists. */
   memberNames: ReadonlyArray<string>
@@ -136,7 +134,6 @@ export const createOAuthProvider = ({
     resolveApprovedBy: signIns.getApprovedBy,
     exchangeRefreshToken: activeSignIns.exchangeRefreshToken,
     revokeToken: activeSignIns.revokeToken,
-    isServerToken: (submittedToken) => safeEqual(submittedToken, authToken),
     serverTokenIsGuessable: isGuessableToken(authToken),
     memberNames: memberSecrets.map(({ name }) => name),
     listSignIns: activeSignIns.listSignIns,

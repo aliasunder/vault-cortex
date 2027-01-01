@@ -17,7 +17,10 @@ const COOKIE_NAME = "vault_cortex_dashboard"
 export type SessionTransport = {
   /** The session IDs a request carries. Several can come, and at most one of them counts. */
   readSessionIds: (req: Request) => string[]
-  sendNewSession: (res: Response, session: DashboardSession) => void
+  /** Answers a right password: hands the new session to the browser, which then opens the
+   *  address it asked for. The answer itself shows no page. Safari sends a form again when
+   *  the page it led to is reloaded, and this one holds the password. */
+  answerSignIn: (res: Response, session: DashboardSession, askedAddress: string) => void
   /** Moves the end date the browser keeps for a session that is in use. */
   extendSession: (res: Response, session: DashboardSession) => void
   /** Makes the browser forget its session. */
@@ -56,7 +59,10 @@ const createCookieTransport = ({
 
   return {
     readSessionIds: (req) => readCookieValues(req.headers.cookie, cookieName),
-    sendNewSession: sendCookies,
+    answerSignIn: (res, session, askedAddress) => {
+      sendCookies(res, session)
+      res.redirect(303, askedAddress)
+    },
     extendSession: (res, session) => {
       // Without a ticked box the cookie has no end date, and goes with the browser.
       if (session.staysSignedIn) sendCookies(res, session)
@@ -80,8 +86,8 @@ const createStorageTransport = (): SessionTransport => {
       const sessionId = headerAsString(req.headers[SESSION_HEADER.toLowerCase()])
       return sessionId ? [sessionId] : []
     },
-    sendNewSession: (res, session) => {
-      res.set(SESSION_HEADER, session.id)
+    answerSignIn: (res, session) => {
+      res.status(204).set(SESSION_HEADER, session.id).end()
     },
     // The browser's storage has no end date.
     extendSession: () => undefined,

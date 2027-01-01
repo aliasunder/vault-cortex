@@ -9,9 +9,9 @@ export const SESSION_HEADER = "X-Dashboard-Session"
 /** - An address is always opened without the ID, so the server answers with the sign-in page.
  *    This code then fetches the same address with the ID and writes the whole answer into the
  *    tab. Written, and not put into the page, the answer runs its own script.
- *  - The same code runs again in each written answer. `dashboardIsShown` stays true for as
- *    long as the tab shows this address, and keeps a written answer from fetching itself. A
- *    written document loses the listeners of the one before.
+ *  - The same code runs again in each written answer. `dashboardIsShown` stays true until the
+ *    browser opens an address, and keeps a written answer from fetching itself. The listeners
+ *    of a document go when the next one is written.
  *  - The listener for forms has to come after the one that shows a pressed button
  *    (renderPressedButtonScript in http/utils/form-scripts.ts), which stops a second press. */
 export const STORAGE_SESSION_SCRIPT = `
@@ -41,23 +41,19 @@ export const STORAGE_SESSION_SCRIPT = `
     document.open();
     document.write(html);
     document.close();
-    // A browser follows autofocus only in the first document of a tab.
+    // A browser follows autofocus in the first document it finds it in, and in no later one
+    // that is written into the same tab.
     const field = document.querySelector('[autofocus]');
     if (field) field.focus();
     else window.scrollTo(0, scrollPosition);
   };
 
-  const openAddress = async () => {
+  const openAddress = async (scrollPosition) => {
     document.body.hidden = true;
     try {
       const answer = await send(location.href);
-      if (answer.redirected) {
-        location.replace(answer.url);
-        return;
-      }
-      const [visit] = performance.getEntriesByType('navigation');
-      const isReturn = visit?.type === 'back_forward' || visit?.type === 'reload';
-      await show(answer, isReturn ? Number(sessionStorage.getItem(toScrollKey())) : 0);
+      if (answer.redirected) location.replace(answer.url);
+      else await show(answer, scrollPosition);
     } catch (error) {
       console.error(error);
       document.body.hidden = false;
@@ -74,6 +70,8 @@ export const STORAGE_SESSION_SCRIPT = `
       if (newId) {
         for (const store of stores) store.removeItem(sessionKey);
         (fields.has('stay_signed_in') ? localStorage : sessionStorage).setItem(sessionKey, newId);
+        await openAddress(0);
+        return;
       }
       if (answer.redirected) {
         location.assign(answer.url);
@@ -102,5 +100,9 @@ export const STORAGE_SESSION_SCRIPT = `
     if (window.dashboardIsShown) sessionStorage.setItem(toScrollKey(), String(window.scrollY));
   });
 
-  if (readSessionId() && !window.dashboardIsShown) openAddress();
+  if (readSessionId() && !window.dashboardIsShown) {
+    const [visit] = performance.getEntriesByType('navigation');
+    const isReturn = visit?.type === 'back_forward' || visit?.type === 'reload';
+    openAddress(isReturn ? Number(sessionStorage.getItem(toScrollKey())) : 0);
+  }
 `

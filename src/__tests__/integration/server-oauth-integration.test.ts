@@ -1257,14 +1257,16 @@ describe("the owner's dashboard", () => {
    *  session, and returns a function that sends a form with it. */
   const signInToDashboard = async (port: number, password: string) => {
     const pageAddress = `http://127.0.0.1:${port}/dashboard/sign-ins`
-    const signedIn = await fetch(pageAddress, {
+    const answer = await fetch(pageAddress, {
       method: "POST",
       body: new URLSearchParams({ password }),
     })
-    const sessionId = signedIn.headers.get("x-dashboard-session") ?? "(no session)"
-    const headers = { "x-dashboard-session": sessionId }
+    const sessionId = answer.headers.get("x-dashboard-session")
+    const headers = sessionId ? { "x-dashboard-session": sessionId } : undefined
+    const signedIn = headers ? await fetch(pageAddress, { headers }) : answer
     const post = (form: Record<string, string>): Promise<Response> => {
-      return fetch(pageAddress, { method: "POST", headers, body: new URLSearchParams(form) })
+      const body = new URLSearchParams(form)
+      return fetch(pageAddress, { method: "POST", body, ...(headers ? { headers } : {}) })
     }
     return { signedIn, post, headers }
   }
@@ -1299,7 +1301,7 @@ describe("the owner's dashboard", () => {
       [
         { status: 200, heading: "Vault Cortex dashboard" },
         { status: 403, heading: "Vault Cortex dashboard" },
-        { status: 200, heading: "Signed-in apps" },
+        { status: 204, heading: undefined },
       ].map((answer) => ({
         ...answer,
         // With the consent page's document policy, Chrome would open a page at its top after
@@ -1335,7 +1337,7 @@ describe("the owner's dashboard", () => {
     const after = await startServer(port, settings)
     onTestFinished(after.cleanup)
     const address = `http://127.0.0.1:${port}/dashboard/sign-ins`
-    const withSession = await fetch(address, { headers })
+    const withSession = await fetch(address, headers ? { headers } : {})
     const withoutSession = await fetch(address)
 
     expect(await withSession.text()).toContain("<h1>Signed-in apps</h1>")

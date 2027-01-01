@@ -28,6 +28,7 @@ const STYLE = `
   h2{font-size:1rem;margin:1.75rem 0 .75rem;color:#fafafa}
   p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
   p{margin-bottom:1rem}
+  .frame .hint{margin-bottom:0}
   .muted{color:#a1a1aa;font-size:.875rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.875rem;color:#fafafa;overflow-wrap:anywhere}
   ol,ul.plain{padding-left:1.25rem;margin-bottom:1rem}
@@ -142,7 +143,8 @@ const renderHeader = ({ signOutPath, links, movedTo }: DashboardHeader): string 
   // One section needs no way to another.
   const navigation = links.length > 1 ? `\n<nav>${linksHtml.join("")}</nav>` : ""
   const movedNote = movedTo
-    ? `\n<p class="hint">This page is part of the dashboard now, at <a href="${movedTo}">${movedTo}</a>. This address works until the next major release.</p>`
+    ? `\n<p class="hint">This page is part of the dashboard now. This address works until the next major release.</p>
+<a href="${movedTo}" class="big-link">Open it at ${movedTo}</a>`
     : ""
   return `<header class="frame">
 <div class="frame-top"><span class="frame-title">Vault Cortex dashboard</span><a href="${signOutPath}">Sign out</a></div>${navigation}${movedNote}

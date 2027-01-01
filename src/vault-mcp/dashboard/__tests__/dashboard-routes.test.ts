@@ -112,7 +112,8 @@ describe("signing in to the dashboard", () => {
       password: ` ${LONG_TOKEN.slice(0, 20)}\n${LONG_TOKEN.slice(20)} `,
     })
 
-    expect(await readPage(answer)).toEqual(SIGN_INS_PAGE)
+    expect(answer.status).toBe(303)
+    expect(await readPage(await browser.open(SIGN_INS))).toEqual(SIGN_INS_PAGE)
   })
 
   it.each([
@@ -156,9 +157,48 @@ describe("signing in to the dashboard", () => {
     const signedOutAnswer = await browser.post("/dashboard/notes", actionWithPassword)
     const signedInAnswer = await browser.post("/dashboard/notes", actionWithPassword)
 
-    expect([signedOutAnswer.status, signedInAnswer.status]).toEqual([200, 200])
-    const opened = { subPath: "/", query: "", formFields: undefined }
-    expect(requests).toEqual([opened, opened])
+    expect([signedOutAnswer.status, signedInAnswer.status]).toEqual([303, 303])
+    expect(requests).toEqual([])
+  })
+
+  // Safari sends the form again when the page it led to is reloaded. With a page of the
+  // dashboard as the answer, a reload would sign in a browser that was signed out since.
+  it.each([
+    { way: "on https", serverUrl: HTTPS_URL, answer: { status: 303, body: "See Other" } },
+    { way: "at http://localhost", serverUrl: LOCAL_URL, answer: { status: 204, body: "" } },
+  ])("answers a right password with no page $way", async ({ serverUrl, answer }) => {
+    const server = await startDashboardServer({ serverUrl })
+
+    const response = await openBrowser(server).post(SIGN_INS, { password: LONG_TOKEN })
+
+    const body = (await response.text()).split(". Redirecting to")[0]
+    expect({ status: response.status, body }).toEqual(answer)
+  })
+
+  it.each([
+    { target: `${SIGN_INS}?find=a%26b&page=2`, location: `${SIGN_INS}?find=a%26b&page=2` },
+    { target: "/oauth/sign-ins", location: "/oauth/sign-ins" },
+    { target: "http://other.example/dashboard/x", location: "/dashboard/x" },
+  ])("leads from $target to this server's own address", async ({ target, location }) => {
+    const { baseUrl } = await startDashboardServer()
+    const { hostname, port } = new URL(baseUrl)
+
+    // Node's fetch takes only the path of an address, so this request is made without it.
+    const signIn = request({
+      hostname,
+      port,
+      method: "POST",
+      path: target,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    })
+    signIn.end(new URLSearchParams({ password: LONG_TOKEN }).toString())
+    const [response] = await once(signIn, "response")
+    response.resume()
+
+    expect({ status: response.statusCode, location: response.headers.location }).toEqual({
+      status: 303,
+      location,
+    })
   })
 
   it("logs the client's address and how long the browser stays, never what was typed", async () => {
@@ -273,7 +313,7 @@ describe("the two ways a browser keeps its session", () => {
     const server = await startDashboardServer({ serverUrl: HTTPS_URL })
     const browser = openBrowser(server)
 
-    const signedIn = await browser.signIn(SIGN_INS)
+    const signedIn = await browser.post(SIGN_INS, { password: LONG_TOKEN })
 
     expect(signedIn.headers.get("x-dashboard-session")).toBeNull()
     expect(await readPage(await browser.open(SIGN_INS))).toEqual(SIGN_INS_PAGE)
@@ -291,7 +331,7 @@ describe("the two ways a browser keeps its session", () => {
     const browser = openBrowser(server)
 
     const answers = [
-      await browser.signIn(SIGN_INS, { staysSignedIn: true }),
+      await browser.post(SIGN_INS, { password: LONG_TOKEN, stay_signed_in: "yes" }),
       await browser.open(SIGN_INS),
       await browser.open("/dashboard"),
       await browser.open("/dashboard/made-up"),
@@ -305,7 +345,7 @@ describe("the two ways a browser keeps its session", () => {
     })
     answers.push(await browser.post("/dashboard/sign-out", { action: "sign_out_here" }))
 
-    expect(answers.map(({ status }) => status)).toEqual([200, 200, 303, 404, 200])
+    expect(answers.map(({ status }) => status)).toEqual([204, 200, 303, 404, 200])
     expect(answers.flatMap(({ headers }) => headers.getSetCookie())).toEqual([])
     expect(await readPage(withCookie)).toEqual(signInPage({ status: 200 }))
   })
@@ -788,7 +828,7 @@ describe("the addresses of the dashboard", () => {
     const answers = [
       await browser.open(SIGN_INS),
       await browser.post(SIGN_INS, { password: "wrong" }),
-      await browser.signIn(SIGN_INS),
+      await browser.post(SIGN_INS, { password: LONG_TOKEN }),
       await browser.post(SIGN_INS, { action: "create_secret", name: "maya" }),
       await browser.open("/dashboard/made-up"),
       await browser.open("/dashboard"),
@@ -801,7 +841,7 @@ describe("the addresses of the dashboard", () => {
       openerPolicy: answer.headers.get("cross-origin-opener-policy"),
     }))
     expect(headers).toEqual(
-      [200, 403, 200, 200, 404, 303].map((status) => ({
+      [200, 403, 303, 200, 404, 303].map((status) => ({
         status,
         cacheControl: "no-store, no-transform",
         contentPolicy: "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -917,7 +957,8 @@ describe("the address from before the dashboard", () => {
     const html = await (await browser.signIn(FORMER_SIGN_INS)).text()
 
     expect(html).toContain(
-      'This page is part of the dashboard now, at <a href="/dashboard/sign-ins">/dashboard/sign-ins</a>. This address works until the next major release.',
+      `<p class="hint">This page is part of the dashboard now. This address works until the next major release.</p>
+<a href="/dashboard/sign-ins" class="big-link">Open it at /dashboard/sign-ins</a>`,
     )
   })
 
