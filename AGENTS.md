@@ -1515,19 +1515,6 @@ match their siblings' length and shape.
   opinionated behavior (auto-created files, background writes) states
   its disable switch inline in that section, not only in the config
   reference.
-- ARCHITECTURE.md's diagrams change in the same PR as the design they
-  show:
-  - The Component Diagram holds every process and every store the server
-    keeps, with the routes between them. A change that adds or removes a
-    process, a store or a route between them updates it.
-  - A component whose work runs over several steps, stores or parties gets
-    a diagram in its own section: a `flowchart` for a pipeline, a
-    `sequenceDiagram` for an exchange over time, as search, indexing, OAuth
-    and version history have. A change to that flow updates its diagram, and
-    a new component whose work runs that way adds one. NOT for a single step
-    or a lookup, which a sentence or a table shows.
-  - A changed diagram uses its section's words and is checked to render, in
-    GitHub's view of the file or with `@mermaid-js/mermaid-cli`.
 
 Flag a **breaking change** with a `BREAKING CHANGE:` footer in the PR
 description, so the generated release notes list it (other accepted flags are
@@ -1574,6 +1561,18 @@ Rules for these files:
   [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template)**
   says so in its description. No test checks the live template, and only the
   maintainer can re-publish it.
+- **ARCHITECTURE.md's diagrams change in the same PR as the design they
+  show:**
+  - The Component Diagram holds every process and every database the server
+    keeps, with the routes between them. A change that adds or removes a
+    process, a database or a route between them updates it.
+  - A component whose work runs over several steps, stores or parties gets
+    a diagram in its own section: a `flowchart` for a pipeline, a
+    `sequenceDiagram` for an exchange over time, as search, indexing, OAuth
+    and version history have. A new component whose work runs that way adds
+    one. NOT for a single step or a lookup, which a sentence or a table shows.
+  - A changed diagram uses its section's words and is checked to render, in
+    GitHub's view of the file or with `@mermaid-js/mermaid-cli`.
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server or a `:remote` init script reads, walk

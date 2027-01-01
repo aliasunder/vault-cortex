@@ -117,6 +117,7 @@ graph TB
             MCP_SERVER["MCP server :8000<br/>MCP streamable-http"]
             SQLITE[("SQLite\nFTS5 + sqlite-vec")]
             HISTORY[("history.db<br/>earlier text, 30 days")]
+            OAUTH_DB[("oauth.db<br/>sign-ins + refresh tokens")]
             WATCHER["chokidar watcher"]
             PDF_READER["PDF child<br/>PDF text, page images, image decoding<br/>+ deferred indexing"]
         end
@@ -137,6 +138,7 @@ graph TB
     MCP_SERVER -->|read/write| VAULT_FS
     MCP_SERVER -->|FTS5 + vector| SQLITE
     MCP_SERVER -->|earlier text before each change| HISTORY
+    MCP_SERVER -->|sign-ins + refresh tokens| OAUTH_DB
     MCP_SERVER -->|read requests| PDF_READER
     WATCHER -->|index requests after listen| PDF_READER
     PDF_READER -->|bounded file read| VAULT_FS
@@ -635,6 +637,7 @@ sequenceDiagram
 
     Note over A,V: An edit
     A->>T: vault_replace_in_note
+    T->>V: write the new text to a temp file
     T->>R: the change, before it is made
     R->>V: read the file as it is now
     R->>H: one transaction with the operation, the change and the text<br/>(whole, or a zstd difference to the day's whole text)
@@ -642,13 +645,13 @@ sequenceDiagram
         R-->>T: refuse
         T-->>A: error, and the file is unchanged
     else kept
-        R->>V: make the change (temp file, then rename)
+        R->>V: make the change (rename the temp file over the note)
         Note over R,V: a change that fails and was not made<br/>has its record removed
         T-->>A: the tool's answer
     end
 
     Note over A,V: Putting it back
-    A->>T: vault_list_versions
+    A->>T: vault_list_versions(path)
     T->>H: the path's changes, newest first
     T-->>A: operation IDs, with tool, app and time
     A->>T: vault_restore_version(path, operation_id)
@@ -658,7 +661,7 @@ sequenceDiagram
     R->>V: write the earlier bytes
     T-->>A: restored
 
-    Note over H: Once a day and after a change, the oldest operations<br/>expire whole, by age and by size
+    Note over H: The oldest operations expire whole<br/>by age and size at the start and once a day<br/>and by size alone after a change
 ```
 
 **Recording.** Each tool call gets a recorder, a required parameter of every function that changes the vault ([AGENTS.md → Adding a new tool](./AGENTS.md#adding-a-new-tool) has the steps). The recorder reads the file itself, right before the rename or unlink that changes it, so it keeps an edit that Obsidian saved while the call was running. A record whose change then fails is removed, unless the file changed all the same.
