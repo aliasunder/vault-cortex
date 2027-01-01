@@ -241,6 +241,25 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
 }
 
 /**
+ * The folders in vault-operations/ whose root is their public surface.
+ * scripts/lint-structure.ts lists the same folders, to check their root files.
+ */
+const CAPABILITY_FOLDERS = ["version-history"]
+
+/**
+ * AGENTS.md → Module layering: no other folder imports a capability folder's
+ * subfolders at runtime. An import from outside has to name the folder
+ * ("./version-history/db/x.js"), and one from inside never does ("../db/x.js"),
+ * so the folder's own files need no exemption.
+ */
+const CAPABILITY_SUBFOLDER_RESTRICTION: ImportPattern = {
+  regex: `/(?:${CAPABILITY_FOLDERS.join("|")})/[^/]+/`,
+  allowTypeImports: true,
+  message:
+    "import from the folder's root: its operation files, factory and contract files are its public surface (AGENTS.md → Module layering)",
+}
+
+/**
  * A layer's no-restricted-imports blocks: one for the layer, and one for any
  * utils/ or pages/ folder inside it that keeps the layer's patterns and adds
  * the parent-folder rule, since a later block replaces an earlier one's
@@ -388,18 +407,13 @@ export default defineConfig(
       ],
     },
   },
-  {
-    // utils/ and pages/ folders outside a layer block below; a layer's own
-    // utils/ and pages/ get the same rule from layerImportBlocks.
-    files: ["src/**/utils/**/*.ts", "src/**/pages/**/*.ts"],
-    ignores: TEST_FILES,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [PARENT_FOLDER_IMPORT_RESTRICTION] },
-      ],
-    },
-  },
+  // Every file outside a layer block below: oauth/, setup/, uploads/, the loose
+  // files and functions/. The layer blocks that do not ban vault-operations/
+  // whole restate this pattern.
+  ...layerImportBlocks({
+    files: "src/**/*.ts",
+    patterns: [CAPABILITY_SUBFOLDER_RESTRICTION],
+  }),
   // Layering boundaries (see AGENTS.md → Module layering): lower layers never
   // import upward or sideways at runtime. Type-only imports are allowed — they
   // are erased at compile time. Tests are exempt (they may compose layers to
@@ -474,6 +488,7 @@ export default defineConfig(
         message:
           "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
+      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   // search/ uses the shared parsers — it never reaches sideways into
@@ -635,11 +650,11 @@ export default defineConfig(
       },
     ],
   }),
-  // The rest of mcp-core/; tools/ and prompts/ carry the same uploads/ ban in
+  // The rest of mcp-core/; tools/ and prompts/ carry the same two patterns in
   // their own blocks below, because a later block's options replace this one's.
   ...layerImportBlocks({
     files: "src/vault-mcp/mcp-core/**/*.ts",
-    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION],
+    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION, CAPABILITY_SUBFOLDER_RESTRICTION],
   }),
   // Tool and prompt group modules are sibling surfaces, not a layer stack:
   // neither builds on the other. A helper both need goes in src/utils/ when it
@@ -657,6 +672,7 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
+      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   ...layerImportBlocks({
@@ -670,6 +686,7 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
+      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   // Lint skips what git ignores, such as build output and other checkouts under .claude/worktrees/.
