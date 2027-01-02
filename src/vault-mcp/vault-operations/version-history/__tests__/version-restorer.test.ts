@@ -7,9 +7,11 @@ import { join } from "node:path"
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
+import { versionReader } from "../version-reader.js"
 import type { RestoreResult } from "../version-restorer.js"
 import { versionRestorer } from "../version-restorer.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -451,10 +453,36 @@ describe("restoreVersion", () => {
 
     await expect(restore({ path: "photo.png" })).rejects.toThrow(
       new Error(
-        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept',
+        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
       ),
     )
   })
+
+  it.skipIf(runsAsRoot)(
+    "refuses to read or restore a file the server had no permission to read when a tool deleted it",
+    async () => {
+      const { deleteFile, history, restore, vaultPath, writeOutside } =
+        await createRestorableVault()
+      await writeOutside("private.csv", "a,b")
+      await chmod(join(vaultPath, "private.csv"), 0o000)
+      await deleteFile("private.csv")
+      const [deletion] = history.listVersions("private.csv", logger)
+      const operationId = deletion?.operation.operationId ?? "no deletion"
+      const refusal = new Error(
+        'no earlier text: "private.csv" was an image, a PDF, another file that is not UTF-8 text, larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
+      )
+
+      const read = versionReader.readVersion(
+        { versionHistory: history, vaultPath, notesOnly: false, path: "private.csv", operationId },
+        logger,
+      )
+
+      expect(deletion?.change).toBe("deleted")
+      await expect(read).rejects.toThrow(refusal)
+      await expect(restore({ path: "private.csv", operationId })).rejects.toThrow(refusal)
+      expect(await readdir(vaultPath)).toEqual([])
+    },
+  )
 
   it("refuses a path that is a folder or a link that leads nowhere now", async () => {
     const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()

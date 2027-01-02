@@ -6796,7 +6796,7 @@ describe("version history refusals", () => {
         }),
       ).toEqual(
         toolErrorResult(
-          `[Error]: no earlier text: "${imagePath}" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept`,
+          `[Error]: no earlier text: "${imagePath}" was an image, a PDF, another file that is not UTF-8 text, larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept`,
         ),
       )
     },
