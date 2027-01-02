@@ -14,6 +14,7 @@ import { TOOL_REGISTRY } from "../../vault-mcp/mcp-core/tool-registry.js"
 import { ISO_TIMESTAMP_PATTERN } from "../helpers/iso-timestamp-pattern.js"
 import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
+import { createPoorlyCompressibleText } from "../../vault-mcp/vault-operations/version-history/__tests__/helpers/create-poorly-compressible-text.js"
 import { authorize, registerClient } from "./helpers/sign-in.js"
 import {
   callTool,
@@ -440,6 +441,130 @@ describe("every tool that writes to the vault", () => {
     ])
   })
 
+  it("says that the file has the text already when a version is restored twice", async () => {
+    await writeVaultFiles(vaultPath, { "twice/Plan.md": "first\n" })
+    await callOrThrow(client, "vault_write_note", {
+      path: "twice/Plan.md",
+      body: "second\n",
+      overwrite: true,
+    })
+    const { operation_id: operationId } = await requireNewestVersion(client, "twice/Plan.md")
+    const restoreArgs = { path: "twice/Plan.md", operation_id: operationId }
+
+    expect(await callOrThrow(client, "vault_restore_version", restoreArgs)).toBe(
+      "Restored twice/Plan.md (6 bytes)",
+    )
+    expect(await callOrThrow(client, "vault_restore_version", restoreArgs)).toBe(
+      "twice/Plan.md has that text already, so nothing was changed",
+    )
+
+    expect(await readFile(join(vaultPath, "twice/Plan.md"), "utf8")).toBe("first\n")
+    const versions = await listVersions(client, "twice/Plan.md")
+    expect(versions.map(({ tool }) => tool)).toEqual(["vault_restore_version", "vault_write_note"])
+  })
+
+  it("undoes two edits with one restore of the version before the first", async () => {
+    const firstText = "# Plan\n\nFirst line.\n"
+    await writeVaultFiles(vaultPath, { "two-edits/Plan.md": firstText })
+    for (const content of ["Second line.", "Third line."]) {
+      await callOrThrow(client, "vault_patch_note", {
+        path: "two-edits/Plan.md",
+        operation: "append",
+        heading: "Plan",
+        content,
+      })
+    }
+    const textAfterEdits = "# Plan\n\nFirst line.\nSecond line.\nThird line.\n"
+    expect(await readFile(join(vaultPath, "two-edits/Plan.md"), "utf8")).toBe(textAfterEdits)
+    const versionBeforeFirstEdit = (await listVersions(client, "two-edits/Plan.md")).at(-1)
+
+    await callOrThrow(client, "vault_restore_version", {
+      path: "two-edits/Plan.md",
+      operation_id: versionBeforeFirstEdit?.operation_id,
+    })
+
+    expect(await readFile(join(vaultPath, "two-edits/Plan.md"), "utf8")).toBe(firstText)
+    const versions = await listVersions(client, "two-edits/Plan.md")
+    expect(versions.map(({ tool, earlier_bytes: bytes }) => ({ tool, bytes }))).toEqual([
+      { tool: "vault_restore_version", bytes: textAfterEdits.length },
+      { tool: "vault_patch_note", bytes: "# Plan\n\nFirst line.\nSecond line.\n".length },
+      { tool: "vault_patch_note", bytes: firstText.length },
+    ])
+  })
+
+  it("restores a moved note at its old path as a copy, and at its new path from before the move", async () => {
+    await writeVaultFiles(vaultPath, { "both-paths/Plan.md": "first\n" })
+    await callOrThrow(client, "vault_write_note", {
+      path: "both-paths/Plan.md",
+      body: "second\n",
+      overwrite: true,
+    })
+    const { operation_id: overwriteId } = await requireNewestVersion(client, "both-paths/Plan.md")
+    await callOrThrow(client, "vault_move_note", {
+      old_path: "both-paths/Plan.md",
+      new_path: "both-paths/Roadmap.md",
+    })
+    const { operation_id: moveId } = await requireNewestVersion(client, "both-paths/Plan.md")
+
+    expect(
+      await callOrThrow(client, "vault_restore_version", {
+        path: "both-paths/Plan.md",
+        operation_id: moveId,
+      }),
+    ).toBe("Restored both-paths/Plan.md (7 bytes)")
+    expect(await readFile(join(vaultPath, "both-paths/Plan.md"), "utf8")).toBe("second\n")
+    expect(await readFile(join(vaultPath, "both-paths/Roadmap.md"), "utf8")).toBe("second\n")
+
+    expect(
+      await callOrThrow(client, "vault_restore_version", {
+        path: "both-paths/Roadmap.md",
+        operation_id: overwriteId,
+      }),
+    ).toBe(
+      'Restored both-paths/Roadmap.md (6 bytes). The text is from when the file was at "both-paths/Plan.md", so a relative link in it can lead elsewhere now.',
+    )
+    expect(await readFile(join(vaultPath, "both-paths/Roadmap.md"), "utf8")).toBe("first\n")
+    expect(await readFile(join(vaultPath, "both-paths/Plan.md"), "utf8")).toBe("second\n")
+  })
+
+  it("takes a tag merge apart, and has no version of the note that had the other tag", async () => {
+    const mergedNotes = {
+      "merge/One.md": "One #merge-from\n",
+      "merge/Two.md": "Two #merge-from\n",
+      "merge/Three.md": "Three #merge-from\n",
+      "merge/Four.md": "Four #merge-from\n",
+    }
+    const otherNote = { "merge/Other.md": "Other #merge-into\n" }
+    await writeVaultFiles(vaultPath, { ...mergedNotes, ...otherNote })
+    const readMergeFolder = async (): Promise<Record<string, string>> => {
+      const paths = [...Object.keys(mergedNotes), ...Object.keys(otherNote)]
+      const entries = await Promise.all(
+        paths.map(async (path) => [path, await readFile(join(vaultPath, path), "utf8")] as const),
+      )
+      return Object.fromEntries(entries)
+    }
+
+    await callOrThrow(client, "vault_rename_tag", {
+      from: "merge-from",
+      to: "merge-into",
+      merge: true,
+    })
+    expect(await readMergeFolder()).toEqual({
+      "merge/One.md": "One #merge-into\n",
+      "merge/Two.md": "Two #merge-into\n",
+      "merge/Three.md": "Three #merge-into\n",
+      "merge/Four.md": "Four #merge-into\n",
+      ...otherNote,
+    })
+    const { operation_id: mergeId } = await requireNewestVersion(client, "merge/One.md")
+    for (const path of Object.keys(mergedNotes)) {
+      await callOrThrow(client, "vault_restore_version", { path, operation_id: mergeId })
+    }
+
+    expect(await readMergeFolder()).toEqual({ ...mergedNotes, ...otherNote })
+    expect(await listVersions(client, "merge/Other.md")).toEqual([])
+  })
+
   it("lists every file of one operation, enough to undo it by hand", async () => {
     // More notes than the 100 that vault_rename_tag's own answer names
     const taggedNotes = Object.fromEntries(
@@ -671,6 +796,60 @@ describe("across restarts", () => {
 
     expect(version.change).toBe("deleted")
     expect(await readFile(join(folders.dataDir, "history.damaged.db"), "utf8")).toBe("no database")
+  }, 60_000)
+})
+
+describe("VERSION_HISTORY_MAX_BYTES", () => {
+  it("drops the oldest versions past the limit, and restores the newest one left", async () => {
+    const folders = await createLastingFolders()
+    // 230 KB each, of which the history stores 150 KB, so the 1 MiB holds six of
+    // them with room to spare and no seventh
+    const buildText = (seed: number): string => `${createPoorlyCompressibleText(11_000, seed)}\n`
+    await writeVaultFiles(folders.vaultPath, { "Plan.md": buildText(1) })
+
+    await withServer(folders, { VERSION_HISTORY_MAX_BYTES: "1048576" }, async (client) => {
+      const operationIds: string[] = []
+      for (const seed of [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+        await callOrThrow(client, "vault_write_note", {
+          path: "Plan.md",
+          body: buildText(seed),
+          overwrite: true,
+        })
+        operationIds.push((await requireNewestVersion(client, "Plan.md")).operation_id)
+      }
+
+      const keptVersions = await listVersions(client, "Plan.md")
+      expect(keptVersions.map((version) => version.operation_id)).toEqual(
+        operationIds.slice(-6).toReversed(),
+      )
+
+      const [oldestId] = operationIds
+      expect(
+        await callTool({
+          client,
+          name: "vault_restore_version",
+          args: { path: "Plan.md", operation_id: oldestId },
+        }),
+      ).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `[Error]: no such version: operation "${oldestId}" is not in the history of "Plan.md"`,
+          },
+        ],
+        isError: true,
+      })
+
+      // The newest version holds the text from before the last write
+      const newestText = buildText(9)
+      expect(
+        await callOrThrow(client, "vault_restore_version", {
+          path: "Plan.md",
+          operation_id: operationIds.at(-1),
+        }),
+      ).toBe(`Restored Plan.md (${newestText.length} bytes)`)
+      expect(await readFile(join(folders.vaultPath, "Plan.md"), "utf8")).toBe(newestText)
+    })
   }, 60_000)
 })
 
