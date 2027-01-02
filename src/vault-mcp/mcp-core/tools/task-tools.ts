@@ -2,6 +2,7 @@
 
 import { z } from "zod"
 import { TOOL_NAMES } from "../tool-registry.js"
+import { getRestoreAvailability } from "../utils/restore-availability.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { dateFilterSchema } from "./tool-helpers.js"
 import {
@@ -12,6 +13,7 @@ import {
   INDEX_ERROR_ENTRY,
   INSIDE_CODE_BLOCK_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
+  buildEarlierNoteTextSentence,
   formatServedSentencesLine,
   NOTE_EXTENSION_ERROR_ENTRY,
   OPENING_BLOCK_ERROR_ENTRY,
@@ -507,6 +509,13 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
     ? "The task's description as vault_list_tasks returned it, or an earlier update result's description or next_occurrence.description (empty for a task with no text)."
     : "The task's description as read from the note, or an earlier update result's description or next_occurrence.description: the text after the checkbox, without its trailing metadata and block ID (empty for a task with no text)."
 
+  // The Behavior list covers only status "done", so this sentence, which holds
+  // for every update, comes before it
+  const earlierNoteTextSentence = buildEarlierNoteTextSentence(
+    getRestoreAvailability({ isToolEnabled }),
+  )
+  const behaviorLeadText = earlierNoteTextSentence ? `${earlierNoteTextSentence} ` : ""
+
   registerTool(
     TOOL_NAMES.VAULT_UPDATE_TASK,
     {
@@ -529,7 +538,7 @@ Parameters:
 - on_completion: passed together with status, the submitted value governs the delete decision — "keep" while completing a "delete" task prevents the deletion.
 - position: applies to a heading move or an auto-done-lane move; otherwise it reorders the task within its current lane.
 
-Behavior: status "done" has side effects by task kind:
+Behavior: ${behaviorLeadText}Status "done" has side effects by task kind:
 - Kanban: moves the card and everything nested under it to the done lane (the lane whose first line is **Complete**, else the heading "Done", exact case), leaving nested checkboxes as they are; a sub-task stays under its parent.
 - Recurring (🔁): spawns the next occurrence, dates advanced per the rule, directly above the completed task, which keeps its nested lines. When the Tasks plugin's settings put the next recurrence on the line below, the spawn goes on the line directly below the task instead, so the task's nested lines then sit under the spawn. The spawn stays in the source lane with no 🆔 or ⛔, and no block_id unless next_block_id names one; otherwise follow up with assign_block_id on next_occurrence.line. Neither parameter sets an id on an indented line of a Kanban board. Retrying a completion by line can complete the spawn; prefer block_id.
 - Delete on completion (🏁 delete / [onCompletion:: delete]): removes the task line and its children instead of moving to done. With 🔁 + 🏁, the next occurrence is still created.

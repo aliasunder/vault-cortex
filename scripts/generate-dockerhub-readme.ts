@@ -49,6 +49,7 @@ const EXCLUDED_H2 = new Set([
   "Tasks",
   "Files",
   "Templates",
+  "Version History",
   "Data Integrity",
   "Authentication",
   "Development",

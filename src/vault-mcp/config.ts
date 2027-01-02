@@ -709,7 +709,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const windowsBindMount = envVar.from(env).get("WINDOWS_MODE").default("false").asBool()
 
-  // 50 MiB — matches the most permissive prior art for MCP file reads.
+  // The default is 50 MiB, the highest limit found among other MCP servers
+  // that read files.
   const maxFileBytes = requireNonZero(
     "MAX_FILE_BYTES",
     envVar.from(env).get("MAX_FILE_BYTES").default("52428800").asIntPositive(),

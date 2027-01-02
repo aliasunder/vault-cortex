@@ -2,6 +2,8 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { permissionDeniedError } from "../../../../../__tests__/helpers/permission-denied-error.js"
+import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
 import { readFileState } from "../file-state.js"
 
 const createFile = async (name: string, bytes: Buffer): Promise<string> => {
@@ -55,4 +57,30 @@ describe("readFileState", () => {
       })
     },
   )
+
+  it.skipIf(runsAsRoot)("throws for a text file the server may not read", async () => {
+    const fullPath = await createFile("data.csv", Buffer.from("a,b"))
+    await chmod(fullPath, 0o000)
+
+    await expect(readFileState(fullPath)).rejects.toThrow(
+      permissionDeniedError({ syscall: "open", path: fullPath }),
+    )
+  })
+
+  // No text of these is kept, so a move or a delete of one needs no read
+  it.skipIf(runsAsRoot).each([
+    { label: "an image", name: "photo.png", size: 3 },
+    { label: "a PDF", name: "Scan.pdf", size: 3 },
+    { label: "a text file over 5 MiB", name: "data.csv", size: 5 * 1024 * 1024 + 1 },
+  ])("returns the state of $label the server may not read", async ({ name, size }) => {
+    const fullPath = await createFile(name, Buffer.alloc(size, "a"))
+    await chmod(fullPath, 0o000)
+    const { mtimeNs } = await stat(fullPath, { bigint: true })
+
+    expect(await readFileState(fullPath)).toEqual({
+      kind: "unversioned",
+      mode: 0o000,
+      fingerprint: `stat:${size}:${mtimeNs}`,
+    })
+  })
 })

@@ -15,7 +15,10 @@ export type VaultChange =
 export type ChangeRecorder = Readonly<{
   /** Stores the file's current text, then runs `applyChange`, which applies the
    *  described change.
-   *  - Throws EarlierTextNotKeptError, with nothing changed, when the text cannot
+   *  - It throws the read's own error, with nothing changed, when the server has no
+   *    permission to read a file whose text may be stored, for a move or a delete
+   *    too.
+   *  - It throws EarlierTextNotKeptError, with nothing changed, when the text cannot
    *    be stored.
    *  - A change that loses no text, such as a new file, is applied even when its
    *    record cannot be written. */

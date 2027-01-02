@@ -35,7 +35,7 @@ Install Vault Cortex for me on Railway. Download this guide with curl, read all 
 - A [Railway](https://railway.com) account on the **Hobby** plan or higher —
   the trial plan caps volumes at 0.5 GB, and a volume keeps the size of the
   plan it was created on. A typical vault plus its search index overflows
-  0.5 GB, and the only fix afterwards is deleting the volume and syncing the
+  0.5 GB, and the fix afterwards can be deleting the volume and syncing the
   whole vault again — so upgrade **before** deploying; Hobby includes the
   5 GB volume this template uses. See
   [Railway's pricing](https://railway.com/pricing); a typical instance uses
@@ -316,7 +316,7 @@ The template sets these; change them under the service's **Variables** tab
 | `FILE_TOOLS_ENABLED`              | `true`          | `vault_read_file`, `vault_write_file`, `vault_delete_file`, `vault_move_file` and `vault_list_files`. Set `false` to hide them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `UPLOAD_LINKS_ENABLED`            | `false`         | Set `true` to let an agent that can run `curl` save a large image, PDF or text file through a one-time link, without sending it through the conversation. This setting adds the `vault_get_upload_link` tool and the `/upload` route (see the remote quickstart's [Upload links](../remote/README.md#upload-links)). The tool is hidden while `FILE_TOOLS_ENABLED` is `false`, the server is read-only, or `DISABLED_TOOLS` lists `vault_write_file`. Railway closes an upload that has not finished [within 5 minutes](https://docs.railway.com/networking/public-networking/specs-and-limits).                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `SYNC_MODE`                       | `bidirectional` | Sync direction: `bidirectional`, `pull-only` (the server receives changes and never uploads any), or `mirror-remote` (the same, and Obsidian Sync also undoes any change made to the server's copy by hand). In both one-way modes, every tool that changes the vault is hidden, whatever `READONLY_MODE` says. An invalid value stops the container at boot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `CONFLICT_STRATEGY`               | `merge`         | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, open the note's menu in Obsidian and choose **Open version history**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `CONFLICT_STRATEGY`               | `merge`         | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file. In two-way sync, a device holding an older copy of a note can still replace what the server just wrote. To get the server's version back, in Obsidian's File explorer, right-click the note (on a phone, long-press it) and choose **Open version history**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `SYNC_EXCLUDED_FOLDERS`           | _(empty)_       | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders (see [Keep folders off the server](../remote/README.md#keep-folders-off-the-server)). Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `SYNC_FILE_TYPES`                 | _(empty)_       | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files in two-way sync, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync. |
 | `LOG_DIR`                         | derived         | Log files, kept 90 days on the volume — the platform's own log viewer keeps only the last 7 days on Hobby plans. Set `none` to keep logs in the platform viewer only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -418,17 +418,47 @@ reused, so the second attempt is much faster. If it times out again,
 each attempt longer, raise `RAILWAY_HEALTHCHECK_TIMEOUT_SEC` under
 **Variables**.
 
-**The logs repeat `ENOSPC: no space left on device`.** The volume is full.
-If archives, office files or other files under **Sync all other types**
-filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
-**Variables**, so they stay off the new volume. A volume created on the trial
-plan is 0.5 GB and stays that size after an upgrade. Upgrade to Hobby, delete
-the volume (**Settings → Volumes**), add a new one at `/persist`, then
-**Redeploy**. If you signed in on the setup page,
-[sign in there again](#sign-in-to-obsidian-sync). The container then downloads
-the vault again, like a first deploy. Remove and re-add the server in each MCP
-client, because the new volume has no record of them. The earlier versions of
-your notes are deleted with the old volume.
+**The logs repeat `ENOSPC: no space left on device`.** The volume is full. On
+the trial plan, upgrade to Hobby first: a volume created on the trial plan is
+0.5 GB, and upgrading does not enlarge it. Then make the volume larger from its
+settings on the project canvas.
+
+If Railway offers no larger size for the volume:
+
+- **It was created on the trial plan, or files you can leave out of sync filled
+  it:** replace it with the steps below. The earlier versions of your notes are
+  deleted with the old volume.
+- **Anything else filled it:** move to a plan with larger volumes, then make the
+  volume larger.
+
+To replace the volume:
+
+1. If files you can leave out of sync filled it, first leave them out with
+   `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS` under **Variables**, and apply
+   the staged change. `image,audio,video,pdf` leaves out everything under
+   **Sync all other types**.
+2. Delete the volume (**Settings → Volumes**), add a new one at `/persist`,
+   then **Redeploy**.
+3. If you signed in on the setup page,
+   [sign in there again](#sign-in-to-obsidian-sync). The container then
+   downloads the vault again, like a first deploy.
+4. Remove and re-add the server in each MCP client, because the new volume
+   has no record of them.
+
+**Every edit is refused with "no space left on device" or "its earlier text
+could not be kept".** The volume is full, or the server can't write to it. An
+edit is refused rather than made with no way back.
+
+- **If the volume is full,** make it larger as the entry above says. To give
+  the [earlier versions](../remote/README.md#version-history) of your notes less
+  of it, you can also add `VERSION_HISTORY_MAX_BYTES` or
+  `VERSION_HISTORY_RETENTION_DAYS` under **Variables** with a value below its
+  default, and apply the staged change. The remote guide's
+  [Configuration](../remote/README.md#configuration) table has the defaults.
+- **If the volume already has room,** the service's logs (**Deployments → View
+  logs**) name the reason. To edit without keeping earlier versions meanwhile,
+  add `VERSION_HISTORY_ENABLED=false` under **Variables** and apply the staged
+  change.
 
 **A redeploy took as long as the first deploy and downloaded the whole vault
 again.** The volume was replaced, or `/persist/config` was removed, so the

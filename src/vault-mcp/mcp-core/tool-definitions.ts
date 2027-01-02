@@ -26,14 +26,14 @@ import { registerVersionTools } from "./tools/version-tools.js"
 /** Upload links write through vault_write_file's checks, so the link tool is
  *  served only with UPLOAD_LINKS_ENABLED and while vault_write_file is not
  *  disabled; READONLY_MODE removes both through their annotations. */
-const uploadLinksServed = (config: VaultConfig): boolean => {
+const isUploadLinkServed = (config: VaultConfig): boolean => {
   return config.uploadLinksEnabled && !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_FILE)
 }
 
 /** A restore writes a whole note, as vault_write_note does, so it is served only
  *  while that tool is not disabled. Restoring any other file also needs
  *  vault_write_file (tools/version-tools.ts). */
-const restoreServed = (config: VaultConfig): boolean => {
+const isRestoreServed = (config: VaultConfig): boolean => {
   return !config.disabledTools.has(TOOL_NAMES.VAULT_WRITE_NOTE)
 }
 
@@ -48,8 +48,8 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
   if (entry.group === "memory" && !config.memoryEnabled) return false
   if (entry.group === "asset" && !config.fileToolsEnabled) return false
   if (entry.group === "version-history" && !config.versionHistoryEnabled) return false
-  if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !uploadLinksServed(config)) return false
-  if (entry.name === TOOL_NAMES.VAULT_RESTORE_VERSION && !restoreServed(config)) return false
+  if (entry.name === TOOL_NAMES.VAULT_GET_UPLOAD_LINK && !isUploadLinkServed(config)) return false
+  if (entry.name === TOOL_NAMES.VAULT_RESTORE_VERSION && !isRestoreServed(config)) return false
   if (config.readOnlyMode && !entry.annotations.readOnlyHint) return false
   if (config.disabledTools.has(entry.name)) return false
   return true

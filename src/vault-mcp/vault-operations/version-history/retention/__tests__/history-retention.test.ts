@@ -39,7 +39,7 @@ const countStoredTexts = (dbPath: string): unknown => {
   }
 }
 
-const RETENTION_LOG_LINE = "version history expiry complete"
+const RETENTION_LOG_LINE = "version history retention complete"
 
 /** Runs one retention pass and waits for the line it ends with. */
 const runRetentionPass = async (history: VersionHistory): Promise<void> => {
@@ -293,7 +293,7 @@ describe("history retention", () => {
     history.startRetentionSchedule({ ...logger, error, info })
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
     expect(error).toHaveBeenCalledTimes(1)
-    expect(error).toHaveBeenCalledWith("version history expiry failed", {
+    expect(error).toHaveBeenCalledWith("version history retention failed", {
       error: `[SystemError]: Path is a directory: rm returned EISDIR (is a directory) ${copyPath}`,
     })
     expect(info).not.toHaveBeenCalled()
@@ -348,7 +348,7 @@ describe("createRetentionRunner", () => {
 
     expect(runPass).toHaveBeenCalledTimes(2)
     expect(error).toHaveBeenCalledTimes(2)
-    expect(error).toHaveBeenLastCalledWith("version history expiry failed", {
+    expect(error).toHaveBeenLastCalledWith("version history retention failed", {
       error: "[Error]: database or disk is full",
     })
   })

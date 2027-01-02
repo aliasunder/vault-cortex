@@ -96,7 +96,7 @@ const runRetentionPass = async (
 
   releaseFreedSpace()
   historyDatabase.removeDamagedCopyWrittenBefore(cutoff)
-  logger.info("version history expiry complete", {
+  logger.info("version history retention complete", {
     retentionDays,
     removedOperations: removedOperationCount,
   })
@@ -124,7 +124,7 @@ const createRetentionRunner = (runPass: RetentionRun): RetentionRun => {
     try {
       return await runPass(logger)
     } catch (error) {
-      logger.error("version history expiry failed", { error: describeError(error) })
+      logger.error("version history retention failed", { error: describeError(error) })
       return { needsNextRun: true }
     } finally {
       isRunning = false

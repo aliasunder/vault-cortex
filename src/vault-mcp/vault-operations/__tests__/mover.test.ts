@@ -39,6 +39,7 @@ import { vaultFs, vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import {
@@ -8776,6 +8777,31 @@ describe("version history", () => {
       },
     ])
     expect(await isUnchangedSinceLastRecord("pictures/photo.png")).toBe(true)
+  })
+
+  it.skipIf(runsAsRoot)("refuses to move a file the server may not read", async () => {
+    const { describeHistory, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
+    const fullPath = join(vaultPath, "private.csv")
+    await writeOutsideServer("private.csv", "a,b")
+    await chmod(fullPath, 0o000)
+
+    await expect(
+      moveRecorded({
+        vaultPath,
+        kind: "file",
+        oldPath: "private.csv",
+        newPath: "moved.csv",
+        backlinkSources: [],
+        changeRecorder: startCall("vault_move_file"),
+      }),
+    ).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
+
+    expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+    await chmod(fullPath, 0o600)
+    expect(await readFile(fullPath, "utf8")).toBe("a,b")
+    expect(await readdir(vaultPath)).toEqual(["private.csv"])
+    expect(describeHistory("private.csv")).toEqual([])
+    expect(describeHistory("moved.csv")).toEqual([])
   })
 
   it("records a letter-case rename once, with the text from before its links changed", async () => {

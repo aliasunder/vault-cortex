@@ -628,8 +628,8 @@ kept are deleted when they expire.
 
 **With it off,** a note's earlier text can still be in:
 
-- **Obsidian Sync**: select the note in the File explorer and choose **Open
-  version history**.
+- **Obsidian Sync**: in Obsidian's File explorer, right-click the note (on a
+  phone, long-press it) and choose **Open version history**.
 - **File recovery** (Settings → File recovery → **View**), for a note you edited
   in Obsidian on this computer in the last 7 days. The last few minutes of your
   typing can be missing.
@@ -1006,12 +1006,17 @@ your folders until you label them. Run
 ([Podman's manual](https://docs.podman.io/en/latest/markdown/podman-run.1.html)),
 then start again.
 
-**Every edit is refused with "its earlier text could not be kept".** The disk
-that holds the data volume is full, or the server can't write to it. An edit is
-refused rather than made with no way back. Free space on that disk; with Docker
-Desktop, that is Docker's own virtual disk. If the disk already has room, the
-[server logs](#verify) name the reason. To edit without versions meanwhile, turn
-[version history](#version-history) off.
+**Every edit is refused with "no space left on device" or "its earlier text
+could not be kept".** The message says which disk to look at:
+
+- **"no space left on device":** the disk that holds your vault is full. Free
+  space on it.
+- **"its earlier text could not be kept":** the server refuses an edit it could
+  not take back. The disk that holds the data volume is full, or the server
+  can't write to it. Free space on that disk; with Docker Desktop, that is
+  Docker's own virtual disk. If the disk already has room, the
+  [server logs](#verify) name the reason. To edit without versions meanwhile,
+  turn [version history](#version-history) off.
 
 **Another computer on your network can't connect.**
 

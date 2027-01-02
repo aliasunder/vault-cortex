@@ -15,30 +15,35 @@ import { readVersion } from "../../vault-operations/version-history/read-version
 import { restoreVersion } from "../../vault-operations/version-history/restore-version.js"
 import type { RestoreResult } from "../../vault-operations/version-history/restore-version.js"
 import { TOOL_NAMES } from "../tool-registry.js"
-import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import { formatTextWindow } from "./tool-helpers.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
+  formatVersionRetention,
   PATH_SAFETY_ERROR_ENTRY,
 } from "./tool-description-text.js"
 
 // ── Description text ───────────────────────────────────────────
 
-/** How a tool's texts name the files it serves, and what they say of a path. */
-type ServedFilesWording = Readonly<{
-  fileNoun: string
+/** What the tools' texts say of the files served. A tool can serve notes alone
+ *  while another serves text files too, so each picks its texts separately. */
+type ServedFilesTexts = Readonly<{
+  listPurpose: string
+  readPurpose: string
+  restorePurpose: string
   pathDescription: string
   pathErrorEntries: string
-  /** Why an operation can have no earlier text of such a file. */
-  noEarlierTextCause: string
+  /** Ends before the remedy, which depends on the enabled tools. */
+  noEarlierTextErrorEntry: string
 }>
 
-const NOTES_WORDING: ServedFilesWording = {
-  fileNoun: "note",
-  noEarlierTextCause: "the operation created the note",
+const NOTES_ONLY_TEXTS: ServedFilesTexts = {
+  listPurpose: "List the changes this server made to a note, or across the vault, newest first.",
+  readPurpose: "Read the text a note had just before one operation changed, moved or deleted it.",
+  restorePurpose: "Put back the text a note had just before one operation.",
+  noEarlierTextErrorEntry: "- no earlier text — the operation created the note",
   pathDescription:
     'Vault-relative path of the note, deleted or not, including ".md" (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -46,9 +51,14 @@ const NOTES_WORDING: ServedFilesWording = {
 ${FILESYSTEM_ERROR_ENTRY}`,
 }
 
-const NOTES_AND_TEXT_FILES_WORDING: ServedFilesWording = {
-  fileNoun: "note or text file",
-  noEarlierTextCause: "the operation created the file, or no version of this kind of file is kept",
+const NOTES_AND_TEXT_FILES_TEXTS: ServedFilesTexts = {
+  listPurpose:
+    "List the changes this server made to a note or text file, or across the vault, newest first.",
+  readPurpose:
+    "Read the text a note or text file had just before one operation changed, moved or deleted it.",
+  restorePurpose: "Put back the text a note or text file had just before one operation.",
+  noEarlierTextErrorEntry:
+    "- no earlier text — the operation created the file, or its text was not kept",
   pathDescription:
     'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -124,7 +134,12 @@ const formatVersionList = (versionList: VersionList) => {
   }
 }
 
-const describeRestore = ({ path, outcome, byteLength, advisories }: RestoreResult): string => {
+const formatRestoreConfirmation = ({
+  path,
+  outcome,
+  byteLength,
+  advisories,
+}: RestoreResult): string => {
   if (outcome === "unchanged") return `${path} has that text already, so nothing was changed`
   return appendSentences(`Restored ${path} (${byteLength} bytes)`, advisories)
 }
@@ -143,33 +158,37 @@ export const registerVersionTools = ({
   config,
 }: ToolRegistrationContext): void => {
   const notesOnly = !config.fileToolsEnabled
-  const historyScope = { versionHistory, vaultPath }
-  const servedFilesWording = notesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
+  const historyScope = { versionHistory, vaultPath, notesOnly }
+  const servedFilesTexts = notesOnly ? NOTES_ONLY_TEXTS : NOTES_AND_TEXT_FILES_TEXTS
 
-  const restoresNotesOnly = !getRestoreAvailability({ isToolEnabled }).restoresFiles
-  const restoredFilesWording = restoresNotesOnly ? NOTES_WORDING : NOTES_AND_TEXT_FILES_WORDING
+  // A restore writes a whole file, as vault_write_file does, so it puts back
+  // files other than notes only while that tool is served
+  const restoresNotesOnly = !isToolEnabled("vault_write_file")
+  const restoreScope = { versionHistory, vaultPath, notesOnly: restoresNotesOnly }
+  const restoredFilesTexts = restoresNotesOnly ? NOTES_ONLY_TEXTS : NOTES_AND_TEXT_FILES_TEXTS
   const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
+
+  // A note's text is kept whatever its size or encoding, so only a folder or a
+  // broken link can be in the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
-    ? "- cannot restore, a folder has this name now — ask the user to move it away first"
-    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`
+    ? "- cannot restore, a folder has this name now; or not a file, a broken link has this name — ask the user to move it away first"
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB; or not a file, a broken link has this name — ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
     : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_VERSIONED_FILE_MIB} MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.`
 
-  const findOperationIdRemedy = isToolEnabled("vault_list_versions")
+  const operationIdRemedy = isToolEnabled("vault_list_versions")
     ? "copy operation_id from vault_list_versions with the same path; the version can also have expired"
     : "the version can have expired"
-  const findKeptTextRemedy = isToolEnabled("vault_list_versions")
+  const noSuchVersionErrorEntry = `- no such version — ${operationIdRemedy}`
+
+  const earlierTextRemedy = isToolEnabled("vault_list_versions")
     ? "use an operation that vault_list_versions shows with earlier_bytes"
     : "use another operation"
-  const formatVersionErrorEntries = (wording: ServedFilesWording): string => {
-    return `- no such version — ${findOperationIdRemedy}
-- no earlier text — ${wording.noEarlierTextCause}; ${findKeptTextRemedy}`
-  }
 
   const moveToolNames = formatEnabledToolList(["vault_move_note", "vault_move_file"])
-  const moveBackText = moveToolNames && `; to move the file back, use ${moveToolNames}`
+  const moveBackText = moveToolNames ? `; to move the file back, use ${moveToolNames}` : ""
 
   const operationIdSchema = z
     .string()
@@ -180,7 +199,7 @@ export const registerVersionTools = ({
     TOOL_NAMES.VAULT_LIST_VERSIONS,
     {
       title: "List Versions",
-      description: `List the changes this server made to a ${servedFilesWording.fileNoun}, or across the vault, newest first. Each entry names an operation (one tool call) and stands for the text the file had just before it.
+      description: `${servedFilesTexts.listPurpose} Each entry names an operation (one tool call) and stands for the text the file had just before it.
 
 Example: vault_list_versions({ path: "Projects/plan.md" })
 Example: vault_list_versions({ operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" }) — the files one tag rename changed
@@ -189,23 +208,23 @@ Example: vault_list_versions({ limit: 5 }) — the newest operations in the vaul
 When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", ` Put ${restorableVersionText} back with vault_restore_version.`)}
 
 Parameters:
-- path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.
+- path: a deleted file, or one moved in Obsidian, is found at the path it had. One moved through this server is found at its new path, with its changes from before the move.
 - path and operation_id together: what that operation did to that file.
 
 Behavior:
-- Versions are kept for up to ${config.versionHistoryRetentionDays} days. ${keptFilesText}
+- Versions are kept for up to ${formatVersionRetention(config)}. ${keptFilesText}
 - A change made in Obsidian has no entry. The text it left is the version of the first entry made after it.
 - A path or an operation with nothing recorded returns an empty list, not an error.
 
 Errors:
-${servedFilesWording.pathErrorEntries}
+${servedFilesTexts.pathErrorEntries}
 
 Returns: JSON, always with total (the full count before limit).
 - With path: versions, each with operation_id, changed_at, tool, change (created, edited, moved or deleted) and earlier_bytes (the size of the version, absent when no text is kept); member (whose member secret approved the app's sign-in, when one did) and app (what the client calls itself); path when the file had another one before the change, and new_path for a move.
 - With operation_id alone: operation (operation_id, changed_at, tool, member, app) and files, each with path, change, new_path and earlier_bytes.
 - With no path or operation_id: operations, each with operation_id, changed_at, tool, member, app, file_count and first_paths (at most five).`,
       inputSchema: {
-        path: z.string().min(1).optional().describe(servedFilesWording.pathDescription),
+        path: z.string().min(1).optional().describe(servedFilesTexts.pathDescription),
         operation_id: z
           .string()
           .min(1)
@@ -239,7 +258,7 @@ Returns: JSON, always with total (the full count before limit).
     TOOL_NAMES.VAULT_READ_VERSION,
     {
       title: "Read Version",
-      description: `Read the text a ${servedFilesWording.fileNoun} had just before one operation changed, moved or deleted it.
+      description: `${servedFilesTexts.readPurpose}
 
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
 Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d", start_line: 1, limit: 50 }) — its first 50 lines
@@ -247,14 +266,15 @@ Example: vault_read_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-
 When to use: Checking a version before it is put back, or taking one lost passage out of it to add to the current text.${whenToolEnabledText("vault_list_versions", " Find operation_id with vault_list_versions.")}${whenToolEnabledText("vault_restore_version", ` To put ${restorableVersionText} back whole, use vault_restore_version, which needs no read first.`)}
 
 Errors:
-${formatVersionErrorEntries(servedFilesWording)}
+${noSuchVersionErrorEntry}
+${servedFilesTexts.noEarlierTextErrorEntry}; ${earlierTextRemedy}
 - text output too large, over ${MAX_TEXT_OUTPUT_BYTES / 1024} KiB — page it with start_line and limit, or reduce limit when a single window overflows
 - start line past the end — the message states the line count; resend a start_line within it
-${servedFilesWording.pathErrorEntries}
+${servedFilesTexts.pathErrorEntries}
 
 Returns: The whole text, a note's properties block included. When start_line or limit is given, the lines come after a line that states the window ("Projects/plan.md — lines 1–50 of 250 (continue with start_line: 51)").`,
       inputSchema: {
-        path: z.string().min(1).describe(servedFilesWording.pathDescription),
+        path: z.string().min(1).describe(servedFilesTexts.pathDescription),
         operation_id: operationIdSchema,
         start_line: z
           .number()
@@ -298,7 +318,7 @@ Returns: The whole text, a note's properties block included. When start_line or 
     TOOL_NAMES.VAULT_RESTORE_VERSION,
     {
       title: "Restore Version",
-      description: `Put back the text a ${restoredFilesWording.fileNoun} had just before one operation. It replaces the file's whole text, later edits included, and creates a deleted file again.
+      description: `${restoredFilesTexts.restorePurpose} It replaces the file's whole text, later edits included, and creates a deleted file again.
 
 Example: vault_restore_version({ path: "Projects/plan.md", operation_id: "0b6f0c0e-5d0a-4c55-9d1e-3f1f6a1c2b7d" })
 
@@ -309,16 +329,16 @@ Behavior:
 - It changes one file. At the old path of a moved file it makes a copy${moveBackText}.
 
 Errors:
-${formatVersionErrorEntries(restoredFilesWording)}
+${noSuchVersionErrorEntry}
+${restoredFilesTexts.noEarlierTextErrorEntry}; ${earlierTextRemedy}
 - changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true
 ${obstacleErrorEntry}
-- not a file — a broken link has this name; ask the user to move it away
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-${restoredFilesWording.pathErrorEntries}
+${restoredFilesTexts.pathErrorEntries}
 
 Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the file has that text already. When the text comes from another path, a sentence names that path.`,
       inputSchema: {
-        path: z.string().min(1).describe(restoredFilesWording.pathDescription),
+        path: z.string().min(1).describe(restoredFilesTexts.pathDescription),
         operation_id: operationIdSchema,
         overwrite: z
           .boolean()
@@ -334,8 +354,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
         () => {
           return restoreVersion(
             {
-              ...historyScope,
-              notesOnly: restoresNotesOnly,
+              ...restoreScope,
               path,
               operationId,
               overwrite,
@@ -347,7 +366,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
         },
         (result) => {
           reqLogger.info("tool_result", { outcome: result.outcome })
-          return describeRestore(result)
+          return formatRestoreConfirmation(result)
         },
       )
     },

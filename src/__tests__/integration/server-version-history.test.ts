@@ -853,6 +853,60 @@ describe("VERSION_HISTORY_MAX_BYTES", () => {
   }, 60_000)
 })
 
+describe("a restore in a protected folder", () => {
+  it.each([
+    { label: "by default", env: {} },
+    { label: "with the memory tools off", env: { MEMORY_ENABLED: "false" } },
+  ])(
+    "puts an edited and a deleted note of the memory folder back $label",
+    async ({ env }) => {
+      const folders = await createLastingFolders()
+      const path = "About Me/Habits.md"
+      await writeVaultFiles(folders.vaultPath, { [path]: MEMORY_FILE })
+
+      const { deleteResult, restoredEdit, restoredFile } = await withServer(
+        folders,
+        env,
+        async (client) => {
+          await callOrThrow(client, "vault_write_note", { path, body: "Gone.\n", overwrite: true })
+          const { operation_id: operationId } = await requireNewestVersion(client, path)
+          const restoreAndRead = async (): Promise<{ confirmation: string; text: string }> => {
+            return {
+              confirmation: await callOrThrow(client, "vault_restore_version", {
+                path,
+                operation_id: operationId,
+              }),
+              text: await readFile(join(folders.vaultPath, path), "utf8"),
+            }
+          }
+
+          const deleteResult = await callTool({ client, name: "vault_delete_note", args: { path } })
+          const restoredEdit = await restoreAndRead()
+          await rm(join(folders.vaultPath, path))
+          return { deleteResult, restoredEdit, restoredFile: await restoreAndRead() }
+        },
+      )
+
+      // The refused delete shows that the folder is protected
+      expect(deleteResult).toEqual({
+        content: [
+          { type: "text", text: '[Error]: cannot delete protected path "About Me/Habits.md"' },
+        ],
+        isError: true,
+      })
+      const restored = {
+        confirmation: `Restored ${path} (${Buffer.byteLength(MEMORY_FILE)} bytes)`,
+        text: MEMORY_FILE,
+      }
+      expect({ restoredEdit, restoredFile }).toEqual({
+        restoredEdit: restored,
+        restoredFile: restored,
+      })
+    },
+    60_000,
+  )
+})
+
 describe("FILE_TOOLS_ENABLED=false", () => {
   it("leaves files that are no notes out of the version tools", async () => {
     const folders = await createLastingFolders()

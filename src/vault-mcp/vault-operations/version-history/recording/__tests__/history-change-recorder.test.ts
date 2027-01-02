@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rename,
+  stat,
   symlink,
   unlink,
   writeFile,
@@ -19,6 +20,7 @@ vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { UUID_PATTERN } from "../../../../../__tests__/helpers/uuid-pattern.js"
+import { permissionDeniedError } from "../../../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../../__tests__/helpers/capture-rejection.js"
 import { stubFolderListing } from "../../../__tests__/helpers/stub-entry-identity.js"
@@ -343,29 +345,45 @@ describe("history change recorder", () => {
     ).toBe(1)
   })
 
-  it.skipIf(runsAsRoot)(
-    "deletes a file it may not read without its text, and refuses such a note",
-    async () => {
-      const { deleteFile, describeHistory, vaultPath, writeOutsideServer } =
+  it.skipIf(runsAsRoot).each([
+    { label: "delete of a file", path: "private.csv", newPath: undefined },
+    { label: "delete of a note", path: "Private.md", newPath: undefined },
+    { label: "move of a file", path: "private.csv", newPath: "moved.csv" },
+  ])("refuses the $label it may not read, before the change is made", async ({ path, newPath }) => {
+    const { deleteFile, describeHistory, moveFile, vaultPath, writeOutsideServer } =
+      await createTestHistory()
+    const fullPath = join(vaultPath, path)
+    await writeOutsideServer(path, "a,b")
+    await chmod(fullPath, 0o000)
+
+    const change = newPath ? moveFile({ oldPath: path, newPath }) : deleteFile(path)
+
+    await expect(change).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
+    expect(await readdir(vaultPath)).toEqual([path])
+    expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+    await chmod(fullPath, 0o600)
+    expect(await readFile(fullPath, "utf8")).toBe("a,b")
+    expect(describeHistory(path)).toEqual([])
+  })
+
+  it.skipIf(runsAsRoot).each([{ path: "private.csv" }, { path: "Private.canvas" }])(
+    "refuses a save over $path, which it may not read, before the save is made",
+    async ({ path }) => {
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
-      await writeOutsideServer("private.csv", "a,b")
-      await writeOutsideServer("Private.md", "secret")
-      await chmod(join(vaultPath, "private.csv"), 0o000)
-      await chmod(join(vaultPath, "Private.md"), 0o000)
+      const fullPath = join(vaultPath, path)
+      await writeOutsideServer(path, "{}")
+      await chmod(fullPath, 0o000)
+      const applyChange = vi.fn<() => Promise<void>>()
 
-      await deleteFile("private.csv")
-      const refusal = await captureRejection(deleteFile("Private.md"))
+      const save = startCall().recordChange(
+        { change: { kind: "saved", fullPath, content: "new" }, applyChange },
+        logger,
+      )
 
-      expect(refusal).toMatchObject({ code: "EACCES", syscall: "open" })
-      expect(describeHistory("private.csv")).toEqual([
-        {
-          changeKind: "deleted",
-          path: "private.csv",
-          tool: "vault_delete_note",
-          earlierText: null,
-        },
-      ])
-      expect(await readdir(vaultPath)).toEqual(["Private.md"])
+      await expect(save).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
+      expect(applyChange).not.toHaveBeenCalled()
+      expect(describeHistory(path)).toEqual([])
     },
   )
 
@@ -418,6 +436,37 @@ describe("history change recorder", () => {
       await expect(failedSave).rejects.toBe(failure)
       expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
+
+    it.skipIf(runsAsRoot)(
+      "throws the change's own error, and keeps its record, when the file can no longer be read",
+      async () => {
+        const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
+          await createTestHistory()
+        const fullPath = join(vaultPath, "Plan.md")
+        await writeOutsideServer("Plan.md", "first")
+        const warn = vi.spyOn(logger, "warn")
+        onTestFinished(() => warn.mockRestore())
+
+        const failedSave = startCall().recordChange(
+          {
+            change: { kind: "saved", fullPath, content: "second" },
+            applyChange: async () => {
+              await chmod(fullPath, 0o000)
+              throw failure
+            },
+          },
+          logger,
+        )
+
+        await expect(failedSave).rejects.toBe(failure)
+        expect(readEarlierTexts("Plan.md")).toEqual(["first"])
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(warn).toHaveBeenCalledWith(
+          "the record of a change that failed could not be removed",
+          { path: "Plan.md", error: `[Error]: EACCES: permission denied, open '${fullPath}'` },
+        )
+      },
+    )
 
     it("keeps the records of the files the call changed before the one that failed", async () => {
       const { describeHistory, saveFile, startCall, vaultPath, writeOutsideServer } =

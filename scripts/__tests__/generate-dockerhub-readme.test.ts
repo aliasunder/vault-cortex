@@ -88,4 +88,10 @@ describe("the committed DOCKERHUB.md", () => {
 
     expect(size).toBeLessThanOrEqual(DOCKER_HUB_CAP_BYTES)
   })
+
+  it("is what the script writes from the committed README.md", () => {
+    const { page } = generatePage(readFileSync(join(REPO_ROOT, "README.md"), "utf8"))
+
+    expect(readFileSync(join(REPO_ROOT, "DOCKERHUB.md"), "utf8")).toBe(page)
+  })
 })

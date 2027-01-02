@@ -17,6 +17,7 @@ import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
+import type { RestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
 import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -29,6 +30,9 @@ import {
 } from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
+  FIND_VERSION_CLAUSE,
+  formatVersionRetention,
+  buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -148,36 +152,69 @@ const formatUploadLink = (link: UploadLink): string => {
   )
 }
 
+/** What vault_write_file and vault_get_upload_link say of a file they replace,
+ *  starting with a space because it follows a sentence. "No tool puts a replaced
+ *  file back." appears only while no tool can restore or read the replaced text. */
+const buildReplacedFileRecoveryText = (
+  config: VaultConfig,
+  restoreAvailability: RestoreAvailability,
+): string => {
+  const retentionPeriod = formatVersionRetention(config)
+  const syncRecoverySentence = config.obsidianSyncEnabled
+    ? " The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks."
+    : ""
+
+  if (restoreAvailability.canRestoreNonNoteFiles) {
+    const imageOrPdfText = syncRecoverySentence
+      ? `.${syncRecoverySentence}`
+      : "; a replaced image or PDF cannot."
+    return ` A replaced UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}${imageOrPdfText}`
+  }
+  if (restoreAvailability.canReadVersions) {
+    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_VERSIONED_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
+  }
+  return ` No tool puts a replaced file back.${syncRecoverySentence}`
+}
+
+/** What vault_delete_file says of the file's text in version history, starting
+ *  with a space because it follows a sentence. */
+const buildDeletedFileVersionsSentence = (
+  config: VaultConfig,
+  restoreAvailability: RestoreAvailability,
+): string => {
+  const retentionPeriod = formatVersionRetention(config)
+
+  if (restoreAvailability.canRestoreNonNoteFiles) {
+    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
+  }
+  if (restoreAvailability.canReadVersions) {
+    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_VERSIONED_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
+  }
+  return ""
+}
+
 /** The parts of vault_delete_file's description that say what becomes of the
- *  file. describeNoteDeletion (vault-crud-tools.ts) states the same outcomes for
+ *  file. buildNoteDeletionTexts (vault-crud-tools.ts) states the same outcomes for
  *  a note, by the same rules. The recovery sentences differ, because Sync keeps
  *  attachment versions for two weeks and this server's version history keeps only
  *  text. */
-const describeFileDeletion = ({
-  config,
-  canFindVersions,
-  canRestoreTextFiles,
-}: {
-  config: VaultConfig
-  canFindVersions: boolean
-  canRestoreTextFiles: boolean
-}) => {
-  const removedForGoodText = canFindVersions ? "" : " for good"
-  const restoreDeletedFileSentence = canRestoreTextFiles
-    ? ` vault_restore_version can put a UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB back for up to ${config.versionHistoryRetentionDays} days, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
-    : ""
+const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
+  const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
+    const wayBackSentence = deletedFileVersionsSentence || " No tool puts it back."
     return {
-      opener: `Delete a non-markdown file${removedForGoodText}.${restoreDeletedFileSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      opener: `Delete a non-markdown file.${wayBackSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
       trashOutcomeEntries: "",
       trashMoveErrorEntries: "",
       trashConfigErrorEntry: "",
       returns: `Confirmation message — "Deleted <path>".`,
     }
   }
+
+  const removedForGoodText = deletedFileVersionsSentence ? "" : " for good"
   return {
-    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedFileSentence}`,
+    opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${deletedFileVersionsSentence}`,
     trashOutcomeEntries: `
 - The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
   - "Move to system trash" moves the file to \`.trash/\`. Files this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
@@ -217,16 +254,7 @@ export const registerAssetTools = ({
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
-  // The texts call an overwrite or a delete final only while no tool can find a
-  // version, and offer a restore only while it puts back more than notes
-  const { canFindVersions, canRestoreVersions, restoresFiles } = getRestoreAvailability({
-    isToolEnabled,
-  })
-  const canRestoreTextFiles = canRestoreVersions && restoresFiles
-  const finalOverwriteSentence = canFindVersions ? "" : " No tool puts a replaced file back."
-  const replacedFileSentence = canRestoreTextFiles
-    ? ` A replaced UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB can be put back with vault_restore_version for up to ${config.versionHistoryRetentionDays} days; a replaced image or PDF cannot.`
-    : finalOverwriteSentence
+  const restoreAvailability = getRestoreAvailability({ isToolEnabled })
 
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise.
@@ -369,6 +397,8 @@ Returns: by file type:
     ? "write notes with vault_write_note"
     : "ask the vault's owner to write it in Obsidian"
 
+  const replacedFileRecoveryText = buildReplacedFileRecoveryText(config, restoreAvailability)
+
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
@@ -380,7 +410,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${replacedFileSentence}
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")}${replacedFileRecoveryText}
 
 Errors:
 - file already exists — set overwrite: true to replace it
@@ -453,7 +483,7 @@ Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true 
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+Behavior: Prepare the file before asking: the link writes one file at path, once, within ${uploadLinks.limits.ttlMinutes} minutes, up to ${uploadLinks.limits.maxImageOrPdfBytes} bytes for an image or a PDF and ${uploadLinks.limits.maxTextBytes} bytes for any other file. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text, and a .canvas, .json or .base file must parse. A refused upload can be sent again; ${uploadLinks.limits.maxAttempts} refusals end the link, and a failure of the server's disk does not count. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.${replacedFileRecoveryText}
 
 Errors:
 - path is a markdown note (.md in any letter case) — ${writeMarkdownNoteRemedy}
@@ -489,7 +519,7 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     },
   )
 
-  const fileDeletionText = describeFileDeletion({ config, canFindVersions, canRestoreTextFiles })
+  const fileDeletionTexts = buildFileDeletionTexts(config, restoreAvailability)
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
@@ -499,14 +529,14 @@ Returns: JSON with url, method (PUT), headers (the Authorization header the uplo
     TOOL_NAMES.VAULT_DELETE_FILE,
     {
       title: "Delete File",
-      description: `${fileDeletionText.opener}
+      description: `${fileDeletionTexts.opener}
 
 Example: vault_delete_file({ path: "Scratch/draft.canvas" })
 Example: vault_delete_file({ path: "attachments/old-screenshot.png", prune_empty_folders: true }) — also remove "attachments" if deleting the file empties it.
 
 When to use: Removing a canvas, a Base, an image, a PDF or any other non-markdown file you no longer need.${whenToolEnabledText("vault_delete_note", "\nFor .md notes use vault_delete_note.")}${whenToolEnabledText("vault_write_file", "\nTo replace a text file's content, use vault_write_file with overwrite: true instead.")}
 
-Behavior:${fileDeletionText.trashOutcomeEntries}
+Behavior:${fileDeletionTexts.trashOutcomeEntries}
 - Links and embeds to the file from notes and canvases become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -517,11 +547,11 @@ Errors:
 - path is a markdown note (.md in any letter case) — ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-- file not found (a folder is not a file) — ${fileNotFoundRemedy}${fileDeletionText.trashMoveErrorEntries}
+- file not found (a folder is not a file) — ${fileNotFoundRemedy}${fileDeletionTexts.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the file stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the file stays put${fileDeletionText.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
+${FILESYSTEM_ERROR_ENTRY}; the file stays put${fileDeletionTexts.trashConfigErrorEntry}${describeDailyNotesConfigErrorEntry(config)}
 
-Returns: ${fileDeletionText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()
@@ -569,13 +599,18 @@ Returns: ${fileDeletionText.returns} Notes how many empty folders were pruned wh
   // Only an upload link lets a client place an image or PDF over the text-write
   // limit, so the move refuses to give such a file another kind only while links
   // are served.
-  const uploadLinksServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
-  const imageOrPdfKindErrorEntry = uploadLinksServed
+  const isUploadLinkServed = isToolEnabled(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)
+  const imageOrPdfKindErrorEntry = isUploadLinkServed
     ? `\n- cannot move, an image or PDF over ${uploadLinks.limits.maxTextBytes} bytes keeps an image or PDF extension — end new_path in one, or ask the vault's owner to rename it in Obsidian.`
     : ""
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
+
+  const relinkedNotesVersionsSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+  const moveBackEntry = relinkedNotesVersionsSentence
+    ? `\n- To take a move back, move the file back.${relinkedNotesVersionsSentence}`
+    : ""
 
   registerTool(
     TOOL_NAMES.VAULT_MOVE_FILE,
@@ -596,7 +631,7 @@ Behavior:
 - A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
 - The moved file's own content is never edited.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
-- Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
+- Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.${moveBackEntry}
 
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path.
@@ -605,7 +640,7 @@ ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - path is a markdown note (.md in any letter case) — ${moveMarkdownNoteRemedy}.
 - cannot move symlinked file — its target is relative to its folder; rename it in place, or ask the vault's owner to move it.${imageOrPdfKindErrorEntry}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}.
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
 - move aborted: could not read or rewrite — the message names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
@@ -669,7 +704,7 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
                   ...moveInputs,
                   pruneEmptyFolders,
                   changeRecorder,
-                  ...(uploadLinksServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
+                  ...(isUploadLinkServed && { maxTextBytes: uploadLinks.limits.maxTextBytes }),
                 },
                 reqLogger,
               )
@@ -708,7 +743,7 @@ Behavior: A visible folder containing no files — or one that doesn't exist, or
 
 Errors:
 - absolute, traversal or hidden path blocked — the vault root itself (e.g. ".") is refused too; use a vault-relative folder outside hidden ones such as .obsidian, and omit folder to list the whole vault.
-${GLOB_TIMEOUT_ERROR_ENTRY}
+${GLOB_TIMEOUT_ERROR_ENTRY}.
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON with files (array of { path, extension, bytes }, sorted by path; extension is "(none)" for a file without one), extension_counts (counts keyed by extension, e.g. { ".png": 3 }, over the full filtered set), total (full filtered count), and truncated (true when total exceeds limit).${whenToolEnabledText(

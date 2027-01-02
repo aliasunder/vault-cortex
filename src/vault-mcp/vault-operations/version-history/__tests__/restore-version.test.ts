@@ -7,6 +7,8 @@ import { join } from "node:path"
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
+import { permissionDeniedError } from "../../../../__tests__/helpers/permission-denied-error.js"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
@@ -439,6 +441,29 @@ describe("restoreVersion", () => {
       expect(await readFile(join(vaultPath, "data.csv"))).toEqual(binaryBytes)
     })
   })
+
+  it.skipIf(runsAsRoot)(
+    "never replaces a file the server has no permission to read, not even with overwrite",
+    async () => {
+      const { describeHistory, restore, saveFile, vaultPath, writeOutsideServer } =
+        await createRestorableVault()
+      const fullPath = join(vaultPath, "data.csv")
+      await writeOutsideServer("data.csv", "a,b")
+      await saveFile("data.csv", "c,d")
+      await chmod(fullPath, 0o000)
+
+      await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
+        permissionDeniedError({ syscall: "open", path: fullPath }),
+      )
+      expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("c,d")
+      expect(await readdir(vaultPath)).toEqual(["data.csv"])
+      expect(describeHistory("data.csv")).toEqual([
+        { changeKind: "edited", path: "data.csv", tool: "vault_write_note", earlierText: "a,b" },
+      ])
+    },
+  )
 
   it.each([
     {

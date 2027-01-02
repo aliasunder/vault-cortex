@@ -6,7 +6,6 @@ import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { isMissingPathError } from "../../../../utils/fs.js"
-import { isErrnoException } from "../../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../../obsidian-markdown/file-kinds.js"
 import { MAX_VERSIONED_FILE_BYTES } from "../contract/version-history-contract.js"
 
@@ -19,7 +18,7 @@ export type FileState =
    *  MAX_VERSIONED_FILE_BYTES. */
   | Readonly<{ kind: "text"; bytes: Buffer; mode: number; fingerprint: string }>
   /** A folder, or a file whose text is not stored: an image, a PDF, a file over the
-   *  limit, one that is not UTF-8, or one the server may not read. */
+   *  limit, or one that is not UTF-8. */
   | Readonly<{ kind: "unversioned"; mode: number; fingerprint: string }>
 
 export const contentFingerprint = (content: string | Uint8Array): string => {
@@ -41,22 +40,13 @@ const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> =
   }
 }
 
-/** Returns null for a file the server has no permission to read. Moving or
- *  deleting such a file needs no read. */
-const readPermittedFileOrNull = async (fullPath: string): Promise<Buffer | null> => {
-  try {
-    return await readFile(fullPath)
-  } catch (error) {
-    if (isErrnoException(error, "EACCES")) return null
-    throw error
-  }
-}
-
 /** Reads the state of the file at a path.
  *  - A symlink is followed, as every read of the vault follows it, so a broken one
  *    counts as absent.
  *  - The size is read before the content, so a large file that is not a note never
- *    enters memory. */
+ *    enters memory.
+ *  - It throws for a file whose text may be stored and that the server has no
+ *    permission to read. */
 export const readFileState = async (fullPath: string): Promise<FileState> => {
   const stats = await statBigintOrNull(fullPath)
 
@@ -77,12 +67,11 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   if (!needsRead) return unversionedState
 
-  // A note that cannot be read refuses the change, because its text would be lost
-  const bytes = await (isNote ? readFile(fullPath) : readPermittedFileOrNull(fullPath))
+  const bytes = await readFile(fullPath)
 
   // A note with bytes that are not UTF-8 is stored too, because the edit tools
   // change such a note
-  const isVersioned = bytes && (isNote || isUtf8(bytes))
+  const isVersioned = isNote || isUtf8(bytes)
 
   if (!isVersioned) return unversionedState
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
