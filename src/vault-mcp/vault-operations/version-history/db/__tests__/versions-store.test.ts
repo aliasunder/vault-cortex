@@ -22,9 +22,10 @@ const createTestStore = async (): Promise<VersionsStore> => {
 const addEdit = (
   store: VersionsStore,
   operationId: string,
+  { baseId = null }: { baseId?: number | null } = {},
 ): { changeId: number; textId: number } => {
   const { textId } = store.addText({
-    baseId: null,
+    baseId,
     storedAt: 1,
     byteLength: 4,
     data: Buffer.from("text"),
@@ -51,6 +52,21 @@ describe("removeChange", () => {
     expect(store.listChangesOfPath("Plan.md")).toEqual([])
     expect(store.findStoredText(textId)).toBeUndefined()
     expect(store.findOldestOperation()).toBeUndefined()
+  })
+
+  it("keeps the whole text a removed difference was made from while a change needs it", async () => {
+    const store = await createTestStore()
+    const firstEdit = addEdit(store, "first edit")
+    const failedEdit = addEdit(store, "failed edit", { baseId: firstEdit.textId })
+
+    store.removeChange({ changeId: failedEdit.changeId, operationId: "failed edit" })
+
+    expect(store.findStoredText(failedEdit.textId)).toBeUndefined()
+    expect(store.findStoredText(firstEdit.textId)).toEqual({
+      data: Buffer.from("text"),
+      baseId: null,
+      baseData: null,
+    })
   })
 
   it("leaves a change of another operation that got the same ID in a new file", async () => {

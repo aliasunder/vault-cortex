@@ -522,6 +522,10 @@ describe("capability folder root", () => {
   it.each([
     { label: "declaration", text: "export function restoreVersion() {}\n" },
     { label: "expression", text: "export const restoreVersion = function () {}\n" },
+    {
+      label: "behind satisfies",
+      text: "export const restoreVersion = (() => 1) satisfies () => number\n",
+    },
   ])("accepts an operation file that exports a function $label", ({ text }) => {
     expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual(CLEAN_RESULT)
   })
@@ -562,16 +566,6 @@ describe("capability folder root", () => {
     })
   })
 
-  it("accepts an operation written with satisfies", () => {
-    const result = lintFiles({
-      [`${HISTORY_FOLDER}/restore-version.ts`]:
-        "export const restoreVersion = (() => 1) satisfies () => number\n",
-      "src/vault-mcp/mcp-core/tools/version-tools.ts":
-        'import "../../vault-operations/version-history/restore-version.js"\n',
-    })
-    expect(result).toEqual(CLEAN_RESULT)
-  })
-
   it("reports a file with another export and no caller as one violation", () => {
     const helperPath = `${HISTORY_FOLDER}/file-state.ts`
     expect(lintFiles({ [helperPath]: "export const MAX_BYTES = 5\n" })).toEqual({
@@ -595,6 +589,13 @@ describe("capability folder factory/", () => {
     )
   })
 
+  it("accepts a factory file whose create… function is behind satisfies", () => {
+    const text = "export const createVersionHistory = (() => 1) satisfies () => number\n"
+    expect(lintFiles({ ...serverImporting(FACTORY_PATH), [FACTORY_PATH]: text })).toEqual(
+      CLEAN_RESULT,
+    )
+  })
+
   it.each([
     {
       label: "whose function does not start with create",
@@ -609,6 +610,11 @@ describe("capability folder factory/", () => {
     {
       label: "that exports a value under a create… name",
       text: "export const createHistory = { run: () => 1 }\n",
+      found: "exports createHistory, not one create… function",
+    },
+    {
+      label: "that re-exports the create… function of another file",
+      text: 'export { createHistory } from "../db/history.js"\n',
       found: "exports createHistory, not one create… function",
     },
     {
@@ -773,12 +779,14 @@ describe("capability folder contract/", () => {
     })
   })
 
-  it("accepts a contract that exports a class, an object with a method and a constant", () => {
+  it("accepts a contract that exports a class, an enum, objects with a method and a constant", () => {
     const result = lintFiles({
       ...OUTSIDE_IMPORTER,
       [CONTRACT_PATH]:
         "export class EarlierTextNotKeptError extends Error {}\n" +
+        "export enum ChangeKind { Edited }\n" +
         "export const unrecordedChanges = { recordChange: () => 1 }\n" +
+        "export const refusedChanges = { recordChange: () => 1 } satisfies object\n" +
         "export const MAX_BYTES = 5\n",
     })
     expect(result).toEqual(CLEAN_RESULT)
@@ -817,27 +825,56 @@ describe("capability folder contract/", () => {
     })
   })
 
-  it("reports a contract that exports through a list, a re-export, a star or as the default", () => {
+  it("reports a contract whose default export is a function declaration", () => {
     const result = lintFiles({
       ...OUTSIDE_IMPORTER,
-      [CONTRACT_PATH]:
-        "const createRecorder = () => 1\n" +
-        "export { createRecorder }\n" +
-        'export { restoreVersion } from "../restore-version.js"\n' +
-        'export * from "./version-history-contract.js"\n' +
-        "export default () => 1\n",
-      [`${HISTORY_FOLDER}/contract/version-history-contract.ts`]: "",
-      [`${HISTORY_FOLDER}/restore-version.ts`]: "export const restoreVersion = () => 1\n",
-      "src/vault-mcp/mcp-core/tools/version-tools.ts":
-        'import "../../vault-operations/version-history/restore-version.js"\n',
-      "src/vault-mcp/server.ts":
-        'import "./vault-operations/version-history/contract/version-history-contract.js"\n',
+      [CONTRACT_PATH]: "export default function () {}\n",
     })
     expect(result).toEqual({
       status: 1,
       report:
         `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
-        "  Found: exports createRecorder, restoreVersion, *, default through an export list or as the default, where the check cannot read what it is\n" +
+        "  Found: exports a function: default\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it.each([
+    {
+      label: "an export list, under the exported names",
+      text:
+        "const createRecorder = () => 1\n" +
+        "const openHistory = () => 2\n" +
+        "export const MAX_BYTES = 5\n" +
+        "export { createRecorder, openHistory as createHistory }\n",
+      reportedNames: "createRecorder, createHistory",
+    },
+    {
+      label: "a re-export",
+      text: 'export { restoreVersion } from "../lookup/restore.js"\n',
+      reportedNames: "restoreVersion",
+    },
+    {
+      label: "a star re-export",
+      text: 'export * from "../lookup/restore.js"\n',
+      reportedNames: "*",
+    },
+    {
+      label: "a star re-export with a name",
+      text: 'export * as lookup from "../lookup/restore.js"\n',
+      reportedNames: "*",
+    },
+    {
+      label: "a default export",
+      text: "export default () => 1\n",
+      reportedNames: "default",
+    },
+  ])("reports a contract that exports through $label", ({ text, reportedNames }) => {
+    expect(lintFiles({ ...OUTSIDE_IMPORTER, [CONTRACT_PATH]: text })).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        `  Found: exports ${reportedNames} through an export list or as the default, where the check cannot read what it is\n` +
         CAPABILITY_CONTRACT_ADVICE,
     })
   })
