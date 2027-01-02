@@ -82,16 +82,16 @@ describe("earlier text storage", () => {
 
   it("stores a small difference when a large text gets one new line at its start", async () => {
     const { dbPath, readEarlierTexts, saveFile, writeOutsideServer } = await createTestHistory()
-    const baseText = createPoorlyCompressibleText(80_000)
+    const baseText = createPoorlyCompressibleText(160_000)
     const editedText = `one new line\n${baseText}`
     await writeOutsideServer("Large.md", baseText)
     await saveFile("Large.md", editedText)
     await saveFile("Large.md", "short")
 
     const [, difference] = readTextRows(dbPath)
-    // zstd's default tables index only the end of so large a base text, and the
-    // difference is then too large to be stored as one
-    expect(baseText.length).toBeGreaterThan(1_500_000)
+    // The base text is longer than zstd's default window and its default tables
+    // reach. With either default, the difference is too large to be stored as one.
+    expect(baseText.length).toBeGreaterThan(3_000_000)
     expect(difference?.base_id).toBe(1)
     expect(difference?.stored_bytes).toBeLessThan(2_000)
     expect(readEarlierTexts("Large.md")).toEqual([editedText, baseText])
