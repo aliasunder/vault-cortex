@@ -340,7 +340,7 @@ Ask what agents changed in your vault today, what a note said before, or for yes
 
 - **Every note is covered,** and every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
 - **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused
-- **Versions are kept for 30 days,** on the server and outside your vault. Past 500 MiB in all, the oldest go sooner
+- **Versions are kept for 30 days,** on the server and outside your vault, and can hold private text since removed from a note. Past 500 MiB in all, the oldest go sooner
 - **It works with or without Obsidian Sync,** whose [own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and your own edits
 
 Set `VERSION_HISTORY_ENABLED=false` to turn it off. The [local](./deploy/local/README.md#version-history) and [remote](./deploy/remote/README.md#version-history) guides say how to keep versions longer, give them more space, or delete them.
