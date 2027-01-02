@@ -330,18 +330,18 @@ See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) fo
 
 Ask your agent what changed in the vault today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
 
-- **See what changed** — in one note, in every file a single call touched, or across the vault, newest first. Each change is listed with its time, the tool that made it, the name the app gave, and the member who signed the app in when [several people share the vault](#sharing-a-vault-with-several-people)
-- **Read a note as it was** — the whole text from before any of those changes, to check it or to copy one lost paragraph into the note as it is now
-- **Put the earlier text back** — in one step, for a note that was edited, overwritten or deleted. If you have edited the note in Obsidian since a tool last changed it, the server stops and says so first, so the agent can ask you. Putting a version back replaces the whole note, your later edits included, and is recorded like any other change, so that can be taken back too
+- **See what changed** — in one note or across the vault, newest first, each change with its time, the tool that made it and the name the app gave
+- **Read a note as it was** — the whole text from before a change, to check it or to copy one lost paragraph back
+- **Put the earlier text back** — for a note that was edited, overwritten or deleted. It replaces the whole note, your later edits included, and can itself be taken back
 
 **What you can count on:**
 
-- **Every note is covered,** whatever its size, and so is every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
-- **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused and the note stays as it is
-- **Versions are kept for 30 days by default, up to 500 MiB in all,** with the oldest removed first. They live on the server, outside your vault, so they never sync to your devices or show up in search
-- **It works with or without Obsidian Sync.** With Sync, [its own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and the edits you make yourself
+- **Every note is covered,** and every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
+- **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused
+- **Versions are kept for 30 days, up to 500 MiB in all,** on the server and outside your vault
+- **It works with or without Obsidian Sync,** whose [own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and your own edits
 
-Set `VERSION_HISTORY_ENABLED=false` to hide the version tools and keep no new versions. The [local](./deploy/local/README.md#version-history) and [remote](./deploy/remote/README.md#version-history) guides say how to keep versions for longer, give them more space, or delete them.
+Set `VERSION_HISTORY_ENABLED=false` to turn it off. The [local](./deploy/local/README.md#version-history) and [remote](./deploy/remote/README.md#version-history) guides say how to keep versions longer, give them more space, or delete them.
 
 See [ARCHITECTURE.md → Version history](./ARCHITECTURE.md#version-history) for how a change is recorded, stored and put back.
 
