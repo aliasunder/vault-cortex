@@ -6,7 +6,11 @@ import type { Linter } from "eslint"
 import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
-import { isCapabilityFolder } from "./scripts/capability-folders.js"
+import {
+  CONTRACT_FOLDER,
+  FACTORY_FOLDER,
+  isCapabilityFolder,
+} from "./scripts/capability-folders.js"
 import { COMPLEXITY_LIMIT } from "./scripts/complexity-limit.js"
 
 // A rule's options replace rather than merge across overlapping config blocks,
@@ -243,8 +247,7 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
-/** The capability folders in vault-operations/: the root of each is its public
- *  surface. */
+/** The capability folders in vault-operations/. */
 const CAPABILITY_FOLDERS = readdirSync(
   new URL("src/vault-mcp/vault-operations/", import.meta.url),
   { withFileTypes: true },
@@ -253,16 +256,19 @@ const CAPABILITY_FOLDERS = readdirSync(
   .map((entry) => entry.name)
 
 /**
- * AGENTS.md → Module layering: no other folder imports a capability folder's
- * subfolders at runtime. An import from outside has to name the folder
- * ("./version-history/db/x.js"), and one from inside never does ("../db/x.js"),
- * so the folder's own files need no exemption.
+ * AGENTS.md → Module layering: other folders import a capability folder's root,
+ * its contract/ and its factory/, and no other subfolder, not even for a type.
+ * - An import from outside has to name the folder ("./version-history/db/x.js"),
+ *   and one from inside never does ("../db/x.js"), so the folder's own files
+ *   need no exemption.
+ * - It is a pattern of core no-restricted-imports, which reports a type-only
+ *   import too. In the layer blocks below it would not: typescript-eslint's rule
+ *   lets a type-only import pass as soon as one matching pattern allows types.
  */
-const CAPABILITY_SUBFOLDER_RESTRICTION: ImportPattern = {
-  regex: `/(?:${CAPABILITY_FOLDERS.join("|")})/[^/]+/`,
-  allowTypeImports: true,
+const CAPABILITY_SUBFOLDER_RESTRICTION = {
+  regex: `/(?:${CAPABILITY_FOLDERS.join("|")})/(?!(?:${CONTRACT_FOLDER}|${FACTORY_FOLDER})/)[^/]+/`,
   message:
-    "import from the folder's root: its operation files, factory and contract files are its public surface (AGENTS.md → Module layering)",
+    "import a tool operation from the capability folder's root, a type, error or constant from its contract/, and what start-up builds from its factory/; its other subfolders are private, for types too (AGENTS.md → Module layering)",
 }
 
 /**
@@ -393,9 +399,17 @@ export default defineConfig(
     },
   },
   {
-    // AGENTS.md → Module layering: a utils/ helper knows no Express. Core
-    // no-restricted-imports reports a type-only import too, and no other block
-    // sets it, so it cannot lapse under the layer blocks below.
+    // Only this block and the utils/ block below set core no-restricted-imports,
+    // so the capability-folder rule cannot lapse under the layer blocks.
+    files: ["src/**/*.ts"],
+    ignores: TEST_FILES,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [CAPABILITY_SUBFOLDER_RESTRICTION] }],
+    },
+  },
+  {
+    // AGENTS.md → Module layering: a utils/ helper knows no Express, not even its
+    // types. The block restates the capability-folder pattern it replaces.
     files: ["src/**/utils/**/*.ts"],
     ignores: TEST_FILES,
     rules: {
@@ -409,16 +423,16 @@ export default defineConfig(
                 "utils/ holds helpers that know no Express — an Express-typed step goes at the top of its domain folder, and middleware in a middleware/ folder (AGENTS.md → Module layering)",
             },
           ],
+          patterns: [CAPABILITY_SUBFOLDER_RESTRICTION],
         },
       ],
     },
   },
   // Every file outside a layer block below: oauth/, setup/, uploads/, the loose
-  // files and functions/. The layer blocks that do not ban vault-operations/
-  // whole restate this pattern.
+  // files and functions/. They get only the utils/ and pages/ rule.
   ...layerImportBlocks({
     files: "src/**/*.ts",
-    patterns: [CAPABILITY_SUBFOLDER_RESTRICTION],
+    patterns: [],
   }),
   // Layering boundaries (see AGENTS.md → Module layering): lower layers never
   // import upward or sideways at runtime. Type-only imports are allowed — they
@@ -494,7 +508,6 @@ export default defineConfig(
         message:
           "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
-      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   // search/ uses the shared parsers — it never reaches sideways into
@@ -656,11 +669,11 @@ export default defineConfig(
       },
     ],
   }),
-  // The rest of mcp-core/; tools/ and prompts/ carry the same two patterns in
+  // The rest of mcp-core/; tools/ and prompts/ carry the same pattern in
   // their own blocks below, because a later block's options replace this one's.
   ...layerImportBlocks({
     files: "src/vault-mcp/mcp-core/**/*.ts",
-    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION, CAPABILITY_SUBFOLDER_RESTRICTION],
+    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION],
   }),
   // Tool and prompt group modules are sibling surfaces, not a layer stack:
   // neither builds on the other. A helper both need goes in src/utils/ when it
@@ -678,7 +691,6 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
-      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   ...layerImportBlocks({
@@ -692,7 +704,6 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
-      CAPABILITY_SUBFOLDER_RESTRICTION,
     ],
   }),
   // Lint skips what git ignores, such as build output and other checkouts under .claude/worktrees/.

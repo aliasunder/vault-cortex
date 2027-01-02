@@ -28,31 +28,87 @@ const createLintedRepo = (vaultOperationsFolders: ReadonlyArray<string>): string
   return repoRoot
 }
 
-it("keeps the subfolders of every capability folder on the disk private, and no others", async () => {
-  const repoRoot = createLintedRepo(["moves", "tags", "utils"])
-  const eslint = new ESLint({ cwd: repoRoot })
-  const serverSource = [
-    'import "./vault-operations/moves/move-note.js"',
-    'import "./vault-operations/moves/links/rewrite-links.js"',
-    'import "./vault-operations/tags/parsing/find-tags.js"',
-    'import "./vault-operations/utils/locks/file-write-lock.js"',
-  ].join("\n")
+const PRIVATE_SUBFOLDER_ADVICE =
+  "import a tool operation from the capability folder's root, a type, error or constant from its contract/, and what start-up builds from its factory/; its other subfolders are private, for types too (AGENTS.md → Module layering)"
 
-  const [result] = await eslint.lintText(`${serverSource}\n`, {
-    filePath: join(repoRoot, "src/vault-mcp/server.ts"),
+const lintSource = async (params: {
+  repoRoot: string
+  path: string
+  lines: ReadonlyArray<string>
+}): Promise<Array<{ line: number; message: string }>> => {
+  const { repoRoot, path, lines } = params
+  const eslint = new ESLint({ cwd: repoRoot })
+  const results = await eslint.lintText(`${lines.join("\n")}\n`, { filePath: join(repoRoot, path) })
+  return results.flatMap(({ messages }) => messages.map(({ line, message }) => ({ line, message })))
+}
+
+it("keeps every capability folder's subfolders private, except contract/ and factory/, and no other folder's", async () => {
+  const problems = await lintSource({
+    repoRoot: createLintedRepo(["moves", "tags", "utils"]),
+    path: "src/vault-mcp/server.ts",
+    lines: [
+      'import "./vault-operations/moves/move-note.js"',
+      'import "./vault-operations/moves/contract/move-contract.js"',
+      'import "./vault-operations/moves/factory/mover-factory.js"',
+      'import "./vault-operations/moves/links/rewrite-links.js"',
+      'import "./vault-operations/tags/parsing/find-tags.js"',
+      'import "./vault-operations/utils/locks/file-write-lock.js"',
+    ],
   })
 
-  const advice =
-    "import from the folder's root: its operation files, factory and contract files are its public surface (AGENTS.md → Module layering)"
-  expect(result?.messages.map(({ line, message }) => ({ line, message }))).toEqual([
+  expect(problems).toEqual([
     {
-      line: 2,
-      message: `'./vault-operations/moves/links/rewrite-links.js' import is restricted from being used by a pattern. ${advice}`,
+      line: 4,
+      message: `'./vault-operations/moves/links/rewrite-links.js' import is restricted from being used by a pattern. ${PRIVATE_SUBFOLDER_ADVICE}`,
     },
     {
-      line: 3,
-      message: `'./vault-operations/tags/parsing/find-tags.js' import is restricted from being used by a pattern. ${advice}`,
+      line: 5,
+      message: `'./vault-operations/tags/parsing/find-tags.js' import is restricted from being used by a pattern. ${PRIVATE_SUBFOLDER_ADVICE}`,
     },
   ])
   // Loading the ESLint config can be slow on a busy machine
 }, 30_000)
+
+it.each([
+  { label: "the wiring", path: "src/vault-mcp/server.ts", toVaultOperations: "./vault-operations" },
+  {
+    label: "another capability folder",
+    path: "src/vault-mcp/vault-operations/tags/rename-tag.ts",
+    toVaultOperations: "..",
+  },
+  {
+    label: "a tool module",
+    path: "src/vault-mcp/mcp-core/tools/vault-crud-tools.ts",
+    toVaultOperations: "../../vault-operations",
+  },
+  {
+    label: "a layer that may import types of vault-operations/",
+    path: "src/vault-mcp/search/search-index.ts",
+    toVaultOperations: "../vault-operations",
+  },
+  {
+    label: "a utils/ helper",
+    path: "src/vault-mcp/http/utils/page-html.ts",
+    toVaultOperations: "../../vault-operations",
+  },
+])(
+  "refuses $label a type from a private subfolder, and allows one from contract/",
+  async ({ path, toVaultOperations }) => {
+    const problems = await lintSource({
+      repoRoot: createLintedRepo(["moves", "tags"]),
+      path,
+      lines: [
+        `export type { Move } from "${toVaultOperations}/moves/contract/move-contract.js"`,
+        `export type { MoveRow } from "${toVaultOperations}/moves/db/moves-store.js"`,
+      ],
+    })
+
+    expect(problems).toEqual([
+      {
+        line: 2,
+        message: `'${toVaultOperations}/moves/db/moves-store.js' import is restricted from being used by a pattern. ${PRIVATE_SUBFOLDER_ADVICE}`,
+      },
+    ])
+  },
+  30_000,
+)
