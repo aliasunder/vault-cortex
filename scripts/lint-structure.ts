@@ -284,20 +284,21 @@ const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
 }
 
 /** One name a file exports at runtime.
- *  - `function`: written as a function at its export. That is an arrow function
- *    or a function expression, also behind `satisfies`, `as` or parentheses, or a
- *    `function` declaration.
- *  - `value`: anything else that is defined where it is exported, such as a
- *    constant, an object or a class.
- *  - `unreadable`: a name in an export list, an `export import`, the expression
- *    after `export default`, or `export *`. The check does not look up what such
- *    a name stands for, and does not read that expression. */
-type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "unreadable" }>
+ *  - `function`: an arrow function or a function expression written at its
+ *    export, also behind `satisfies`, `as` or parentheses.
+ *  - `value`: any other exported `const`, or a class.
+ *  - `other`: every other statement that exports, such as an export list, a
+ *    default export, a `function` declaration or an enum. The check does not read
+ *    what such a statement exports, so every place refuses it. */
+type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "other" }>
 
-const hasModifier = (statement: ts.Statement, modifierKind: ts.ModifierSyntaxKind): boolean => {
-  if (!ts.canHaveModifiers(statement)) return false
-  const modifiers = ts.getModifiers(statement) ?? []
-  return modifiers.some((modifier) => modifier.kind === modifierKind)
+const isExportingStatement = (statement: ts.Statement): boolean => {
+  if (ts.isExportDeclaration(statement)) return !statement.isTypeOnly
+  if (ts.isExportAssignment(statement)) return true
+  if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) return false
+
+  const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : []
+  return modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
 }
 
 /** The expression inside `satisfies`, `as` and parentheses. */
@@ -313,31 +314,11 @@ const unwrapExpression = (expression: ts.Expression): ts.Expression => {
 }
 
 /** What one statement exports at runtime, which leaves out types. The check reads
- *  no types, so a function that is not written at its export counts as a value:
- *  an alias of one, a call's result such as `wrap(() => 1)`, or a destructured
- *  name. */
+ *  no types, so a const counts as a function only when one is written at its
+ *  export. An alias of a function, a call's result such as `wrap(() => 1)` and a
+ *  destructured name count as values. */
 const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
-  if (ts.isExportAssignment(statement)) return [{ name: "default", kind: "unreadable" }]
-
-  if (ts.isExportDeclaration(statement)) {
-    if (statement.isTypeOnly) return []
-
-    const { exportClause } = statement
-
-    if (!exportClause || !ts.isNamedExports(exportClause)) {
-      return [{ name: "*", kind: "unreadable" }]
-    }
-    return exportClause.elements
-      .filter((element) => !element.isTypeOnly)
-      .map((element) => ({ name: element.name.text, kind: "unreadable" }))
-  }
-
-  if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword)) return []
-  if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) return []
-
-  if (ts.isImportEqualsDeclaration(statement)) {
-    return [{ name: statement.name.text, kind: "unreadable" }]
-  }
+  if (!isExportingStatement(statement)) return []
 
   if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.map(({ name, initializer }) => {
@@ -348,17 +329,12 @@ const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
     })
   }
 
-  if (ts.isFunctionDeclaration(statement)) {
-    // An overload's signature has no body, and exports nothing at runtime
-    if (!statement.body) return []
-
-    // Importers get a default export as `default`, whatever the function is called
-    const isDefault = hasModifier(statement, ts.SyntaxKind.DefaultKeyword)
-    const ownName = isDefault ? undefined : statement.name?.text
-    return [{ name: ownName ?? "default", kind: "function" }]
+  if (ts.isClassDeclaration(statement) && statement.name) {
+    return [{ name: statement.name.text, kind: "value" }]
   }
-  // A class, an enum or a namespace.
-  return [{ name: "a class, enum or namespace", kind: "value" }]
+
+  const [firstLine = ""] = statement.getText().split("\n")
+  return [{ name: `\`${firstLine}\``, kind: "other" }]
 }
 
 /** `restore-version.ts` → `restoreVersion`. */
@@ -447,7 +423,7 @@ const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
     const hasCaller = listImporters(tree, path).some(isOperationCaller)
     return toFileViolation(path, [
       !exportsOnlyItsOperation &&
-        `${describeExports(runtimeExports)}, not the one function ${operationName} written at its export`,
+        `${describeExports(runtimeExports)}, not only the const ${operationName} with a function written as its value`,
       !hasCaller && "imported by no tool or prompt module, route, handler or page",
     ])
   })
@@ -492,7 +468,7 @@ const findFactoryViolations = (tree: SourceTree): Violation[] => {
       const isImportedAtStartUp = listImporters(tree, path).includes(SERVER_ENTRY_POINT)
       return [
         !exportsOnlyAFactory &&
-          `${describeExports(runtimeExports)}, not one create… function written at its export`,
+          `${describeExports(runtimeExports)}, not only one const create… with a function written as its value`,
         !isImportedAtStartUp && `not imported by ${SERVER_ENTRY_POINT}, which starts the server`,
       ]
     },
@@ -505,14 +481,9 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
     tree,
     folderName: CONTRACT_FOLDER,
     findProblems: ({ path, capabilityFolder }) => {
-      const runtimeExports = listRuntimeExports(tree, path)
-      const listNamesOfKind = (kind: RuntimeExport["kind"]): string[] => {
-        return runtimeExports
-          .filter((runtimeExport) => runtimeExport.kind === kind)
-          .map((runtimeExport) => runtimeExport.name)
-      }
-      const exportedFunctionNames = listNamesOfKind("function")
-      const unreadableExportNames = listNamesOfKind("unreadable")
+      const refusedExports = listRuntimeExports(tree, path).filter((runtimeExport) => {
+        return runtimeExport.kind !== "value"
+      })
       const hasOutsideImporter = listImporters(tree, path).some((importerPath) => {
         return !importerPath.startsWith(`${capabilityFolder}/`)
       })
@@ -524,11 +495,8 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
         .map((file) => file.path)
         .filter((subfolderPath) => listImporters(tree, subfolderPath).includes(path))
       return [
-        exportedFunctionNames.length > 0 &&
-          `exports a function: ${exportedFunctionNames.join(", ")}`,
-        // Refused, because such a name could be a function, which the rule keeps out
-        unreadableExportNames.length > 0 &&
-          `exports ${unreadableExportNames.join(", ")} in a form that does not show what it is: an export list, a re-export, an export import or a default export`,
+        refusedExports.length > 0 &&
+          `${describeExports(refusedExports)}: a contract exports only types, classes and consts with no function written as their value`,
         !hasOutsideImporter && "imported by no production file outside the capability folder",
         importedSubfolderPaths.length > 0 && `imports ${importedSubfolderPaths.join(", ")}`,
       ]
@@ -582,7 +550,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "capability-folder-contract",
     rule: "A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders",
-    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list, a re-export, an export import or a default export: export it by name where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; an export list, a default export or another statement the check does not read: export each name as a const, a class or a type where it is defined, and a type in a list as `export type { … }`; anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findContractViolations,
   },
 ]
