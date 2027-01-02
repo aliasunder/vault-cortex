@@ -231,6 +231,24 @@ const startEntryScript = async ({
 }
 
 describe("run-sst entry script", () => {
+  it("starts nothing when another module imports it", async () => {
+    const childProcess =
+      await vi.importActual<typeof import("node:child_process")>("node:child_process")
+    const homeDirectory = mkdtempSync(join(tmpdir(), "vault-cortex-run-sst-import-"))
+    onTestFinished(() => rmSync(homeDirectory, { recursive: true, force: true }))
+    const importScript = 'await import("./scripts/run-sst.ts"); console.log("imported")'
+
+    // The home folder holds no deployment settings, so a run that starts anyway
+    // stops at their missing file and never reaches SST
+    const { status, stdout, stderr } = childProcess.spawnSync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", importScript],
+      { env: { HOME: homeDirectory }, encoding: "utf8" },
+    )
+
+    expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: "imported\n", stderr: "" })
+  })
+
   it("passes its arguments and the external env file through SST's launcher", async () => {
     const entryScript = await startEntryScript({
       args: ["deploy", "--stage", "test"],

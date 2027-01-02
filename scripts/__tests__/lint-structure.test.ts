@@ -328,6 +328,10 @@ describe("complexity directives", () => {
     })
   })
 
+  it("leaves a function over the limit that no comment exempts to ESLint itself", () => {
+    expect(lintFiles({ "src/vault-mcp/search/run.ts": OVER_LIMIT_FUNCTION })).toEqual(CLEAN_RESULT)
+  })
+
   it("accepts a function at the limit, whatever directive it carries", () => {
     const text = `// eslint-disable-next-line complexity\n${AT_LIMIT_FUNCTION}`
     expect(lintFiles({ "scripts/run.ts": text })).toEqual(CLEAN_RESULT)
@@ -504,13 +508,16 @@ describe("baseline", () => {
     "loose-vault-operation": { [LOOSE_MOVER]: 1, [LOOSE_PATCHER]: 1 },
   })
 
+  /** The report of a run that finds only the one loose file its baseline lists. */
+  const ONE_LOOSE_FILE_RESULT = {
+    status: 0,
+    report:
+      "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 1, capability-folder-root 0",
+  }
+
   it("accepts a violation it lists and reports the one it does not", () => {
     const files = { [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE }
-    expect(lintFiles(files)).toEqual({
-      status: 0,
-      report:
-        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 1, capability-folder-root 0",
-    })
+    expect(lintFiles(files)).toEqual(ONE_LOOSE_FILE_RESULT)
     expect(lintFiles({ ...files, [LOOSE_PATCHER]: "" })).toEqual({
       status: 1,
       report:
@@ -666,7 +673,9 @@ describe("baseline", () => {
     rmSync(join(repoRoot, LOOSE_PATCHER))
     writeFiles(repoRoot, { [BASELINE_PATH]: MOVER_BASELINE })
 
-    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(0)
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual(
+      ONE_LOOSE_FILE_RESULT,
+    )
   })
 
   it("passes --compare-with when the ref has no baseline", () => {
@@ -674,18 +683,24 @@ describe("baseline", () => {
     const gitRef = commitAll(repoRoot)
     writeFiles(repoRoot, { [BASELINE_PATH]: MOVER_BASELINE })
 
-    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(0)
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual(
+      ONE_LOOSE_FILE_RESULT,
+    )
   })
 
   it.each([
     { label: "git cannot resolve", gitRef: "origin/main" },
     { label: "that is empty", gitRef: "" },
-  ])("throws for a --compare-with ref $label", ({ gitRef }) => {
+  ])("throws git's error for a --compare-with ref $label", ({ gitRef }) => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     commitAll(repoRoot)
 
+    // Node adds the process's status and output to this error, so only its
+    // message can be compared whole
     expect(() => lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toThrow(
-      `fatal: Not a valid object name ${gitRef}`,
+      expect.objectContaining({
+        message: `Command failed: git ls-tree --name-only ${gitRef} -- scripts/structure-baseline.json\nfatal: Not a valid object name ${gitRef}\n`,
+      }),
     )
   })
 
@@ -702,6 +717,29 @@ describe("baseline", () => {
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(baselineJson)
   })
 })
+
+it("refuses a file argument, because every run reads the whole tree", () => {
+  const args = ["src/vault-mcp/server.ts"]
+  expect(() => lintStructure({ repoRoot: createRepo({}), args })).toThrow(
+    expect.objectContaining({
+      code: "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL",
+      message:
+        "Unexpected argument 'src/vault-mcp/server.ts'. This command does not take positional arguments",
+    }),
+  )
+})
+
+it("runs nothing when another module imports it", () => {
+  const importScript = 'await import("./scripts/lint-structure.ts"); console.log("imported")'
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "--eval", importScript],
+    { cwd: resolve(import.meta.dirname, "../.."), encoding: "utf-8" },
+  )
+
+  expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: "imported\n", stderr: "" })
+  // A process start that loads TypeScript can be slow on a busy machine
+}, 30_000)
 
 it("prints its report and exits with its status when it runs as a script", () => {
   const checkoutRoot = resolve(import.meta.dirname, "../..")
