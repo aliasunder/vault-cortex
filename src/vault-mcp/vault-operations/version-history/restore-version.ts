@@ -32,20 +32,18 @@ const changedSinceMessage = (path: string): string => {
   return `changed since the last recorded change: "${path}" is not as this server left it, so somebody changed it in Obsidian or another program`
 }
 
-/** Whether the history shows that the vault had a file at this path. */
-const didVaultHavePath = (
+/** Whether a file created at this path gets a new name, not one that comes back. */
+const countsAsNewName = (
   params: { versionHistory: VersionHistory; path: string },
   logger: Logger,
 ): boolean => {
   const { versionHistory, path } = params
   // The path's newest entry, not the one to restore, says why no file is there.
-  // Only a change other than a move shows that the vault had the name:
-  // - a file moved away keeps its new name, so a copy here is a second file;
+  // After a move the name counts as new:
+  // - a file moved away has another name now, so a copy here is a second file;
   // - a move to this path may have failed, so the name may never have existed.
   const newestVersion = versionHistory.listFileVersions(path, logger).at(0)
-
-  if (!newestVersion) return false
-  return newestVersion.changeKind !== "moved"
+  return !newestVersion || newestVersion.changeKind === "moved"
 }
 
 /** Creates the file with the earlier text. It gets the permission bits it had,
@@ -64,13 +62,13 @@ const createRestoredFile = async (
 ): Promise<{ nameAdvisories: string[] }> => {
   const { versionHistory, vaultPath, fullPath, path, text, modeBefore } = params
   const { windowsBindMount, changeRecorder } = params
-  const hadThisName = didVaultHavePath({ versionHistory, path }, logger)
+  const hasNewName = countsAsNewName({ versionHistory, path }, logger)
 
-  // A name the vault had may keep characters that a new name may not hold
+  // A name that comes back may keep characters that a new name may not hold
   const { nameAdvisories } = await checkNewNamesAndCreateParents({
     vaultPath,
     fullPath,
-    sourcePath: hadThisName ? path : undefined,
+    sourcePath: hasNewName ? undefined : path,
   })
 
   // A Windows-drive bind mount ignores Unix modes
@@ -95,8 +93,8 @@ const createRestoredFile = async (
     throw error
   }
 
-  // A name the vault had gets no advice, not even on a folder it creates again
-  return { nameAdvisories: hadThisName ? [] : nameAdvisories }
+  // A name that comes back gets no advice, not even on a folder it creates again
+  return { nameAdvisories: hasNewName ? nameAdvisories : [] }
 }
 
 /** What the caller should know about a text that comes from another path. */
