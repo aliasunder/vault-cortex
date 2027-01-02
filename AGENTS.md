@@ -218,6 +218,14 @@ how an overlapping block replaces a rule's options and how import patterns
 match the specifier, and confirm any new rule fires on a deliberately added
 violation.
 
+**Judge a structure as the person who will work in it.** Before settling a
+folder's layout, a file's name or a module's split, read the listing that
+results without this change's context and answer four questions: what does the
+folder do, which file would I open for a given task, what kind is each file,
+and where would a new one go. A structure that passes lint and fails that
+reading is not done. What a tool can enforce decides how a rule is checked,
+never what the rule is.
+
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches. A move that needs a new folder is
 a pull request of its own, never part of a behaviour change. Lint
@@ -241,6 +249,10 @@ that `utils/` and `pages/` never import the folder above them.
 - **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
+- **What other folders depend on, in a capability folder:** its `contract/`,
+  ending `-contract`.
+- **What start-up calls to build a capability:** its `factory/`, ending
+  `-factory`.
 - **Helpers without Express:** named for their function and placed by kind, as
   the table below says; `http/utils/` holds the ones any route can use.
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
@@ -250,15 +262,15 @@ kinds: what the header sentence of the function's file says that file is for,
 and who imports the function. An importer is a production file with a
 runtime or a type import. The first row that fits decides.
 
-| Kind                          | Test                                                                   | Home                                                                                                                 |
-| ----------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
-| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                             |
-| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it    | That module, exported only when another file imports it                                                              |
-| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                         |
-| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                       |
-| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
-| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
+| Kind                          | Test                                                                             | Home                                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Tool operation                | A tool or prompt handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
+| Step of the main logic        | You would name it while explaining how the folder does its job                   | Where "Main logic" above puts it, also with one importer                                                             |
+| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it              | That module, exported only when another file imports it                                                              |
+| Generic primitive             | It clears the `src/utils/` admission below                                       | `src/utils/`                                                                                                         |
+| Private helper                | No header covers it, and one file uses it                                        | Inside that file, not exported                                                                                       |
+| Domain util                   | No header covers it, and two or more files of one domain import it               | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
+| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge            | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
 - Wrong: a compression helper in `version-history/utils/` that one file imports.
 - Right: private functions of the module that stores the texts.
@@ -266,18 +278,31 @@ runtime or a type import. The first row that fits decides.
   an "and", the function is a step: it gets a named file where "Main logic"
   puts it.
 
-**A capability folder's root is its public surface.** Every folder directly
-under `vault-operations/` is one, except `utils/` and `__tests__/`, and
-`version-history/` is the model.
+**A folder's listing says what a tool calls, what kind each file is, and how
+the rest relates,** before any file is opened. Every folder directly under
+`vault-operations/` is a capability folder, except `utils/` and `__tests__/`,
+and `version-history/` is the model.
 
-- The root holds one file per tool operation, named for it and exporting it by
-  its full name (`restore-version.ts` exports `restoreVersion`).
-- The folder's factory and the contract files other folders import sit there
-  too, each on the named list in `scripts/lint-structure.ts`.
-- Everything else sits in a subfolder named for its subject (`recording/`,
-  `retention/`) or its kind (`db/`, `utils/`).
-- No other folder imports a subfolder at runtime (lint-enforced; type-only
-  imports and tests exempt).
+- **The root holds only tool operations:** one file per operation, named for it
+  and exporting it by its full name (`restore-version.ts` exports
+  `restoreVersion`). A tool or prompt handler, a route or a page imports it.
+- **`contract/` holds what other folders depend on:** the types they are handed
+  or get back, the errors they catch and the constants their texts quote. Each
+  file ends `-contract` (`change-recorder-contract.ts`) and imports nothing
+  from the folder's other subfolders.
+- **`factory/` holds what start-up calls to build the capability.** Each file
+  ends `-factory` and exports one `create…` function
+  (`version-history-factory.ts` exports `createVersionHistory`).
+- **Every other file is how the capability works inside,** in a subfolder named
+  for its subject (`recording/`, `retention/`) or its kind (`db/`, `utils/`).
+- **Other folders import the root, `contract/` and `factory/`, and nothing
+  else,** type-only imports included (lint-enforced; tests exempt).
+- `npm run lint:structure` checks the three places, so no list of allowed files
+  is kept by hand.
+- Wrong: the factory and the contract at the root beside the tool operations,
+  told apart by a list in a script.
+- Right: `factory/version-history-factory.ts` and
+  `contract/change-recorder-contract.ts`, whose place and name say it.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
@@ -931,8 +956,9 @@ the description and each parameter's Zod `.describe()` text.
      letter case, or that holds a colon or a control character, and creates
      the parent folders. Add the advisories it returns to the tool's result.
 4. **Version history** — a data-layer function that changes the vault takes
-   `params: { … } & ChangeRecording` (`version-history/change-recorder.ts`), and
-   its handler passes on the `changeRecorder` it gets as its third argument.
+   `params: { … } & ChangeRecording`
+   (`version-history/contract/change-recorder-contract.ts`), and its handler
+   passes on the `changeRecorder` it gets as its third argument.
    `atomicWriteFile` and `atomicCreateFile` record themselves. Wrap a move or a
    delete in `changeRecorder.recordChange`; only the tool's case in `WRITE_CASES`
    (`server-version-history.test.ts`) notices when that is missing.

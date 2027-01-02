@@ -1075,7 +1075,7 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
 /** Gives the moved note or file its new letter case, then saves a note's own
  *  rewritten links over it. The old name is gone when this returns. Version
  *  history records the rename and the save as two changes and lists them as one
- *  (version-history.ts). Returns how many of the note's own links it rewrote. */
+ *  (version-history-factory.ts). Returns how many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
     Pick<MoveParams, "vaultPath" | "syncClient"> & {
