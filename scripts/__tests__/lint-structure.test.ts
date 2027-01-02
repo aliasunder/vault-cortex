@@ -592,6 +592,56 @@ describe("baseline", () => {
 `)
   })
 
+  it("stays as it is when --update-baseline would list more violations of a check", () => {
+    const repoRoot = createRepo({
+      [LOOSE_MOVER]: "",
+      [LOOSE_PATCHER]: "",
+      [BASELINE_PATH]: MOVER_BASELINE,
+    })
+
+    expect(lintStructure({ repoRoot, args: ["--update-baseline"] })).toEqual({
+      status: 1,
+      report:
+        `✕ ${LOOSE_PATCHER} [loose-vault-operation]\n` +
+        "  Found: a loose file at the root of vault-operations/\n" +
+        `${LOOSE_FILE_ADVICE}\n\n` +
+        "✕ scripts/structure-baseline.json [loose-vault-operation]\n" +
+        "  Found: violations to list: 2, already listed: 1; the file was not changed\n" +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(MOVER_BASELINE)
+  })
+
+  it.each([
+    {
+      label: "after a listed file was fixed",
+      files: { [LOOSE_MOVER]: "", [BASELINE_PATH]: TWO_FILE_BASELINE },
+      listedFile: LOOSE_MOVER,
+    },
+    {
+      label: "after a listed file moved",
+      files: { [LOOSE_PATCHER]: "", [BASELINE_PATH]: MOVER_BASELINE },
+      listedFile: LOOSE_PATCHER,
+    },
+    {
+      label: "when no baseline exists yet",
+      files: { [LOOSE_MOVER]: "", "scripts/run.ts": "" },
+      listedFile: LOOSE_MOVER,
+    },
+  ])("is written by --update-baseline $label", ({ files, listedFile }) => {
+    const repoRoot = createRepo(files)
+
+    expect(lintStructure({ repoRoot, args: ["--update-baseline"] })).toEqual(ONE_LOOSE_FILE_RESULT)
+    expect(JSON.parse(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8"))).toEqual({
+      "test-support-placement": {},
+      "single-use-helper": {},
+      "single-domain-helper": {},
+      "complexity-directive": {},
+      "loose-vault-operation": { [listedFile]: 1 },
+      "capability-folder-root": {},
+    })
+  })
+
   it("fails --compare-with when it lists more violations of a check than at the ref", () => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     const gitRef = commitAll(repoRoot)
@@ -617,10 +667,16 @@ describe("baseline", () => {
     })
     const gitRef = commitAll(repoRoot)
     rmSync(join(repoRoot, LOOSE_MOVER))
-    writeFiles(repoRoot, { "scripts/run.ts": ALLOWED_FUNCTION })
-    const args = ["--update-baseline", "--compare-with", gitRef]
+    // Edited by hand, because --update-baseline refuses to write a grown baseline
+    writeFiles(repoRoot, {
+      "scripts/run.ts": ALLOWED_FUNCTION,
+      [BASELINE_PATH]: JSON.stringify({
+        "complexity-directive": { "scripts/run.ts": 1 },
+        "loose-vault-operation": {},
+      }),
+    })
 
-    expect(lintStructure({ repoRoot, args })).toEqual({
+    expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual({
       status: 1,
       report:
         "✕ scripts/structure-baseline.json [complexity-directive]\n" +

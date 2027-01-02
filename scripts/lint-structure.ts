@@ -5,7 +5,8 @@
  * eslint.config.ts.
  * - `npm run lint:structure` fails on a violation scripts/structure-baseline.json
  *   does not list, and on a listed one that no longer occurs.
- * - `--update-baseline` rewrites that file from the files as they are now.
+ * - `--update-baseline` rewrites that file from the files as they are now. It
+ *   refuses to list more violations of a check than the file lists already.
  * - `--compare-with <git ref>` also fails when the baseline lists more
  *   violations of a check than it does at that ref. It compares totals, not
  *   files, so a listed file can move. CI compares with the commit a pull
@@ -560,6 +561,32 @@ const sumCounts = (countByPath: Readonly<Record<string, number>>): number => {
   return Object.values(countByPath).reduce((total, count) => total + count, 0)
 }
 
+type GrownCheck = Readonly<{ checkName: string; total: number; earlierTotal: number }>
+
+/** The checks with more violations in `baseline` than in `earlierBaseline`. A
+ *  check the earlier one does not name is newer than it, and starts with the
+ *  violations it found when it was added. */
+const findGrownChecks = ({
+  baseline,
+  earlierBaseline,
+}: {
+  baseline: ViolationCounts
+  earlierBaseline: ViolationCounts
+}): GrownCheck[] => {
+  return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
+    const earlierCountByPath = earlierBaseline[checkName]
+
+    if (!earlierCountByPath) return []
+
+    const total = sumCounts(countByPath)
+    const earlierTotal = sumCounts(earlierCountByPath)
+    return total > earlierTotal ? [{ checkName, total, earlierTotal }] : []
+  })
+}
+
+const GROWTH_FIX =
+  "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason"
+
 const describeBaselineGrowth = ({
   repoRoot,
   baseline,
@@ -570,21 +597,37 @@ const describeBaselineGrowth = ({
   gitRef: string
 }): string[] => {
   const earlierBaseline = readBaselineAtRef({ repoRoot, gitRef })
-  return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
-    const earlierCountByPath = earlierBaseline[checkName]
-
-    // A check newer than the ref starts with the violations it found when added.
-    if (!earlierCountByPath) return []
-
-    const total = sumCounts(countByPath)
-    const earlierTotal = sumCounts(earlierCountByPath)
-
-    if (total <= earlierTotal) return []
-    return [
-      `✕ ${BASELINE_PATH} [${checkName}]\n` +
+  return findGrownChecks({ baseline, earlierBaseline }).map(
+    ({ checkName, total, earlierTotal }) => {
+      return (
+        `✕ ${BASELINE_PATH} [${checkName}]\n` +
         `  Found: violations listed: ${total} now, ${earlierTotal} at ${gitRef}\n` +
-        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
-    ]
+        GROWTH_FIX
+      )
+    },
+  )
+}
+
+/** Says why `--update-baseline` may not write `violationCounts` over the listed
+ *  baseline. With no baseline on the disk there is nothing to compare with, so a
+ *  first one is never refused. */
+const describeRefusedUpdate = ({
+  violationCounts,
+  listedBaseline,
+}: {
+  violationCounts: ViolationCounts
+  listedBaseline: ViolationCounts
+}): string[] => {
+  const grownChecks = findGrownChecks({
+    baseline: violationCounts,
+    earlierBaseline: listedBaseline,
+  })
+  return grownChecks.map(({ checkName, total, earlierTotal }) => {
+    return (
+      `✕ ${BASELINE_PATH} [${checkName}]\n` +
+      `  Found: violations to list: ${total}, already listed: ${earlierTotal}; the file was not changed\n` +
+      GROWTH_FIX
+    )
   })
 }
 
@@ -604,6 +647,14 @@ export const lintStructure = ({
   const violationCounts = countViolations(results)
 
   if (options["update-baseline"]) {
+    const listedBaseline = readBaseline(repoRoot)
+    const refusals = describeRefusedUpdate({ violationCounts, listedBaseline })
+
+    if (refusals.length > 0) {
+      const newViolations = describeNewViolations({ results, baseline: listedBaseline })
+      return { status: 1, report: [...newViolations, ...refusals].join("\n\n") }
+    }
+
     const baselineJson = `${JSON.stringify(violationCounts, null, 2)}\n`
     writeFileSync(join(repoRoot, BASELINE_PATH), baselineJson)
   }
