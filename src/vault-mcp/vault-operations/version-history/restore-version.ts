@@ -15,8 +15,8 @@ import {
 import type { ChangeRecording } from "./contract/change-recorder-contract.js"
 import { MAX_VERSIONED_FILE_MIB } from "./contract/version-history-contract.js"
 import type { FileVersion, VersionHistory } from "./contract/version-history-contract.js"
-import { versionLookup } from "./reading/version-lookup.js"
-import type { VersionLookupScope } from "./reading/version-lookup.js"
+import { versionLookup } from "./requested-version/version-lookup.js"
+import type { VersionLookupScope } from "./requested-version/version-lookup.js"
 import { isNotePath, readFileState } from "./versioned-files/file-state.js"
 
 export type RestoreResult = Readonly<{

@@ -3,8 +3,8 @@
 import type { Logger } from "../../../logger.js"
 import { buildTextResult } from "../asset-text.js"
 import type { AssetTextResult } from "../asset-text.js"
-import { versionLookup } from "./reading/version-lookup.js"
-import type { VersionLookupScope } from "./reading/version-lookup.js"
+import { versionLookup } from "./requested-version/version-lookup.js"
+import type { VersionLookupScope } from "./requested-version/version-lookup.js"
 
 /** Reads the whole text, or a window of its lines. A byte that is not UTF-8 reads
  *  as a replacement character, as it does in a note. */
