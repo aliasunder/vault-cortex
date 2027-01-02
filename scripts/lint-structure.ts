@@ -38,7 +38,7 @@ type CheckName =
  *  entries say how many violations they allow. */
 type AllowedFile = Readonly<{ path: string; reason: string }> &
   (
-    | Readonly<{ check: "complexity-directive"; functionCount: number }>
+    | Readonly<{ check: "complexity-directive"; functionsOverLimit: number }>
     | Readonly<{ check: Exclude<CheckName, "complexity-directive"> }>
   )
 
@@ -60,7 +60,7 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
   {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
     check: "complexity-directive",
-    functionCount: 2,
+    functionsOverLimit: 2,
     reason:
       "a port of remark-parse whose two long functions match the original; splitting them loses that match",
   },
@@ -185,7 +185,7 @@ const linter = new Linter()
  * off for them. `npm run lint` reports every other one, so it is enough to run
  * the rule again without the comments, in the files that hold one for ESLint.
  */
-const findComplexityDirectives = (tree: SourceTree): Violation[] => {
+const findFunctionsOverLimit = (tree: SourceTree): Violation[] => {
   return [...tree.textByPath].flatMap(([path, text]) => {
     if (!text.includes("eslint")) return []
 
@@ -319,7 +319,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
     name: "complexity-directive",
     rule: "No function turns off ESLint's complexity rule",
     fix: "split the function; never add a disable",
-    findViolations: findComplexityDirectives,
+    findViolations: findFunctionsOverLimit,
   },
   {
     name: "loose-vault-operation",
@@ -460,7 +460,7 @@ const countAllowedViolations = (checkName: CheckName, path: string): number => {
   })
 
   if (!entry) return 0
-  return entry.check === "complexity-directive" ? entry.functionCount : 1
+  return entry.check === "complexity-directive" ? entry.functionsOverLimit : 1
 }
 
 /** A file over its allowance keeps all its violations, because nothing tells
