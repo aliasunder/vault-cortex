@@ -527,7 +527,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "capability-folder-factory",
-    rule: "A capability folder's factory/ holds its files ending -factory; each exports one create… function, and src/vault-mcp/server.ts imports it",
+    rule: `A capability folder's factory/ holds its files ending -factory; each exports one create… function, and ${SERVER_ENTRY_POINT} imports it`,
     fix: "what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; a create… function that start-up does not call, and anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findFactoryViolations,
   },

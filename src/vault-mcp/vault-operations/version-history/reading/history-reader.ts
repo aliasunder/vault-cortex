@@ -77,19 +77,15 @@ const pickOneChangePerOperation = (
   })
 }
 
-export const createHistoryReader = ({
-  historyDatabase,
-}: {
-  historyDatabase: HistoryDatabase
-}): HistoryReader => {
+export const createHistoryReader = (historyDatabase: HistoryDatabase): HistoryReader => {
   /** Runs a read, and throws its error again as an EIO error. remedyForCodedError
    *  (mcp-core/utils/coded-error-remedy.ts) would give a SQLITE_ error the search
    *  index's remedy. */
-  const readHistory = <T>(work: (store: VersionsStore) => T, readLogger: Logger): T => {
+  const readHistory = <T>(work: (store: VersionsStore) => T, logger: Logger): T => {
     try {
-      return historyDatabase.runOnStore(work, readLogger)
+      return historyDatabase.runOnStore(work, logger)
     } catch (error) {
-      readLogger.error("version history could not be read", { error: describeError(error) })
+      logger.error("version history could not be read", { error: describeError(error) })
       throw new Error(
         "EIO: the server could not read its version history; ask the server's operator to read the server log",
         { cause: error },
@@ -97,15 +93,15 @@ export const createHistoryReader = ({
     }
   }
 
-  const readEarlierText: VersionHistory["readEarlierText"] = (textId, readLogger) => {
-    return readHistory((store) => earlierTextStorage.readEarlierText(store, textId), readLogger)
+  const readEarlierText: VersionHistory["readEarlierText"] = (textId, logger) => {
+    return readHistory((store) => earlierTextStorage.readEarlierText(store, textId), logger)
   }
 
   const isUnchangedSinceLastRecord: VersionHistory["isUnchangedSinceLastRecord"] = (
     { path, fingerprint },
-    readLogger,
+    logger,
   ) => {
-    const newestChange = readHistory((store) => store.findNewestChangeAtPath(path), readLogger)
+    const newestChange = readHistory((store) => store.findNewestChangeAtPath(path), logger)
 
     if (!newestChange) return false
 
@@ -122,20 +118,20 @@ export const createHistoryReader = ({
 
     if (!hasEarlierTextAtPath) return false
 
-    const fingerprintBeforeChange = contentFingerprint(readEarlierText(textId, readLogger))
+    const fingerprintBeforeChange = contentFingerprint(readEarlierText(textId, logger))
     return fingerprintBeforeChange === fingerprint
   }
 
   return {
-    listFileVersions: (path, readLogger) => {
-      const changes = readHistory((store) => store.listChangesOfPath(path), readLogger)
+    listFileVersions: (path, logger) => {
+      const changes = readHistory((store) => store.listChangesOfPath(path), logger)
       return pickOneChangePerOperation(changes, path).map(toFileVersion)
     },
-    listOperationFiles: (listParams, readLogger) => {
-      const changes = readHistory((store) => store.listFirstChangePerFile(listParams), readLogger)
+    listOperationFiles: (listParams, logger) => {
+      const changes = readHistory((store) => store.listFirstChangePerFile(listParams), logger)
       return changes.map(toFileVersion)
     },
-    listRecentOperations: (listParams, readLogger) => {
+    listRecentOperations: (listParams, logger) => {
       return readHistory((store) => {
         const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
@@ -144,7 +140,7 @@ export const createHistoryReader = ({
           return { ...operation, changedPaths: changes.map(getLatestPath) }
         })
         return { operations, total: store.countOperations(listParams) }
-      }, readLogger)
+      }, logger)
     },
     readEarlierText,
     isUnchangedSinceLastRecord,

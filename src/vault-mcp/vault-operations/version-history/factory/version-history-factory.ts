@@ -42,7 +42,7 @@ export const createVersionHistory = (
         source,
       })
     },
-    ...createHistoryReader({ historyDatabase }),
+    ...createHistoryReader(historyDatabase),
     startRetentionSchedule: (retentionLogger) => {
       historyRetention.scheduleDailyRetention(runRetention, retentionLogger)
     },
