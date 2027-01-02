@@ -29,10 +29,12 @@ type FileChange =
 export type FileVersion = FileChange &
   Readonly<{
     operation: Operation
-    /** Null when no earlier text is kept.
+    /** Null when no earlier text is kept, which has three causes.
      *  - The operation created the file.
-     *  - The file is an image, a PDF, another file that is no text, or too large.
-     *  - The server had no permission to read the file. */
+     *  - The file is an image, a PDF, or another file that is not a note and is not
+     *    UTF-8 text or is too large.
+     *  - The operation moved or deleted a file that is not a note and that the server
+     *    had no permission to read. A save over such a file is refused. */
     earlierText: Readonly<{ textId: number; bytes: number }> | null
     /** The file's permission bits before the operation. */
     modeBefore: number | null
