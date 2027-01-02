@@ -288,14 +288,15 @@ const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
  *    declaration.
  *  - `value`: anything else that is defined where it is exported, such as a
  *    constant, an object or a class.
- *  - `unreadable`: a name in an export list, a default export or `export *`. The
- *    statement does not define the value, so the check cannot tell what it is. */
+ *  - `unreadable`: a name in an export list, an `export import`, a default export
+ *    or `export *`. The statement does not define the value, so the check cannot
+ *    tell what it is. */
 type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "unreadable" }>
 
-const isExported = (statement: ts.Statement): boolean => {
+const hasModifier = (statement: ts.Statement, modifierKind: ts.ModifierSyntaxKind): boolean => {
   if (!ts.canHaveModifiers(statement)) return false
   const modifiers = ts.getModifiers(statement) ?? []
-  return modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+  return modifiers.some((modifier) => modifier.kind === modifierKind)
 }
 
 /** The expression inside `satisfies`, `as` and parentheses. */
@@ -329,8 +330,12 @@ const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
       .map((element) => ({ name: element.name.text, kind: "unreadable" }))
   }
 
-  if (!isExported(statement)) return []
+  if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword)) return []
   if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) return []
+
+  if (ts.isImportEqualsDeclaration(statement)) {
+    return [{ name: statement.name.text, kind: "unreadable" }]
+  }
 
   if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.map(({ name, initializer }) => {
@@ -342,7 +347,13 @@ const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
   }
 
   if (ts.isFunctionDeclaration(statement)) {
-    return [{ name: statement.name?.text ?? "default", kind: "function" }]
+    // An overload's signature has no body, and exports nothing at runtime
+    if (!statement.body) return []
+
+    // Importers get a default export as `default`, whatever the function is called
+    const isDefault = hasModifier(statement, ts.SyntaxKind.DefaultKeyword)
+    const ownName = isDefault ? undefined : statement.name?.text
+    return [{ name: ownName ?? "default", kind: "function" }]
   }
   // A class, an enum or a namespace.
   return [{ name: "a class, enum or namespace", kind: "value" }]
