@@ -1,17 +1,12 @@
-/** HTML for /oauth/sign-ins, where the owner sees which apps are signed in, signs
+/** HTML for the dashboard's section where the owner sees which apps are signed in, signs
  *  them out and makes a secret for a new person or device. It is written for an
- *  Obsidian user on a phone, in the same visual style as the consent page. */
+ *  Obsidian user on a phone. The dashboard draws the frame around it. */
 
 import { DateTime, Duration } from "luxon"
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { MIN_UNGUESSABLE_TOKEN_LENGTH } from "../../config.js"
 import type { InstallMethod } from "../../config.js"
-import {
-  FORGET_FORM_SCRIPT,
-  renderPressedButtonScript,
-  SHOW_TOKEN_SCRIPT,
-} from "../../http/utils/form-scripts.js"
-import { renderPageShell, renderTokenInput } from "../../http/utils/page-html.js"
+import { renderMessage, type PageMessage } from "../../http/utils/page-html.js"
 import type { SignInDate } from "../db/sign-ins-store.js"
 import { ACCESS_TOKEN_TTL_S } from "../sign-ins/access-tokens.js"
 import { isAllowedMemberName } from "../owner-page/new-member-secret.js"
@@ -19,150 +14,22 @@ import type { MemberNameRefusal } from "../owner-page/new-member-secret.js"
 import type { ListedSignIn } from "../sign-ins/active-sign-ins.js"
 import { appNameToDisplayName } from "../utils/app-display-name.js"
 
-/** Where the page is, and where every form on it posts to. */
-export const SIGN_INS_PAGE_PATH = "/oauth/sign-ins"
+export const SIGN_INS_TITLE = "Signed-in apps"
 
-const TITLE = "Signed-in apps"
-
-/** - The text fields, the buttons and the lines that open a fold are at least 44px high,
- *    so a finger hits them.
- *  - "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
- *    then there is nothing to press it for. A browser without :has() always shows the
- *    colour and keeps the button in view.
- *  - The part of the help that a link leads to stands out, because "Don't know an app?" is
- *    too near the page's end to be scrolled to the top. */
-const STYLE = `
-  *{box-sizing:border-box;margin:0;padding:0}
-  :root{color-scheme:dark}
-  body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:1rem}
-  .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:1.5rem 1.25rem;max-width:520px;width:100%;overflow-wrap:anywhere}
-  h1{font-size:1.25rem;margin-bottom:.75rem;color:#fafafa}
-  h2{font-size:1rem;margin:1.75rem 0 .75rem;color:#fafafa}
-  p,li{font-size:.95rem;line-height:1.5;color:#d4d4d8}
-  p{margin-bottom:1rem}
-  .muted{color:#a1a1aa;font-size:.875rem}
-  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.875rem;color:#fafafa;overflow-wrap:anywhere}
-  ol,ul.plain{padding-left:1.25rem;margin-bottom:1rem}
-  ol>li{margin-bottom:1.25rem}
-  ol.short>li{margin-bottom:.6rem}
-  ul.plain li{margin:.25rem 0}
-  .label{display:block;font-size:.875rem;color:#d4d4d8;margin-bottom:.35rem}
-  .field-label{margin:.75rem 0 -.15rem}
-  .hint{font-size:.875rem;line-height:1.45;color:#a1a1aa;margin-top:.35rem}
-  a{color:#a5b4fc}
-  input[type=text],input[type=password]{width:100%;min-width:0;min-height:44px;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;color:#fafafa;font-size:1rem}
-  input::placeholder{color:#a1a1aa;opacity:1}
-  input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
-  .token-input{display:flex;gap:.5rem}
-  .token-input input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-  button{font:inherit;cursor:pointer;border-radius:6px}
-  .primary{width:100%;min-height:44px;padding:.6rem 1rem;border:none;font-weight:500;background:#6366f1;color:#fff;margin-top:.75rem}
-  .primary:hover{background:#4f46e5}
-  .secondary,.reveal{flex:0 0 auto;min-height:44px;padding:0 .9rem;background:#27272a;border:1px solid #3f3f4a;color:#e4e4e7;font-size:.875rem}
-  .secondary:hover,.reveal:hover{background:#2e2e38}
-  .sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}
-  .sent button{opacity:.6;cursor:default}
+/** "Sign out selected" gets its colour, and stays in view, once an app is ticked. Until
+ *  then there is nothing to press it for. A browser without :has() always shows the colour
+ *  and keeps the button in view. */
+export const SIGN_INS_STYLE = `
   .apps{list-style:none}
   .app{display:flex;gap:.85rem;padding:.8rem 0;border-top:1px solid #2e2e38;cursor:pointer}
-  .app input{flex:0 0 auto;width:1.35rem;height:1.35rem;margin-top:.1rem;accent-color:#6366f1}
+  .app input{margin-top:.1rem}
   .app-text{flex:1;min-width:0}
   .app-name{display:block;font-size:1rem;font-weight:500;color:#fafafa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .app-detail{display:block;font-size:.875rem;line-height:1.45;color:#a1a1aa}
+  .sign-out:not(:has(:checked)) .primary{background:#27272a;color:#a1a1aa;box-shadow:inset 0 0 0 1px #3f3f4a}
   .bar{position:sticky;bottom:0;background:#1c1c22;border-top:1px solid #2e2e38;padding-bottom:.75rem;margin-bottom:1rem}
   .sign-out:not(:has(:checked)) .bar{position:static}
-  .notice,.error{padding:.6rem .75rem;border-radius:6px;font-size:.95rem;line-height:1.45;margin-bottom:1rem}
-  .notice{background:#14352a;border:1px solid #1f6b4f;color:#a7f3d0}
-  .error{background:#7f1d1d;border:1px solid #991b1b;color:#fecaca}
-  .copy{display:flex;gap:.5rem;align-items:flex-start;margin-top:.5rem}
-  .copy code{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #3f3f4a;border-radius:6px;user-select:all;-webkit-user-select:all}
-  .copy code[data-typed-next]::after{content:attr(data-typed-next);color:#a1a1aa;font-style:italic}
-  [hidden]{display:none}
-  details{border-top:1px solid #2e2e38}
-  summary{cursor:pointer;padding:.7rem 0;color:#a5b4fc;font-size:.95rem;line-height:1.5}
-  details:target>summary{color:#fafafa;font-weight:600}
-  details .copy+.hint{margin-bottom:1rem}
-  details form{margin-bottom:1.25rem}
-  .folds{border-bottom:1px solid #2e2e38}
-  .button-fold{border-top:none;margin-bottom:1rem}
-  .button-fold>summary{display:block;min-height:44px;padding:.6rem 1rem;text-align:center;font-weight:500;background:#27272a;border:1px solid #52525b;border-radius:6px;color:#fafafa}
-  .button-fold>summary::-webkit-details-marker{display:none}
-  .button-fold>summary::before{content:"+ "}
-  .button-fold[open]>summary::before{content:"− "}
-  .button-fold[open]>summary{margin-bottom:1rem}
 `
-
-/** Every page gets FORGET_FORM_SCRIPT, because a reload that sent the last form again
- *  would open the list with a token typed earlier, or make another secret. */
-const renderShell = ({
-  bodyHtml,
-  scripts,
-}: {
-  bodyHtml: string
-  /** Browser code, in the order it runs. */
-  scripts: ReadonlyArray<string>
-}): string => {
-  return renderPageShell({
-    title: TITLE,
-    style: STYLE,
-    bodyHtml,
-    scripts: [FORGET_FORM_SCRIPT, ...scripts],
-  })
-}
-
-/** What the server tells the owner above the page. */
-type PageMessage = { tone: "notice" | "error"; html: string }
-
-const renderMessage = (message: PageMessage | undefined): string => {
-  if (!message) return ""
-  return `<div class="${message.tone}" role="status">${message.html}</div>`
-}
-
-/** Browser code that moves the visitor to the server's own address when they came to
- *  another one over plain http. The server refuses the form there, but only after the
- *  token has crossed the network unencrypted. Browsers treat this computer's own
- *  address as secure, so an SSH tunnel to localhost still works. */
-const OWN_ADDRESS_SCRIPT = `
-  const { pageAddress } = document.querySelector('form').dataset;
-  if (!isSecureContext && location.origin !== new URL(pageAddress).origin) {
-    location.replace(pageAddress);
-  }
-`
-
-/** The page before MCP_AUTH_TOKEN opens it. It says nothing about who is signed in.
- *  Its form sends no page ID (renderPageIdField), which is how the server tells it from
- *  an open page's forms. */
-export const renderSignInsTokenPage = ({
-  pageAddress,
-  error,
-}: {
-  /** This page at PUBLIC_URL. */
-  pageAddress: string
-  error?: string
-}): string => {
-  return renderShell({
-    bodyHtml: `<h1>${TITLE}</h1>
-${renderMessage(error ? { tone: "error", html: escapeHtml(error) } : undefined)}
-<p>See which apps are signed in to this server, sign them out, and add a person or device.</p>
-<form method="POST" action="${SIGN_INS_PAGE_PATH}" data-page-address="${escapeHtml(pageAddress)}">
-  <label class="label" for="token">MCP token</label>
-  ${renderTokenInput({ placeholder: "MCP_AUTH_TOKEN", id: "token" })}
-  <div class="hint">The <code>MCP_AUTH_TOKEN</code> value from your <code>.env</code> file or your host's settings.</div>
-  <button type="submit" class="primary" data-pressed="Opening…">Open</button>
-</form>`,
-    scripts: [OWN_ADDRESS_SCRIPT, renderPressedButtonScript(), SHOW_TOKEN_SCRIPT],
-  })
-}
-
-/** Shown in place of the token field when a local server is opened under another
- *  host name. The server would refuse a form sent from there. */
-export const renderWrongAddressPage = (pageAddress: string): string => {
-  const safeAddress = escapeHtml(pageAddress)
-  return renderShell({
-    bodyHtml: `<h1>Open this page at its own address</h1>
-<p>This server answers this page only at <a href="${safeAddress}">${safeAddress}</a>, on the computer it runs on.</p>`,
-    scripts: [],
-  })
-}
 
 /** The name to show for an app whose own name is missing or has no visible
  *  character: the host of its metadata document's address, or its ID. */
@@ -210,11 +77,6 @@ const renderSignInRow = (signIn: ListedSignIn): string => {
         ${signInCountHtml}
       </span>
     </label></li>`
-}
-
-/** What every form on the open page sends back beside its own fields. */
-const renderPageIdField = (pageId: string): string => {
-  return `<input type="hidden" name="page_id" value="${escapeHtml(pageId)}">`
 }
 
 /** A part of the page that stays closed until the visitor opens it, or that the server
@@ -287,10 +149,19 @@ type SettingSteps = {
   listNoteHtml?: string
   /** For an install where changing MCP_AUTH_TOKEN takes other steps than these. */
   tokenStepsHtml?: string
+  /** What the owner types:
+   *  - `line`: the setting's name and value, as in an `.env` file;
+   *  - `value`: the value alone, where the host has a field of its own for the name;
+   *  - `value_or_line`: the one or the other, on an install with both kinds of place. */
+  typedAs: "line" | "value" | "value_or_line"
 }
 
 const ROTATE_TOKEN_GUIDE_URL =
   "https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md#rotating-mcp_auth_token"
+
+/** The local guide's steps for an `https` address and the setting that holds it. */
+const SHARING_GUIDE_URL =
+  "https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people"
 
 /** Without `--dir`, every CLI command changes the install in ./vault-cortex, which on
  *  a computer with several installs can be another server. */
@@ -310,6 +181,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       return {
         placeHtml: "on your service's <strong>Environment</strong> tab on Render",
         applyHtml: "Save and deploy the change.",
+        typedAs: "value",
       }
     case "railway":
       return {
@@ -317,6 +189,7 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
         applyHtml:
           "Apply the staged change: press <strong>Details</strong>, then <strong>Deploy</strong>.",
         listNoteHtml: `Railway doesn't show a sealed variable, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
+        typedAs: "value",
       }
     case "aws":
       return {
@@ -330,16 +203,19 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
     <p class="hint">If you deploy both ways, change it in both places. Otherwise the next deploy from the other one brings the old value back.</p>`,
         listNoteHtml: `GitHub doesn't show a saved secret, so enter its whole list again. ${LOST_SECRETS_NOTE}`,
         tokenStepsHtml: `<p>It is kept in several places. Follow <a href="${ROTATE_TOKEN_GUIDE_URL}">Rotating <code>MCP_AUTH_TOKEN</code></a>.</p>`,
+        typedAs: "value_or_line",
       }
     case "cli":
       return {
         placeHtml: `in the <code>.env</code> file in your <code>vault-cortex</code> folder, or in the folder you gave <code>init</code>, ${ON_THE_SERVER}`,
         applyHtml: `On that computer, in the folder where you ran <code>init</code>, run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}`,
+        typedAs: "line",
       }
     case "compose":
       return {
         placeHtml: `in the <code>.env</code> file next to your <code>docker-compose.yml</code>, ${ON_THE_SERVER}`,
         applyHtml: "In that folder, run <code>docker compose up -d</code>.",
+        typedAs: "line",
       }
     case undefined:
       return {
@@ -350,12 +226,29 @@ const installMethodToSettingSteps = (installMethod: InstallMethod | undefined): 
       <li>The CLI: run <code>npx vault-cortex@latest restart</code>. ${CLI_DIR_NOTE}</li>
       <li><code>docker run</code>: remove the container and run your command again.</li>
     </ul>`,
+        typedAs: "line",
       }
   }
 }
 
-const formatNames = (names: ReadonlyArray<string>): string => {
-  return new Intl.ListFormat("en").format(names)
+/** Shows how MEMBER_SECRETS reads with these entries. Docker Compose takes a
+ *  line that holds only an entry as a setting of that name, and reports no error. */
+const renderMembersSetting = (entries: string, typedAs: SettingSteps["typedAs"]): string => {
+  const valueHtml = `<code>${escapeHtml(entries)}</code>`
+  const lineHtml = `<code>${escapeHtml(`MEMBER_SECRETS=${entries}`)}</code>`
+
+  switch (typedAs) {
+    case "value":
+      return valueHtml
+    case "line":
+      return lineHtml
+    case "value_or_line":
+      return `${valueHtml}, and in the <code>.env</code> file ${lineHtml}`
+  }
+}
+
+const formatList = (items: ReadonlyArray<string>): string => {
+  return new Intl.ListFormat("en").format(items)
 }
 
 /** The line that opens the steps for removing a person. Other text quotes it. */
@@ -370,11 +263,17 @@ const memberNameToGroupId = (memberName: string): string => {
 const LOST_DEVICE_ID = "lost-device"
 const UNKNOWN_APP_ID = "unknown-app"
 
-/** What to do about a lost device. The first step is the one this page can do. */
+/** The line that opens the steps for a new MCP token. Other text quotes it. */
+const CHANGE_TOKEN_SUMMARY = "Change your MCP token"
+
+/** What to do about a lost device. Signing out every browser comes last, because it also
+ *  signs out the browser that shows these steps. */
 const renderLostDeviceHelp = ({
+  signOutPath,
   hasMembers,
   isOpen,
 }: {
+  signOutPath: string
   hasMembers: boolean
   isOpen: boolean
 }): string => {
@@ -389,7 +288,11 @@ const renderLostDeviceHelp = ({
     bodyHtml: `<ol class="short">
   <li>Sign out its apps, above. If you can't tell which they are, sign out every app that could be on it.</li>
   <li>If it uses Claude, log it out in your Claude account's settings too. Otherwise it gets back in the next time you approve Claude.</li>
-  <li>If your MCP token could be on it, in a config file or a password manager, change the token too. “Change your MCP token” below says how.</li>${memberStep}
+  <li>If your MCP token could be on it, in a config file, in a password manager or saved as this dashboard's password, change the token too. That signs out every app and browser. “${CHANGE_TOKEN_SUMMARY}” below says how.</li>
+  <li>If you set a <code>DASHBOARD_PASSWORD</code> and it could be saved on the device, change it too, in the same place as the token.</li>${memberStep}
+  <li>Last, if you signed in to this dashboard on it and changed neither the token nor the password, sign out every browser, this one included.
+    <form method="POST" action="${signOutPath}"><button type="submit" name="action" value="sign_out_everywhere" class="secondary wide" data-pressed="Signing out…">Sign out on every browser</button></form>
+  </li>
 </ol>`,
   })
 }
@@ -525,13 +428,13 @@ const UNLISTED_APPS_NOTE =
  *  added, there is one list with no heading. */
 const renderSignIns = ({
   signIns,
-  pageId,
+  sectionPath,
   memberNames,
   installMethod,
   memberNamesWithOpenSteps,
 }: {
   signIns: ReadonlyArray<ListedSignIn>
-  pageId: string
+  sectionPath: string
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
   memberNamesWithOpenSteps: ReadonlyArray<string>
@@ -561,6 +464,7 @@ ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
 
   const groupsHtml = [ownGroup, ...groupNames.map(renderMemberGroup)].filter(Boolean).join("\n")
 
+  // With no app to tick there is nothing to send, so no form stands around the groups.
   if (signIns.length === 0) {
     return `${groupsHtml || "<p>No app is signed in.</p>"}
 <p class="muted">${UNLISTED_APPS_NOTE}</p>`
@@ -570,8 +474,7 @@ ${renderRemoveMember({ memberName, memberNames, installMethod, isOpen })}`
     ? " An app listed twice was approved twice, such as on two computers."
     : ""
   const renewalHours = Duration.fromObject({ seconds: ACCESS_TOKEN_TTL_S }).as("hours")
-  return `<form method="POST" action="${SIGN_INS_PAGE_PATH}" class="sign-out">
-  ${renderPageIdField(pageId)}
+  return `<form method="POST" action="${sectionPath}" class="sign-out">
   ${groupsHtml}
   <div class="bar"><button type="submit" name="action" value="sign_out" class="primary" data-pressed="Signing out…">Sign out selected</button></div>
 </form>
@@ -599,8 +502,8 @@ const renderChangeToken = ({
     ? " Other people sign in again with their own secrets, which stay the same."
     : ""
   return renderFold({
-    summary: "Change your MCP token",
-    bodyHtml: `<p>This signs out every app, so sign in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
+    summary: CHANGE_TOKEN_SUMMARY,
+    bodyHtml: `<p>This signs out every app and browser, so sign your apps in again with the new token on the devices you keep. It is also the only way to stop an app that sends the token itself, such as a script.${memberNote}</p>
 ${steps}`,
   })
 }
@@ -631,10 +534,10 @@ const signedOutToHtml = (signedOut: ReadonlyArray<ListedSignIn>): string => {
   })
   const stillApprove =
     approverNames.length > 0
-      ? `${escapeHtml(formatNames(approverNames))} can still approve apps, until you ${formatNames(removeLinks)}.`
+      ? `${escapeHtml(formatList(approverNames))} can still approve apps, until you ${formatList(removeLinks)}.`
       : ""
   return [
-    `Signed out ${escapeHtml(formatNames(labelsWithCounts))}.`,
+    `Signed out ${escapeHtml(formatList(labelsWithCounts))}.`,
     stillApprove,
     `There is more to do if you <a href="#${LOST_DEVICE_ID}">lost a device</a> or <a href="#${UNKNOWN_APP_ID}">didn't know an app</a>.`,
   ]
@@ -660,11 +563,11 @@ const lastActionToMessage = (lastAction: LastAction | undefined): PageMessage | 
   }
 }
 
-/** The page that shows a secret once, right after it was made. Beside the Copy
- *  buttons it has only the way back, because leaving the page loses the secret. The way
+/** The page that shows a secret once, right after it was made. Its card has the Copy buttons
+ *  and the way back, and no other link, because leaving the page loses the secret. The way
  *  back sends the name, for the list to say what is still to do. */
 export const renderNewSecretPage = ({
-  pageId,
+  sectionPath,
   name,
   secret,
   mcpUrl,
@@ -672,7 +575,7 @@ export const renderNewSecretPage = ({
   memberNames,
   installMethod,
 }: {
-  pageId: string
+  sectionPath: string
   name: string
   secret: string
   /** The address the new person's app connects to. */
@@ -683,43 +586,41 @@ export const renderNewSecretPage = ({
   memberNames: ReadonlyArray<string>
   installMethod: InstallMethod | undefined
 }): string => {
-  const { placeHtml, applyHtml, listNoteHtml } = installMethodToSettingSteps(installMethod)
+  const { placeHtml, applyHtml, listNoteHtml, typedAs } = installMethodToSettingSteps(installMethod)
   const safeName = escapeHtml(name)
-  const settingExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
+  const entriesExample = [...memberNames, name].map((entryName) => `${entryName}:…`).join(",")
+  const settingHtml = renderMembersSetting(entriesExample, typedAs)
   const otherEntries =
     memberNames.length > 0
-      ? `Keep the entries already there (${escapeHtml(formatNames(memberNames))}, and any you haven't applied yet), so that it reads <code>${escapeHtml(settingExample)}</code>. Leaving one out signs that person out.`
-      : `If the setting already has entries, keep them, with a comma between entries.`
+      ? `Keep the entries already there (${escapeHtml(formatList(memberNames))}, and any you haven't applied yet), so that it reads ${settingHtml}. Leaving one out signs that person out.`
+      : `A first entry reads ${settingHtml}. If the setting already has entries, keep them, with a comma between entries.`
 
   // Two entries with one name stop the server from starting.
   const earlierEntry = `If there is one for ${safeName} from an earlier try, replace it.`
+  const whereItConnects = showLocalAddressNote ? ", but only on the server's own computer" : ""
   const localAddressNote = showLocalAddressNote
     ? `
     <p class="hint">This address works only on the server's own computer.</p>`
     : ""
-  return renderShell({
-    bodyHtml: `<h1>Secret for ${safeName}</h1>
-<p>You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. ${safeName} can connect once steps 1 and 2 are done.</p>
+  return `<h1>Secret for ${safeName}</h1>
+<p>You see it only now, because the server doesn't save it. If you reload, go back or lose it, make another. ${safeName} can connect once steps 1 and 2 are done${whereItConnects}.</p>
 <ol>
   <li>Add this to <code>MEMBER_SECRETS</code> ${placeHtml}.
     ${renderCopyField({ value: `${name}:${secret}`, label: "the entry" })}
     <p class="hint">${[otherEntries, earlierEntry, listNoteHtml].filter(Boolean).join(" ")}</p>
   </li>
   <li>${applyHtml}</li>
-  <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”.
+  <li>Send the person this address and this secret privately, or use them on your own new device. In the app's settings, add the address as a connector or MCP server. Then paste the secret on the approval page that opens. The app then shows under “Approved by ${safeName}”, with the steps for removing ${safeName}.
     <span class="label field-label">Address</span>
     ${renderCopyField({ value: mcpUrl.href, label: "the address" })}${localAddressNote}
     <span class="label field-label">Secret</span>
     ${renderCopyField({ value: secret, label: "the secret" })}
   </li>
 </ol>
-<form method="POST" action="${SIGN_INS_PAGE_PATH}">
-  ${renderPageIdField(pageId)}
+<form method="POST" action="${sectionPath}">
   <input type="hidden" name="name" value="${safeName}">
-  <button type="submit" name="action" value="show_list" class="primary">Back to the apps</button>
-</form>`,
-    scripts: [COPY_SCRIPT],
-  })
+  <button type="submit" name="action" value="show_list" class="primary" data-pressed="Opening…">Back to the apps</button>
+</form>`
 }
 
 type RefusedName = Extract<LastAction, { kind: "name_refused" }>
@@ -738,10 +639,10 @@ const refusalToText = (refusal: MemberNameRefusal): string => {
 /** The form that makes a secret. After a refused name it holds what was typed and puts
  *  the cursor there, which also brings the reason into view. */
 const renderNameForm = ({
-  pageId,
+  sectionPath,
   refusedName,
 }: {
-  pageId: string
+  sectionPath: string
   refusedName: RefusedName | undefined
 }): string => {
   const problem = refusedName
@@ -751,8 +652,7 @@ const renderNameForm = ({
   const refusedAttributes = refusedName
     ? ` value="${escapeHtml(refusedName.typedName)}" autofocus aria-invalid="true" aria-describedby="name-problem"`
     : ""
-  return `<form method="POST" action="${SIGN_INS_PAGE_PATH}">
-  ${renderPageIdField(pageId)}
+  return `<form method="POST" action="${sectionPath}">
   <label class="label" for="name">Name</label>${problem}
   <input type="text" id="name" name="name"${refusedAttributes} placeholder="alex" required autocomplete="off" autocapitalize="off" spellcheck="false">
   <button type="submit" name="action" value="create_secret" class="primary" data-pressed="Creating…">Create secret</button>
@@ -760,7 +660,8 @@ const renderNameForm = ({
 }
 
 type AddMemberParams = {
-  pageId: string
+  /** Where the forms for the apps and for a new secret post to. */
+  sectionPath: string
   canAddMembers: boolean
   /** Whether to say that only the server's own computer can open its address. */
   showLocalAddressNote: boolean
@@ -768,7 +669,7 @@ type AddMemberParams = {
 }
 
 const renderAddMember = ({
-  pageId,
+  sectionPath,
   canAddMembers,
   showLocalAddressNote,
   installMethod,
@@ -785,7 +686,7 @@ const renderAddMember = ({
   }
 
   const needsOpenForm = Boolean(refusedName)
-  const nameForm = renderNameForm({ pageId, refusedName })
+  const nameForm = renderNameForm({ sectionPath, refusedName })
   const { placeHtml } = installMethodToSettingSteps(installMethod)
   const formSteps = `<p>You then add the new entry to <code>MEMBER_SECRETS</code> yourself, ${placeHtml}, and apply the change.</p>
 ${nameForm}`
@@ -807,7 +708,7 @@ ${nameForm}`,
   const bodyParts = [
     `<p>Each gets a secret, which is a password of their own for approving apps. Your MCP token stays with you, and you can remove one without the others. A secret gives full access to the vault. Make one for all of a person's devices, or one for a single device, such as <code>alex-laptop</code>.</p>`,
     showLocalAddressNote
-      ? `<p>This server's address works only on its own computer. To connect another device, give the server an <code>https</code> address first.</p>`
+      ? `<p>This server's address works only on its own computer. To connect another device, <a href="${SHARING_GUIDE_URL}">give the server an <code>https</code> address</a> first.</p>`
       : "",
     installMethod === "cli" ? commandThenForm : formSteps,
   ]
@@ -831,7 +732,12 @@ const LOCAL_TIMES_SCRIPT = `
   });
 `
 
+/** Browser code for the section's pages. */
+export const SIGN_INS_SCRIPTS: ReadonlyArray<string> = [LOCAL_TIMES_SCRIPT, COPY_SCRIPT]
+
 type SignInsPageParams = AddMemberParams & {
+  /** The page that signs browsers out of the dashboard. */
+  signOutPath: string
   /** The names MEMBER_SECRETS had when the server started. */
   memberNames: ReadonlyArray<string>
   signIns: ReadonlyArray<ListedSignIn>
@@ -847,7 +753,8 @@ type SignInsPageParams = AddMemberParams & {
 export const renderSignInsPage = ({
   signIns,
   lastAction,
-  pageId,
+  sectionPath,
+  signOutPath,
   memberNames,
   canAddMembers,
   showLocalAddressNote,
@@ -866,7 +773,7 @@ export const renderSignInsPage = ({
   })
   const lead = [
     "These apps have access to your notes.",
-    hasMembers ? `${formatNames(memberLinks)} can approve apps too.` : "",
+    hasMembers ? `${formatList(memberLinks)} can approve apps too.` : "",
     "If you lost a device, sign out every app that could be on it.",
   ]
     .filter(Boolean)
@@ -877,10 +784,16 @@ export const renderSignInsPage = ({
   const parts = [
     renderMessage(lastActionToMessage(lastAction)),
     needsLead ? `<p>${lead}</p>` : "",
-    renderAddMember({ pageId, canAddMembers, showLocalAddressNote, installMethod, refusedName }),
+    renderAddMember({
+      sectionPath,
+      canAddMembers,
+      showLocalAddressNote,
+      installMethod,
+      refusedName,
+    }),
     renderSignIns({
       signIns,
-      pageId,
+      sectionPath,
       memberNames,
       installMethod,
       // A person's secret still works after their app is signed out.
@@ -888,14 +801,11 @@ export const renderSignInsPage = ({
     }),
     `<h2>Something wrong?</h2>
 <div class="folds">
-${renderLostDeviceHelp({ hasMembers, isOpen: isHelpOpen })}
+${renderLostDeviceHelp({ signOutPath, hasMembers, isOpen: isHelpOpen })}
 ${renderUnknownAppHelp({ hasMembers, isOpen: isHelpOpen })}
 ${renderChangeToken({ hasMembers, installMethod })}
 </div>`,
   ]
-  return renderShell({
-    bodyHtml: `<h1>${TITLE}</h1>
-${parts.filter(Boolean).join("\n")}`,
-    scripts: [LOCAL_TIMES_SCRIPT, COPY_SCRIPT, renderPressedButtonScript()],
-  })
+  return `<h1>${SIGN_INS_TITLE}</h1>
+${parts.filter(Boolean).join("\n")}`
 }

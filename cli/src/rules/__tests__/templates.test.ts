@@ -246,6 +246,21 @@ describe("the sign-ins page switch in the compose files", () => {
   })
 })
 
+describe("the dashboard's password in the compose files", () => {
+  // Nothing reports a password that a compose file leaves out. MCP_AUTH_TOKEN then still
+  // opens the dashboard.
+  it.each([
+    { composePath: "deploy/local/docker-compose.yml" },
+    { composePath: "deploy/remote/docker-compose.yml" },
+    { composePath: "docker-compose.yml" },
+    { composePath: "docker-compose.local.yml" },
+  ])("$composePath passes DASHBOARD_PASSWORD through, empty by default", ({ composePath }) => {
+    expect(readComposeService(composePath).environment.DASHBOARD_PASSWORD).toBe(
+      "${DASHBOARD_PASSWORD:-}",
+    )
+  })
+})
+
 describe("container log rotation in the compose files", () => {
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },

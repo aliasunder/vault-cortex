@@ -66,7 +66,10 @@ services:
       # Sign-in with the details a client's maker publishes (see .env.example).
       # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
-      # The page that lists the signed-in apps (see .env.example). "false" turns it off.
+      # Password for the owner's dashboard (see .env.example). Empty is off, and
+      # MCP_AUTH_TOKEN opens the dashboard.
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      # The dashboard's page for the signed-in apps (see .env.example). "false" turns it off.
       SIGN_INS_PAGE_ENABLED: ${SIGN_INS_PAGE_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1

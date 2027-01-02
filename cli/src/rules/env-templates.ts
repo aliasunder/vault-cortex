@@ -68,10 +68,22 @@ PUBLIC_URL=http://localhost:8000
 # register the client.
 CIMD_ENABLED=true
 
-# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
-# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
-# true). Set to false to turn it off. Nothing else lists the signed-in apps or
-# signs one out.
+# Password for the dashboard at <PUBLIC_URL>/dashboard, in place of
+# MCP_AUTH_TOKEN (default: none, so MCP_AUTH_TOKEN opens it). Set one to keep
+# out a program that holds MCP_AUTH_TOKEN. A program that can read this file
+# can read the password too.
+# Valid values: 32 or more letters and digits, and not MCP_AUTH_TOKEN or a
+# member's secret. With a shorter value, one with a space, or one of those, the
+# server doesn't start, and its log names this setting.
+# Make one with: openssl rand -hex 32
+# A new password signs every browser out of the dashboard, and no app. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#vault-cortex-dashboard
+# DASHBOARD_PASSWORD=<password>
+
+# The dashboard's page for the signed-in apps. It lists them, signs them out and
+# makes entries to add to MEMBER_SECRETS (default: true). Set to false to turn it
+# off, and the dashboard with it. Nothing else lists the signed-in apps or signs
+# one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
@@ -375,10 +387,22 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # register the client.
 CIMD_ENABLED=true
 
-# The page at <PUBLIC_URL>/oauth/sign-ins, which opens with MCP_AUTH_TOKEN, lists
-# the signed-in apps, signs them out and makes MEMBER_SECRETS entries (default:
-# true). Set to false to turn it off. Nothing else lists the signed-in apps or
-# signs one out.
+# Password for the dashboard at <PUBLIC_URL>/dashboard, in place of
+# MCP_AUTH_TOKEN (default: none, so MCP_AUTH_TOKEN opens it). Set one to keep
+# out a program that holds MCP_AUTH_TOKEN. A program that can read this file
+# can read the password too.
+# Valid values: 32 or more letters and digits, and not MCP_AUTH_TOKEN or a
+# member's secret. With a shorter value, one with a space, or one of those, the
+# server doesn't start, and its log names this setting.
+# Make one with: openssl rand -hex 32
+# A new password signs every browser out of the dashboard, and no app. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#vault-cortex-dashboard
+# DASHBOARD_PASSWORD=<password>
+
+# The dashboard's page for the signed-in apps. It lists them, signs them out and
+# makes entries to add to MEMBER_SECRETS (default: true). Set to false to turn it
+# off, and the dashboard with it. Nothing else lists the signed-in apps or signs
+# one out.
 SIGN_INS_PAGE_ENABLED=true
 
 # Your IANA timezone — affects daily note dates, timestamps, and the {{date}} and

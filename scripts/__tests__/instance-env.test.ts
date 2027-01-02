@@ -404,6 +404,20 @@ describe("deploy workflows", () => {
     )
   })
 
+  // A deploy that leaves the password out does not fail. MCP_AUTH_TOKEN then opens the
+  // dashboard again. A Variable in place of the secret would show the value in the log.
+  it("writes DASHBOARD_PASSWORD to the instance .env from its repo secret", () => {
+    const writeEnvStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+
+    expect(writeEnvStep.env?.DASHBOARD_PASSWORD).toBe("${{ secrets.DASHBOARD_PASSWORD }}")
+    expect(writeEnvStep.run?.split("\n")).toContain(
+      'if [ -n "$DASHBOARD_PASSWORD" ]; then echo "DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD" >> "$RUNNER_TEMP/lightsail.env"; fi',
+    )
+  })
+
   // Each workflow writes the instance .env itself, so a setting added to only
   // one of them reaches only test deploys or only releases.
   it("write the same instance .env, apart from test_deploy.yml's image tag", () => {

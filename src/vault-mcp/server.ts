@@ -19,8 +19,11 @@ import { createPdfExtractor, type PdfExtractor } from "./vault-operations/pdf-ex
 import { readTaskFormatConfig } from "./vault-operations/task-format-config.js"
 import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndUpdateIndex } from "./search/file-watcher.js"
-import { createOAuthProvider } from "./oauth/oauth-provider.js"
+import { createOAuthProvider, type OAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
+import { createSignInsSection } from "./oauth/sign-ins-section.js"
+import { createDashboardRoutes } from "./dashboard/dashboard-routes.js"
+import type { DashboardSection } from "./dashboard/dashboard-section.js"
 import { createMcpRoutes, MCP_JSON_BODY_LIMIT_BYTES } from "./mcp-core/mcp-routes.js"
 import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
 import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
@@ -32,8 +35,8 @@ import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
   isGuessableToken,
   loadConfig,
+  loadSignInSecrets,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
-  parseMemberSecrets,
   parsePublicUrl,
   type VaultConfig,
 } from "./config.js"
@@ -165,23 +168,33 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   }
 }
 
+/** The sections of the owner's dashboard in the order of its header, the ones that are
+ *  turned off included. */
+const createDashboardSections = ({
+  config,
+  serverUrl,
+  oauthProvider,
+}: {
+  config: VaultConfig
+  serverUrl: URL
+  oauthProvider: OAuthProvider
+}): DashboardSection[] => {
+  const signInsSection = createSignInsSection({
+    isOn: config.signInsPageEnabled,
+    serverUrl,
+    installMethod: config.installMethod,
+    oauthProvider,
+  })
+  return [signInsSection]
+}
+
 /** The shortest keep-alive timeout Node accepts, because zero turns the timeout off. */
 const SHORTEST_KEEP_ALIVE_TIMEOUT_MS = 1
 
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
-  // Trim so a stray trailing space or newline on MCP_AUTH_TOKEN in .env
-  // can't silently break every auth attempt — a valid token has no
-  // surrounding whitespace.
-  const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
-  // Read here, not in loadConfig, because each member's secret is compared with
-  // MCP_AUTH_TOKEN, and neither setting may enter VaultConfig, which every tool
-  // group receives.
-  const memberSecrets = parseMemberSecrets({
-    memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
-    authToken,
-  })
+  const { authToken, memberSecrets, dashboardPassword } = loadSignInSecrets()
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {
@@ -233,6 +246,7 @@ export const startServer = async (): Promise<void> => {
     versionHistoryMaxBytes: config.versionHistoryMaxBytes,
     // The count stands in for the list, whose entries hold secrets.
     memberSecretCount: memberSecrets.length,
+    dashboardPasswordIsSet: dashboardPassword !== undefined,
     authorProperty: config.authorProperty,
   })
 
@@ -382,8 +396,18 @@ export const startServer = async (): Promise<void> => {
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
         cimdEnabled: config.cimdEnabled,
-        signInsPageEnabled: config.signInsPageEnabled,
-        installMethod: config.installMethod,
+        resolveClientIp,
+        logger,
+      }),
+    )
+    app.use(
+      createDashboardRoutes({
+        sections: createDashboardSections({ config, serverUrl, oauthProvider }),
+        serverUrl,
+        authToken,
+        dashboardPassword,
+        // The dashboard's sessions are in oauth.db, which only the OAuth provider opens.
+        sessionsStore: oauthProvider.dashboardSessionsStore,
         resolveClientIp,
         logger,
       }),

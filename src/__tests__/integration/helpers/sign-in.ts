@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto"
 
 export const REDIRECT_URI = "http://127.0.0.1/callback"
+export const CLIENT_NAME = "integration-test"
 
 export const base64Url = (buffer: Buffer): string => buffer.toString("base64url")
 
@@ -25,7 +26,7 @@ export const registerClient = async (port: number): Promise<RegisteredClient> =>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client_name: "integration-test",
+      client_name: CLIENT_NAME,
       redirect_uris: [REDIRECT_URI],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

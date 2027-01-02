@@ -1,7 +1,7 @@
-/** The security headers: one set for every response, and a second for the sign-ins and
- *  setup pages. A page's scripts, styles and other content have a policy of their own, in
- *  the page itself (page-html.ts). The browser applies that policy and the one in the
- *  headers. */
+/** The security headers: one set for every response, and a second for the owner's dashboard
+ *  and the setup page. A page's scripts, styles and other content have a policy of their
+ *  own, in the page itself (page-html.ts). The browser applies that policy and the one in
+ *  the headers. */
 
 import type { RequestHandler } from "express"
 
@@ -39,7 +39,7 @@ export const securityHeaders: RequestHandler = (_req, res, next) => {
   next()
 }
 
-/** For the pages that no app opens, the sign-ins page and the setup page. It goes after
+/** For the pages that no app opens, the owner's dashboard and the setup page. It goes after
  *  securityHeaders, because its content policy replaces the one set there.
  *
  *  The consent page (`/authorize`) and the answers to its form (`/oauth/decide`) must never

@@ -451,7 +451,17 @@ export default $config({
     api.routeUrl("ANY /.well-known/{proxy+}", target("/.well-known/{proxy}"), {
       transform: routeTransform,
     })
+    // Opens the dashboard's former address too, /oauth/sign-ins.
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
+      transform: routeTransform,
+    })
+    // The dashboard signs its owner in itself, in a browser, which sends no
+    // bearer token. {proxy+} doesn't match the bare path, so that has a route
+    // of its own.
+    api.routeUrl("ANY /dashboard", target("/dashboard"), {
+      transform: routeTransform,
+    })
+    api.routeUrl("ANY /dashboard/{proxy+}", target("/dashboard/{proxy}"), {
       transform: routeTransform,
     })
     // An upload link's one-time code is its credential, sent as a bearer

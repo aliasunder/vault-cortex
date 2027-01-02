@@ -41,8 +41,8 @@ notes below describe what the maintainer uses.
   middleware on every protected request. Only the maintainer's reference
   deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, the
-  consent page, and the page where the owner signs apps out (see
-  [Sign-ins page](#sign-ins-page)). On the `:remote` image it also serves the
+  consent page, and the owner's dashboard, which has a sign-in of its own (see
+  [Dashboard](#dashboard)). On the `:remote` image it also serves the
   `/setup` sign-in page in setup mode (see
   [Setup mode](#setup-mode-remote-image))
 - **Upload links** — off by default. With `UPLOAD_LINKS_ENABLED=true`,
@@ -77,8 +77,9 @@ project itself — adopters may use any hosting, reverse proxy, and CI/CD setup:
 
 - **API Gateway + Lambda authorizer** — checks bearer tokens on protected
   routes before Express. It forwards signed, deployment-bound expired JWTs so
-  Express can return 401 and enforce expiry and revocation. OAuth endpoints
-  and `PUT /upload`, whose code is its own credential, bypass the Lambda.
+  Express can return 401 and enforce expiry and revocation. OAuth endpoints,
+  the dashboard, which signs its owner in itself, and `PUT /upload`, whose code
+  is its own credential, bypass the Lambda.
 - **CI/CD workflows** — GitHub Actions with OIDC AWS auth, SSH to Lightsail,
   GHCR image push
 - **Port 8000 hardening (optional)** — `ORIGIN_URL` routes the gateway through
@@ -269,7 +270,7 @@ These effects are by design:
   vault content from breaking out of the `<vault-content>` data boundary
   in assembled prompts — relevant in shared/synced vaults where
   untrusted content could reach an LLM context
-- **XSS:** `escapeHtml()` on the OAuth consent page, the sign-ins page and the
+- **XSS:** `escapeHtml()` on the OAuth consent page, the dashboard and the
   setup pages escapes `&`, `<`, `>`, `"` in every interpolated value (client
   name, client ID, the redirect address, member names, error messages, request
   IDs, the Obsidian account name, vault names, API error text)
@@ -281,22 +282,22 @@ page adds a content policy in its HTML:
 
 - **Framing** — every response carries `X-Frame-Options: DENY` and
   `frame-ancestors 'none'` in its `Content-Security-Policy`, so no other site
-  can frame the consent, sign-ins or setup pages
+  can frame the consent page, the dashboard or the setup page
 - **Injected markup** — every response also carries `base-uri 'none'` in its
   `Content-Security-Policy`, so an injected `<base>` element can't send a page's
-  forms to another site. The sign-ins and setup pages add `form-action 'self'`,
-  so no form on them posts to another site. Both back up the escaping under
-  [Injection](#injection)
+  forms to another site. The dashboard and the setup page add
+  `form-action 'self'`, so no form on them posts to another site. Both back up
+  the escaping under [Injection](#injection)
 - **Injected code** — every page also carries a content policy of its own, in a
   `<meta>` tag rather than a header. It names the page's one script and one
   style by their SHA-256 hash and refuses every other script and style, and
   every frame and image, so a script that got past the escaping can't read a
   typed token
-- **Opener** — the sign-ins and setup pages carry
+- **Opener** — the dashboard and the setup page carry
   `Cross-Origin-Opener-Policy: same-origin`, so another site that opened one in
   a new tab can't later load a look-alike of its own in that tab. Browsers apply
   the header only over `https` and on `localhost`
-- **Top of the page** — every response carries
+- **Top of the page** — every response but the dashboard's carries
   `Document-Policy: force-load-at-top`, so the consent page opens at its top,
   where the app's name is. Safari ignores the header
 - **Search engines** — every response carries `X-Robots-Tag: noindex`
@@ -304,8 +305,8 @@ page adds a content policy in its HTML:
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
 - **Caching and rewriting** — every answer from `/authorize`, `/token`,
-  `/register`, `/revoke`, the consent form's `/oauth/decide` and the sign-ins
-  page, the server's `/setup` page and every setup-mode response send
+  `/register`, `/revoke`, the consent form's `/oauth/decide` and the
+  dashboard, the server's `/setup` page and every setup-mode response send
   `Cache-Control: no-store, no-transform`, which asks caches not to keep these
   answers and proxies not to rewrite them
 
@@ -585,21 +586,52 @@ client by its /56):
     does)
   - over plain http, except `localhost`
 
-### Sign-ins page
+### Dashboard
 
-`/oauth/sign-ins` lists the signed-in apps, signs them out, and makes
-`MEMBER_SECRETS` entries. `SIGN_INS_PAGE_ENABLED=false` removes it, and its
-address answers 404. Its protections:
+`/dashboard` is for the server's owner. It lists the signed-in apps, signs them
+out, and makes `MEMBER_SECRETS` entries. The same page also answers at
+`/oauth/sign-ins`, which is deprecated. `SIGN_INS_PAGE_ENABLED=false` removes it,
+and both addresses answer 404.
 
-- **Opened by `MCP_AUTH_TOKEN`, not a member secret** — compared in constant time
-- **Open for 10 minutes** — through a random ID held in memory, with no cookie. A
-  reload asks for the token again, except in Safari
-- **Wrong tokens are limited** — 5 per minute per client IP. A right token of 32
-  characters or more is never refused
-- **A new secret is shown once** — neither saved nor logged
+Signing in:
 
-By design, `MCP_AUTH_TOKEN` can sign out every app on the list, those approved
-with a member secret included.
+- **One password opens it** — `DASHBOARD_PASSWORD` when it is set, otherwise
+  `MCP_AUTH_TOKEN`, compared in constant time. A member secret never does
+- **A weak or shared `DASHBOARD_PASSWORD` is refused** — the server doesn't start
+  with one under 32 characters, or one that equals `MCP_AUTH_TOKEN` or a member
+  secret
+- **Wrong passwords are limited** — 5 per minute per client IP. A right password of
+  32 characters or more is never refused
+- **Visitors see only the sign-in page** — at every address below `/dashboard`
+- **Forms from another origin are refused** — another port of the same computer
+  included
+
+Staying signed in:
+
+- **A sign-in ends:**
+  - after 30 minutes without use, or 30 days where the owner ticked "Stay signed in
+    on this browser"
+  - when the owner signs out that browser, or all of them
+  - with a new `MCP_AUTH_TOKEN` or `DASHBOARD_PASSWORD`, until the old value is put
+    back
+- **`oauth.db` holds an HMAC of the browser's session ID, never the ID** — so a
+  copy of the file signs nobody in. An older copy put back in its place can sign a
+  browser in again
+  ([RECOVERY.md](./RECOVERY.md#auth-implications-after-any-restore))
+
+By design:
+
+- **`DASHBOARD_PASSWORD` keeps out only a program that can't read the server's
+  settings**
+- **A signed-in browser works for whoever has it** — it can sign out every app,
+  those approved with a member secret included. It can't approve an app, and shows
+  no secret in use. A member secret made there is shown once, neither saved nor
+  logged, and opens nothing until it is in the server's settings
+- **On `https`, a service on another port of the same host name can get the
+  sign-in** — it is in a cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), which
+  browsers send to every port
+- **On `http://localhost`, a program that later runs on the same port can get the
+  sign-in** — it is in the browser's storage for that port
 
 Signing an app out refuses its access and refresh tokens at once. By design it
 does not reach:
@@ -794,8 +826,8 @@ server's own auth tokens) are handled:
   new value. npm and GHCR publishing hold no long-lived credential — npm
   releases use Trusted Publishing and GHCR the workflow's built-in
   token. A deployment rotates the server's own tokens (`MCP_AUTH_TOKEN`,
-  a `MEMBER_SECRETS` entry, `OBSIDIAN_AUTH_TOKEN`) by swapping the env
-  value and re-creating the service so the new value is read —
+  `DASHBOARD_PASSWORD`, a `MEMBER_SECRETS` entry, `OBSIDIAN_AUTH_TOKEN`) by
+  swapping the env value and re-creating the service so the new value is read —
   `docker compose up -d` with Compose, or the CLI's `restart` command,
   which re-creates the container (a plain `docker restart` keeps the old
   value). A removed or changed `MEMBER_SECRETS` entry revokes that

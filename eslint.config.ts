@@ -55,6 +55,7 @@ const PROTOCOL_AND_WIRING = [
   "**/oauth/**",
   "**/setup/**",
   "**/uploads/**",
+  "**/dashboard/**",
   "**/config.js",
   "**/server.js",
 ]
@@ -238,6 +239,18 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
   allowTypeImports: true,
   message:
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
+}
+
+/**
+ * dashboard/ builds on oauth/ and http/, and only server.ts puts it together.
+ * A section can live in another protocol folder (the signed-in apps are in
+ * oauth/), and reads the types it has to fit.
+ */
+const DASHBOARD_TYPES_ONLY_RESTRICTION: ImportPattern = {
+  group: ["**/dashboard/**"],
+  allowTypeImports: true,
+  message:
+    "Only server.ts imports dashboard/ at runtime — a section in another folder imports its types only, and server.ts hands the section to the dashboard (AGENTS.md → Module layering)",
 }
 
 /**
@@ -472,7 +485,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/search/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, uploads/, dashboard/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -485,7 +498,7 @@ export default defineConfig(
         group: [...PROTOCOL_AND_WIRING, "**/vault-operations/**", "**/http/**"],
         allowTypeImports: true,
         message:
-          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, uploads/, http/, config.js or server.js (AGENTS.md → Module layering)",
+          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, uploads/, dashboard/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -506,6 +519,14 @@ export default defineConfig(
           "http/ builds on utils/ and the loose files in src/ only — no runtime imports of a domain folder, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
+  }),
+  // oauth/, setup/ and uploads/ import only types from dashboard/. mcp-core/ has blocks of
+  // its own below.
+  ...["oauth", "setup", "uploads"].flatMap((folder) => {
+    return layerImportBlocks({
+      files: `src/vault-mcp/${folder}/**/*.ts`,
+      patterns: [DASHBOARD_TYPES_ONLY_RESTRICTION],
+    })
   }),
   // CLI layering (see AGENTS.md → CLI layering): adapters → rules → steps →
   // commands, with bin, main and program at cli/src/ as wiring. Patterns match
@@ -639,7 +660,7 @@ export default defineConfig(
   // their own blocks below, because a later block's options replace this one's.
   ...layerImportBlocks({
     files: "src/vault-mcp/mcp-core/**/*.ts",
-    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION],
+    patterns: [UPLOADS_TYPES_ONLY_RESTRICTION, DASHBOARD_TYPES_ONLY_RESTRICTION],
   }),
   // Tool and prompt group modules are sibling surfaces, not a layer stack:
   // neither builds on the other. A helper both need goes in src/utils/ when it
@@ -657,6 +678,7 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
+      DASHBOARD_TYPES_ONLY_RESTRICTION,
     ],
   }),
   ...layerImportBlocks({
@@ -670,6 +692,7 @@ export default defineConfig(
           "prompts/ and tools/ are sibling surfaces — share via src/utils/ when generic, otherwise a module in mcp-core/utils/ (AGENTS.md → Module layering)",
       },
       UPLOADS_TYPES_ONLY_RESTRICTION,
+      DASHBOARD_TYPES_ONLY_RESTRICTION,
     ],
   }),
   // Lint skips what git ignores, such as build output and other checkouts under .claude/worktrees/.

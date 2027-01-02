@@ -1,6 +1,10 @@
 import { runInNewContext } from "node:vm"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { renderPressedButtonScript, SHOW_TOKEN_SCRIPT } from "../form-scripts.js"
+import {
+  FORGET_FORM_SCRIPT,
+  renderPressedButtonScript,
+  SHOW_TOKEN_SCRIPT,
+} from "../form-scripts.js"
 import { createFormScriptHarness } from "./helpers/form-script-harness.js"
 
 const loadFormScript = ({
@@ -103,14 +107,15 @@ describe("form submission feedback", () => {
 })
 
 describe("Show button of a token field", () => {
-  const loadShowScript = () => {
+  const loadShowScript = (fieldName: "token" | "password" = "token") => {
     const pageDocument = new EventTarget()
     runInNewContext(SHOW_TOKEN_SCRIPT, { document: pageDocument })
     const tokenInput = { type: "password" }
     // Holds only what a browser finds by the field's form name.
-    const form = { elements: { token: tokenInput } }
+    const form = { elements: { [fieldName]: tokenInput } }
     const showButton = {
       textContent: "Show",
+      dataset: { shows: fieldName },
       form,
       closest: (selector: string) => (selector === ".reveal" ? showButton : null),
     }
@@ -125,14 +130,17 @@ describe("Show button of a token field", () => {
     return { showButton, translatedText, otherButton, press }
   }
 
-  it("shows the token at the first press and hides it at the next", () => {
-    const { showButton, press } = loadShowScript()
+  it.each(["token", "password"] as const)(
+    "shows a %s at the first press and hides it at the next",
+    (fieldName) => {
+      const { showButton, press } = loadShowScript(fieldName)
 
-    expect([press(showButton), press(showButton)]).toEqual([
-      { fieldType: "text", buttonText: "Hide" },
-      { fieldType: "password", buttonText: "Show" },
-    ])
-  })
+      expect([press(showButton), press(showButton)]).toEqual([
+        { fieldType: "text", buttonText: "Hide" },
+        { fieldType: "password", buttonText: "Show" },
+      ])
+    },
+  )
 
   it("shows the token at a press of the text a translation put inside the button", () => {
     const { translatedText, press } = loadShowScript()
@@ -148,5 +156,17 @@ describe("Show button of a token field", () => {
       { fieldType: "password", buttonText: "Show" },
       { fieldType: "text", buttonText: "Hide" },
     ])
+  })
+})
+
+describe("a reload of a page that a form opened", () => {
+  // A browser forgets the form of an entry that is replaced.
+  it("sends no form again, and keeps what stands after the question mark", () => {
+    const replaceState = vi.fn()
+    const href = "https://vault.example/dashboard/changes?find=plan#day-7"
+
+    runInNewContext(FORGET_FORM_SCRIPT, { history: { replaceState }, location: { href } })
+
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, "", href)
   })
 })

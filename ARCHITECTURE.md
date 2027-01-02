@@ -15,7 +15,7 @@ Cursor, OpenCode — can read, write, and search your vault from anywhere.
 - [MCP Tools](#mcp-tools) — [Vault read/write](#vault-readwrite) · [Search](#search) · [Properties](#property-discovery--daily-notes) · [Memory](#memory) · [Link queries](#link-queries) · [Files](#files) · [Tasks](#tasks) · [Version history](#version-history)
 - [MCP Prompts](#mcp-prompts)
 - [Hybrid Search](#hybrid-search)
-- [Infrastructure](#infrastructure) — [Auth](#auth-oauth-21--defense-in-depth) · [Container Startup](#container-startup) · [Data Integrity](#data-integrity)
+- [Infrastructure](#infrastructure) — [Auth](#auth-oauth-21--defense-in-depth) · [Owner Dashboard](#owner-dashboard) · [Container Startup](#container-startup) · [Data Integrity](#data-integrity)
 - [Cost](#cost)
 - [Key Decisions](#key-decisions)
 
@@ -1000,8 +1000,8 @@ The reference deployment: API Gateway terminates TLS and authenticates at the
 edge, fronting a Lightsail instance that runs the `:remote` container — all
 provisioned via SST (`sst.config.ts` is the full IaC). The subsections cover
 the reference deployment's edge (the Lambda authorizer, Optional hardening,
-Durability), the server's own auth, which runs in every deployment, the
-`:remote` image's container startup, and the app-level
+Durability), the server's own auth and the owner's dashboard, which run in every
+deployment, the `:remote` image's container startup, and the app-level
 [data integrity](#data-integrity) guarantees. The
 [Component Diagram](#component-diagram) shows how the pieces connect.
 
@@ -1018,8 +1018,12 @@ The server accepts two authentication methods, each validated by Express in ever
 Attached to protected routes only. OAuth discovery paths (`/.well-known/*`,
 `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*`, `/healthz`) are
 separate unauthenticated routes in `sst.config.ts` (required by the
-OAuth/MCP spec) and never invoke the Lambda. `PUT /upload` is one too, because
-an upload link's one-time code is its credential (see [Files](#files)).
+OAuth/MCP spec) and never invoke the Lambda. Two more are open because they
+check a credential of their own:
+
+- `PUT /upload` checks an upload link's one-time code (see [Files](#files)).
+- `/dashboard` and everything below it check the owner's password or session (see
+  [Owner dashboard](#owner-dashboard)).
 
 For protected requests, the authorizer:
 
@@ -1182,7 +1186,7 @@ token and every refresh carry the same authority as the static token.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
   this row is what lets one sign-in end while the others stay connected. It also
-  keeps the client's name and the time of the approval, which the sign-ins page
+  keeps the client's name and the time of the approval, which the dashboard
   shows.
 
 **Tokens and codes:**
@@ -1201,14 +1205,10 @@ token and every refresh carry the same authority as the static token.
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists.
 
-**The sign-ins page** (`/oauth/sign-ins`, `oauth/sign-ins-page-handlers.ts`) lists
-the sign-ins, ends the ones the owner picks, and makes a member secret.
-`SIGN_INS_PAGE_ENABLED=false` leaves it out.
+**The list of signed-in apps** (`oauth/sign-ins-section.ts`) is a section of
+the [owner's dashboard](#owner-dashboard). It lists the sign-ins, ends the ones the
+owner picks, and makes a member secret.
 
-- **It is under `/oauth/`** because the reference deployment's API Gateway lets a
-  browser reach only those paths without a bearer token. The page asks for
-  `MCP_AUTH_TOKEN` itself
-  ([SECURITY.md → Sign-ins page](./SECURITY.md#sign-ins-page)).
 - **The list is read from the refresh tokens,** because a sign-in's row stays after
   it ends. Each refresh token saved under an `MCP_AUTH_TOKEN` of 32 characters or
   more stores a fingerprint of that value. The list leaves out tokens with an
@@ -1244,9 +1244,10 @@ Expired rows are removed two ways:
 - **The OAuth endpoints** (`/token`, `/register`, `/authorize`, `/revoke`,
   `/oauth/decide`) each allow 5 requests a minute.
 - **The setup page** has a limiter of its own, also 5 a minute.
-- **The sign-ins page** counts wrong tokens and posts from a page that has
-  closed, 5 a minute, and lets the owner past the limit unless `MCP_AUTH_TOKEN`
-  is under 32 characters.
+- **The dashboard** counts wrong passwords and forms without a session, 5 a
+  minute over all its addresses. The limit refuses neither a signed-in browser's
+  other forms nor the right password, unless that is an `MCP_AUTH_TOKEN` under 32
+  characters.
 
 A page on another site sends its requests from the address of the person who
 has it open, so it gets only a share of that person's limit:
@@ -1254,7 +1255,7 @@ has it open, so it gets only a share of that person's limit:
 - `/token`, `/register`, `/authorize` and `/revoke` let such requests take 2 of
   the 5. A limiter of their own counts them, so the ones it refuses use up none
   of the person's limit.
-- `/oauth/decide` and `/oauth/sign-ins` refuse posts from such a page, because
+- `/oauth/decide` and the dashboard refuse posts from such a page, because
   only the server's own pages post there.
 - `http/utils/is-other-site-request.ts` tells such a page's requests from the
   person's own by the headers browsers add. [SECURITY.md → OAuth rate
@@ -1356,6 +1357,80 @@ a member secret.
 - **Using the name:** the JWT carries no name. The server looks it up when a
   session starts, or on each request without one, and logs it as `approvedBy`.
   `AUTHOR_PROPERTY` defaults to it on a new note.
+
+### Owner dashboard
+
+The pages for the server's owner are sections of one dashboard at `/dashboard`
+(`src/vault-mcp/dashboard/`), so one sign-in opens all of them. The list of
+signed-in apps is its one section, and `SIGN_INS_PAGE_ENABLED=false` turns it off.
+With every section off, no address of the dashboard answers.
+
+| Part                                            | What it does                                                                                                                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A section (`dashboard-section.ts` has the type) | Says what stands below its own address, and answers only a signed-in owner. It lives in the folder of its subject, and `server.ts` hands it to the dashboard |
+| `dashboard-addresses.ts`                        | Which addresses answer, and which section stands at each                                                                                                     |
+| `dashboard-routes.ts`                           | Checks a request, then passes it to its section                                                                                                              |
+| `dashboard-sign-in.ts`                          | Compares the password, which is `DASHBOARD_PASSWORD`, or `MCP_AUTH_TOKEN` while that is unset, and signs browsers in and out                                 |
+| `dashboard-sessions.ts`                         | Starts, finds and ends sessions, which are rows of `oauth.db`, so a browser stays signed in over a restart                                                   |
+| `session-transport.ts`                          | How the browser keeps its session and sends it back                                                                                                          |
+| `dashboard-pages.ts`, `pages/`                  | The header around every section, and the pages for signing in and out                                                                                        |
+
+A session's row holds an HMAC of its ID, under a key made from `MCP_AUTH_TOKEN` and
+`DASHBOARD_PASSWORD`. A copy of the database signs nobody in, and a new value of either
+setting ends every session.
+
+`PUBLIC_URL` decides how the browser keeps the ID ([Key Decisions](#key-decisions) says
+why there are two ways). On `https` it is in a cookie, which the browser sends by
+itself:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant D as Dashboard
+    participant DB as SQLite (oauth.db)
+
+    B->>D: GET /dashboard/sign-ins
+    D-->>B: Sign-in page
+    B->>D: POST /dashboard/sign-ins (password)
+    D->>DB: Store the session
+    D-->>B: 303 to the same address, with the ID in a cookie
+    B->>D: GET /dashboard/sign-ins (cookie)
+    D->>DB: Find the session
+    D-->>B: Signed-in apps
+```
+
+On `http://localhost` it is in the browser's storage for that port, and the pages'
+script sends it in a header:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser tab
+    participant S as Page's script
+    participant D as Dashboard
+    participant DB as SQLite (oauth.db)
+
+    B->>D: GET /dashboard/sign-ins
+    D-->>B: Sign-in page, with the script
+    S->>D: POST /dashboard/sign-ins (password)
+    D->>DB: Store the session
+    D-->>S: 204, with the ID in X-Dashboard-Session
+    S->>S: Keep the ID in the browser's storage
+    S->>D: GET /dashboard/sign-ins (X-Dashboard-Session)
+    D->>DB: Find the session
+    D-->>S: Signed-in apps
+    S->>B: Write the whole page into the tab
+
+    Note over B,D: A later visit starts at the first step too. The script finds<br/>the stored ID and asks again with it, without a password.
+```
+
+**`/oauth/sign-ins`,** the deprecated address of the signed-in apps
+([VERSIONING.md](./VERSIONING.md#how-a-covered-part-is-retired)), answers by itself
+and not with a redirect. In the reference deployment, an update of the image alone
+leaves the gateway closed for `/dashboard`, and the owner must still be able to sign
+out the apps on a lost device.
+
+[SECURITY.md → Dashboard](./SECURITY.md#dashboard) says what the sign-in protects and
+what it doesn't.
 
 ### Optional hardening + customization
 
@@ -2006,7 +2081,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Decision                                       | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lightsail over ECS                             | $12–24 vs ~$50+. Single-user server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| API Gateway over Caddy                         | Free HTTPS URL without a custom domain, SST native, and per-route auth (OAuth endpoints, `/healthz` and `PUT /upload` pass through, a Lambda authorizer validates every other route). Tradeoff: the gateway closes a client's keep-alive connection after 10 idle minutes, so a client's first call after a long idle can fail with `Connection closed` before it reconnects.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| API Gateway over Caddy                         | Free HTTPS URL without a custom domain, SST native, and per-route auth (OAuth endpoints, the dashboard, `/healthz` and `PUT /upload` pass through, a Lambda authorizer validates every other route). Tradeoff: the gateway closes a client's keep-alive connection after 10 idle minutes, so a client's first call after a long idle can fail with `Connection closed` before it reconnects.                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Obsidian Sync over git-based sync              | Bidirectional real-time sync to all devices, automatic conflict resolution, no manual push/pull. Tradeoff: dependency on Obsidian's proprietary cloud service.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Single image over a separate sync container    | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work).                                                                                                                                                                                                                                                                                                                                                                                                           |
 | OAuth 2.1 + static token                       | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -2014,6 +2089,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Metadata documents beside registration         | MCP deprecated dynamic registration in July 2026, and clients that publish a document prefer it; the ones that don't still register. Any public `https` address is accepted, because the person approving holds the vault's token and the consent page names the document's host. Documents aren't cached: a sign-in happens a few times a month, so a cache would help only during a short outage of the client's site.                                                                                                                                                                                                                                                                                                                                                                     |
 | Custom JWT over JWT libraries                  | Small HS256 implementation instead of a 200KB+ library, so neither the server nor the Lambda authorizer needs a JWT dependency. Constant-time comparison prevents timing attacks. Acceptable for a single-algorithm use case.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | JWT over opaque tokens                         | Verifiable at Lambda edge without shared state. HS256 with MCP_AUTH_TOKEN.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Two ways to keep a dashboard session           | On `https` a cookie keeps the session from every script, and pages work without scripts. On `http://localhost` a cookie would reach every port of the computer, and a page of any other program there could collect it, so the browser's storage for the one port holds the ID. The storage for both would let any script in a page read an ID that works from the internet.                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 60-day sliding refresh                         | Active clients never re-auth; leaked tokens bounded. Standard OAuth practice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Auto-snapshot (`addOn`)                        | Native Lightsail primitive over hand-rolled cron + S3. Daily, 7-day retention, captures full boot disk including SSH-installed state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Pulumi `protect` + `retainOnDelete`            | IaC seatbelt over `replaceOnChanges` gymnastics. Intentional replaces require explicit unprotect — the friction is the feature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |

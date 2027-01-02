@@ -21,6 +21,8 @@ vi.setConfig({ testTimeout: 20_000 })
 
 const SETUP_SERVER_ENTRY = fileURLToPath(new URL("../setup-server.ts", import.meta.url))
 const AUTH_TOKEN = "local-dev-token"
+// Long enough for a server with members.
+const LONG_AUTH_TOKEN = AUTH_TOKEN.padEnd(32, "-")
 
 type SetupServerProcess = {
   child: ChildProcess
@@ -393,6 +395,61 @@ describe("setup-server entry point", () => {
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
     ).resolves.toBe("sync-tok")
+  })
+
+  const ALICE_SECRET = "alice".repeat(8)
+
+  // The full server would refuse the value too, but only after somebody has typed an
+  // Obsidian password here.
+  it.each([
+    { label: "31 characters", password: "a".repeat(31), reason: "is shorter than 32 characters" },
+    {
+      label: "a space inside",
+      password: `${"a".repeat(20)} ${"b".repeat(20)}`,
+      reason: "has whitespace in it",
+    },
+    {
+      label: "the token's value",
+      password: LONG_AUTH_TOKEN,
+      reason: "is the same as MCP_AUTH_TOKEN",
+    },
+    {
+      label: "a member's secret",
+      password: ALICE_SECRET,
+      reason: "is the same as a secret in MEMBER_SECRETS",
+    },
+  ])("does not start with a dashboard password of $label", async ({ password, reason }) => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: LONG_AUTH_TOKEN,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+      DASHBOARD_PASSWORD: password,
+    })
+
+    expect(await server.exited).toBe(1)
+    expect(lastLogRecord(server.stderr())).toEqual(
+      // The time and the source of the line are not this test's concern.
+      expect.objectContaining({
+        message: "failed to start setup server",
+        error: expect.stringContaining(`"DASHBOARD_PASSWORD" ${reason}`),
+      }),
+    )
+    expect(server.stdout() + server.stderr()).not.toContain(password)
+  })
+
+  it.each([
+    { label: "hex", password: "0123456789abcdef".repeat(4) },
+    { label: "base64 with an equals sign at its end", password: `${"aB3+/xYz".repeat(5)}aBc=` },
+  ])("starts with a dashboard password in $label", async ({ password }) => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      DASHBOARD_PASSWORD: password,
+    })
+
+    await waitForStart(server)
+
+    expect(server.stdout() + server.stderr()).not.toContain(password)
   })
 
   it("answers /healthz in setup mode and 503 elsewhere with the absolute setup URL from PUBLIC_URL", async () => {

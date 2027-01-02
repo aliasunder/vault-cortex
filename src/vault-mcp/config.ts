@@ -1,7 +1,8 @@
-/** The settings the rest of the server reads, validated and typed once by
- *  loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
- *  points, server.ts and setup-server.ts, read their own connection settings
- *  and apply those parsers to them. */
+/** Reads and checks the server's settings:
+ *  - loadConfig: the settings the rest of the server reads, validated and typed once.
+ *  - loadSignInSecrets: the secrets people sign in with.
+ *  - parsePublicUrl: PUBLIC_URL, which the entry points, server.ts and setup-server.ts,
+ *    read themselves with their other connection settings. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -258,9 +259,9 @@ const isOneWaySync = (syncMode: SyncMode | undefined): boolean => {
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
-/** Whether MCP_AUTH_TOKEN is short enough to guess. */
-export const isGuessableToken = (authToken: string): boolean => {
-  return authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+/** Whether a token or a password is short enough to guess. */
+export const isGuessableToken = (token: string): boolean => {
+  return token.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 }
 
 /** What starts a container outside a hosting platform. Each one names itself in
@@ -329,7 +330,7 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
       `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
     )
   }
-  if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+  if (isGuessableToken(secret)) {
     throw new Error(
       `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
@@ -392,6 +393,77 @@ export const parseMemberSecrets = ({
     }
   }
   return memberSecrets
+}
+
+const DASHBOARD_PASSWORD_ERROR_PREFIX = 'env-var: "DASHBOARD_PASSWORD"'
+
+/**
+ * Parses DASHBOARD_PASSWORD, which opens the owner's dashboard in place of `authToken`.
+ * An unset or blank value is undefined. No refusal shows the value. Refused are:
+ * - whitespace inside it, which the sign-in page removes from a typed password;
+ * - fewer than MIN_UNGUESSABLE_TOKEN_LENGTH characters, so that the limit on wrong
+ *   passwords never has to keep the owner out with a right one;
+ * - `authToken` or a member's secret, which an app or another person holds.
+ */
+export const parseDashboardPassword = ({
+  dashboardPasswordSetting,
+  authToken,
+  memberSecrets,
+}: {
+  dashboardPasswordSetting: string | undefined
+  authToken: string
+  memberSecrets: ReadonlyArray<MemberSecret>
+}): string | undefined => {
+  const password = dashboardPasswordSetting?.trim()
+
+  if (!password) return undefined
+  if (removeTypedTokenWhitespace(password) !== password) {
+    throw new Error(
+      `${DASHBOARD_PASSWORD_ERROR_PREFIX} has whitespace in it, which the sign-in page removes from a typed password`,
+    )
+  }
+  if (isGuessableToken(password)) {
+    throw new Error(
+      `${DASHBOARD_PASSWORD_ERROR_PREFIX} is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters. Docker Compose can leave out part of a value that holds a $ sign.`,
+    )
+  }
+  if (password === removeTypedTokenWhitespace(authToken)) {
+    throw new Error(`${DASHBOARD_PASSWORD_ERROR_PREFIX} is the same as MCP_AUTH_TOKEN`)
+  }
+  if (memberSecrets.some(({ secret }) => secret === password)) {
+    throw new Error(`${DASHBOARD_PASSWORD_ERROR_PREFIX} is the same as a secret in MEMBER_SECRETS`)
+  }
+  return password
+}
+
+/** The secrets people sign in with. They are not in VaultConfig, which every tool group
+ *  receives. */
+export type SignInSecrets = {
+  authToken: string
+  memberSecrets: ReadonlyArray<MemberSecret>
+  dashboardPassword: string | undefined
+}
+
+/** Reads the sign-in secrets, each checked against those before it. Setup mode reads them
+ *  here too, so it refuses a value that the full server would refuse, before the user types
+ *  an Obsidian password. */
+export const loadSignInSecrets = (
+  env: Record<string, string | undefined> = process.env,
+): SignInSecrets => {
+  const settings = envVar.from(env)
+  // Trimmed, so that a stray space or newline around MCP_AUTH_TOKEN in .env can't silently
+  // break every sign-in. No working token has one.
+  const authToken = settings.get("MCP_AUTH_TOKEN").required().asString().trim()
+  const memberSecrets = parseMemberSecrets({
+    memberSecretsSetting: settings.get("MEMBER_SECRETS").asString(),
+    authToken,
+  })
+  const dashboardPassword = parseDashboardPassword({
+    dashboardPasswordSetting: settings.get("DASHBOARD_PASSWORD").asString(),
+    authToken,
+    memberSecrets,
+  })
+  return { authToken, memberSecrets, dashboardPassword }
 }
 
 /** Parses PUBLIC_URL, the address clients sign in through and every token and
@@ -504,9 +576,9 @@ export type VaultConfig = Readonly<{
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
    *  already made keep working either way. Set via CIMD_ENABLED. */
   cimdEnabled: boolean
-  /** When false, /oauth/sign-ins answers 404, so nobody can list the signed-in apps,
-   *  sign one out or make a member secret in a browser. Signing in works the same
-   *  either way. Set via SIGN_INS_PAGE_ENABLED. */
+  /** When false, the dashboard has no section for the signed-in apps and /oauth/sign-ins
+   *  answers 404, so nobody can list those apps, sign one out or make a member secret in
+   *  a browser. Signing in works the same either way. Set via SIGN_INS_PAGE_ENABLED. */
   signInsPageEnabled: boolean
   installMethod: InstallMethod | undefined
   /** Number of proxy hops trusted when deriving the client IP from

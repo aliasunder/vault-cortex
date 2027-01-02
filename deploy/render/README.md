@@ -28,7 +28,7 @@ commands on your computer:
 Install Vault Cortex for me on Render. Download this guide with curl, read all of it, then follow it: https://raw.githubusercontent.com/aliasunder/vault-cortex/main/llms-install.md
 ```
 
-**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Deploy](#deploy) · [Your URL and token](#your-url-and-token) · [Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) · [Security](#security) · [First start](#first-start) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Updating](#updating) · [Restart, stop, delete](#restart-stop-delete) · [Config](#configuration) · [Dashboard](#vault-cortex-dashboard) · [Signed-in apps](#signed-in-apps) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -163,8 +163,8 @@ Render's edge and is checked by the server before any vault data moves:
   passwords, or note bodies.
 
 What the server can't protect is the Render account that holds it: anyone
-who can open this service in the dashboard can read the environment
-variables, the logs, and the disk. Two steps close that, both from the
+who can open this service in Render's dashboard can read the environment
+variables, the logs, and the disk. Two steps close that, both from Render's
 dashboard:
 
 1. **Turn on two-factor authentication** for your Render account
@@ -272,7 +272,7 @@ release lists what changed since the last one, and an entry marked
   expect that charge to continue until the service is deleted. **Resume**
   picks up where it left off.
 - **Delete** — two steps, because the Blueprint would otherwise re-create
-  the service: from the dashboard, open **Blueprints** in the left nav, open
+  the service: from Render's dashboard, open **Blueprints** in the left nav, open
   your Blueprint → **Settings → Disconnect Blueprint**, then the service →
   **Settings → Delete Service**. Deleting the service deletes the disk too.
   Your vault in Obsidian Sync is untouched — the container only held a copy.
@@ -328,19 +328,39 @@ pre-filled settings (`READONLY_MODE=true` becomes `false`,
 becomes empty, so those folders download), but keeps your token and the values
 you entered. Render lists the changes before you approve them.
 
+## Vault Cortex dashboard
+
+Your server has a dashboard of its own, beside Render's. Open
+`https://<host>/dashboard` in a browser on any device to see which apps are
+signed in to your server, sign them out, and add a person or a device. Sign in
+with your `MCP_AUTH_TOKEN`, or with a
+[password of its own](#a-password-for-the-dashboard).
+
+Tick **Stay signed in on this browser** to stay signed in until 30 days pass
+without a visit. Otherwise you are signed out after 30 minutes without use.
+**Sign out** ends the sign-in of this browser or of every browser, and never an
+app's.
+
+### A password for the dashboard
+
+Every program that holds your `MCP_AUTH_TOKEN` can open the dashboard with it.
+To keep those programs out, set `DASHBOARD_PASSWORD` under **Environment** to 32
+or more random letters and digits, which a password manager makes, then save and
+deploy. Only that password then opens the dashboard, and your apps keep working.
+Anyone who can read this service's variables on Render still gets in.
+
 ## Signed-in apps
 
-To see which apps are signed in to your server, open
-`https://<host>/oauth/sign-ins` in a browser and enter your `MCP_AUTH_TOKEN`.
-The page shows who approved each app, when it signed in and when it last renewed
-its sign-in (an app in use does so about every 6 hours).
+The [dashboard](#vault-cortex-dashboard)'s **Signed-in apps** page shows who
+approved each app and when it last renewed its sign-in. An app in use does so
+about every 6 hours.
 
 - **To sign an app out,** tick it and press **Sign out selected**. It loses
   access at once, and the others stay connected. The connectors in claude.ai,
   Claude Desktop and Claude Mobile share one sign-in, so they sign out together.
-- **Lost a device?** Sign its apps out, then follow the **Lost a device?** help
-  on the page. A token or secret saved on the device still lets an app in until
-  you change it under **Environment** and deploy the change.
+- **Lost a device?** Follow the steps under **Lost a device?** on the page. A
+  token, secret or password saved on the device works until you change it under
+  **Environment** and deploy the change.
 - **To tell your own devices apart,** give each an entry in `MEMBER_SECRETS`,
   such as `alex-laptop`, and sign in on that device with its secret. The list
   then shows that name, and removing the entry signs out only that device.
@@ -349,16 +369,18 @@ its sign-in (an app in use does so about every 6 hours).
 - **Not on the list:** an app that sends `MCP_AUTH_TOKEN` as a bearer token.
   Only changing the token stops it.
 - **To turn the page off,** set `SIGN_INS_PAGE_ENABLED` to `false` under
-  **Environment**, then save and deploy. Turn it on again to add a person, or if
-  you lose a device, because nothing else lists the signed-in apps or signs one
-  out.
+  **Environment**, then save and deploy. The dashboard has no other page, so
+  that turns it off too. Turn it on again to add a person, or if you lose a
+  device, because nothing else lists the signed-in apps or signs one out.
 
 ## Sharing a vault with several people
 
 Give each person their own secret for the consent page, so removing one person
 signs out only them. Every person has full access to the vault. Keep
-`MCP_AUTH_TOKEN` for yourself, because it can also sign everyone out on the
-[Signed-in apps](#signed-in-apps) page.
+`MCP_AUTH_TOKEN` for yourself, because whoever has it can approve apps even
+after you remove their entry. It also opens the
+[dashboard](#vault-cortex-dashboard), where everyone can be signed out, unless
+you set [a password](#a-password-for-the-dashboard) for the dashboard.
 
 To add a person, type a name under **Add a person or device** on the
 [Signed-in apps](#signed-in-apps) page, press **Create secret** and follow the
