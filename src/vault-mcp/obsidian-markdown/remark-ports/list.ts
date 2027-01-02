@@ -115,7 +115,7 @@ type LineScan = {
   indented: boolean
 }
 
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
+// eslint-disable-next-line complexity -- a port of remark-parse; it stays one function to match the original
 export const list = function (
   this: RemarkParserMembers,
   eat: Eat,
@@ -313,7 +313,7 @@ const scanItemLine = (
   lineStart: number,
   item: ListItemSpan | null,
   commonmark: boolean,
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
+  // eslint-disable-next-line complexity -- a port of remark-parse; it stays one function to match the original
 ): LineScan => {
   const length = value.length
   const lineFeedIndex = value.indexOf(LINE_FEED, lineStart)
