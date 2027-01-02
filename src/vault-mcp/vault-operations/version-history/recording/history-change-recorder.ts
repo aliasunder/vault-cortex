@@ -251,8 +251,8 @@ export const createHistoryChangeRecorder = ({
     }
   }
 
-  /** Removes the record of a change that threw, unless the change was applied
-   *  anyway.
+  /** Removes the record of a change that threw, unless it has to stay
+   *  (mustKeepRecordOfFailedChange).
    *  - The caller gets the change's own error, so a failure here is only logged.
    *  - When the file cannot be read to see what the change left, the record
    *    stays. */

@@ -1,7 +1,8 @@
 /**
- * Checks where files sit and who imports them, which ESLint cannot see because
- * it reads one file at a time. The rules are in AGENTS.md → Module layering and
- * Test conventions; import direction stays in eslint.config.ts.
+ * Checks what ESLint cannot see: where files sit, who imports them, and which
+ * comments turn off its complexity rule. The rules are in AGENTS.md → Module
+ * layering, Code style and Test conventions; import direction stays in
+ * eslint.config.ts.
  * - `npm run lint:structure` fails on a violation scripts/structure-baseline.json
  *   does not list, and on a listed one that no longer occurs.
  * - `--update-baseline` rewrites that file from the files as they are now.
