@@ -917,6 +917,21 @@ describe("capability folder contract/", () => {
       reportedNames: "`export default function () {}`",
     },
     {
+      label: "a default class with a name",
+      text: "export default class EarlierTextNotKeptError extends Error {}\n",
+      reportedNames: "`export default class EarlierTextNotKeptError extends Error {}`",
+    },
+    {
+      label: "a let",
+      text: "export let maxBytes = 5\n",
+      reportedNames: "`export let maxBytes = 5`",
+    },
+    {
+      label: "a var",
+      text: "export var maxBytes = 5\n",
+      reportedNames: "`export var maxBytes = 5`",
+    },
+    {
       label: "an enum",
       text: "export enum ChangeKind { Edited }\n",
       reportedNames: "`export enum ChangeKind { Edited }`",
