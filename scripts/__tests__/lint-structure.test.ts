@@ -448,6 +448,23 @@ describe("capability folder root", () => {
     })
   })
 
+  it("accepts a utils/ file with several exports beside a capability folder it reports", () => {
+    const importLock = 'import "../utils/file-write-lock.js"\n'
+    const result = lintFiles({
+      "src/vault-mcp/vault-operations/utils/file-write-lock.ts":
+        "export const lockFile = () => 1\nexport const lockFiles = () => 2\nexport const unlock = () => 3\n",
+      "src/vault-mcp/vault-operations/moves/move-note.ts": `${importLock}export const moveNote = () => 1\n`,
+      "src/vault-mcp/vault-operations/moves/move-file.ts": `${importLock}export const move = () => 1\n`,
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/vault-operations/moves/move-file.ts [capability-folder-root]\n" +
+        "  Found: exports move, not the one function moveFile\n" +
+        CAPABILITY_ROOT_ADVICE,
+    })
+  })
+
   it("accepts an operation file with type exports beside its function", () => {
     const text =
       "type RestoreScope = { path: string }\n" +

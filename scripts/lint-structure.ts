@@ -260,9 +260,18 @@ const toOperationName = (path: string): string => {
   return [firstWord, ...capitalizedWords].join("")
 }
 
-/** Every folder in vault-operations/ is a capability folder. */
+/** Not capability folders: __tests__/ holds tests, and a domain's utils/ holds
+ *  its shared helpers, which export what they need. */
+const NON_CAPABILITY_FOLDERS = ["__tests__", "utils"]
+
+/** Every other folder in vault-operations/ is a capability folder. */
 const isCapabilityRootFile = (path: string): boolean => {
-  return dirname(dirname(path)) === VAULT_OPERATIONS_FOLDER && isProductionFile(path)
+  const folder = dirname(path)
+  return (
+    dirname(folder) === VAULT_OPERATIONS_FOLDER &&
+    !NON_CAPABILITY_FOLDERS.includes(basename(folder)) &&
+    isProductionFile(path)
+  )
 }
 
 const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {

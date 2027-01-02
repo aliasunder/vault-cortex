@@ -242,12 +242,16 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
-/** Every folder in vault-operations/: its root is its public surface. */
+/** Not capability folders: __tests__/ holds tests, and a domain's utils/ holds
+ *  its shared helpers, which export what they need. */
+const NON_CAPABILITY_FOLDERS = ["__tests__", "utils"]
+
+/** Every other folder in vault-operations/: its root is its public surface. */
 const CAPABILITY_FOLDERS = readdirSync(
   new URL("src/vault-mcp/vault-operations/", import.meta.url),
   { withFileTypes: true },
 )
-  .filter((entry) => entry.isDirectory() && entry.name !== "__tests__")
+  .filter((entry) => entry.isDirectory() && !NON_CAPABILITY_FOLDERS.includes(entry.name))
   .map((entry) => entry.name)
 
 /**
