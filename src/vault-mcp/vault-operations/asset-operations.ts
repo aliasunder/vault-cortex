@@ -12,7 +12,7 @@ import {
   vaultFs,
 } from "./vault-filesystem.js"
 import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 import type { StoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"

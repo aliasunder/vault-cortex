@@ -5,7 +5,7 @@ import type { Logger } from "../../../logger.js"
 import type { Operation } from "./db/versions-store.js"
 import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
-import type { FileVersion, OperationSummary } from "./version-history.js"
+import type { FileVersion, OperationSummary } from "./factory/version-history-factory.js"
 
 /** One member per query form. `total` counts every match, before `limit`. */
 export type VersionList =

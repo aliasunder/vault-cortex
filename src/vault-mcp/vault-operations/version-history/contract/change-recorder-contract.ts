@@ -1,7 +1,7 @@
 /** The contract between version history and the functions that change the vault:
  *  the recorder they are handed, and the error a refused change throws. */
 
-import type { Logger } from "../../../logger.js"
+import type { Logger } from "../../../../logger.js"
 
 /** One change to one file, described before it is applied. Paths are absolute. */
 export type VaultChange =

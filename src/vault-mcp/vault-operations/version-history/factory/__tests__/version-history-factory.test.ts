@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
-import { logger } from "../../../../logger.js"
-import { createVersionHistory } from "../version-history.js"
-import { createVaultAndDataFolder } from "./helpers/create-vault-and-data-folder.js"
-import { createTestHistory } from "./helpers/create-test-history.js"
+import { logger } from "../../../../../logger.js"
+import { createVersionHistory } from "../version-history-factory.js"
+import { createVaultAndDataFolder } from "../../__tests__/helpers/create-vault-and-data-folder.js"
+import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 
 describe("version history", () => {
   it("lists a note's versions newest first, each with the text from before it", async () => {

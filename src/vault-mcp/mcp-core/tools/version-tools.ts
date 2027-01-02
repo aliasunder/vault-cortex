@@ -8,7 +8,7 @@ import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/f
 import type {
   FileVersion,
   OperationSummary,
-} from "../../vault-operations/version-history/version-history.js"
+} from "../../vault-operations/version-history/factory/version-history-factory.js"
 import { listVersions } from "../../vault-operations/version-history/list-versions.js"
 import type { VersionList } from "../../vault-operations/version-history/list-versions.js"
 import { readVersion } from "../../vault-operations/version-history/read-version.js"

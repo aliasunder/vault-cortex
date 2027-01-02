@@ -16,7 +16,7 @@ import { assetOperations } from "../vault-operations/asset-operations.js"
 import type { AssetWriteResult } from "../vault-operations/asset-operations.js"
 import { appendRemedy, remedyForCodedError } from "../mcp-core/utils/coded-error-remedy.js"
 import { formatAssetWriteResult } from "../mcp-core/utils/write-result-text.js"
-import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
+import type { VersionHistory } from "../vault-operations/version-history/factory/version-history-factory.js"
 import { TOOL_NAMES } from "../mcp-core/tool-registry.js"
 import type { ClaimedUpload, UploadLinks, UploadOutcome } from "./upload-links.js"
 

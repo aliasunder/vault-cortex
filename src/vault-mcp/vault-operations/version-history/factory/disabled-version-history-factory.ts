@@ -2,13 +2,13 @@
  *  - It records nothing, and no tool reads it.
  *  - What an earlier start stored still expires. */
 
-import { describeError } from "../../../utils/describe-error.js"
-import type { Logger } from "../../../logger.js"
-import { unrecordedChanges } from "./change-recorder.js"
-import { hasHistoryDatabaseFiles, openHistoryDatabase } from "./db/history-database.js"
-import type { HistoryDatabase } from "./db/history-database.js"
-import { historyRetention } from "./retention/history-retention.js"
-import type { VersionHistory } from "./version-history.js"
+import { describeError } from "../../../../utils/describe-error.js"
+import type { Logger } from "../../../../logger.js"
+import { unrecordedChanges } from "../contract/change-recorder-contract.js"
+import { hasHistoryDatabaseFiles, openHistoryDatabase } from "../db/history-database.js"
+import type { HistoryDatabase } from "../db/history-database.js"
+import { historyRetention } from "../retention/history-retention.js"
+import type { VersionHistory } from "./version-history-factory.js"
 
 /** Opens what an earlier start stored, so that it expires. Null when there is
  *  nothing to open.

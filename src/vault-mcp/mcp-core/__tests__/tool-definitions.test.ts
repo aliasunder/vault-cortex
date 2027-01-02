@@ -3,8 +3,8 @@ import {
   unusedPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
-import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
-import { unrecordedChanges } from "../../vault-operations/version-history/change-recorder.js"
+import type { VersionHistory } from "../../vault-operations/version-history/factory/version-history-factory.js"
+import { unrecordedChanges } from "../../vault-operations/version-history/contract/change-recorder-contract.js"
 import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import type { TestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import { describe, it, expect, vi, onTestFinished } from "vitest"

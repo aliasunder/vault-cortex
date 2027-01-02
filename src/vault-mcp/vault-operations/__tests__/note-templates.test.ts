@@ -6,7 +6,7 @@ import { logger } from "../../../logger.js"
 import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
 import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
 /** A vault that holds the given files, keyed by vault-relative path. */

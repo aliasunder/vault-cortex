@@ -12,9 +12,9 @@ import {
   checkNewNamesAndCreateParents,
   resolveSafePath,
 } from "../vault-filesystem.js"
-import type { ChangeRecording } from "./change-recorder.js"
+import type { ChangeRecording } from "./contract/change-recorder-contract.js"
 import { MAX_VERSIONED_FILE_MIB, readFileState } from "./file-state.js"
-import type { FileVersion, VersionHistory } from "./version-history.js"
+import type { FileVersion, VersionHistory } from "./factory/version-history-factory.js"
 import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
 

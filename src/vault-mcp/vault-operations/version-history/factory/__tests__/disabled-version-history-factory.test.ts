@@ -3,12 +3,12 @@ import { existsSync, writeFileSync } from "node:fs"
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { DateTime } from "luxon"
-import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
-import { logger } from "../../../../logger.js"
-import { createDisabledVersionHistory } from "../disabled-version-history.js"
-import type { VersionHistory } from "../version-history.js"
-import { createVaultAndDataFolder } from "./helpers/create-vault-and-data-folder.js"
-import { createTestHistory } from "./helpers/create-test-history.js"
+import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
+import { logger } from "../../../../../logger.js"
+import { createDisabledVersionHistory } from "../disabled-version-history-factory.js"
+import type { VersionHistory } from "../version-history-factory.js"
+import { createVaultAndDataFolder } from "../../__tests__/helpers/create-vault-and-data-folder.js"
+import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 
 const setClock = (isoTime: string): void => {
   vi.setSystemTime(DateTime.fromISO(isoTime).toJSDate())

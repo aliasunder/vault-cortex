@@ -11,7 +11,7 @@ import {
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"

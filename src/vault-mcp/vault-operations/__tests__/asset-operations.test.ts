@@ -33,7 +33,7 @@ import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identi
 
 import { atomicCreateFile } from "../vault-filesystem.js"
 import { assetOperations as recordedAssetOperations } from "../asset-operations.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"

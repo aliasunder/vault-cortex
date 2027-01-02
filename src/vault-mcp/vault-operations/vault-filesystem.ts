@@ -88,7 +88,7 @@ import {
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,

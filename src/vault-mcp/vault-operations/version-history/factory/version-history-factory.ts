@@ -7,16 +7,16 @@
  *  - restore-version.ts puts a version back. */
 
 import { resolve } from "node:path"
-import { describeError } from "../../../utils/describe-error.js"
-import type { Logger } from "../../../logger.js"
-import type { ChangeRecorder } from "./change-recorder.js"
-import type { Operation, RecordedChange, VersionsStore } from "./db/versions-store.js"
-import { earlierTextStorage } from "./db/earlier-text-storage.js"
-import { openHistoryDatabase } from "./db/history-database.js"
-import { contentFingerprint } from "./file-state.js"
-import { createHistoryChangeRecorder } from "./recording/history-change-recorder.js"
-import type { OperationSource } from "./recording/history-change-recorder.js"
-import { historyRetention } from "./retention/history-retention.js"
+import { describeError } from "../../../../utils/describe-error.js"
+import type { Logger } from "../../../../logger.js"
+import type { ChangeRecorder } from "../contract/change-recorder-contract.js"
+import type { Operation, RecordedChange, VersionsStore } from "../db/versions-store.js"
+import { earlierTextStorage } from "../db/earlier-text-storage.js"
+import { openHistoryDatabase } from "../db/history-database.js"
+import { contentFingerprint } from "../file-state.js"
+import { createHistoryChangeRecorder } from "../recording/history-change-recorder.js"
+import type { OperationSource } from "../recording/history-change-recorder.js"
+import { historyRetention } from "../retention/history-retention.js"
 
 /** What an operation did to one file. */
 type FileChange =

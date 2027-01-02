@@ -22,7 +22,7 @@ import { MAX_CLIENT_TEXT_BYTES } from "./client-text-limit.js"
 import { findDailyNoteTitle } from "./daily-notes.js"
 import { DEFAULT_TEMPLATE_FORMATS, readTemplateConfig } from "./template-config.js"
 import { NoteNotFoundError, resolveVaultRelativePath, vaultFs } from "./vault-filesystem.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 
 /** Thrown when a template cannot start the new note. */
 export class UnusableTemplateError extends Error {

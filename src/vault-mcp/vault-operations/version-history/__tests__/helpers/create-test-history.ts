@@ -1,10 +1,10 @@
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { logger } from "../../../../../logger.js"
-import type { ChangeRecorder } from "../../change-recorder.js"
+import type { ChangeRecorder } from "../../contract/change-recorder-contract.js"
 import { readFileState } from "../../file-state.js"
-import { createVersionHistory } from "../../version-history.js"
-import type { FileVersion, VersionHistory } from "../../version-history.js"
+import { createVersionHistory } from "../../factory/version-history-factory.js"
+import type { FileVersion, VersionHistory } from "../../factory/version-history-factory.js"
 import { createVaultAndDataFolder } from "./create-vault-and-data-folder.js"
 
 export type TestHistory = {

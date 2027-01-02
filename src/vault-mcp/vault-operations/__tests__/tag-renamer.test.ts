@@ -19,7 +19,7 @@ import {
   createRefusingRecorder,
   textNotKeptMessage,
 } from "../version-history/__tests__/helpers/create-refusing-recorder.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 

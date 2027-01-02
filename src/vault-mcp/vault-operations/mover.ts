@@ -55,8 +55,8 @@ import {
   checkNewNamesAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
-import { EarlierTextNotKeptError } from "./version-history/change-recorder.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import { EarlierTextNotKeptError } from "./version-history/contract/change-recorder-contract.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 import { assetOperations } from "./asset-operations.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
 import type { SyncClient } from "./letter-case-renamer.js"
