@@ -1058,6 +1058,31 @@ describe("startTrashSweepSchedule", () => {
     await expect(stat(join(vault, ".trash", "startup.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  it("sweeps again a day after a sweep that succeeded", async () => {
+    const vault = await createTestVault()
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const listExpiredTrashEntries = vi.fn(() => [])
+    const emptyStore: TrashEntryStore = {
+      listAllTrashEntries: () => [],
+      listExpiredTrashEntries,
+      getTrashEntry: () => null,
+      deleteTrashEntry: (): void => undefined,
+    }
+
+    trashSweeper.startTrashSweepSchedule(
+      { vaultPath: vault, retentionDays: 30, trashEntryStore: emptyStore },
+      logger,
+    )
+
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000 - 1)
+    expect(listExpiredTrashEntries).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(listExpiredTrashEntries).toHaveBeenCalledTimes(2)
+  })
+
   it("logs the failure and re-arms the daily chain when a sweep throws", async () => {
     const vault = await createTestVault()
     // The daily re-arm is the contract under test, so fake timers drive the
