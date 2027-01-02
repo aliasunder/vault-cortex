@@ -13,10 +13,11 @@ import {
   resolveSafePath,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./contract/change-recorder-contract.js"
-import { MAX_VERSIONED_FILE_MIB, readFileState } from "./file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "./contract/version-history-contract.js"
 import type { FileVersion, VersionHistory } from "./factory/version-history-factory.js"
 import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
+import { readFileState } from "./utils/file-state.js"
 
 export type RestoreResult = Readonly<{
   /** The path as the vault stores it. */

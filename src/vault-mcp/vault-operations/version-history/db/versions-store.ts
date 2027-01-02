@@ -6,6 +6,7 @@
  *    to a whole one. */
 
 import Database from "better-sqlite3"
+import type { Operation } from "../contract/version-history-contract.js"
 
 /** Counts the layouts of history.db. A change to a table or a stored form raises
  *  it, and a file with another number is then set aside (history-database.ts). */
@@ -14,18 +15,6 @@ const LAYOUT_VERSION = 1
 /** Thrown for a file that is a database with a layout this version cannot
  *  read. */
 export class UnknownHistoryLayoutError extends Error {}
-
-/** Who and what changed the vault. */
-export type Operation = Readonly<{
-  operationId: string
-  /** Epoch milliseconds. */
-  startedAt: number
-  tool: string
-  /** The member who approved the app's sign-in; null for MCP_AUTH_TOKEN. */
-  member: string | null
-  /** What the app calls itself. Nothing checks it. */
-  app: string | null
-}>
 
 /** One file that an operation changed. */
 type Change = Readonly<{

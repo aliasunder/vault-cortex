@@ -2,10 +2,10 @@
  *  operation, or the whole vault's newest operations. */
 
 import type { Logger } from "../../../logger.js"
-import type { Operation } from "./db/versions-store.js"
+import type { Operation, OperationSummary } from "./contract/version-history-contract.js"
+import type { FileVersion } from "./factory/version-history-factory.js"
 import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
-import type { FileVersion, OperationSummary } from "./factory/version-history-factory.js"
 
 /** One member per query form. `total` counts every match, before `limit`. */
 export type VersionList =

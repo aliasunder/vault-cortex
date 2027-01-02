@@ -10,12 +10,16 @@ import { resolve } from "node:path"
 import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
 import type { ChangeRecorder } from "../contract/change-recorder-contract.js"
-import type { Operation, RecordedChange, VersionsStore } from "../db/versions-store.js"
+import type {
+  Operation,
+  OperationSource,
+  OperationSummary,
+} from "../contract/version-history-contract.js"
+import type { RecordedChange, VersionsStore } from "../db/versions-store.js"
 import { earlierTextStorage } from "../db/earlier-text-storage.js"
 import { openHistoryDatabase } from "../db/history-database.js"
-import { contentFingerprint } from "../file-state.js"
+import { contentFingerprint } from "../utils/file-state.js"
 import { createHistoryChangeRecorder } from "../recording/history-change-recorder.js"
-import type { OperationSource } from "../recording/history-change-recorder.js"
 import { historyRetention } from "../retention/history-retention.js"
 
 /** What an operation did to one file. */
@@ -35,14 +39,6 @@ export type FileVersion = FileChange &
     earlierText: Readonly<{ textId: number; byteLength: number }> | null
     /** The file's permission bits before the operation. */
     modeBefore: number | null
-  }>
-
-/** An operation in the list of the vault's newest ones. */
-export type OperationSummary = Operation &
-  Readonly<{
-    /** The path the operation left each file at, or a deleted file's old path, in
-     *  the order it changed them. With `notesOnly`, only notes are named. */
-    changedPaths: readonly string[]
   }>
 
 export type VersionHistory = {

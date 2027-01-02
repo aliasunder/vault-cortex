@@ -5,16 +5,10 @@ import { isUtf8 } from "node:buffer"
 import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
-import { isMissingPathError } from "../../../utils/fs.js"
-import { isErrnoException } from "../../../utils/is-errno-exception.js"
-import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
-import { MAX_CLIENT_TEXT_BYTES } from "../client-text-limit.js"
-
-/** The largest file, other than a note, that has versions. */
-export const MAX_VERSIONED_FILE_BYTES = MAX_CLIENT_TEXT_BYTES
-
-/** MAX_VERSIONED_FILE_BYTES as the messages and tool texts give it. */
-export const MAX_VERSIONED_FILE_MIB = MAX_VERSIONED_FILE_BYTES / (1024 * 1024)
+import { isMissingPathError } from "../../../../utils/fs.js"
+import { isErrnoException } from "../../../../utils/is-errno-exception.js"
+import { getFileKind } from "../../../obsidian-markdown/file-kinds.js"
+import { MAX_VERSIONED_FILE_BYTES } from "../contract/version-history-contract.js"
 
 // Read, write and execute for owner, group and others
 const PERMISSION_BITS = 0o777

@@ -11,9 +11,10 @@ import type { Logger } from "../../../../logger.js"
 import { readStoredPath } from "../../stored-path.js"
 import { EarlierTextNotKeptError } from "../contract/change-recorder-contract.js"
 import type { ChangeRecorder, VaultChange } from "../contract/change-recorder-contract.js"
-import type { Operation, VersionsStore } from "../db/versions-store.js"
-import { contentFingerprint, readFileState } from "../file-state.js"
-import type { FileState } from "../file-state.js"
+import type { Operation, OperationSource } from "../contract/version-history-contract.js"
+import type { VersionsStore } from "../db/versions-store.js"
+import { contentFingerprint, readFileState } from "../utils/file-state.js"
+import type { FileState } from "../utils/file-state.js"
 import { historyRetention } from "../retention/history-retention.js"
 import { isUnusableHistoryDatabaseError } from "../db/history-database.js"
 import type { HistoryDatabase } from "../db/history-database.js"
@@ -21,15 +22,6 @@ import { earlierTextStorage } from "../db/earlier-text-storage.js"
 
 /** An app chooses its own name, so its length is cut. */
 const MAX_APP_NAME_CODE_POINTS = 100
-
-/** Who makes the changes a recorder records. */
-export type OperationSource = Readonly<{
-  tool: string
-  /** The member who approved the app's sign-in; undefined for MCP_AUTH_TOKEN. */
-  member: string | undefined
-  /** What the app calls itself. */
-  app: string | undefined
-}>
 
 /** A change with what was at its path before it and what it leaves. */
 type PlannedChange = Readonly<{

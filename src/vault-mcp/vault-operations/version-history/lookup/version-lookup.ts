@@ -5,7 +5,7 @@ import { assertPathHasExtension } from "../../../../utils/assert-path-has-extens
 import type { Logger } from "../../../../logger.js"
 import { readVisibleStoredPath } from "../../stored-path.js"
 import { resolveSafePath } from "../../vault-filesystem.js"
-import { MAX_VERSIONED_FILE_MIB } from "../file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../contract/version-history-contract.js"
 import type { FileVersion, VersionHistory } from "../factory/version-history-factory.js"
 
 /** What every lookup of versions needs besides its own parameters. */

@@ -18,7 +18,7 @@ import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
-import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {

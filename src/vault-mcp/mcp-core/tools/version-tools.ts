@@ -3,12 +3,12 @@
 import { z } from "zod"
 import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
-import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
-import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import type {
-  FileVersion,
+  Operation,
   OperationSummary,
-} from "../../vault-operations/version-history/factory/version-history-factory.js"
+} from "../../vault-operations/version-history/contract/version-history-contract.js"
+import type { FileVersion } from "../../vault-operations/version-history/factory/version-history-factory.js"
 import { listVersions } from "../../vault-operations/version-history/list-versions.js"
 import type { VersionList } from "../../vault-operations/version-history/list-versions.js"
 import { readVersion } from "../../vault-operations/version-history/read-version.js"
