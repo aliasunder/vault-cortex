@@ -681,7 +681,7 @@ describe("registerTools", () => {
 // one tool's copy is an edit to all of them. These are test-owned copies: a
 // changed sentence fails here until the new wording is confirmed on purpose,
 // and a tool that stops rendering the shared sentence fails on its own row.
-describe("sentences shared across sibling tools", () => {
+describe("sentences the tools must state", () => {
   const BODY_EDIT_TOOLS = [
     TOOL_NAMES.VAULT_PATCH_NOTE,
     TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
@@ -729,7 +729,7 @@ describe("sentences shared across sibling tools", () => {
     TOOL_NAMES.VAULT_FIND_ORPHANS,
   ] as const
 
-  const SHARED_SENTENCES = [
+  const REQUIRED_SENTENCES = [
     {
       label: "the save rules every body edit opens with",
       sentence: "Properties are kept as written, and body line breaks are saved as LF.",
@@ -845,11 +845,11 @@ describe("sentences shared across sibling tools", () => {
     },
   ] as const
 
-  const sharedSentenceCases = SHARED_SENTENCES.flatMap(({ label, sentence, tools }) => {
+  const requiredSentenceCases = REQUIRED_SENTENCES.flatMap(({ label, sentence, tools }) => {
     return tools.map((toolName) => ({ label, sentence, toolName }))
   })
 
-  it.each(sharedSentenceCases)("$toolName states $label", ({ sentence, toolName }) => {
+  it.each(requiredSentenceCases)("$toolName states $label", ({ sentence, toolName }) => {
     const [, config] = requireCall(toolName)
     expect(requireDescription(config, toolName)).toContain(sentence)
   })

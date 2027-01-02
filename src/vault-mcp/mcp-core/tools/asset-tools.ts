@@ -153,8 +153,8 @@ const formatUploadLink = (link: UploadLink): string => {
 }
 
 /** What vault_write_file and vault_get_upload_link say of a file they replace,
- *  starting with a space because it follows a sentence. It calls an overwrite
- *  permanent only while no tool can restore or read the replaced text. */
+ *  starting with a space because it follows a sentence. "No tool puts a replaced
+ *  file back." appears only while no tool can restore or read the replaced text. */
 const buildReplacedFileRecoveryText = (
   config: VaultConfig,
   restoreAvailability: RestoreAvailability,
@@ -607,9 +607,9 @@ Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned w
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
 
-  const relinkedNotesSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
-  const moveBackEntry = relinkedNotesSentence
-    ? `\n- To take a move back, move the file back.${relinkedNotesSentence}`
+  const relinkedNotesVersionsSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+  const moveBackEntry = relinkedNotesVersionsSentence
+    ? `\n- To take a move back, move the file back.${relinkedNotesVersionsSentence}`
     : ""
 
   registerTool(

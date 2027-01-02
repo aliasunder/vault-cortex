@@ -211,12 +211,14 @@ ${TRASH_COLLISION_ERROR_ENTRY}
 }
 
 /** vault_move_note's Behavior bullet on undoing a move, starting with a line
- *  break because it joins a list; "" while no tool can restore or read a version. */
+ *  break because it joins a list; "" while no tool can restore or read a version.
+ *  The bullet keeps an agent from restoring the note at its old path, which would
+ *  leave a second copy, so it is needed only beside the version tools. */
 const buildMoveBackEntry = (restoreAvailability: RestoreAvailability): string => {
-  const relinkedNotesSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+  const relinkedNotesVersionsSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
 
-  if (!relinkedNotesSentence) return ""
-  return `\n- To take a move back, move the note back.${relinkedNotesSentence}`
+  if (!relinkedNotesVersionsSentence) return ""
+  return `\n- To take a move back, move the note back.${relinkedNotesVersionsSentence}`
 }
 
 /** vault_rename_tag's form of the earlier-text bullet: one call changes many
