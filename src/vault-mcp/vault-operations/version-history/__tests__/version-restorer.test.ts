@@ -415,12 +415,31 @@ describe("restoreVersion", () => {
 
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
         new Error(
-          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
+          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
         ),
       )
       expect(await readFile(join(vaultPath, "data.csv"))).toEqual(binaryBytes)
     })
   })
+
+  it.skipIf(runsAsRoot)(
+    "never replaces a file the server has no permission to read, not even with overwrite",
+    async () => {
+      const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+      const fullPath = join(vaultPath, "data.csv")
+      await writeOutside("data.csv", "a,b")
+      await save("data.csv", "c,d")
+      await chmod(fullPath, 0o000)
+
+      await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
+        new Error(
+          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
+        ),
+      )
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("c,d")
+    },
+  )
 
   it.each([
     {
@@ -453,7 +472,7 @@ describe("restoreVersion", () => {
 
     await expect(restore({ path: "photo.png" })).rejects.toThrow(
       new Error(
-        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
+        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
       ),
     )
   })
@@ -469,7 +488,7 @@ describe("restoreVersion", () => {
       const [deletion] = history.listVersions("private.csv", logger)
       const operationId = deletion?.operation.operationId ?? "no deletion"
       const refusal = new Error(
-        'no earlier text: "private.csv" was an image, a PDF, another file that is not UTF-8 text, larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
+        'no earlier text: "private.csv" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
       )
 
       const read = versionReader.readVersion(

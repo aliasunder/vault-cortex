@@ -150,7 +150,7 @@ const restoreVersion = async (
       // name is judged as readFileState judges it, by the spelling opened
       const obstacle = fullPath.endsWith(".md")
         ? "a folder has this name now"
-        : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB`
+        : `what is there now is a folder, is not UTF-8 text, is larger than ${MAX_KEPT_FILE_MIB} MiB or is a file the server has no permission to read`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
     }
     if (currentState.bytes.equals(text)) {

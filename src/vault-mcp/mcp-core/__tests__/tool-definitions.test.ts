@@ -5122,7 +5122,7 @@ describe("version history settings", () => {
       "Read the text a note or text file had just before one operation changed, moved or deleted it.",
     )
     expect(readLines.find((line) => line.startsWith("- no earlier text"))).toBe(
-      "- no earlier text — the operation created the file, or no version of this kind of file is kept; use an operation that vault_list_versions shows with earlier_bytes",
+      "- no earlier text — the operation created the file, or its text was not kept; use an operation that vault_list_versions shows with earlier_bytes",
     )
     expect(deleteFileOpener).toBe(
       "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_read_version can show the text of a deleted UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions).",

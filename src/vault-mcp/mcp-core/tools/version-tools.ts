@@ -56,7 +56,7 @@ const NOTES_AND_TEXT_FILES_TEXTS: ServedFilesTexts = {
     "Read the text a note or text file had just before one operation changed, moved or deleted it.",
   restorePurpose: "Put back the text a note or text file had just before one operation.",
   noEarlierTextErrorEntry:
-    "- no earlier text — the operation created the file, or no version of this kind of file is kept",
+    "- no earlier text — the operation created the file, or its text was not kept",
   pathDescription:
     'Vault-relative path of the file, deleted or not, including its extension (e.g. "Projects/plan.md"). Use the exact letter case.',
   pathErrorEntries: `${PATH_SAFETY_ERROR_ENTRY}
@@ -140,7 +140,7 @@ export const registerVersionTools = ({
   // the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
     ? "- cannot restore, a folder has this name now — ask the user to move it away first"
-    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text, is larger than ${MAX_KEPT_FILE_MIB} MiB or is a file the server has no permission to read — no version of it could be kept, so ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
