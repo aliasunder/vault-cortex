@@ -244,7 +244,7 @@ Returns: JSON, always with total (the full count before limit).
       return safeHandler(
         reqLogger,
         () => {
-          return listVersions({ ...historyScope, notesOnly, path, operationId, limit }, reqLogger)
+          return listVersions({ ...historyScope, path, operationId, limit }, reqLogger)
         },
         (versionList) => {
           reqLogger.info("tool_result", { total: versionList.total })
@@ -295,10 +295,7 @@ Returns: The whole text, a note's properties block included. When start_line or 
       return safeHandlerContent(
         reqLogger,
         () => {
-          return readVersion(
-            { ...historyScope, notesOnly, path, operationId, startLine, limit },
-            reqLogger,
-          )
+          return readVersion({ ...historyScope, path, operationId, startLine, limit }, reqLogger)
         },
         ({ text, path: storedPath, lineWindow }) => {
           reqLogger.info("tool_result", { textBytes: Buffer.byteLength(text), ...lineWindow })
