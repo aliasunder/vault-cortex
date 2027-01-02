@@ -612,6 +612,29 @@ describe("baseline", () => {
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(MOVER_BASELINE)
   })
 
+  it("stays as it is when --update-baseline finds one check grown and another shrunk as much", () => {
+    const listedBaseline = JSON.stringify({
+      "complexity-directive": {},
+      "loose-vault-operation": { [LOOSE_MOVER]: 1 },
+    })
+    const repoRoot = createRepo({
+      "scripts/run.ts": ALLOWED_FUNCTION,
+      [BASELINE_PATH]: listedBaseline,
+    })
+
+    expect(lintStructure({ repoRoot, args: ["--update-baseline"] })).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/run.ts [complexity-directive]\n" +
+        "  Found: a function over the complexity limit on line 2\n" +
+        `${COMPLEXITY_ADVICE}\n\n` +
+        "✕ scripts/structure-baseline.json [complexity-directive]\n" +
+        "  Found: violations to list: 1, already listed: 0; the file was not changed\n" +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(listedBaseline)
+  })
+
   it.each([
     {
       label: "after a listed file was fixed",
@@ -659,6 +682,28 @@ describe("baseline", () => {
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(conflictedBaseline)
   })
 
+  it("throws the schema's error, not the merge conflict advice, when its JSON has a wrong count", () => {
+    const wrongBaseline = JSON.stringify({ "loose-vault-operation": { [LOOSE_MOVER]: 0 } })
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: wrongBaseline })
+
+    expect(() => lintStructure({ repoRoot, args: ["--update-baseline"] })).toThrow(
+      expect.objectContaining({
+        name: "ZodError",
+        issues: [
+          {
+            origin: "number",
+            code: "too_small",
+            minimum: 0,
+            inclusive: false,
+            path: ["loose-vault-operation", LOOSE_MOVER],
+            message: "Too small: expected number to be >0",
+          },
+        ],
+      }),
+    )
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(wrongBaseline)
+  })
+
   it("fails --compare-with when it lists more violations of a check than at the ref", () => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     const gitRef = commitAll(repoRoot)
@@ -666,6 +711,21 @@ describe("baseline", () => {
 
     expect(lintStructure({ repoRoot, args: [] }).status).toBe(0)
     expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/structure-baseline.json [loose-vault-operation]\n" +
+        `  Found: violations listed: 2 now, 1 at ${gitRef}\n` +
+        "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    })
+  })
+
+  it("fails --compare-with on an --update-baseline run when it already listed more than at the ref", () => {
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
+    const gitRef = commitAll(repoRoot)
+    writeFiles(repoRoot, { [LOOSE_PATCHER]: "", [BASELINE_PATH]: TWO_FILE_BASELINE })
+    const args = ["--update-baseline", "--compare-with", gitRef]
+
+    expect(lintStructure({ repoRoot, args })).toEqual({
       status: 1,
       report:
         "✕ scripts/structure-baseline.json [loose-vault-operation]\n" +

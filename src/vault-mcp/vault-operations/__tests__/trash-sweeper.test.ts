@@ -1064,23 +1064,31 @@ describe("startTrashSweepSchedule", () => {
     onTestFinished(() => {
       vi.useRealTimers()
     })
-    const listExpiredTrashEntries = vi.fn(() => [])
+    const info = vi.fn()
     const emptyStore: TrashEntryStore = {
       listAllTrashEntries: () => [],
-      listExpiredTrashEntries,
+      listExpiredTrashEntries: () => [],
       getTrashEntry: () => null,
       deleteTrashEntry: (): void => undefined,
     }
 
     trashSweeper.startTrashSweepSchedule(
       { vaultPath: vault, retentionDays: 30, trashEntryStore: emptyStore },
-      logger,
+      { ...logger, info },
     )
 
+    // A sweep logs its one info line only when it succeeds
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000 - 1)
-    expect(listExpiredTrashEntries).toHaveBeenCalledTimes(1)
+    expect(info).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
-    expect(listExpiredTrashEntries).toHaveBeenCalledTimes(2)
+    expect(info).toHaveBeenCalledTimes(2)
+    expect(info).toHaveBeenLastCalledWith("trash retention sweep complete", {
+      retentionDays: 30,
+      expired: 0,
+      purged: 0,
+      droppedMissing: 0,
+      droppedUnmatched: 0,
+    })
   })
 
   it("logs the failure and re-arms the daily chain when a sweep throws", async () => {
