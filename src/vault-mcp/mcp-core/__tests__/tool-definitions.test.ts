@@ -4807,6 +4807,25 @@ describe("version history settings", () => {
     )
   })
 
+  it("calls nothing final, and names no way back, while versions can only be listed", () => {
+    const registeredCalls = registerWithConfig({
+      DISABLED_TOOLS: "vault_read_version,vault_restore_version",
+    })
+    const findLine = (toolName: string, linePrefix: string): string | undefined => {
+      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
+    }
+
+    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
+    )
+    expect(findLine("vault_write_file", "Behavior:")).toBe(
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link.",
+    )
+  })
+
   const NOTE_TEXT_CHANGING_TOOLS = [
     "vault_delete_memory",
     "vault_delete_span",
@@ -4880,9 +4899,39 @@ describe("version history settings", () => {
     expect(sections.find((section) => section.startsWith("Behavior:"))).toBe(expectedSection)
   })
 
-  it("vault_rename_tag says that each note it changed takes its own restore", () => {
-    expect(describeTool({}, "vault_rename_tag").split("\n")).toContain(
-      `${TAKE_BACK_NOTE_CHANGE_ENTRY} Each changed note takes its own restore.`,
+  it.each([
+    {
+      label: "each changed note takes its own restore while one is served",
+      env: {},
+      linePrefix: "- To take back",
+      expectedEntry: `${TAKE_BACK_NOTE_CHANGE_ENTRY} Each changed note takes its own restore.`,
+    },
+    {
+      label: "only how to read the earlier text while no restore is served",
+      env: { DISABLED_TOOLS: "vault_write_note" },
+      linePrefix: "- To see",
+      expectedEntry:
+        "- To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version.",
+    },
+  ])("vault_rename_tag says $label", ({ env, linePrefix, expectedEntry }) => {
+    expect(
+      findDescriptionLine({
+        registeredCalls: registerWithConfig(env),
+        toolName: "vault_rename_tag",
+        linePrefix,
+      }),
+    ).toBe(expectedEntry)
+  })
+
+  it("vault_update_task opens its Behavior section with the read while no restore is served", () => {
+    expect(
+      findDescriptionLine({
+        registeredCalls: registerWithConfig({ DISABLED_TOOLS: "vault_write_note" }),
+        toolName: "vault_update_task",
+        linePrefix: "Behavior:",
+      }),
+    ).toBe(
+      'Behavior: To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version. Status "done" has side effects by task kind:',
     )
   })
 
@@ -5109,7 +5158,42 @@ describe("version history settings", () => {
     )
   })
 
-  it("names the days of VERSION_HISTORY_RETENTION_DAYS wherever a text says how long a version is kept", () => {
+  it("the two delete tools name the read beside Obsidian Sync's history while no restore is served", () => {
+    const env = { OBSIDIAN_SYNC: "true", DISABLED_TOOLS: "vault_write_note" }
+    const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
+    const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
+
+    expect(deleteNoteOpener).toBe(
+      "Delete a markdown note. vault_read_version can show its text for up to 30 days (find the version with vault_list_versions). The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+    )
+    expect(deleteFileOpener).toBe(
+      "Delete a non-markdown file. vault_read_version can show the text of a deleted UTF-8 file of up to 5 MiB for up to 30 days (find the version with vault_list_versions). The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+    )
+  })
+
+  it.each([
+    { label: "while a restore is served", env: {} },
+    { label: "while no restore is served", env: { DISABLED_TOOLS: "vault_restore_version" } },
+  ])("every text that says how long a version is kept names the days set $label", ({ env }) => {
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7", ...env })
+    const findToolsSaying = (text: string): string[] => {
+      return registeredCalls
+        .filter(([toolName, toolConfig]) => requireDescription(toolConfig, toolName).includes(text))
+        .map(([toolName]) => toolName)
+        .toSorted()
+    }
+
+    expect(findToolsSaying("for up to 7 days")).toEqual([
+      "vault_delete_file",
+      "vault_delete_note",
+      "vault_get_upload_link",
+      "vault_list_versions",
+      "vault_write_file",
+    ])
+    expect(findToolsSaying("for up to 30 days")).toEqual([])
+  })
+
+  it("names the days of VERSION_HISTORY_RETENTION_DAYS in the deletes, the file write and the version list", () => {
     const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7" })
     const findLine = (toolName: string, linePrefix: string): string | undefined => {
       return findDescriptionLine({ registeredCalls, toolName, linePrefix })
