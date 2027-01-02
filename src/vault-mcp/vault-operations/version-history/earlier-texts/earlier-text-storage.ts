@@ -11,7 +11,7 @@ import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib"
 import { DateTime } from "luxon"
 import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
-import type { VersionsStore } from "./versions-store.js"
+import type { VersionsStore } from "../db/versions-store.js"
 
 /** How long a whole text serves as the base of later ones.
  *  - A base outlives its own operation while a difference needs it.

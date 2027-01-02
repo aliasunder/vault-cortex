@@ -10,7 +10,7 @@ import type {
   VersionHistory,
 } from "../contract/version-history-contract.js"
 import type { RecordedChange, VersionsStore } from "../db/versions-store.js"
-import { earlierTextStorage } from "../db/earlier-text-storage.js"
+import { earlierTextStorage } from "../earlier-texts/earlier-text-storage.js"
 import type { HistoryDatabase } from "../db/history-database.js"
 import { contentFingerprint } from "../versioned-files/file-state.js"
 

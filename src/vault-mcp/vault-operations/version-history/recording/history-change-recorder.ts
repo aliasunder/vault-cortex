@@ -18,7 +18,7 @@ import type { FileState } from "../versioned-files/file-state.js"
 import { historyRetention } from "../retention/history-retention.js"
 import { isUnusableHistoryDatabaseError } from "../db/history-database.js"
 import type { HistoryDatabase } from "../db/history-database.js"
-import { earlierTextStorage } from "../db/earlier-text-storage.js"
+import { earlierTextStorage } from "../earlier-texts/earlier-text-storage.js"
 
 /** An app chooses its own name, so its length is cut. */
 const MAX_APP_NAME_CODE_POINTS = 100

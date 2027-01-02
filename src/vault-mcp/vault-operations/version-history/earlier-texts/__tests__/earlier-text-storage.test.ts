@@ -7,7 +7,7 @@ import { DateTime } from "luxon"
 import { logger } from "../../../../../logger.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
-import { createVersionsStore } from "../versions-store.js"
+import { createVersionsStore } from "../../db/versions-store.js"
 import { earlierTextStorage } from "../earlier-text-storage.js"
 
 type StoredTextRow = { base_id: number | null; stored_bytes: number }
