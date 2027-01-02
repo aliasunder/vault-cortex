@@ -274,9 +274,9 @@ under `vault-operations/` is one, except `utils/` and `__tests__/`, and
 `version-history/` is the model.
 
 - The root holds one file per tool operation, named for it and exporting it by
-  its full name (`restore-version.ts` exports `restoreVersion`), the folder's
-  factory when it has one, and the contract files other folders import, each on
-  the named list in `scripts/lint-structure.ts`.
+  its full name (`restore-version.ts` exports `restoreVersion`).
+- The folder's factory and the contract files other folders import sit there
+  too, each on the named list in `scripts/lint-structure.ts`.
 - Everything else sits in a subfolder named for its subject (`recording/`,
   `retention/`) or its kind (`db/`, `utils/`).
 - No other folder imports a subfolder at runtime (lint-enforced; type-only
