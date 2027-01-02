@@ -66,7 +66,10 @@ const rebuildTextFromDifference = (params: {
 /** Returns null when the text has to be stored whole:
  *  - the path has no whole text recent enough to be the base;
  *  - the difference to the base saves too little room;
- *  - the base cannot be read or used. */
+ *  - the base cannot be read or used.
+ *
+ *  Decompressing the base and compressing against it share one `try`, because a
+ *  failure of either means that the base is of no use. */
 const buildDifferenceOrNull = (
   { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,
@@ -75,28 +78,18 @@ const buildDifferenceOrNull = (
   const base = store.findNewestWholeText({ path, keptSince })
 
   if (!base) return null
-
-  /** Runs one step that needs the base, and returns null when the step fails. */
-  const runBaseStepOrNull = (step: () => Buffer): Buffer | null => {
-    try {
-      return step()
-    } catch (error) {
-      logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
-        path,
-        error: describeError(error),
-      })
-      return null
-    }
+  try {
+    const baseText = zstdDecompressSync(base.data)
+    const data = compressAsDifference({ text: bytes, baseText })
+    const savesRoom = data.length <= bytes.length * MAX_DIFFERENCE_SHARE
+    return savesRoom ? { baseId: base.textId, data } : null
+  } catch (error) {
+    logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
+      path,
+      error: describeError(error),
+    })
+    return null
   }
-
-  const baseText = runBaseStepOrNull(() => zstdDecompressSync(base.data))
-
-  if (!baseText) return null
-  const data = runBaseStepOrNull(() => compressAsDifference({ text: bytes, baseText }))
-
-  if (!data) return null
-  const savesRoom = data.length <= bytes.length * MAX_DIFFERENCE_SHARE
-  return savesRoom ? { baseId: base.textId, data } : null
 }
 
 const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { textId: number } => {

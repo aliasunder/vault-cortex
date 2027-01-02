@@ -254,34 +254,21 @@ export const createHistoryChangeRecorder = ({
   /** Removes the record of a change that threw, unless it has to stay
    *  (mustKeepRecordOfFailedChange).
    *  - The caller gets the change's own error, so a failure here is only logged.
-   *  - When the file cannot be read to see what the change left, the record
-   *    stays. */
+   *  - The check and the removal share one `try`, because a failure of either
+   *    means the same: the record stays. */
   const removeRecordUnlessChangeApplied = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
   ): Promise<void> => {
     const { changeId, operationId, plannedChange } = params
-    const warnRecordNotRemoved = (error: unknown): void => {
+    try {
+      if (await mustKeepRecordOfFailedChange({ vaultRoot, plannedChange })) return
+      historyDatabase.runOnStore((store) => store.removeChange({ changeId, operationId }), logger)
+    } catch (error) {
       logger.warn("the record of a change that failed could not be removed", {
         path: plannedChange.path,
         error: describeError(error),
       })
-    }
-
-    const canRemoveRecord = async (): Promise<boolean> => {
-      try {
-        return !(await mustKeepRecordOfFailedChange({ vaultRoot, plannedChange }))
-      } catch (error) {
-        warnRecordNotRemoved(error)
-        return false
-      }
-    }
-
-    if (!(await canRemoveRecord())) return
-    try {
-      historyDatabase.runOnStore((store) => store.removeChange({ changeId, operationId }), logger)
-    } catch (error) {
-      warnRecordNotRemoved(error)
     }
   }
 
