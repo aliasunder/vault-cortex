@@ -917,7 +917,8 @@ folder under your own `STORAGE_ROOT`.
 **On a one-click host, or with no shell?** Set
 `VERSION_HISTORY_RETENTION_DAYS=1` instead, which works with version history
 off too. Versions older than a day are deleted when the server restarts, and
-the rest within two days.
+the rest within two days. Remove the setting after that: while it stays, every
+later version is kept for one day only.
 
 ## Daily notes
 
