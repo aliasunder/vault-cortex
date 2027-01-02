@@ -2,8 +2,6 @@
 
 import express, { type Request, type Response } from "express"
 import type { Server } from "node:http"
-import { resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { createSearchIndex } from "./search/search-index.js"
 import {
   BODY_TAG_PARSE_TIMEOUT_MS,
@@ -521,11 +519,8 @@ export const startServer = async (): Promise<void> => {
   }
 }
 
-// Node ESM has no `require.main` — compare argv[1] to this module's path
-// to avoid running the server when imported by tests
-const isEntryPoint = resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)
-
-if (isEntryPoint) {
+// Importing this module, as a test does, must not start the server.
+if (import.meta.main) {
   startServer().catch((error) => {
     logger.error("failed to start server", describeErrorForLog(error))
     process.exit(1)
