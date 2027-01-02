@@ -6608,6 +6608,9 @@ describe("version history", () => {
         ),
       ).rejects.toThrow(openDeniedError(fullPath))
 
+      expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("a,b")
       expect(await readdir(vaultPath)).toEqual(["private.csv"])
       expect(describeHistory("private.csv")).toEqual([])
     },

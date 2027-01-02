@@ -425,7 +425,8 @@ describe("restoreVersion", () => {
   it.skipIf(runsAsRoot)(
     "never replaces a file the server has no permission to read, not even with overwrite",
     async () => {
-      const { restore, save, vaultPath, writeOutside } = await createRestorableVault()
+      const { describeHistory, restore, save, vaultPath, writeOutside } =
+        await createRestorableVault()
       const fullPath = join(vaultPath, "data.csv")
       await writeOutside("data.csv", "a,b")
       await save("data.csv", "c,d")
@@ -434,8 +435,13 @@ describe("restoreVersion", () => {
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
         openDeniedError(fullPath),
       )
+      expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
       await chmod(fullPath, 0o600)
       expect(await readFile(fullPath, "utf8")).toBe("c,d")
+      expect(await readdir(vaultPath)).toEqual(["data.csv"])
+      expect(describeHistory("data.csv")).toEqual([
+        { change: "edited", path: "data.csv", tool: "vault_write_note", earlierText: "a,b" },
+      ])
     },
   )
 

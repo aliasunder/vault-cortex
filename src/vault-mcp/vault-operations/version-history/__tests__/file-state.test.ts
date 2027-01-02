@@ -64,4 +64,21 @@ describe("readFileState", () => {
 
     await expect(readFileState(fullPath)).rejects.toThrow(openDeniedError(fullPath))
   })
+
+  // No text of these is kept, so a move or a delete of one needs no read
+  it.skipIf(runsAsRoot).each([
+    { label: "an image", name: "photo.png", size: 3 },
+    { label: "a PDF", name: "Scan.pdf", size: 3 },
+    { label: "a text file over 5 MiB", name: "data.csv", size: 5 * 1024 * 1024 + 1 },
+  ])("returns the state of $label the server may not read", async ({ name, size }) => {
+    const fullPath = await createFile(name, Buffer.alloc(size, "a"))
+    await chmod(fullPath, 0o000)
+    const { mtimeNs } = await stat(fullPath, { bigint: true })
+
+    expect(await readFileState(fullPath)).toEqual({
+      kind: "other",
+      mode: 0o000,
+      fingerprint: `stat:${size}:${mtimeNs}`,
+    })
+  })
 })

@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rename,
+  stat,
   symlink,
   unlink,
   writeFile,
@@ -348,6 +349,7 @@ describe("history recorder", () => {
 
     await expect(change).rejects.toThrow(openDeniedError(fullPath))
     expect(await readdir(vaultPath)).toEqual([path])
+    expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
     await chmod(fullPath, 0o600)
     expect(await readFile(fullPath, "utf8")).toBe("a,b")
     expect(describeHistory(path)).toEqual([])
@@ -362,14 +364,12 @@ describe("history recorder", () => {
       await chmod(fullPath, 0o000)
       const applyChange = vi.fn<() => Promise<void>>()
 
-      const refusal = await captureRejection(
-        startCall().recordChange(
-          { change: { kind: "saved", fullPath, content: "new" }, applyChange },
-          logger,
-        ),
+      const save = startCall().recordChange(
+        { change: { kind: "saved", fullPath, content: "new" }, applyChange },
+        logger,
       )
 
-      expect(refusal).toMatchObject({ code: "EACCES", syscall: "open", path: fullPath })
+      await expect(save).rejects.toThrow(openDeniedError(fullPath))
       expect(applyChange).not.toHaveBeenCalled()
       expect(describeHistory(path)).toEqual([])
     },
