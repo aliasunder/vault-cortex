@@ -23,8 +23,8 @@ import { Linter } from "eslint"
 import ts from "typescript"
 import tseslint from "typescript-eslint"
 import { z } from "zod"
+import { isCapabilityFolder } from "./capability-folders.js"
 import { COMPLEXITY_LIMIT } from "./complexity-limit.js"
-import { NON_CAPABILITY_FOLDERS } from "./non-capability-folders.js"
 
 type CheckName =
   | "test-support-placement"
@@ -269,7 +269,7 @@ const isCapabilityRootFile = (path: string): boolean => {
   const folder = dirname(path)
   return (
     dirname(folder) === VAULT_OPERATIONS_FOLDER &&
-    !NON_CAPABILITY_FOLDERS.includes(basename(folder)) &&
+    isCapabilityFolder(basename(folder)) &&
     isProductionFile(path)
   )
 }

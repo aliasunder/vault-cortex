@@ -6,8 +6,8 @@ import type { Linter } from "eslint"
 import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
+import { isCapabilityFolder } from "./scripts/capability-folders.js"
 import { COMPLEXITY_LIMIT } from "./scripts/complexity-limit.js"
-import { NON_CAPABILITY_FOLDERS } from "./scripts/non-capability-folders.js"
 
 // A rule's options replace rather than merge across overlapping config blocks,
 // so any block that narrows the file set has to restate every selector or
@@ -249,7 +249,7 @@ const CAPABILITY_FOLDERS = readdirSync(
   new URL("src/vault-mcp/vault-operations/", import.meta.url),
   { withFileTypes: true },
 )
-  .filter((entry) => entry.isDirectory() && !NON_CAPABILITY_FOLDERS.includes(entry.name))
+  .filter((entry) => entry.isDirectory() && isCapabilityFolder(entry.name))
   .map((entry) => entry.name)
 
 /**
