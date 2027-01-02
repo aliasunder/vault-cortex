@@ -251,11 +251,13 @@ export const createHistoryChangeRecorder = ({
     }
   }
 
-  /** Removes the record of a change that threw, unless it has to stay
-   *  (mustKeepRecordOfFailedChange).
+  /** Removes the record of a change that threw, unless it may hold the only copy
+   *  of the earlier text (mustKeepRecordOfFailedChange).
+   *  - It stays when the change was applied all the same, and when the old path no
+   *    longer holds the earlier text.
    *  - The caller gets the change's own error, so a failure here is only logged.
    *  - When the check or the removal fails, the record stays. */
-  const removeRecordUnlessChangeApplied = async (
+  const removeUnneededRecordOfFailedChange = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
   ): Promise<void> => {
@@ -304,7 +306,7 @@ export const createHistoryChangeRecorder = ({
         const { operationId } = operation
 
         if (changeId !== null) {
-          await removeRecordUnlessChangeApplied({ changeId, operationId, plannedChange }, logger)
+          await removeUnneededRecordOfFailedChange({ changeId, operationId, plannedChange }, logger)
         }
         throw error
       }
