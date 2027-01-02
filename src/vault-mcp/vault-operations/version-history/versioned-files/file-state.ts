@@ -40,6 +40,9 @@ const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> =
   }
 }
 
+/** True for a note, judged by the spelling opened and not by the name on disk. */
+export const isNotePath = (fullPath: string): boolean => fullPath.endsWith(".md")
+
 /** Reads the state of the file at a path.
  *  - A symlink is followed, as every read of the vault follows it, so a broken one
  *    counts as absent.
@@ -58,7 +61,7 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
     mode,
     fingerprint: statFingerprint(stats),
   }
-  const isNote = fullPath.endsWith(".md")
+  const isNote = isNotePath(fullPath)
   // Never stored, so moving or deleting one does not depend on a read, which can
   // fail for a file that a cloud drive has not downloaded
   const isImageOrPdf = ["image", "pdf"].includes(getFileKind(fullPath))

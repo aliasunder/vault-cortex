@@ -17,7 +17,7 @@ import { MAX_VERSIONED_FILE_MIB } from "./contract/version-history-contract.js"
 import type { FileVersion, VersionHistory } from "./contract/version-history-contract.js"
 import { versionLookup } from "./reading/version-lookup.js"
 import type { VersionLookupScope } from "./reading/version-lookup.js"
-import { readFileState } from "./versioned-files/file-state.js"
+import { isNotePath, readFileState } from "./versioned-files/file-state.js"
 
 export type RestoreResult = Readonly<{
   /** The path as the vault stores it. */
@@ -159,9 +159,9 @@ export const restoreVersion = async (
     }
 
     if (currentState.kind === "unversioned") {
-      // The text of a note is always stored, so only a folder can be in its way. The
-      // name is judged as readFileState judges it, by the spelling opened
-      const obstacle = fullPath.endsWith(".md")
+      // The text of a note is always stored, whatever its size or encoding, so only a
+      // folder can be in its way.
+      const obstacle = isNotePath(fullPath)
         ? "a folder has this name now"
         : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
