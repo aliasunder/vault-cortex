@@ -283,7 +283,14 @@ const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
     .map((path) => ({ path, found: "a loose file at the root of vault-operations/" }))
 }
 
-type RuntimeExport = Readonly<{ name: string; isFunction: boolean }>
+/** One name a file exports at runtime.
+ *  - `function`: an arrow function, a function expression or a `function`
+ *    declaration.
+ *  - `value`: anything else that is defined where it is exported, such as a
+ *    constant, an object or a class.
+ *  - `unreadable`: a name in an export list, a default export or `export *`. The
+ *    statement does not define the value, so the check cannot tell what it is. */
+type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "unreadable" }>
 
 const isExported = (statement: ts.Statement): boolean => {
   if (!ts.canHaveModifiers(statement)) return false
@@ -291,20 +298,35 @@ const isExported = (statement: ts.Statement): boolean => {
   return modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
 }
 
-/** What one statement exports at runtime, which leaves out types. A name in an
- *  export list never counts as a function, because the list does not define it. */
+/** The expression inside `satisfies`, `as` and parentheses. */
+const unwrapExpression = (expression: ts.Expression): ts.Expression => {
+  if (
+    ts.isSatisfiesExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isParenthesizedExpression(expression)
+  ) {
+    return unwrapExpression(expression.expression)
+  }
+  return expression
+}
+
+/** What one statement exports at runtime, which leaves out types. A function that
+ *  a call returns, such as `wrap(() => 1)`, counts as a value: the check reads no
+ *  types. */
 const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
-  if (ts.isExportAssignment(statement)) return [{ name: "default", isFunction: false }]
+  if (ts.isExportAssignment(statement)) return [{ name: "default", kind: "unreadable" }]
 
   if (ts.isExportDeclaration(statement)) {
     if (statement.isTypeOnly) return []
 
     const { exportClause } = statement
 
-    if (!exportClause || !ts.isNamedExports(exportClause)) return [{ name: "*", isFunction: false }]
+    if (!exportClause || !ts.isNamedExports(exportClause)) {
+      return [{ name: "*", kind: "unreadable" }]
+    }
     return exportClause.elements
       .filter((element) => !element.isTypeOnly)
-      .map((element) => ({ name: element.name.text, isFunction: false }))
+      .map((element) => ({ name: element.name.text, kind: "unreadable" }))
   }
 
   if (!isExported(statement)) return []
@@ -312,18 +334,18 @@ const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
 
   if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.map(({ name, initializer }) => {
+      const value = initializer && unwrapExpression(initializer)
       const isFunction =
-        initializer !== undefined &&
-        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
-      return { name: name.getText(), isFunction }
+        value !== undefined && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+      return { name: name.getText(), kind: isFunction ? "function" : "value" }
     })
   }
 
   if (ts.isFunctionDeclaration(statement)) {
-    return [{ name: statement.name?.text ?? "default", isFunction: true }]
+    return [{ name: statement.name?.text ?? "default", kind: "function" }]
   }
   // A class, an enum or a namespace.
-  return [{ name: "a class, enum or namespace", isFunction: false }]
+  return [{ name: "a class, enum or namespace", kind: "value" }]
 }
 
 /** `restore-version.ts` → `restoreVersion`. */
@@ -406,7 +428,9 @@ const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
     const [operation] = runtimeExports
     const operationName = toOperationName(path)
     const exportsOnlyItsOperation =
-      runtimeExports.length === 1 && operation?.isFunction && operation.name === operationName
+      runtimeExports.length === 1 &&
+      operation?.kind === "function" &&
+      operation.name === operationName
     const hasCaller = listImporters(tree, path).some(isOperationCaller)
     return toFileViolation(path, [
       !exportsOnlyItsOperation &&
@@ -449,7 +473,9 @@ const findFactoryViolations = (tree: SourceTree): Violation[] => {
       const runtimeExports = listRuntimeExports(tree, path)
       const [factory] = runtimeExports
       const exportsOnlyAFactory =
-        runtimeExports.length === 1 && factory?.isFunction && factory.name.startsWith("create")
+        runtimeExports.length === 1 &&
+        factory?.kind === "function" &&
+        factory.name.startsWith("create")
       const isImportedAtStartUp = listImporters(tree, path).includes(SERVER_ENTRY_POINT)
       return [
         !exportsOnlyAFactory && `${describeExports(runtimeExports)}, not one create… function`,
@@ -465,9 +491,14 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
     tree,
     folderName: CONTRACT_FOLDER,
     findProblems: ({ path, capabilityFolder }) => {
-      const exportedFunctionNames = listRuntimeExports(tree, path)
-        .filter((runtimeExport) => runtimeExport.isFunction)
-        .map((runtimeExport) => runtimeExport.name)
+      const runtimeExports = listRuntimeExports(tree, path)
+      const listNamesOfKind = (kind: RuntimeExport["kind"]): string[] => {
+        return runtimeExports
+          .filter((runtimeExport) => runtimeExport.kind === kind)
+          .map((runtimeExport) => runtimeExport.name)
+      }
+      const exportedFunctionNames = listNamesOfKind("function")
+      const unreadableExportNames = listNamesOfKind("unreadable")
       const hasOutsideImporter = listImporters(tree, path).some((importerPath) => {
         return !importerPath.startsWith(`${capabilityFolder}/`)
       })
@@ -481,6 +512,9 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
       return [
         exportedFunctionNames.length > 0 &&
           `exports a function: ${exportedFunctionNames.join(", ")}`,
+        // Refused, because such a name could be a function, which the rule keeps out
+        unreadableExportNames.length > 0 &&
+          `exports ${unreadableExportNames.join(", ")} through an export list or as the default, where the check cannot read what it is`,
         !hasOutsideImporter && "imported by no production file outside the capability folder",
         importedSubfolderPaths.length > 0 && `imports ${importedSubfolderPaths.join(", ")}`,
       ]
@@ -534,7 +568,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "capability-folder-contract",
     rule: "A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders",
-    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list or a default export: export it where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findContractViolations,
   },
 ]

@@ -44,7 +44,7 @@ const CAPABILITY_FACTORY_ADVICE =
 
 const CAPABILITY_CONTRACT_ADVICE =
   "  Rule: A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders\n" +
-  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list or a default export: export it where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending"
 
 const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
 
@@ -562,6 +562,16 @@ describe("capability folder root", () => {
     })
   })
 
+  it("accepts an operation written with satisfies", () => {
+    const result = lintFiles({
+      [`${HISTORY_FOLDER}/restore-version.ts`]:
+        "export const restoreVersion = (() => 1) satisfies () => number\n",
+      "src/vault-mcp/mcp-core/tools/version-tools.ts":
+        'import "../../vault-operations/version-history/restore-version.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
   it("reports a file with another export and no caller as one violation", () => {
     const helperPath = `${HISTORY_FOLDER}/file-state.ts`
     expect(lintFiles({ [helperPath]: "export const MAX_BYTES = 5\n" })).toEqual({
@@ -789,6 +799,61 @@ describe("capability folder contract/", () => {
         "  Found: exports a function: createRecorder, restoreVersion\n" +
         CAPABILITY_CONTRACT_ADVICE,
     })
+  })
+
+  it("reports a function in a contract behind satisfies, as or parentheses", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "export const createRecorder = (() => 1) satisfies () => number\n" +
+        "export const restoreVersion = (function () {} as () => void)\n",
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        "  Found: exports a function: createRecorder, restoreVersion\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it("reports a contract that exports through a list, a re-export, a star or as the default", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "const createRecorder = () => 1\n" +
+        "export { createRecorder }\n" +
+        'export { restoreVersion } from "../restore-version.js"\n' +
+        'export * from "./version-history-contract.js"\n' +
+        "export default () => 1\n",
+      [`${HISTORY_FOLDER}/contract/version-history-contract.ts`]: "",
+      [`${HISTORY_FOLDER}/restore-version.ts`]: "export const restoreVersion = () => 1\n",
+      "src/vault-mcp/mcp-core/tools/version-tools.ts":
+        'import "../../vault-operations/version-history/restore-version.js"\n',
+      "src/vault-mcp/server.ts":
+        'import "./vault-operations/version-history/contract/version-history-contract.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        "  Found: exports createRecorder, restoreVersion, *, default through an export list or as the default, where the check cannot read what it is\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it("accepts a type exported through a list and a type-only re-export", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "type ChangeRecorder = { recordChange: () => void }\n" +
+        "export type { ChangeRecorder }\n" +
+        'export type { RestoreResult } from "../restore-version.js"\n',
+      [`${HISTORY_FOLDER}/restore-version.ts`]: "export const restoreVersion = () => 1\n",
+      "src/vault-mcp/mcp-core/tools/version-tools.ts":
+        'import "../../vault-operations/version-history/restore-version.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
   })
 
   it("reports a file in contract/ without the ending", () => {
