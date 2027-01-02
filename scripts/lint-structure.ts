@@ -564,8 +564,7 @@ const describeBaselineGrowth = ({
 }): string[] => {
   const earlierBaseline = readBaselineAtRef({ repoRoot, gitRef })
   return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
-    const earlierCountByPath =
-      Object.hasOwn(earlierBaseline, checkName) && earlierBaseline[checkName]
+    const earlierCountByPath = earlierBaseline[checkName]
 
     // A check newer than the ref starts with the violations it found when added.
     if (!earlierCountByPath) return []
