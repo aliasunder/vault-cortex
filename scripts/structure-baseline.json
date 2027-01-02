@@ -11,11 +11,6 @@
     "src/vault-mcp/setup/__tests__/fake-obsidian-api.ts": 1
   },
   "single-use-helper": {
-    "src/utils/activity-tracker.ts": 1,
-    "src/utils/binary-file-format.ts": 1,
-    "src/utils/glob-filter.ts": 1,
-    "src/utils/group-by-size.ts": 1,
-    "src/utils/read-mount-points.ts": 1,
     "src/vault-mcp/oauth/utils/fetch-public-json.ts": 1,
     "src/vault-mcp/oauth/utils/public-address.ts": 1
   },

@@ -19,12 +19,12 @@ const TEST_SUPPORT_ADVICE =
   "  Fix: move it to __tests__/helpers/ (a module a test imports or runs) or __tests__/fixtures/ (data the code under test reads)"
 
 const SINGLE_USE_ADVICE =
-  "  Rule: A utils/ file has two or more production importers\n" +
+  "  Rule: A file in a domain's utils/ has two or more production importers\n" +
   "  Fix: used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic"
 
 const SINGLE_DOMAIN_ADVICE =
   "  Rule: A src/utils/ file has importers in two or more domains\n" +
-  "  Fix: used by one domain: move it to that domain's utils/ (or its one file)"
+  "  Fix: used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it"
 
 const COMPLEXITY_ADVICE =
   "  Rule: No function turns off ESLint's complexity rule\n" +
@@ -198,22 +198,13 @@ describe("single-use helpers", () => {
   })
 
   it("reports a utils/ file nothing imports", () => {
-    expect(lintFiles({ "src/utils/other-worker.ts": "" })).toEqual({
+    expect(lintFiles({ "src/vault-mcp/oauth/utils/other-worker.ts": "" })).toEqual({
       status: 1,
       report:
-        "✕ src/utils/other-worker.ts [single-use-helper]\n" +
+        "✕ src/vault-mcp/oauth/utils/other-worker.ts [single-use-helper]\n" +
         "  Found: imported by no production file\n" +
         SINGLE_USE_ADVICE,
     })
-  })
-
-  it("accepts the worker entry and the standalone primitive on the named list", () => {
-    const result = lintFiles({
-      "src/utils/glob-filter-worker.ts": "",
-      "src/utils/levenshtein-distance.ts": "",
-      "src/vault-mcp/search/search-index.ts": 'import "../../utils/levenshtein-distance.js"\n',
-    })
-    expect(result).toEqual(CLEAN_RESULT)
   })
 })
 
@@ -231,6 +222,39 @@ describe("single-domain helpers", () => {
         "  Found: imported only from src/vault-mcp/search/\n" +
         SINGLE_DOMAIN_ADVICE,
     })
+  })
+
+  it("reports a src/utils/ file with one importer once, as a single-domain helper", () => {
+    const result = lintFiles({
+      "src/utils/group-by-size.ts": "",
+      "src/vault-mcp/search/chunker.ts": 'import "../../utils/group-by-size.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/group-by-size.ts [single-domain-helper]\n" +
+        "  Found: imported only from src/vault-mcp/search/\n" +
+        SINGLE_DOMAIN_ADVICE,
+    })
+  })
+
+  it("reports a src/utils/ file nothing imports", () => {
+    expect(lintFiles({ "src/utils/other-worker.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/other-worker.ts [single-domain-helper]\n" +
+        "  Found: imported by no production file\n" +
+        SINGLE_DOMAIN_ADVICE,
+    })
+  })
+
+  it("accepts the worker entry and the standalone primitive on the named list", () => {
+    const result = lintFiles({
+      "src/utils/glob-filter-worker.ts": "",
+      "src/utils/levenshtein-distance.ts": "",
+      "src/vault-mcp/search/search-index.ts": 'import "../../utils/levenshtein-distance.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
   })
 
   it("counts src/functions/ and its subfolders as one domain", () => {
@@ -260,17 +284,20 @@ describe("single-domain helpers", () => {
     expect(result).toEqual(CLEAN_RESULT)
   })
 
-  it("accepts a helper that only other src/utils/ files import", () => {
-    const importHelper = 'import "./is-record.js"\n'
-    const importAll = 'import "./first.js"\nimport "./second.js"\n'
+  it("reports a src/utils/ file that only another src/utils/ file imports", () => {
     const result = lintFiles({
       "src/utils/is-record.ts": "",
-      "src/utils/first.ts": importHelper,
-      "src/utils/second.ts": importHelper,
-      "src/vault-mcp/search/chunker.ts": importAll.replaceAll("./", "../../utils/"),
-      "src/vault-mcp/http/listen.ts": importAll.replaceAll("./", "../../utils/"),
+      "src/utils/parse-json.ts": 'import "./is-record.js"\n',
+      "src/vault-mcp/search/chunker.ts": 'import "../../utils/parse-json.js"\n',
+      "src/vault-mcp/http/listen.ts": 'import "../../utils/parse-json.js"\n',
     })
-    expect(result).toEqual(CLEAN_RESULT)
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/utils/is-record.ts [single-domain-helper]\n" +
+        "  Found: imported only from src/utils/\n" +
+        SINGLE_DOMAIN_ADVICE,
+    })
   })
 })
 

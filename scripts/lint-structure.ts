@@ -43,9 +43,6 @@ type AllowedFile = Readonly<{ path: string; reason: string }> &
     | Readonly<{ check: Exclude<CheckName, "complexity-directive"> }>
   )
 
-const STANDALONE_PRIMITIVE =
-  "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)"
-
 const VAULT_OPERATIONS_FOLDER = "src/vault-mcp/vault-operations"
 
 /** The named list: files that stay as they are although a check would report
@@ -53,18 +50,13 @@ const VAULT_OPERATIONS_FOLDER = "src/vault-mcp/vault-operations"
 const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
   {
     path: "src/utils/glob-filter-worker.ts",
-    check: "single-use-helper",
+    check: "single-domain-helper",
     reason: "a worker entry: glob-filter.ts starts it by URL, so nothing imports it",
   },
   {
     path: "src/utils/levenshtein-distance.ts",
-    check: "single-use-helper",
-    reason: STANDALONE_PRIMITIVE,
-  },
-  {
-    path: "src/utils/levenshtein-distance.ts",
     check: "single-domain-helper",
-    reason: STANDALONE_PRIMITIVE,
+    reason: "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)",
   },
   {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
@@ -151,22 +143,14 @@ const findMisplacedTestSupport = (tree: SourceTree): Violation[] => {
     .map((path) => ({ path, found: "a test support file among the tests" }))
 }
 
-const isUtilsModule = (path: string): boolean => {
-  const isInUtilsFolder =
-    matchesGlob(path, "src/utils/**") || matchesGlob(path, "src/vault-mcp/**/utils/**")
-  return isInUtilsFolder && isProductionFile(path)
-}
-
 const findSingleUseHelpers = (tree: SourceTree): Violation[] => {
-  return (
-    tree.paths
-      // No importer counts too: a file started by URL goes on the named list.
-      .filter((path) => isUtilsModule(path) && listImporters(tree, path).length < 2)
-      .map((path) => {
-        const [onlyImporter] = listImporters(tree, path)
-        return { path, found: `imported by ${onlyImporter ?? "no production file"}` }
-      })
-  )
+  return tree.paths
+    .filter((path) => matchesGlob(path, "src/vault-mcp/**/utils/**") && isProductionFile(path))
+    .filter((path) => listImporters(tree, path).length < 2)
+    .map((path) => {
+      const [onlyImporter] = listImporters(tree, path)
+      return { path, found: `imported by ${onlyImporter ?? "no production file"}` }
+    })
 }
 
 /** The folder whose files count as one domain: `src/vault-mcp/search`,
@@ -184,9 +168,10 @@ const findSingleDomainHelpers = (tree: SourceTree): Violation[] => {
     .flatMap((path) => {
       const [domain, ...otherDomains] = new Set(listImporters(tree, path).map(findDomain))
 
-      // A helper that only other src/utils/ files import belongs to no domain.
-      if (!domain || domain === "src/utils" || otherDomains.length > 0) return []
-      return [{ path, found: `imported only from ${domain}/` }]
+      if (otherDomains.length > 0) return []
+      // No importer counts too: a file started by URL goes on the named list.
+      const found = domain ? `imported only from ${domain}/` : "imported by no production file"
+      return [{ path, found }]
     })
 }
 
@@ -312,14 +297,14 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "single-use-helper",
-    rule: "A utils/ file has two or more production importers",
+    rule: "A file in a domain's utils/ has two or more production importers",
     fix: "used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic",
     findViolations: findSingleUseHelpers,
   },
   {
     name: "single-domain-helper",
     rule: "A src/utils/ file has importers in two or more domains",
-    fix: "used by one domain: move it to that domain's utils/ (or its one file)",
+    fix: "used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it",
     findViolations: findSingleDomainHelpers,
   },
   {
