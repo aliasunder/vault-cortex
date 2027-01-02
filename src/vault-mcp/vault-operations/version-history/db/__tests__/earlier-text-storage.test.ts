@@ -134,16 +134,52 @@ describe("earlier text storage", () => {
     const db = new Database(dbPath)
     db.prepare("UPDATE texts SET data = ?").run(Buffer.from("no zstd data"))
     db.close()
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
 
     await saveFile("Plan.md", `${text}\n2`)
 
     expect(listBaseIds(dbPath)).toEqual([null, null])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      "a kept text could not serve as a base, so the next one is stored whole",
+      { path: "Plan.md", error: "[Error]: Unknown frame descriptor" },
+    )
     // The damaged text itself is lost
     expect(() => readEarlierTexts("Plan.md")).toThrow(
       new Error(
         "EIO: the server could not read its version history; ask the server's operator to read the server log",
       ),
     )
+  })
+
+  it("stores a text whole when zstd refuses the base as a dictionary", async () => {
+    const { dbPath, history, saveFile, writeOutsideServer } = await createTestHistory()
+    // A dictionary in zstd's own format starts with these four bytes, so zstd
+    // reads this note as a damaged one
+    // (https://github.com/facebook/zstd/blob/dev/doc/zstd_compression_format.md#dictionary-format)
+    const baseBytes = Buffer.concat([
+      Buffer.from([0x37, 0xa4, 0x30, 0xec]),
+      Buffer.from(createPoorlyCompressibleText(500)),
+    ])
+    const editedBytes = Buffer.concat([baseBytes, Buffer.from("\n1")])
+    await writeOutsideServer("Plan.md", baseBytes)
+    await saveFile("Plan.md", editedBytes)
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+
+    await saveFile("Plan.md", "short")
+
+    expect(listBaseIds(dbPath)).toEqual([null, null])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      "a kept text could not serve as a base, so the next one is stored whole",
+      { path: "Plan.md", error: "[Error]: Dictionary is corrupted" },
+    )
+    const storedBytes = history.listFileVersions("Plan.md", logger).map(({ earlierText }) => {
+      return earlierText ? history.readEarlierText(earlierText.textId, logger) : null
+    })
+    expect(storedBytes).toEqual([editedBytes, baseBytes])
   })
 
   it("says why a text cannot be read when it, or the text it differs from, is gone", async () => {

@@ -442,8 +442,8 @@ describe("history change recorder", () => {
       expect(describeHistory("B.md")).toEqual([])
     })
 
-    it("throws the change's own error when its record cannot be taken back", async () => {
-      const { dbPath, vaultPath, writeOutsideServer } = await createTestHistory()
+    it("throws the change's own error when its record cannot be taken back, and keeps the record", async () => {
+      const { dbPath, readEarlierTexts, vaultPath, writeOutsideServer } = await createTestHistory()
       await writeOutsideServer("Plan.md", "first")
       const historyDatabase = openHistoryDatabase(dbPath, logger)
       const removeChange = vi.fn(() => {
@@ -464,17 +464,24 @@ describe("history change recorder", () => {
         runRetention,
         source: { tool: "vault_write_note", member: undefined, app: undefined },
       })
+      const warn = vi.fn()
 
       const failedSave = recorder.recordChange(
         {
           change: { kind: "saved", fullPath: join(vaultPath, "Plan.md"), content: "second" },
           applyChange: () => Promise.reject(failure),
         },
-        logger,
+        { ...logger, warn },
       )
 
       await expect(failedSave).rejects.toBe(failure)
       expect(removeChange).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith("the record of a change that failed could not be removed", {
+        path: "Plan.md",
+        error: "[SqliteError]: database or disk is full",
+      })
+      expect(readEarlierTexts("Plan.md")).toEqual(["first"])
     })
 
     it.skipIf(runsAsRoot)(

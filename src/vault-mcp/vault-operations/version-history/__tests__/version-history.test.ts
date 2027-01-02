@@ -108,6 +108,24 @@ describe("version history", () => {
     ])
   })
 
+  it("names each file of an operation once, a moved one by its new path and a deleted one by its old path", async () => {
+    const { deleteFile, history, moveFile, saveFile, startCall, writeOutsideServer } =
+      await createTestHistory()
+    for (const path of ["Edited.md", "Old.md", "Deleted.md"]) await writeOutsideServer(path, "text")
+    const recorder = startCall("vault_move_note")
+    await saveFile("Created.md", "text", recorder)
+    await moveFile({ oldPath: "Old.md", newPath: "New.md" }, recorder)
+    await deleteFile("Deleted.md", recorder)
+    await saveFile("Edited.md", "text 2", recorder)
+    await saveFile("New.md", "text 2", recorder)
+
+    const { operations } = history.listRecentOperations({ limit: 20, notesOnly: false }, logger)
+
+    expect(operations.map(({ changedPaths }) => changedPaths)).toEqual([
+      ["Created.md", "New.md", "Deleted.md", "Edited.md"],
+    ])
+  })
+
   it("prefers the path's own change when one operation changed two notes that shared it later", async () => {
     const { deleteFile, moveFile, readEarlierTexts, saveFile, startCall, writeOutsideServer } =
       await createTestHistory()
