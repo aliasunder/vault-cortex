@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
-import { chmod } from "node:fs/promises"
 import { join } from "node:path"
 
 // Pass-through spies, so a test can stand in for a disk that opens one entry
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
-import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
 import { versionReader } from "../version-reader.js"
 import { createTestHistory } from "./helpers/create-test-history.js"
@@ -213,28 +211,4 @@ describe("readVersion", () => {
     const { text } = await versionReader.readVersion({ ...version, limit: 1 }, logger)
     expect(text).toBe("a".repeat(99))
   })
-
-  it.skipIf(runsAsRoot)(
-    "refuses a file the server had no permission to read when a tool deleted it",
-    async () => {
-      const testHistory = await createTestHistory()
-      const { deleteFile, describeHistory, vaultPath, writeOutside } = testHistory
-      await writeOutside("private.csv", "a,b")
-      await chmod(join(vaultPath, "private.csv"), 0o000)
-      await deleteFile("private.csv")
-      const operationId = newestOperationId(testHistory, "private.csv")
-
-      await expect(
-        versionReader.readVersion(
-          { ...createScope(testHistory), path: "private.csv", operationId },
-          logger,
-        ),
-      ).rejects.toThrow(
-        new Error(
-          'no earlier text: "private.csv" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
-        ),
-      )
-      expect(describeHistory("private.csv").map(({ change }) => change)).toEqual(["deleted"])
-    },
-  )
 })

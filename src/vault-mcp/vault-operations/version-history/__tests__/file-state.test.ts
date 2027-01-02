@@ -1,13 +1,10 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { describe, expect, it, onTestFinished } from "vitest"
+import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-// Pass-through spies, so a test can make one read fail
-vi.mock("node:fs/promises", { spy: true })
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
-import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
-import { readFileState, readFileStateAllowingUnreadable } from "../file-state.js"
+import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
+import { readFileState } from "../file-state.js"
 
 const createFile = async (name: string, bytes: Buffer): Promise<string> => {
   const folderPath = await mkdtemp(join(tmpdir(), "file-state-"))
@@ -65,68 +62,6 @@ describe("readFileState", () => {
     const fullPath = await createFile("data.csv", Buffer.from("a,b"))
     await chmod(fullPath, 0o000)
 
-    expect(await captureRejection(readFileState(fullPath))).toMatchObject({
-      code: "EACCES",
-      syscall: "open",
-      path: fullPath,
-    })
-  })
-})
-
-describe("readFileStateAllowingUnreadable", () => {
-  it("reads the text of a file the server may read", async () => {
-    const bytes = Buffer.from("abc")
-    const fullPath = await createFile("data.csv", bytes)
-
-    expect(await readFileStateAllowingUnreadable(fullPath)).toEqual({
-      kind: "text",
-      bytes,
-      mode: 0o640,
-      fingerprint: "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-    })
-  })
-
-  it.skipIf(runsAsRoot)(
-    "reads a text file the server may not read as one whose text is not kept",
-    async () => {
-      const fullPath = await createFile("data.csv", Buffer.from("a,b"))
-      await chmod(fullPath, 0o000)
-      const { mtimeNs } = await stat(fullPath, { bigint: true })
-
-      expect(await readFileStateAllowingUnreadable(fullPath)).toEqual({
-        kind: "other",
-        mode: 0o000,
-        fingerprint: `stat:3:${mtimeNs}`,
-      })
-    },
-  )
-
-  it.skipIf(runsAsRoot)("throws for a note the server may not read", async () => {
-    const fullPath = await createFile("Plan.md", Buffer.from("text"))
-    await chmod(fullPath, 0o000)
-
-    expect(await captureRejection(readFileStateAllowingUnreadable(fullPath))).toMatchObject({
-      code: "EACCES",
-      syscall: "open",
-      path: fullPath,
-    })
-  })
-
-  it("throws when the read of a text file fails for a reason other than permissions", async () => {
-    const fullPath = await createFile("data.csv", Buffer.from("a,b"))
-    const diskError = Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" })
-    vi.mocked(readFile).mockRejectedValueOnce(diskError)
-
-    await expect(readFileStateAllowingUnreadable(fullPath)).rejects.toBe(diskError)
-  })
-
-  it("reads a file as absent when another program removes it after the refused read", async () => {
-    const fullPath = await createFile("data.csv", Buffer.from("a,b"))
-    vi.mocked(readFile).mockImplementationOnce(async () => {
-      await rm(fullPath)
-      throw Object.assign(new Error("EACCES: permission denied, open"), { code: "EACCES" })
-    })
-
-    expect(await readFileStateAllowingUnreadable(fullPath)).toEqual({ kind: "absent" })
+    await expect(readFileState(fullPath)).rejects.toThrow(openDeniedError(fullPath))
   })
 })

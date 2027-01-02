@@ -6,7 +6,6 @@ import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { isMissingPathError } from "../../../utils/fs.js"
-import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_CLIENT_TEXT_BYTES } from "../client-text-limit.js"
 
@@ -46,13 +45,6 @@ const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> =
   }
 }
 
-const getPermissionBits = (stats: BigIntStats): number => Number(stats.mode) & PERMISSION_BITS
-
-/** The state of a file whose text is not kept. */
-const toUnkeptState = (stats: BigIntStats): FileState => {
-  return { kind: "other", mode: getPermissionBits(stats), fingerprint: statFingerprint(stats) }
-}
-
 /** Reads the state of the file at a path.
  *  - A symlink is followed, as every read of the vault follows it, so a broken one
  *    counts as absent.
@@ -65,13 +57,14 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   if (!stats) return { kind: "absent" }
 
+  const mode = Number(stats.mode) & PERMISSION_BITS
   const isNote = fullPath.endsWith(".md")
   // Never kept, so moving or deleting one does not depend on a read, which can
   // fail for a file that a cloud drive has not downloaded
   const isImageOrPdf = ["image", "pdf"].includes(getFileKind(fullPath))
   const needsRead = stats.isFile() && !isImageOrPdf && (isNote || stats.size <= MAX_KEPT_FILE_BYTES)
 
-  if (!needsRead) return toUnkeptState(stats)
+  if (!needsRead) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
 
   const bytes = await readFile(fullPath)
 
@@ -79,26 +72,6 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
   // change such a note
   const isKept = isNote || isUtf8(bytes)
 
-  if (!isKept) return toUnkeptState(stats)
-  return {
-    kind: "text",
-    bytes,
-    mode: getPermissionBits(stats),
-    fingerprint: contentFingerprint(bytes),
-  }
-}
-
-/** Reads the state of a file as readFileState does, except that a file other than a
- *  note that the server has no permission to read counts as one whose text is not
- *  kept. For a change that needs no read of the file, such as a move or a delete. */
-export const readFileStateAllowingUnreadable = async (fullPath: string): Promise<FileState> => {
-  try {
-    return await readFileState(fullPath)
-  } catch (error) {
-    const isNote = fullPath.endsWith(".md")
-
-    if (isNote || !isErrnoException(error, "EACCES")) throw error
-    const stats = await statBigintOrNull(fullPath)
-    return stats ? toUnkeptState(stats) : { kind: "absent" }
-  }
+  if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
+  return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }
 }

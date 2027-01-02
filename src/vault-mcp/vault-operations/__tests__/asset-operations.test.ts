@@ -41,6 +41,7 @@ vi.mock("../../../utils/fs.js", { spy: true })
 // makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { createTempVault } from "./helpers/create-temp-vault.js"
+import { openDeniedError } from "./helpers/open-denied-error.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 import { atomicCreateFile } from "../vault-filesystem.js"
@@ -2505,14 +2506,7 @@ describe("version history", () => {
           windowsBindMount: false,
           changeRecorder: startCall("the_write_tool"),
         }),
-      ).rejects.toThrow(
-        Object.assign(new Error(`EACCES: permission denied, open '${fullPath}'`), {
-          errno: -13,
-          code: "EACCES",
-          syscall: "open",
-          path: fullPath,
-        }),
-      )
+      ).rejects.toThrow(openDeniedError(fullPath))
 
       expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
       await chmod(fullPath, 0o600)

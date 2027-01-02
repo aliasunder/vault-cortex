@@ -6822,7 +6822,7 @@ describe("version history refusals", () => {
         }),
       ).toEqual(
         toolErrorResult(
-          `[Error]: no earlier text: "${imagePath}" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept`,
+          `[Error]: no earlier text: "${imagePath}" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept`,
         ),
       )
     },
@@ -6899,12 +6899,12 @@ describe("version history refusals", () => {
 
     expect(await restore("versions-binary.csv", binaryOperation)).toEqual(
       toolErrorResult(
-        '[Error]: cannot restore "versions-binary.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
+        '[Error]: cannot restore "versions-binary.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
       ),
     )
     expect(await restore("versions-folder.csv", folderOperation)).toEqual(
       toolErrorResult(
-        '[Error]: cannot restore "versions-folder.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
+        '[Error]: cannot restore "versions-folder.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
       ),
     )
     expect(await restore("versions-folder.md", noteOperation)).toEqual(

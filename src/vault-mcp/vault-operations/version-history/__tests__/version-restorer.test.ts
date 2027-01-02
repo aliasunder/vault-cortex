@@ -10,6 +10,7 @@ import { logger } from "../../../../logger.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
+import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
 import type { RestoreResult } from "../version-restorer.js"
 import { versionRestorer } from "../version-restorer.js"
@@ -414,7 +415,7 @@ describe("restoreVersion", () => {
 
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
         new Error(
-          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
+          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text or is larger than 5 MiB, so no version of it could be kept',
         ),
       )
       expect(await readFile(join(vaultPath, "data.csv"))).toEqual(binaryBytes)
@@ -431,9 +432,7 @@ describe("restoreVersion", () => {
       await chmod(fullPath, 0o000)
 
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
-        new Error(
-          'cannot restore "data.csv": what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read, so no version of it could be kept',
-        ),
+        openDeniedError(fullPath),
       )
       await chmod(fullPath, 0o600)
       expect(await readFile(fullPath, "utf8")).toBe("c,d")
@@ -471,29 +470,10 @@ describe("restoreVersion", () => {
 
     await expect(restore({ path: "photo.png" })).rejects.toThrow(
       new Error(
-        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
+        'no earlier text: "photo.png" was an image, a PDF, another file that is not UTF-8 text, or larger than 5 MiB, and no version of those is kept',
       ),
     )
   })
-
-  it.skipIf(runsAsRoot)(
-    "refuses to restore a file the server had no permission to read when a tool deleted it",
-    async () => {
-      const { deleteFile, describeHistory, restore, vaultPath, writeOutside } =
-        await createRestorableVault()
-      await writeOutside("private.csv", "a,b")
-      await chmod(join(vaultPath, "private.csv"), 0o000)
-      await deleteFile("private.csv")
-
-      await expect(restore({ path: "private.csv" })).rejects.toThrow(
-        new Error(
-          'no earlier text: "private.csv" was an image, a PDF, another file that is not UTF-8 text, a file larger than 5 MiB, or a file the server had no permission to read, and no version of those is kept',
-        ),
-      )
-      expect(describeHistory("private.csv").map(({ change }) => change)).toEqual(["deleted"])
-      expect(await readdir(vaultPath)).toEqual([])
-    },
-  )
 
   it("refuses a path that is a folder or a link that leads nowhere now", async () => {
     const { deleteFile, restore, vaultPath, writeOutside } = await createRestorableVault()

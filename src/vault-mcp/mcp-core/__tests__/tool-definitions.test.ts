@@ -5222,7 +5222,7 @@ describe("version history settings", () => {
         linePrefix: "- cannot restore",
       }),
     ).toBe(
-      "- cannot restore, what is there now is a folder, is not UTF-8 text, is larger than 5 MiB or is a file the server has no permission to read — no version of it could be kept, so ask the user to move it away first",
+      "- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than 5 MiB — no version of it could be kept, so ask the user to move it away first",
     )
   })
 

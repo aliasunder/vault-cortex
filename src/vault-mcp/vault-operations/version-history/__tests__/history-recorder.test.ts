@@ -21,9 +21,9 @@ import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-di
 import { UUID_PATTERN } from "../../../../__tests__/helpers/uuid-pattern.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
+import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../change-recorder.js"
-import type { VaultChange } from "../change-recorder.js"
 import { MAX_KEPT_FILE_BYTES } from "../file-state.js"
 import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
@@ -333,43 +333,24 @@ describe("history recorder", () => {
     expect(historyFile.run((store) => store.countOperations({ notesOnly: false }), logger)).toBe(1)
   })
 
-  it.skipIf(runsAsRoot)(
-    "deletes a file it may not read without its text, and refuses such a note",
-    async () => {
-      const { deleteFile, describeHistory, vaultPath, writeOutside } = await createTestHistory()
-      await writeOutside("private.csv", "a,b")
-      await writeOutside("Private.md", "secret")
-      await chmod(join(vaultPath, "private.csv"), 0o000)
-      await chmod(join(vaultPath, "Private.md"), 0o000)
+  it.skipIf(runsAsRoot).each([
+    { label: "delete of a file", path: "private.csv", newPath: undefined },
+    { label: "delete of a note", path: "Private.md", newPath: undefined },
+    { label: "move of a file", path: "private.csv", newPath: "moved.csv" },
+  ])("refuses the $label it may not read, before the change is made", async ({ path, newPath }) => {
+    const { deleteFile, describeHistory, moveFile, vaultPath, writeOutside } =
+      await createTestHistory()
+    const fullPath = join(vaultPath, path)
+    await writeOutside(path, "a,b")
+    await chmod(fullPath, 0o000)
 
-      await deleteFile("private.csv")
-      const refusal = await captureRejection(deleteFile("Private.md"))
+    const change = newPath ? moveFile({ oldPath: path, newPath }) : deleteFile(path)
 
-      expect(refusal).toMatchObject({ code: "EACCES", syscall: "open" })
-      expect(describeHistory("private.csv")).toEqual([
-        { change: "deleted", path: "private.csv", tool: "vault_delete_note", earlierText: null },
-      ])
-      expect(await readdir(vaultPath)).toEqual(["Private.md"])
-    },
-  )
-
-  it.skipIf(runsAsRoot)("moves a file it may not read, without its text", async () => {
-    const { describeHistory, moveFile, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("private.csv", "a,b")
-    await chmod(join(vaultPath, "private.csv"), 0o000)
-
-    await moveFile({ oldPath: "private.csv", newPath: "moved.csv" })
-
-    expect(describeHistory("moved.csv")).toEqual([
-      {
-        change: "moved",
-        path: "private.csv",
-        newPath: "moved.csv",
-        tool: "vault_move_note",
-        earlierText: null,
-      },
-    ])
-    expect(await readdir(vaultPath)).toEqual(["moved.csv"])
+    await expect(change).rejects.toThrow(openDeniedError(fullPath))
+    expect(await readdir(vaultPath)).toEqual([path])
+    await chmod(fullPath, 0o600)
+    expect(await readFile(fullPath, "utf8")).toBe("a,b")
+    expect(describeHistory(path)).toEqual([])
   })
 
   it.skipIf(runsAsRoot).each([{ path: "private.csv" }, { path: "Private.canvas" }])(
@@ -444,45 +425,33 @@ describe("history recorder", () => {
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
-    it.skipIf(runsAsRoot).each([
-      {
-        label: "delete",
-        describeChange: (vaultPath: string): VaultChange => {
-          return { kind: "deleted", fullPath: join(vaultPath, "private.csv") }
-        },
-      },
-      {
-        label: "move",
-        describeChange: (vaultPath: string): VaultChange => {
-          return {
-            kind: "moved",
-            fullPath: join(vaultPath, "private.csv"),
-            newFullPath: join(vaultPath, "moved.csv"),
-          }
-        },
-      },
-    ])(
-      "takes back the record of a $label of a file it may not read",
-      async ({ describeChange }) => {
-        const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
-        await writeOutside("private.csv", "a,b")
-        await chmod(join(vaultPath, "private.csv"), 0o000)
-        const countOperations = (): number => {
-          return history.listOperations({ limit: 20, notesOnly: false }, logger).total
-        }
-        const applyChange = vi.fn(() => {
-          // The record is written before the change is made
-          expect(countOperations()).toBe(1)
-          return Promise.reject(failure)
-        })
+    it.skipIf(runsAsRoot)(
+      "throws the change's own error, and keeps its record, when the file can no longer be read",
+      async () => {
+        const { readEarlierTexts, startCall, vaultPath, writeOutside } = await createTestHistory()
+        const fullPath = join(vaultPath, "Plan.md")
+        await writeOutside("Plan.md", "first")
+        const warn = vi.spyOn(logger, "warn")
+        onTestFinished(() => warn.mockRestore())
 
-        const failedChange = startCall().recordChange(
-          { change: describeChange(vaultPath), applyChange },
+        const failedSave = startCall().recordChange(
+          {
+            change: { kind: "saved", fullPath, content: "second" },
+            applyChange: async () => {
+              await chmod(fullPath, 0o000)
+              throw failure
+            },
+          },
           logger,
         )
 
-        await expect(failedChange).rejects.toBe(failure)
-        expect(countOperations()).toBe(0)
+        await expect(failedSave).rejects.toBe(failure)
+        expect(readEarlierTexts("Plan.md")).toEqual(["first"])
+        expect(warn).toHaveBeenCalledTimes(1)
+        expect(warn).toHaveBeenCalledWith(
+          "the record of a change that failed could not be removed",
+          { path: "Plan.md", error: `[Error]: EACCES: permission denied, open '${fullPath}'` },
+        )
       },
     )
 

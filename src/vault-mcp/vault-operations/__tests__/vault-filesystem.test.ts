@@ -20,6 +20,7 @@ import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { basename, join } from "node:path"
 import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
@@ -57,6 +58,7 @@ import { atomicWriteFile, vaultFs } from "./helpers/writes-with-test-defaults.js
 import { readStoredPath } from "../stored-path.js"
 import { captureRejection } from "./helpers/capture-rejection.js"
 import { entryExists } from "./helpers/entry-exists.js"
+import { openDeniedError } from "./helpers/open-denied-error.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
@@ -6583,6 +6585,33 @@ describe("version history", () => {
       { change: "deleted", path, tool: "the_delete_tool", earlierText: text },
     ])
   })
+
+  it.skipIf(runsAsRoot).each([{ trashOption: "none" as const }, { trashOption: "local" as const }])(
+    "deleteAsset refuses a file the server may not read, with trashOption $trashOption",
+    async ({ trashOption }) => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const fullPath = join(vaultPath, "private.csv")
+      await writeOutside("private.csv", "a,b")
+      await chmod(fullPath, 0o000)
+
+      await expect(
+        recordedVaultFs.deleteAsset(
+          {
+            vaultPath,
+            path: "private.csv",
+            protectedPaths: [],
+            pruneEmptyFolders: false,
+            trashOption,
+            changeRecorder: startCall("vault_delete_file"),
+          },
+          logger,
+        ),
+      ).rejects.toThrow(openDeniedError(fullPath))
+
+      expect(await readdir(vaultPath)).toEqual(["private.csv"])
+      expect(describeHistory("private.csv")).toEqual([])
+    },
+  )
 
   it("keeps the text another program saved while the new one was being written", async () => {
     const { startCall, readEarlierTexts, vaultPath, writeOutside } = await createTestHistory()

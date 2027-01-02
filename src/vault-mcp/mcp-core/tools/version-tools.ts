@@ -140,7 +140,7 @@ export const registerVersionTools = ({
   // the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
     ? "- cannot restore, a folder has this name now — ask the user to move it away first"
-    : `- cannot restore, what is there now is a folder, is not UTF-8 text, is larger than ${MAX_KEPT_FILE_MIB} MiB or is a file the server has no permission to read — no version of it could be kept, so ask the user to move it away first`
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."

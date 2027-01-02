@@ -16,7 +16,7 @@ export type VaultChange =
 export type ChangeRecorder = Readonly<{
   /** Keeps the file's current text, then runs `applyChange`, which makes the
    *  described change. When the text cannot be kept, it throws with nothing changed:
-   *  - the read's own error, when the server may not read a file that a save replaces;
+   *  - the read's own error, when the server has no permission to read the file;
    *  - EarlierTextNotKeptError, when the text cannot be stored.
    *
    *  A change that loses no text, such as a new file, is made even when its record

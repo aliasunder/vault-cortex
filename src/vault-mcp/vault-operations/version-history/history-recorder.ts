@@ -12,7 +12,7 @@ import { readStoredPath } from "../stored-path.js"
 import { EarlierTextNotKeptError } from "./change-recorder.js"
 import type { ChangeRecorder, VaultChange } from "./change-recorder.js"
 import type { Operation, VersionsStore } from "./db/versions-store.js"
-import { contentFingerprint, readFileState, readFileStateAllowingUnreadable } from "./file-state.js"
+import { contentFingerprint, readFileState } from "./file-state.js"
 import type { FileState } from "./file-state.js"
 import { removeOperationsOverLimit } from "./history-expiry.js"
 import { isDamagedFileError } from "./history-file.js"
@@ -67,12 +67,8 @@ const planChange = async (params: {
   change: VaultChange
 }): Promise<PlannedChange> => {
   const { vaultRoot, change } = params
-
-  // A save replaces the text, so it is refused when the server has no permission to
-  // read the file. A move or a delete of such a file goes ahead without its text
-  const readStateBefore = change.kind === "saved" ? readFileState : readFileStateAllowingUnreadable
   const [stateBefore, storedPath] = await Promise.all([
-    readStateBefore(change.fullPath),
+    readFileState(change.fullPath),
     readStoredPath({ rootPath: vaultRoot, fullPath: change.fullPath }),
   ])
   const path = storedPath.names.join("/")
@@ -116,7 +112,7 @@ const wasMadeAnyway = async (params: {
   const { vaultRoot, plannedChange } = params
   const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
   const resultPath = change.kind === "moved" ? change.newFullPath : change.fullPath
-  const stateAtResult = await readFileStateAllowingUnreadable(resultPath)
+  const stateAtResult = await readFileState(resultPath)
   const holdsResult = getStateFingerprint(stateAtResult) === resultFingerprint
 
   if (holdsResult && change.kind !== "moved") return true
@@ -134,7 +130,7 @@ const wasMadeAnyway = async (params: {
     if (!hasOldName) return true
   }
 
-  const stateNow = await readFileStateAllowingUnreadable(change.fullPath)
+  const stateNow = await readFileState(change.fullPath)
   return getStateFingerprint(stateNow) !== stateBefore.fingerprint
 }
 

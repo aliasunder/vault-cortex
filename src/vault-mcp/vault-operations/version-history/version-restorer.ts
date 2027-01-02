@@ -13,7 +13,7 @@ import {
   resolveSafePath,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
-import { MAX_KEPT_FILE_MIB, readFileStateAllowingUnreadable } from "./file-state.js"
+import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
 import type { FileVersion } from "./version-history.js"
 import { findVersion, readEarlierText, resolveVersionedPath } from "./version-reader.js"
 import type { HistoryScope } from "./version-reader.js"
@@ -106,7 +106,7 @@ const restoreVersion = async (
     const { fullPath, path } = await resolveVersionedPath(params)
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
-    const currentState = await readFileStateAllowingUnreadable(fullPath)
+    const currentState = await readFileState(fullPath)
     const originAdvisories = describeOriginAdvisories(path, version)
     const restored = { path, outcome: "restored" as const, bytes: text.length }
 
@@ -150,7 +150,7 @@ const restoreVersion = async (
       // name is judged as readFileState judges it, by the spelling opened
       const obstacle = fullPath.endsWith(".md")
         ? "a folder has this name now"
-        : `what is there now is a folder, is not UTF-8 text, is larger than ${MAX_KEPT_FILE_MIB} MiB or is a file the server has no permission to read`
+        : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
     }
     if (currentState.bytes.equals(text)) {

@@ -67,7 +67,7 @@ export const readEarlierText = (
     throw new Error(`no earlier text: operation "${operation.operationId}" created "${path}"`)
   }
   throw new Error(
-    `no earlier text: "${path}" was an image, a PDF, another file that is not UTF-8 text, a file larger than ${MAX_KEPT_FILE_MIB} MiB, or a file the server had no permission to read, and no version of those is kept`,
+    `no earlier text: "${path}" was an image, a PDF, another file that is not UTF-8 text, or larger than ${MAX_KEPT_FILE_MIB} MiB, and no version of those is kept`,
   )
 }
 
