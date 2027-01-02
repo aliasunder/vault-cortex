@@ -628,8 +628,8 @@ kept are deleted when they expire.
 
 **With it off,** a note's earlier text can still be in:
 
-- **Obsidian Sync**: open the note's menu in Obsidian and choose **Open version
-  history**.
+- **Obsidian Sync**: in Obsidian's File explorer, right-click the note (on a
+  phone, long-press it) and choose **Open version history**.
 - **File recovery** (Settings → File recovery → **View**), for a note you edited
   in Obsidian on this computer in the last 7 days. The last few minutes of your
   typing can be missing.

@@ -44,7 +44,7 @@
 - **[Tasks](#tasks)** — [Kanban](https://community.obsidian.md/plugins/obsidian-kanban)-aware task queries and updates: triage by topic, status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
 - **[Obsidian-native](#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](#daily-notes). The agent can [read just one section](#tools) of a long note, edit a single line or property in place, and move notes and files without breaking the links to them, even while Obsidian is closed. The link graph is there too: backlinks, outgoing links, and orphan detection across the vault.
 - **[Files](#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and small images and PDFs can be saved; with upload links on, an agent that can run `curl` saves larger ones. Any non-markdown file can be deleted or moved.
-- **[Version history](#version-history)** — every change an agent makes is recorded. For 30 days the agent can list what changed, read a note as it was, and put the earlier text back, even for a note it deleted. It works with or without Obsidian Sync, and each change is listed with its tool, the name the app gave and, in a shared vault, the person who signed the app in.
+- **[Version history](#version-history)** — every change an agent makes is recorded, with the name its app gave. For 30 days the agent can list what changed, read a note as it was, and put the earlier text back, even for a note it deleted, with or without Obsidian Sync.
 - **[On your terms](#configuration)** — make the whole server read-only, [give the agent only part of your vault](#data-integrity), switch off any tool, or protect folders from deletes and moves. For a vault that isn't in English, you can [swap the search models](#search-in-another-language).
 - **[Guided workflows](#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
@@ -293,10 +293,10 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 **What the agent saves and changes:**
 
 - **Write** — from any client, create or replace a canvas, a Base or any other text file, so a board can change from your phone. The agent can also save a PNG, JPEG, GIF, WebP or PDF of up to about 16 KB, the size it can write out as base64. A broken canvas, JSON or Base file is refused, and so is an image or PDF cut off partway. A file the agent overwrote can come back:
-  - a canvas, a Base or another UTF-8 text file of up to 5 MiB: the agent can put it back for 30 days ([Version History](#version-history))
-  - an image or a PDF: only with Obsidian Sync, whose own [version history](https://obsidian.md/help/sync/version-history) holds attachments for two weeks
+  - the agent can put back a canvas, a Base or another UTF-8 text file of up to 5 MiB for 30 days ([Version History](#version-history))
+  - an image or a PDF comes back only with Obsidian Sync, whose own [version history](https://obsidian.md/help/sync/version-history) holds attachments for two weeks
 - **Upload** — save a large image or PDF, up to 50 MiB, or a text file up to 5 MB, without its bytes passing through the conversation. The agent gets a one-time link and sends the file with `curl` straight from its machine, so uploads need an agent that can run commands, such as Claude Code. An upload gets the same checks as a write. Upload links are off until you set `UPLOAD_LINKS_ENABLED=true`; the [local](./deploy/local/README.md#upload-links) and [remote](./deploy/remote/README.md#upload-links) guides cover the setup
-- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. For 30 days the agent can put back a canvas, a Base or another UTF-8 text file of up to 5 MiB that it deleted ([Version History](#version-history)). A deleted file goes where a deleted note goes:
+- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. For 30 days the agent can put back a text file it deleted, as it can one it overwrote ([Version History](#version-history)). A deleted file goes where a deleted note goes:
   - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete reaches every device, and Sync's version history keeps a deleted image, PDF or other attachment for two weeks
 - **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds, Canvas cards and Canvas group backgrounds that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`)
@@ -330,17 +330,17 @@ See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) fo
 
 ## Version History
 
-Ask your agent what agents changed in your vault today, what a note said before, or to put yesterday's version back. The server records every change an agent makes to your vault and keeps the text from before it, so the agent can:
+Ask what agents changed in your vault today, what a note said before, or for yesterday's version back. The server records every change an agent makes through it and keeps the text from before, so the agent can:
 
-- **See what changed** — in one note or across the vault, newest first, each change with its time, the tool that made it, the name the app gave and, in a [shared vault](#sharing-a-vault-with-several-people), the person who signed the app in
+- **See what changed** — each change with its time, the tool that made it, the name the app gave and, in a [shared vault](#sharing-a-vault-with-several-people), the person who signed the app in
 - **Read a note as it was** — to check it, or to copy one lost paragraph back
-- **Put the earlier text back** — for a note that was edited, overwritten or deleted. It replaces the whole note, your later edits included. When the latest edit is your own, made in Obsidian, the server stops first, so the agent can ask you. A restore can itself be taken back
+- **Put the earlier text back** — for a note that was edited or deleted. It replaces the whole note, every later edit included. When the latest edit is one you made in Obsidian, the server stops first, so the agent can ask you. A restore can itself be taken back
 
 **What you can count on:**
 
 - **Every note is covered,** and every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
 - **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused
-- **Versions are kept for 30 days, up to 500 MiB in all,** the oldest removed first, on the server and outside your vault
+- **Versions are kept for 30 days,** on the server and outside your vault. Past 500 MiB in all, the oldest go sooner
 - **It works with or without Obsidian Sync,** whose [own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and your own edits
 
 Set `VERSION_HISTORY_ENABLED=false` to turn it off. The [local](./deploy/local/README.md#version-history) and [remote](./deploy/remote/README.md#version-history) guides say how to keep versions longer, give them more space, or delete them.
@@ -478,7 +478,7 @@ Vault Cortex writes to personal notes. You decide what the agent may see and cha
 - **Only part of the vault** — point a local server at [one folder](./deploy/local/README.md#point-the-server-at-one-folder) (`VAULT_PATH`), or [keep folders off](./deploy/remote/README.md#keep-folders-off-the-server) a remote one (`SYNC_EXCLUDED_FOLDERS`). The agent can't read or search what you leave out.
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note or file moves out of or into them. The default does not protect daily notes kept in the vault root, or in the **Default location for new notes** folder when the Daily notes **New file location** is empty, because protecting that folder would protect every other note in it.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete reaches every device, and Sync's version history keeps what it removed ([Files → Delete](#files) has both cases).
-- **Changes can be taken back** — for 30 days, the agent can put a note or text file back as it was before a tool changed or deleted it ([Version History](#version-history)).
+- **Changes can be taken back** — for 30 days, the agent can put a note or text file back as it was before an agent changed or deleted it ([Version History](#version-history)).
 - **Hidden paths are off-limits** — hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
 - **Properties survive edits** — an edit leaves every property it isn't asked to change as you wrote it, comments and formatting included, and a move changes only the links. A property update is refused when the note's properties aren't valid `key: value` YAML. The note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its properties left as written. The server log flags it for repair.
