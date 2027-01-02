@@ -20,7 +20,6 @@
  */
 import { readFileSync } from "node:fs"
 import { isRecord } from "../src/utils/is-record.js"
-import { isMainModule } from "./is-main-module.js"
 
 type WorkerTagEntry = { tag: string }
 
@@ -217,7 +216,7 @@ export const readOracleInputs = (inputsPath: string): LabelledInput[] => {
 
 // Importing this module must not run the command, so it runs only when this
 // file is the entry script.
-if (isMainModule(import.meta.url)) {
+if (import.meta.main) {
   const [workerPath, inputsPath] = process.argv.slice(2)
 
   if (!workerPath || !inputsPath) {

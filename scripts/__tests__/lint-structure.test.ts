@@ -690,7 +690,6 @@ it("prints its report and exits with its status when it runs as a script", () =>
   const repoRoot = createRepo({
     "package.json": '{ "type": "module" }',
     "scripts/lint-structure.ts": readScript("lint-structure.ts"),
-    "scripts/is-main-module.ts": readScript("is-main-module.ts"),
     "scripts/complexity-limit.ts": readScript("complexity-limit.ts"),
   })
   symlinkSync(join(checkoutRoot, "node_modules"), join(repoRoot, "node_modules"))

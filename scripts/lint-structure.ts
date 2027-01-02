@@ -25,7 +25,6 @@ import ts from "typescript"
 import tseslint from "typescript-eslint"
 import { z } from "zod"
 import { COMPLEXITY_LIMIT } from "./complexity-limit.js"
-import { isMainModule } from "./is-main-module.js"
 
 type CheckName =
   | "test-support-placement"
@@ -611,7 +610,7 @@ export const lintStructure = ({
   }
 }
 
-if (isMainModule(import.meta.url)) {
+if (import.meta.main) {
   const repoRoot = fileURLToPath(new URL("..", import.meta.url))
   const { status, report } = lintStructure({ repoRoot, args: process.argv.slice(2) })
   console.log(report)

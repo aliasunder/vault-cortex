@@ -12,7 +12,6 @@ import { dirname, resolve } from "node:path"
 import { z } from "zod"
 
 import { DEPLOYMENT_ENV_PATH, loadDeploymentEnv } from "./deployment-env.js"
-import { isMainModule } from "./is-main-module.js"
 
 type RunSstParams = {
   args: readonly string[]
@@ -111,8 +110,8 @@ export const runSst = ({ args, envFilePath = DEPLOYMENT_ENV_PATH }: RunSstParams
 }
 
 // Importing runSst must not start SST, so the command runs only when this
-// file is the entry script: argv[1] then resolves to this module's URL.
-if (isMainModule(import.meta.url)) {
+// file is the entry script.
+if (import.meta.main) {
   // Ctrl-C already reaches SST through the terminal's process group. Handling
   // it here keeps the wrapper, and npm above it, running until SST shuts down.
   process.on("SIGINT", () => undefined)
