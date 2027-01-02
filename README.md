@@ -330,15 +330,15 @@ See [ARCHITECTURE.md → Vault read/write](./ARCHITECTURE.md#vault-readwrite) fo
 
 Ask your agent what changed in the vault today, what a note said before, or to put yesterday's version back. The server records every change a tool makes to your vault and keeps the text from before it, so the agent can:
 
-- **See what changed** — in one note or across the vault, newest first, each change with its time, the tool that made it and the name the app gave
-- **Read a note as it was** — the whole text from before a change, to check it or to copy one lost paragraph back
-- **Put the earlier text back** — for a note that was edited, overwritten or deleted. It replaces the whole note, your later edits included, and can itself be taken back
+- **See what changed** — in one note or across the vault, newest first, each change with its time, the tool that made it, the name the app gave and, in a [shared vault](#sharing-a-vault-with-several-people), the member who signed the app in
+- **Read a note as it was** — to check it, or to copy one lost paragraph back
+- **Put the earlier text back** — for a note that was edited, overwritten or deleted. It replaces the whole note, your later edits included. If you have edited the note in Obsidian since, the server stops first, so the agent can ask you. A restore can itself be taken back
 
 **What you can count on:**
 
 - **Every note is covered,** and every other UTF-8 text file of up to 5 MiB, such as a canvas or a Base
 - **The earlier text is stored before the change is made.** When it can't be stored, as on a full disk, the change is refused
-- **Versions are kept for 30 days, up to 500 MiB in all,** on the server and outside your vault
+- **Versions are kept for 30 days, up to 500 MiB in all,** the oldest removed first, on the server and outside your vault
 - **It works with or without Obsidian Sync,** whose [own version history](https://obsidian.md/help/sync/version-history) also covers images, PDFs and your own edits
 
 Set `VERSION_HISTORY_ENABLED=false` to turn it off. The [local](./deploy/local/README.md#version-history) and [remote](./deploy/remote/README.md#version-history) guides say how to keep versions longer, give them more space, or delete them.
