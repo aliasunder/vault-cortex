@@ -278,12 +278,10 @@ const findFunctionsOverLimitInFile = ({
     .map(({ line }) => ({ path, found: `a function over the complexity limit on line ${line}` }))
 }
 
-/**
- * Finds the functions over ESLint's complexity limit whose file turns the rule
- * off for them. `npm run lint` reports a function over the limit that no comment
- * exempts. This check therefore ignores ESLint's comments, and reads only files
- * that contain "eslint".
- */
+/** Finds the functions over ESLint's complexity limit that a comment exempts.
+ *  - It runs the rule with ESLint's comments ignored, on the files that contain
+ *    "eslint", which are the only ones that can hold such a comment.
+ *  - `npm run lint` reports a function over the limit that no comment exempts. */
 const findFunctionsOverLimit = (tree: SourceTree): Violation[] => {
   return [...tree.textByPath]
     .filter(([, text]) => text.includes("eslint"))
@@ -398,8 +396,8 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "complexity-directive",
-    rule: "No function turns off ESLint's complexity rule",
-    fix: "split the function; never add a disable",
+    rule: "No function is over ESLint's complexity limit, whatever comment exempts it",
+    fix: "split the function; a disable comment does not exempt it",
     findViolations: findFunctionsOverLimit,
   },
   {

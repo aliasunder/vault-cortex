@@ -27,8 +27,8 @@ const SINGLE_DOMAIN_ADVICE =
   "  Fix: used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, or a complete standalone primitive (AGENTS.md → src/utils admission, bar 2): add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; otherwise imported by nothing: delete it"
 
 const COMPLEXITY_ADVICE =
-  "  Rule: No function turns off ESLint's complexity rule\n" +
-  "  Fix: split the function; never add a disable"
+  "  Rule: No function is over ESLint's complexity limit, whatever comment exempts it\n" +
+  "  Fix: split the function; a disable comment does not exempt it"
 
 const LOOSE_FILE_ADVICE =
   "  Rule: vault-operations/ holds folders, not files\n" +
