@@ -68,10 +68,6 @@ const EDIT_SAVE_RULES_SENTENCE =
 const BLANK_LINES_NEVER_DOUBLE_CLAUSE =
   "blank lines never double: the text above and below ends up separated by the wider of the two runs of empty lines that stood there"
 
-/** The same rule at the note's end, where no text follows the gap. */
-const NOTE_END_BLANK_LINES_SENTENCE =
-  'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").'
-
 /** What counts as an empty line for the blank-line rules. */
 const WHITESPACE_ONLY_LINE_CLAUSE =
   "line holding only spaces or tabs counts as text, not as an empty line"
@@ -922,7 +918,7 @@ Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "TODO: writ
 Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "- [ ] draft outline\\n", new_text: "" })
 Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "Q3", new_text: "Q4", replace_all_occurrences: true })
 
-When to use: Targeted text changes within a single location — fixing typos, updating values, renaming terms, or removing a short line (new_text="").${replaceInNoteAlternativesLine}
+When to use: Targeted text changes in one note — fixing typos, updating values, renaming terms, or removing a short line (new_text="").${replaceInNoteAlternativesLine}
 
 Parameters:
 - old_text: include enough surrounding context to ensure uniqueness when the target text appears in multiple places.
@@ -931,7 +927,7 @@ Parameters:
 Behavior:
 - A non-empty new_text replaces the match exactly; new_text="" deletes it, and when text remains on the line, the line is written exactly as asked.
 - When new_text="" leaves the match's line empty, ${BLANK_LINES_NEVER_DOUBLE_CLAUSE}, and by at least one.
-- ${NOTE_END_BLANK_LINES_SENTENCE}
+- When new_text="" empties the note's last line, the run of empty lines above it is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").
 - To remove a table row or list item, include its line break in old_text, or the empty line left behind splits the table or list.
 - A ${WHITESPACE_ONLY_LINE_CLAUSE}.${earlierNoteTextEntry}
 
@@ -1044,7 +1040,7 @@ Parameters:
 
 Behavior:
 - Where the removed lines stood, ${BLANK_LINES_NEVER_DOUBLE_CLAUSE}. So removing a table row leaves the table whole.
-- ${NOTE_END_BLANK_LINES_SENTENCE}
+- At the note's end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").
 - A ${WHITESPACE_ONLY_LINE_CLAUSE}.${earlierNoteTextEntry}
 
 Errors:

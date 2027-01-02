@@ -72,8 +72,11 @@ export const registerMemoryTools = ({
 
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
-  const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; ${addMissingSuffixRemedy}.`
+  const noteEditorClause = whenToolEnabledText(
+    "vault_replace_in_note",
+    " with vault_replace_in_note",
+  )
+  const sectionNotFoundErrorEntry = `- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it${noteEditorClause}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -368,7 +371,7 @@ Errors:
 - date must be a real ISO calendar date — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - entry or section contains a control character — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- section names an existing section whose H2 lacks its ending — ${addMissingSuffixRemedy}.
+- section names an existing section whose H2 lacks its ending — add the H2's "(newest first)"${noteEditorClause}.
 - section is nearly identical to an existing one — use the existing heading or a clearly different name.
 ${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}

@@ -347,7 +347,7 @@ describe("registerTools", () => {
     })
     expect(whenToUse).toBe(
       [
-        'When to use: Targeted text changes within a single location — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
+        'When to use: Targeted text changes in one note — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
         'To delete a large multi-line block, prefer vault_delete_span (short anchors instead of full old_text). To replace a large block by anchors instead of reproducing the full old_text, use vault_replace_span. To relocate content between headings, use vault_patch_note to add at the target first, then remove from source (new_text="") — add-before-delete, so a failure duplicates the block instead of losing it.',
       ].join("\n"),
     )
@@ -747,10 +747,16 @@ describe("sentences shared across sibling tools", () => {
       tools: [TOOL_NAMES.VAULT_REPLACE_IN_NOTE, TOOL_NAMES.VAULT_DELETE_SPAN],
     },
     {
-      label: "the note-end blank-line rule of the deleting edits",
+      label: "the note-end blank-line rule of a text edit",
+      sentence:
+        '- When new_text="" empties the note\'s last line, the run of empty lines above it is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").',
+      tools: [TOOL_NAMES.VAULT_REPLACE_IN_NOTE],
+    },
+    {
+      label: "the note-end blank-line rule of a whole-line delete",
       sentence:
         'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").',
-      tools: [TOOL_NAMES.VAULT_REPLACE_IN_NOTE, TOOL_NAMES.VAULT_DELETE_SPAN],
+      tools: [TOOL_NAMES.VAULT_DELETE_SPAN],
     },
     {
       label: "what counts as an empty line",
@@ -1322,6 +1328,47 @@ describe("vault_update_memory input schema", () => {
     const schema = requireUpdateMemorySchema()
     expect(schema.options?.safeParse({ date: "" }).success).toBe(false)
     expect(schema.options?.safeParse({ date: "2026-07-02" }).success).toBe(true)
+  })
+})
+
+describe("the memory tools' section-not-found entry", () => {
+  it.each([
+    {
+      toolName: TOOL_NAMES.VAULT_GET_MEMORY,
+      label: "names the note editor while it is served",
+      env: {},
+      expectedEntry:
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it with vault_replace_in_note.',
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      label: "names the note editor while it is served",
+      env: {},
+      expectedEntry:
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it with vault_replace_in_note.',
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_GET_MEMORY,
+      label: "names no tool while the note editor is disabled",
+      env: { DISABLED_TOOLS: "vault_replace_in_note" },
+      expectedEntry:
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it.',
+    },
+    {
+      toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
+      label: "names no tool while the note editor is disabled",
+      env: { DISABLED_TOOLS: "vault_replace_in_note" },
+      expectedEntry:
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it.',
+    },
+  ])("$toolName $label", ({ toolName, env, expectedEntry }) => {
+    const sectionNotFoundEntry = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName,
+      linePrefix: "- section not found",
+    })
+
+    expect(sectionNotFoundEntry).toBe(expectedEntry)
   })
 })
 
@@ -6188,7 +6235,7 @@ describe("DISABLED_TOOLS", () => {
     })
     expect(whenToUse).toBe(
       [
-        'When to use: Targeted text changes within a single location — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
+        'When to use: Targeted text changes in one note — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
         'To replace a large block by anchors instead of reproducing the full old_text, use vault_replace_span. To relocate content between headings, use vault_patch_note to add at the target first, then remove from source (new_text="") — add-before-delete, so a failure duplicates the block instead of losing it.',
       ].join("\n"),
     )
@@ -6795,7 +6842,7 @@ describe("DISABLED_TOOLS", () => {
       toolName: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
       disabledTools: "vault_delete_span,vault_replace_span,vault_patch_note",
       expectedWhenToUse:
-        'When to use: Targeted text changes within a single location — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
+        'When to use: Targeted text changes in one note — fixing typos, updating values, renaming terms, or removing a short line (new_text="").',
     },
   ])("$label", ({ toolName, disabledTools, expectedWhenToUse }) => {
     const whenToUse = extractDescriptionSection({
