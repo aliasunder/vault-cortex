@@ -134,11 +134,11 @@ const TEST_SUPPORT_FOLDERS = ["helpers", "fixtures", "__snapshots__"]
 
 const isMisplacedTestSupport = (path: string): boolean => {
   const folders = dirname(path).split("/")
-  return (
-    folders.includes("__tests__") &&
-    !path.endsWith(".test.ts") &&
-    !TEST_SUPPORT_FOLDERS.some((supportFolder) => folders.includes(supportFolder))
-  )
+  const testsFolderIndex = folders.indexOf("__tests__")
+
+  if (testsFolderIndex === -1 || path.endsWith(".test.ts")) return false
+  const foldersUnderTests = folders.slice(testsFolderIndex + 1)
+  return !foldersUnderTests.some((folder) => TEST_SUPPORT_FOLDERS.includes(folder))
 }
 
 const findMisplacedTestSupport = (tree: SourceTree): Violation[] => {
@@ -191,14 +191,23 @@ const findSingleDomainHelpers = (tree: SourceTree): Violation[] => {
  *  no `rules`. */
 const DISABLE_DIRECTIVE = /^eslint-disable(?<scope>-next-line|-line)?(?:\s+(?<rules>.+))?$/s
 
+/** Matches an ESLint comment that sets the complexity rule for the whole file,
+ *  such as `eslint complexity: off`, alone or among other rules. */
+const COMPLEXITY_SETTING = /^eslint\s(?:.*[\s,"'])?complexity["']?\s*:/s
+
 /** Matches ESLint's separator between a directive and the reason for it. */
 const DIRECTIVE_REASON_SEPARATOR = /\s-{2,}\s/
 
 const isComplexityDirective = (comment: string): boolean => {
   const isBlockComment = comment.startsWith("/*")
   const commentText = comment.slice(2, isBlockComment ? -2 : undefined)
-  const [directiveText = ""] = commentText.split(DIRECTIVE_REASON_SEPARATOR, 1)
-  const directive = DISABLE_DIRECTIVE.exec(directiveText.trim())
+  const [rawDirectiveText = ""] = commentText.split(DIRECTIVE_REASON_SEPARATOR, 1)
+  const directiveText = rawDirectiveText.trim()
+
+  // ESLint reads a rule's setting only from a block comment.
+  if (isBlockComment && COMPLEXITY_SETTING.test(directiveText)) return true
+
+  const directive = DISABLE_DIRECTIVE.exec(directiveText)
 
   if (!directive) return false
 
@@ -240,7 +249,7 @@ const listComments = (sourceFile: ts.SourceFile): ts.CommentRange[] => {
 
 const findComplexityDirectives = (tree: SourceTree): Violation[] => {
   return [...tree.textByPath].flatMap(([path, text]) => {
-    if (!text.includes("eslint-disable")) return []
+    if (!text.includes("eslint")) return []
 
     const sourceFile = parseSource(path, text)
     return listComments(sourceFile)

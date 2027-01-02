@@ -106,6 +106,16 @@ describe("test support placement", () => {
     })
   })
 
+  it("reports a support file whose helpers/ folder lies above __tests__/", () => {
+    expect(lintFiles({ "src/vault-mcp/helpers/__tests__/fake-api.ts": "" })).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/helpers/__tests__/fake-api.ts [test-support-placement]\n" +
+        "  Found: a test support file among the tests\n" +
+        TEST_SUPPORT_ADVICE,
+    })
+  })
+
   it("accepts tests, and support files in helpers/, fixtures/ and __snapshots__/", () => {
     const result = lintFiles({
       "src/vault-mcp/setup/__tests__/setup-server.test.ts": "",
@@ -270,6 +280,11 @@ describe("complexity directives", () => {
     { label: "among other rules", comment: "// eslint-disable-next-line max-depth, complexity" },
     { label: "for the rest of the file", comment: "/* eslint-disable complexity */" },
     { label: "for every rule", comment: "/* eslint-disable */" },
+    { label: "that switches the rule off by name", comment: "/* eslint complexity: off */" },
+    {
+      label: "that sets the rule among others",
+      comment: '/* eslint "no-console": 0, "complexity": 0 */',
+    },
   ])("reports a directive $label", ({ comment }) => {
     const text = `const limit = 20\n${comment}\nexport const run = () => limit\n`
     expect(lintFiles({ "src/vault-mcp/search/run.ts": text })).toEqual({
@@ -326,6 +341,14 @@ describe("complexity directives", () => {
     {
       label: "a directive for a plugin's rule whose name ends in complexity",
       text: "// eslint-disable-next-line sonarjs/cognitive-complexity\n",
+    },
+    {
+      label: "a setting of a plugin's rule whose name ends in complexity",
+      text: "/* eslint sonarjs/cognitive-complexity: off */\n",
+    },
+    {
+      label: "a setting in a line comment, which ESLint ignores",
+      text: "// eslint complexity: off\n",
     },
   ])("accepts $label", ({ text }) => {
     expect(lintFiles({ "scripts/run.ts": text })).toEqual(CLEAN_RESULT)
