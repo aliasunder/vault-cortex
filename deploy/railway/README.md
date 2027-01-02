@@ -35,7 +35,7 @@ Install Vault Cortex for me on Railway. Download this guide with curl, read all 
 - A [Railway](https://railway.com) account on the **Hobby** plan or higher —
   the trial plan caps volumes at 0.5 GB, and a volume keeps the size of the
   plan it was created on. A typical vault plus its search index overflows
-  0.5 GB, and the only fix afterwards is deleting the volume and syncing the
+  0.5 GB, and the fix afterwards can be deleting the volume and syncing the
   whole vault again — so upgrade **before** deploying; Hobby includes the
   5 GB volume this template uses. See
   [Railway's pricing](https://railway.com/pricing); a typical instance uses
@@ -419,30 +419,30 @@ each attempt longer, raise `RAILWAY_HEALTHCHECK_TIMEOUT_SEC` under
 **Variables**.
 
 **The logs repeat `ENOSPC: no space left on device`.** The volume is full.
+Make it larger from its settings on the project canvas, which Railway offers
+on its paid plans. A volume created on the trial plan is 0.5 GB and stays that
+size after an upgrade, so upgrade to Hobby first.
 
-- **A volume created on a paid plan:** make it larger from its settings on the
-  project canvas.
-- **A volume created on the trial plan** is 0.5 GB and stays that size after an
-  upgrade, so it has to be replaced. The earlier versions of your notes are
-  deleted with the old volume.
-  1. If archives, office files or other files under **Sync all other types**
-     filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
-     **Variables**, so they stay off the new volume.
-  2. Upgrade to Hobby, delete the volume (**Settings → Volumes**), add a new
-     one at `/persist`, then **Redeploy**.
-  3. If you signed in on the setup page,
-     [sign in there again](#sign-in-to-obsidian-sync). The container then
-     downloads the vault again, like a first deploy.
-  4. Remove and re-add the server in each MCP client, because the new volume
-     has no record of them.
+If Railway offers no larger size for the volume, replace it. The earlier
+versions of your notes are deleted with the old volume.
+
+1. If archives, office files or other files under **Sync all other types**
+   filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
+   **Variables**, so they stay off the new volume.
+2. Delete the volume (**Settings → Volumes**), add a new one at `/persist`,
+   then **Redeploy**.
+3. If you signed in on the setup page,
+   [sign in there again](#sign-in-to-obsidian-sync). The container then
+   downloads the vault again, like a first deploy.
+4. Remove and re-add the server in each MCP client, because the new volume
+   has no record of them.
 
 **Every edit is refused with "no space left on device" or "its earlier text
 could not be kept".** The volume is full, or the server can't write to it. An
 edit is refused rather than made with no way back.
 
-- **If the volume is full,** make it larger from its settings on the project
-  canvas. For a volume created on the trial plan, follow the entry above
-  instead. Then, to let the
+- **If the volume is full,** make it larger as the entry above says. Then, to
+  let the
   [earlier versions](../remote/README.md#version-history) of your notes take
   less of it, add `VERSION_HISTORY_MAX_BYTES` or
   `VERSION_HISTORY_RETENTION_DAYS` under **Variables** with a value below its
