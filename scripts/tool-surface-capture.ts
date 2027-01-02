@@ -97,7 +97,8 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *    tools, drops the sentences that name them, and restores the ones that call a
  *    delete or an overwrite final.
  *  - obsidian-sync+version-history-off: the two delete tools and vault_write_file
- *    then call the change final and name only Obsidian Sync's own history.
+ *    then say that no tool takes the change back, and name only Obsidian Sync's
+ *    own history.
  *  Two other settings change what the texts say of versions. With file-tools-off
  *  the version tools leave non-markdown files out, which the crossed combos show.
  *  While DISABLED_TOOLS names vault_write_file a restore serves notes only, and

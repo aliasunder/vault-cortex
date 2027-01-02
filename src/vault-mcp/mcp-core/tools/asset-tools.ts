@@ -200,17 +200,19 @@ const buildDeletedFileVersionsSentence = (
  *  text. */
 const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
   const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
-  const removedForGoodText = deletedFileVersionsSentence ? "" : " for good"
 
   if (config.obsidianSyncEnabled) {
+    const wayBackSentence = deletedFileVersionsSentence || " No tool puts it back."
     return {
-      opener: `Delete a non-markdown file${removedForGoodText}.${deletedFileVersionsSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
+      opener: `Delete a non-markdown file.${wayBackSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
       trashOutcomeEntries: "",
       trashMoveErrorEntries: "",
       trashConfigErrorEntry: "",
       returns: `Confirmation message — "Deleted <path>".`,
     }
   }
+
+  const removedForGoodText = deletedFileVersionsSentence ? "" : " for good"
   return {
     opener: `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${deletedFileVersionsSentence}`,
     trashOutcomeEntries: `

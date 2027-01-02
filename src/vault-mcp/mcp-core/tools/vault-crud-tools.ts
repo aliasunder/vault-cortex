@@ -175,22 +175,26 @@ const buildDeletedNoteVersionsSentence = (
  *    touches .trash/, so the text about that setting, the trash outcomes, and
  *    the errors they produce is left out.
  *  - "for good" is left out while a tool can restore or read the note's text.
+ *    Under Obsidian Sync, whose history keeps the note, "No tool puts it back."
+ *    takes its place.
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
 const buildNoteDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
   const deletedNoteVersionsSentence = buildDeletedNoteVersionsSentence(config, restoreAvailability)
-  const removedForGoodText = deletedNoteVersionsSentence ? "" : " for good"
 
   if (config.obsidianSyncEnabled) {
+    const wayBackSentence = deletedNoteVersionsSentence || " No tool puts it back."
     return {
-      opener: `Delete a markdown note${removedForGoodText}.${deletedNoteVersionsSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
+      opener: `Delete a markdown note.${wayBackSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
       trashOutcomeEntries: "",
       trashMoveErrorEntries: "",
       trashConfigErrorEntry: "",
       returns: `Confirmation message — "Deleted <path>".`,
     }
   }
+
+  const removedForGoodText = deletedNoteVersionsSentence ? "" : " for good"
   return {
     opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${deletedNoteVersionsSentence}`,
     trashOutcomeEntries: `

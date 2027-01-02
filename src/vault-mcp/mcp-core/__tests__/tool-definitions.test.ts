@@ -1349,17 +1349,17 @@ describe("the memory tools' section-not-found entry", () => {
     },
     {
       toolName: TOOL_NAMES.VAULT_GET_MEMORY,
-      label: "names no tool while the note editor is disabled",
+      label: "sends the caller to the vault's owner while the note editor is disabled",
       env: { DISABLED_TOOLS: "vault_replace_in_note" },
       expectedEntry:
-        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it.',
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", ask the vault\'s owner to add it.',
     },
     {
       toolName: TOOL_NAMES.VAULT_DELETE_MEMORY,
-      label: "names no tool while the note editor is disabled",
+      label: "sends the caller to the vault's owner while the note editor is disabled",
       env: { DISABLED_TOOLS: "vault_replace_in_note" },
       expectedEntry:
-        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", add it.',
+        '- section not found — check the H2s the message lists; if the H2 lacks "(newest first)", ask the vault\'s owner to add it.',
     },
   ])("$toolName $label", ({ toolName, env, expectedEntry }) => {
     const sectionNotFoundEntry = findDescriptionLine({
@@ -5203,16 +5203,16 @@ describe("version history settings", () => {
     ).toBe("- It changes one file. At the old path of a moved file it makes a copy.")
   })
 
-  it("calls a delete final under Obsidian Sync too, apart from Sync's own history, while version history is off", () => {
+  it("says under Obsidian Sync that no tool puts a deleted note or file back, and names Sync's own history, while version history is off", () => {
     const env = { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" }
     const [deleteNoteOpener] = describeTool(env, "vault_delete_note").split("\n")
     const [deleteFileOpener] = describeTool(env, "vault_delete_file").split("\n")
 
     expect(deleteNoteOpener).toBe(
-      "Delete a markdown note for good. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
+      "Delete a markdown note. No tool puts it back. The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).",
     )
     expect(deleteFileOpener).toBe(
-      "Delete a non-markdown file for good. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
+      "Delete a non-markdown file. No tool puts it back. The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.",
     )
   })
 
