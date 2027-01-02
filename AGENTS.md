@@ -77,7 +77,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted)
-    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore; the model capability folder, with its tool operations at the root)
+    vault-operations/ # Vault read, write, and patch; notably vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), sync-client-record (the Sync client's list of files), version-history/ (the earlier text of each changed file, and its restore)
       pdf-*.ts # One shared child parses PDFs and images: PDF text reads, raw page images, image fits and deferred indexing
     http/ # HTTP code any route or entry point can use; notably utils/page-html (the document that pages share, with its content policy, and their token field), utils/form-scripts (the browser code their forms share)
     mcp-core/ # MCP protocol surface; notably mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets)
@@ -167,7 +167,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
     one data-layer call, and content-block/JSON formatting. Multi-step
     composition — filtering, counting, pagination, dispatching across parsers
     and I/O — is a _use-case_ and belongs in `vault-operations/`
-    (`asset-operations.ts` is the worked example). The
+    (`version-history/list-versions.ts` is the worked example). The
     smell: a handler importing a parser to orchestrate between two data-layer
     calls; the fix is a use-case module, not a bigger handler.
   - **Prompts** mirror the tools: `prompt-definitions.ts` composes
@@ -197,7 +197,7 @@ Three rules keep this honest:
   above it; the wiring depends on everything.
 - **Group operations by shared dependency layer, not by topic.** A domain's
   operations live together only when they share a layer: asset read + browse
-  are both filesystem work, so `asset-operations.ts` holds both. Task list
+  are both filesystem work, so both sit in `vault-operations/`. Task list
   (a SQL query — lives with the queries in `search/`) and task update (a file
   mutation — `task-mutations.ts`) stay apart, and so do note search and note
   mutations.
@@ -253,28 +253,30 @@ in this order: what the header sentence of the function's file says that file is
 for, then who imports the function. An importer is a production file with a
 runtime or a type import.
 
-| Kind                          | Test                                                                   | Home                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | Its own file at the root of its capability folder, named for it         |
-| Step of the main logic        | You would name it while explaining how the folder does its job         | A named file in a subject subfolder, also with one importer             |
-| Part of a module's stated job | The module's header sentence covers it                                 | That module, exported from it                                           |
-| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                          |
-| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported only inside the domain                  |
-| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                            |
-| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | The lower layer's module that owns the concept, never a `utils/` folder |
+| Kind                          | Test                                                                   | Home                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style) |
+| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                         |
+| Part of a module's stated job | The module's header sentence covers it                                 | That module, exported from it                                                                                    |
+| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                   |
+| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported only inside the domain                                                           |
+| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                     |
+| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | The lower layer's module that owns the concept, never a `utils/` folder                                          |
 
 - Wrong: a compression helper in `version-history/utils/` that one file imports.
 - Right: private functions of the module that stores the texts.
 - If folding a function into its one caller would make that file's header need
-  an "and", the function is a step: it gets a named file in a subject subfolder.
+  an "and", the function is a step: it gets a named file where "Main logic"
+  puts it.
 
-**A capability folder's root is its public surface.**
-`vault-operations/version-history/` is the model, and
-`scripts/lint-structure.ts` lists the folders that follow it.
+**A capability folder's root is its public surface.** Every folder directly
+under `vault-operations/` is one, except `utils/` and `__tests__/`, and
+`version-history/` is the model.
 
-- The root holds one file per tool operation, the folder's factory when it has
-  one, and the contract files other folders import, each named in the script's
-  list.
+- The root holds one file per tool operation, named for it and exporting it by
+  its full name (`restore-version.ts` exports `restoreVersion`), the folder's
+  factory when it has one, and the contract files other folders import, each on
+  the named list in `scripts/lint-structure.ts`.
 - Everything else sits in a subfolder named for its subject (`recording/`,
   `retention/`) or its kind (`db/`, `utils/`).
 - No other folder imports a subfolder at runtime (lint-enforced; type-only
@@ -284,31 +286,25 @@ runtime or a type import.
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
 clears one of two bars:
 
-- **(1) It removes real duplication** — already called from more than one place
+- **(1) It removes real duplication** — already called from two or more domains
   (`describeError`, `readFileOrNull`).
 - **(2) It's a complete, standalone primitive** — you could name, describe, and
   test it without mentioning any caller or the vault, and it would look at home in
   a standard library (`mapWithConcurrency` — a bounded-concurrency async map). This
-  bar admits a single-caller helper; bar (1) does not.
+  bar admits a single-caller helper, through the structure check's named list;
+  bar (1) does not.
 
 Premature-abstraction guard: if the only way to explain the helper is "the part of
 `someFunction` that does X," it fails bar (2) — it's a _fragment_, not a primitive,
 so keep it private until a second caller appears. Markdown logic is domain — it
-goes in `obsidian-markdown/`, never `src/utils/`. The structure check refuses a
-`src/utils/` file that one domain alone imports, unless the named list in
-`scripts/lint-structure.ts` admits it under bar (2).
+goes in `obsidian-markdown/`, never `src/utils/`.
 
 **Export style** depends on what kind of module it is:
 
-- **Tool operations in a capability folder** are exported by their full name,
-  one per file named for it: `restore-version.ts` exports `restoreVersion`, so
-  the tool, the file and the function map one to one and the root lists what the
-  folder does.
-- **Other operation / data-layer modules** — anything else that performs vault
-  or index operations — export a **single namespace object** so call sites
-  self-document which module an operation belongs to: `vaultFs.readNote(…)`,
-  `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
-  `assetOperations.readAssetContent(…)`.
+- **Operation / data-layer modules** — anything that performs vault or index
+  operations, tool-operation files excepted — export a **single namespace
+  object** so call sites self-document which module an operation belongs to:
+  `vaultFs.readNote(…)`, `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`.
   One operation is enough for a namespace. Stateful modules use a
   **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
@@ -574,7 +570,7 @@ The rest are the author's responsibility at write time.
   for what it returns. Never a bare boolean or array from a command.
 - One word means one thing within a folder. Use the domain's word for each act
   (a change is recorded, its earlier text is stored, an operation is pruned),
-  never an everyday stand-in (`keep`, `make room`, `made`), and never one name
+  never an everyday stand-in (`keep` for all three), and never one name
   for two things at two layers.
 - Booleans are named for the affirmative state: `hardLinksSupported: false`,
   never `hardLinksUnsupported: true`. Guard booleans name the action they
@@ -793,14 +789,11 @@ The rest are the author's responsibility at write time.
   new shell script's path there. ShellCheck cannot read
   `#!/command/with-contenv sh`, so s6 scripts that start with it carry
   `# shellcheck shell=sh`. A disable directive gets a comment saying why.
-- **Structure check** (`npm run lint:structure`, lint-staged + CI) covers what
-  ESLint cannot see: a test support file beside tests, a `utils/` file one file
-  imports, a `src/utils/` file one domain imports, a `complexity` disable, a
-  loose file at the root of `vault-operations/`, and a capability folder's root
-  files. Fix a violation. `scripts/structure-baseline.json` holds the ones from
-  before the check and only shrinks: CI refuses a higher count for any check
-  than `main` has. The named list in `scripts/lint-structure.ts` is the one way
-  to allow a file, for the one check it names and with its reason beside it.
+- **Structure check** (`npm run lint:structure`, lint-staged + CI) reports what
+  ESLint does not, such as a helper one domain imports or a new loose file at
+  the root of `vault-operations/`. Fix a violation:
+  `scripts/structure-baseline.json` only shrinks, and the named list in
+  `scripts/lint-structure.ts` is the one way to allow a file, with its reason.
 
 ### Comments
 
