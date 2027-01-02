@@ -1378,13 +1378,13 @@ describe("vault_update_memory's entry for a heading without its ending", () => {
       label: "names the note editor while it is served",
       env: {},
       expectedEntry:
-        '- section names an existing section whose H2 lacks "(newest first)" — add it with vault_replace_in_note.',
+        "- section names an existing section whose H2 lacks (newest first) — add it with vault_replace_in_note.",
     },
     {
       label: "sends the caller to the vault's owner while the note editor is disabled",
       env: { DISABLED_TOOLS: "vault_replace_in_note" },
       expectedEntry:
-        '- section names an existing section whose H2 lacks "(newest first)" — ask the vault\'s owner to add it.',
+        "- section names an existing section whose H2 lacks (newest first) — ask the vault's owner to add it.",
     },
   ])("$label", ({ env, expectedEntry }) => {
     const missingEndingEntry = findDescriptionLine({
