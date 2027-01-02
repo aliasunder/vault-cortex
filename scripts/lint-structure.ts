@@ -6,7 +6,8 @@
  * - `npm run lint:structure` fails on a violation scripts/structure-baseline.json
  *   does not list, and on a listed one that no longer occurs.
  * - `--update-baseline` rewrites that file from the files as they are now. It
- *   refuses to list more violations of a check than the file lists already.
+ *   refuses to raise a check's total, except for a check the file does not name
+ *   yet.
  * - `--compare-with <git ref>` also fails when the baseline lists more
  *   violations of a check than it does at that ref. It compares totals, not
  *   files, so a listed file can move. CI compares with the commit a pull
@@ -434,26 +435,26 @@ const parseBaseline = (json: string): ViolationCounts => {
 }
 
 type BaselineFile =
-  | Readonly<{ status: "read"; baseline: ViolationCounts }>
-  | Readonly<{ status: "unreadable"; problem: string }>
+  | Readonly<{ status: "loaded"; baseline: ViolationCounts }>
+  | Readonly<{ status: "invalid-json"; problem: string }>
 
 /** A missing file allows nothing, so every violation then fails. */
 const readBaseline = (repoRoot: string): BaselineFile => {
   const baselinePath = join(repoRoot, BASELINE_PATH)
 
-  if (!existsSync(baselinePath)) return { status: "read", baseline: {} }
+  if (!existsSync(baselinePath)) return { status: "loaded", baseline: {} }
 
   const json = readFileSync(baselinePath, "utf-8")
   try {
-    return { status: "read", baseline: parseBaseline(json) }
+    return { status: "loaded", baseline: parseBaseline(json) }
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error
     return {
-      status: "unreadable",
+      status: "invalid-json",
       problem:
         `✕ ${BASELINE_PATH}\n` +
-        "  Found: the file is not valid JSON; a merge conflict leaves markers in it\n" +
-        `  Fix: after a merge conflict, take the base branch's copy with git checkout <base branch> -- ${BASELINE_PATH}, then run npm run lint:structure -- --update-baseline, which never lists more violations of a check than that copy`,
+        "  Found: the file is not valid JSON; an unresolved merge conflict is the usual cause\n" +
+        `  Fix: take the base branch's copy with git checkout <base branch> -- ${BASELINE_PATH}, run npm run lint:structure -- --update-baseline, then stage the file with git add`,
     }
   }
 }
@@ -585,26 +586,31 @@ const sumCounts = (countByPath: Readonly<Record<string, number>>): number => {
   return Object.values(countByPath).reduce((total, count) => total + count, 0)
 }
 
-type GrownCheck = Readonly<{ checkName: string; total: number; earlierTotal: number }>
+type ViolationIncrease = Readonly<{
+  checkName: string
+  violationTotal: number
+  earlierViolationTotal: number
+}>
 
-/** The checks with more violations in `baseline` than in `earlierBaseline`. A
- *  check the earlier one does not name is newer than it, and starts with the
- *  violations it found when it was added. */
-const findGrownChecks = ({
-  baseline,
-  earlierBaseline,
+const findViolationIncreases = ({
+  violationCounts,
+  earlierViolationCounts,
 }: {
-  baseline: ViolationCounts
-  earlierBaseline: ViolationCounts
-}): GrownCheck[] => {
-  return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
-    const earlierCountByPath = earlierBaseline[checkName]
+  violationCounts: ViolationCounts
+  earlierViolationCounts: ViolationCounts
+}): ViolationIncrease[] => {
+  return Object.entries(violationCounts).flatMap(([checkName, countByPath]) => {
+    const earlierCountByPath = earlierViolationCounts[checkName]
 
+    // A check the earlier counts do not name was added after them, so the
+    // violations it starts with are no increase.
     if (!earlierCountByPath) return []
 
-    const total = sumCounts(countByPath)
-    const earlierTotal = sumCounts(earlierCountByPath)
-    return total > earlierTotal ? [{ checkName, total, earlierTotal }] : []
+    const violationTotal = sumCounts(countByPath)
+    const earlierViolationTotal = sumCounts(earlierCountByPath)
+    return violationTotal > earlierViolationTotal
+      ? [{ checkName, violationTotal, earlierViolationTotal }]
+      : []
   })
 }
 
@@ -620,42 +626,44 @@ const describeBaselineGrowth = ({
   baseline: ViolationCounts
   gitRef: string
 }): string[] => {
-  const earlierBaseline = readBaselineAtRef({ repoRoot, gitRef })
-  return findGrownChecks({ baseline, earlierBaseline }).map(
-    ({ checkName, total, earlierTotal }) => {
-      return (
-        `✕ ${BASELINE_PATH} [${checkName}]\n` +
-        `  Found: violations listed: ${total} now, ${earlierTotal} at ${gitRef}\n` +
-        GROWTH_FIX
-      )
-    },
-  )
-}
-
-/** Says why `--update-baseline` may not write `violationCounts` over the listed
- *  baseline. With no baseline on the disk there is nothing to compare with, so a
- *  first one is never refused. */
-const describeRefusedUpdate = ({
-  violationCounts,
-  listedBaseline,
-}: {
-  violationCounts: ViolationCounts
-  listedBaseline: ViolationCounts
-}): string[] => {
-  const grownChecks = findGrownChecks({
-    baseline: violationCounts,
-    earlierBaseline: listedBaseline,
+  const violationIncreases = findViolationIncreases({
+    violationCounts: baseline,
+    earlierViolationCounts: readBaselineAtRef({ repoRoot, gitRef }),
   })
-  return grownChecks.map(({ checkName, total, earlierTotal }) => {
+  return violationIncreases.map(({ checkName, violationTotal, earlierViolationTotal }) => {
     return (
       `✕ ${BASELINE_PATH} [${checkName}]\n` +
-      `  Found: violations to list: ${total}, already listed: ${earlierTotal}; the file was not changed\n` +
+      `  Found: violations listed: ${violationTotal} now, ${earlierViolationTotal} at ${gitRef}\n` +
       GROWTH_FIX
     )
   })
 }
 
-/** Returns the process exit status and the text to print. */
+/** Describes each check whose violation total `--update-baseline` would raise. The
+ *  list is empty when the update may go ahead, as it always is when no baseline
+ *  file exists yet. */
+const describeRefusedUpdate = ({
+  violationCounts,
+  savedBaseline,
+}: {
+  violationCounts: ViolationCounts
+  savedBaseline: ViolationCounts
+}): string[] => {
+  const violationIncreases = findViolationIncreases({
+    violationCounts,
+    earlierViolationCounts: savedBaseline,
+  })
+  return violationIncreases.map(({ checkName, violationTotal, earlierViolationTotal }) => {
+    return (
+      `✕ ${BASELINE_PATH} [${checkName}]\n` +
+      `  Found: violations to list: ${violationTotal}, already listed: ${earlierViolationTotal}; the baseline was not changed\n` +
+      GROWTH_FIX
+    )
+  })
+}
+
+/** Runs every check, and with `--update-baseline` also rewrites the baseline file.
+ *  Returns the process exit status and the text to print. */
 export const lintStructure = ({
   repoRoot,
   args,
@@ -669,17 +677,17 @@ export const lintStructure = ({
   })
   const baselineFile = readBaseline(repoRoot)
 
-  if (baselineFile.status === "unreadable") return { status: 1, report: baselineFile.problem }
+  if (baselineFile.status === "invalid-json") return { status: 1, report: baselineFile.problem }
 
-  const { baseline: listedBaseline } = baselineFile
+  const { baseline: savedBaseline } = baselineFile
   const results = runChecks(readSourceTree(repoRoot))
   const violationCounts = countViolations(results)
 
   if (options["update-baseline"]) {
-    const refusals = describeRefusedUpdate({ violationCounts, listedBaseline })
+    const refusals = describeRefusedUpdate({ violationCounts, savedBaseline })
 
     if (refusals.length > 0) {
-      const newViolations = describeNewViolations({ results, baseline: listedBaseline })
+      const newViolations = describeNewViolations({ results, baseline: savedBaseline })
       return { status: 1, report: [...newViolations, ...refusals].join("\n\n") }
     }
 
@@ -687,7 +695,7 @@ export const lintStructure = ({
     writeFileSync(join(repoRoot, BASELINE_PATH), baselineJson)
   }
 
-  const baseline = options["update-baseline"] ? violationCounts : listedBaseline
+  const baseline = options["update-baseline"] ? violationCounts : savedBaseline
   const gitRef = options["compare-with"]
   const problems = [
     ...describeNewViolations({ results, baseline }),

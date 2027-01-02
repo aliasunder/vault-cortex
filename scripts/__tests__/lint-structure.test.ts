@@ -606,7 +606,7 @@ describe("baseline", () => {
         "  Found: a loose file at the root of vault-operations/\n" +
         `${LOOSE_FILE_ADVICE}\n\n` +
         "✕ scripts/structure-baseline.json [loose-vault-operation]\n" +
-        "  Found: violations to list: 2, already listed: 1; the file was not changed\n" +
+        "  Found: violations to list: 2, already listed: 1; the baseline was not changed\n" +
         "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
     })
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(MOVER_BASELINE)
@@ -629,7 +629,7 @@ describe("baseline", () => {
         "  Found: a function over the complexity limit on line 2\n" +
         `${COMPLEXITY_ADVICE}\n\n` +
         "✕ scripts/structure-baseline.json [complexity-directive]\n" +
-        "  Found: violations to list: 1, already listed: 0; the file was not changed\n" +
+        "  Found: violations to list: 1, already listed: 0; the baseline was not changed\n" +
         "  Fix: the baseline may only shrink; fix the file or add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
     })
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(listedBaseline)
@@ -676,8 +676,8 @@ describe("baseline", () => {
       status: 1,
       report:
         "✕ scripts/structure-baseline.json\n" +
-        "  Found: the file is not valid JSON; a merge conflict leaves markers in it\n" +
-        "  Fix: after a merge conflict, take the base branch's copy with git checkout <base branch> -- scripts/structure-baseline.json, then run npm run lint:structure -- --update-baseline, which never lists more violations of a check than that copy",
+        "  Found: the file is not valid JSON; an unresolved merge conflict is the usual cause\n" +
+        "  Fix: take the base branch's copy with git checkout <base branch> -- scripts/structure-baseline.json, run npm run lint:structure -- --update-baseline, then stage the file with git add",
     })
     expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(conflictedBaseline)
   })
