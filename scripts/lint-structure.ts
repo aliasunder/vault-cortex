@@ -1,6 +1,6 @@
 /**
- * Checks what ESLint cannot see: where files sit, who imports them, and which
- * comments turn off its complexity rule. The rules are in AGENTS.md → Module
+ * Checks what ESLint does not report: where files sit, who imports them, and
+ * which functions turn off its complexity rule. The rules are in AGENTS.md → Module
  * layering, Code style and Test conventions; import direction stays in
  * eslint.config.ts.
  * - `npm run lint:structure` fails on a violation scripts/structure-baseline.json
@@ -20,8 +20,11 @@ import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, matchesGlob, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
+import { Linter } from "eslint"
 import ts from "typescript"
+import tseslint from "typescript-eslint"
 import { z } from "zod"
+import { COMPLEXITY_LIMIT } from "./complexity-limit.js"
 import { isMainModule } from "./is-main-module.js"
 
 type CheckName =
@@ -36,7 +39,7 @@ type CheckName =
  *  entries say how many violations they allow. */
 type AllowedFile = Readonly<{ path: string; reason: string }> &
   (
-    | Readonly<{ check: "complexity-directive"; directiveCount: number }>
+    | Readonly<{ check: "complexity-directive"; functionCount: number }>
     | Readonly<{ check: Exclude<CheckName, "complexity-directive"> }>
   )
 
@@ -64,7 +67,7 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
   {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
     check: "complexity-directive",
-    directiveCount: 2,
+    functionCount: 2,
     reason:
       "a port of remark-parse whose two long functions match the original; splitting them loses that match",
   },
@@ -187,78 +190,33 @@ const findSingleDomainHelpers = (tree: SourceTree): Violation[] => {
     })
 }
 
-/** Matches an ESLint disable comment without its `-- reason`. The form that
- *  lasts to the end of the file has no `scope`, and one that names no rule has
- *  no `rules`. */
-const DISABLE_DIRECTIVE = /^eslint-disable(?<scope>-next-line|-line)?(?:\s+(?<rules>.+))?$/s
-
-/** Matches an ESLint comment that sets the complexity rule for the whole file,
- *  such as `eslint complexity: off`, alone or among other rules. */
-const COMPLEXITY_SETTING = /^eslint\s(?:.*[\s,"'])?complexity["']?\s*:/s
-
-/** Matches ESLint's separator between a directive and the reason for it. */
-const DIRECTIVE_REASON_SEPARATOR = /\s-{2,}\s/
-
-const isComplexityDirective = (comment: string): boolean => {
-  const isBlockComment = comment.startsWith("/*")
-  const commentText = comment.slice(2, isBlockComment ? -2 : undefined)
-  const [rawDirectiveText = ""] = commentText.split(DIRECTIVE_REASON_SEPARATOR, 1)
-  const directiveText = rawDirectiveText.trim()
-
-  // ESLint reads a rule's setting only from a block comment.
-  if (isBlockComment && COMPLEXITY_SETTING.test(directiveText)) return true
-
-  const directive = DISABLE_DIRECTIVE.exec(directiveText)
-
-  if (!directive) return false
-
-  const { scope, rules } = directive.groups ?? {}
-
-  // ESLint reads the whole-file form only from a block comment.
-  if (!scope && !isBlockComment) return false
-  // A directive that names no rule turns off every rule.
-  if (!rules) return true
-  return rules
-    .split(",")
-    .map((rule) => rule.trim())
-    .includes("complexity")
-}
-
 const parseSource = (path: string, text: string): ts.SourceFile => {
   return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
 }
 
-/** Every real comment in the file, never comment-like text inside a string. */
-const listComments = (sourceFile: ts.SourceFile): ts.CommentRange[] => {
-  const listCommentsIn = (node: ts.Node): ts.CommentRange[] => {
-    const children = node.getChildren(sourceFile)
+const linter = new Linter()
 
-    if (children.length > 0) return children.flatMap(listCommentsIn)
-
-    // Only whitespace and comments stand between two tokens. TypeScript lists
-    // the ones on the previous token's line apart from the ones below it.
-    const tokenStart = node.getFullStart()
-    return [
-      ...(ts.getTrailingCommentRanges(sourceFile.text, tokenStart) ?? []),
-      ...(ts.getLeadingCommentRanges(sourceFile.text, tokenStart) ?? []),
-    ]
-  }
-  const comments = listCommentsIn(sourceFile)
-  // Both lists hold the same comments at the start of the file.
-  return [...new Map(comments.map((comment) => [comment.pos, comment])).values()]
-}
-
+/**
+ * Finds the functions over ESLint's complexity limit whose file turns the rule
+ * off for them. `npm run lint` reports every other one, so it is enough to run
+ * the rule again without the comments, in the files that hold one for ESLint.
+ */
 const findComplexityDirectives = (tree: SourceTree): Violation[] => {
   return [...tree.textByPath].flatMap(([path, text]) => {
     if (!text.includes("eslint")) return []
 
-    const sourceFile = parseSource(path, text)
-    return listComments(sourceFile)
-      .filter((comment) => isComplexityDirective(text.slice(comment.pos, comment.end)))
-      .map((comment) => {
-        const { line } = sourceFile.getLineAndCharacterOfPosition(comment.pos)
-        return { path, found: `a complexity directive on line ${line + 1}` }
-      })
+    const messages = linter.verify(
+      text,
+      {
+        files: ["**/*.ts"],
+        languageOptions: { parser: tseslint.parser },
+        rules: { complexity: ["error", { max: COMPLEXITY_LIMIT }] },
+      },
+      { filename: path, allowInlineConfig: false },
+    )
+    return messages
+      .filter(({ ruleId }) => ruleId === "complexity")
+      .map(({ line }) => ({ path, found: `a function over the complexity limit on line ${line}` }))
   })
 }
 
@@ -457,7 +415,7 @@ const readSourceTree = (repoRoot: string): SourceTree => {
 }
 
 /** Violations per check name, then per file: a file can hold more than one
- *  complexity directive, and adding another to it has to fail. */
+ *  function over the complexity limit, and adding another to it has to fail. */
 const violationCountsSchema = z.record(
   z.string(),
   z.record(z.string(), z.number().int().positive()),
@@ -504,11 +462,11 @@ const countAllowedViolations = (checkName: CheckName, path: string): number => {
   })
 
   if (!entry) return 0
-  return entry.check === "complexity-directive" ? entry.directiveCount : 1
+  return entry.check === "complexity-directive" ? entry.functionCount : 1
 }
 
 /** A file over its allowance keeps all its violations, because nothing tells
- *  which of its directives is the new one. */
+ *  which of its functions is the new one. */
 const runChecks = (tree: SourceTree): CheckResult[] => {
   return STRUCTURE_CHECKS.map((check) => {
     const violationsByPath = Map.groupBy(check.findViolations(tree), ({ path }) => path)

@@ -37,6 +37,15 @@ const CAPABILITY_ROOT_ADVICE =
   "  Rule: A capability folder's root holds operation files and the contract files scripts/lint-structure.ts names\n" +
   "  Fix: name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject"
 
+/** A function of 21 branches, one over the limit, on one line. */
+const OVER_LIMIT_FUNCTION = `export const run = (value: number) => ${Array(21).fill("value").join(" || ")}\n`
+
+/** One branch fewer: the longest function ESLint accepts. */
+const AT_LIMIT_FUNCTION = `export const run = (value: number) => ${Array(20).fill("value").join(" || ")}\n`
+
+/** Two lines: the comment, then the function it is for. */
+const ALLOWED_FUNCTION = `// eslint-disable-next-line complexity\n${OVER_LIMIT_FUNCTION}`
+
 const writeFiles = (repoRoot: string, files: Readonly<Record<string, string>>): void => {
   for (const [path, content] of Object.entries(files)) {
     const fullPath = join(repoRoot, path)
@@ -268,107 +277,56 @@ describe("single-domain helpers", () => {
 describe("complexity directives", () => {
   it.each([
     { label: "for the next line", comment: "// eslint-disable-next-line complexity" },
-    { label: "with a reason", comment: "// eslint-disable-next-line complexity -- split it" },
-    { label: "among other rules", comment: "// eslint-disable-next-line max-depth, complexity" },
     { label: "for the rest of the file", comment: "/* eslint-disable complexity */" },
-    { label: "for every rule", comment: "/* eslint-disable */" },
-    { label: "that switches the rule off by name", comment: "/* eslint complexity: off */" },
-    {
-      label: "that sets the rule among others",
-      comment: '/* eslint "no-console": 0, "complexity": 0 */',
-    },
-  ])("reports a directive $label", ({ comment }) => {
-    const text = `const limit = 20\n${comment}\nexport const run = () => limit\n`
+    { label: "that sets the rule for the file", comment: "/* eslint complexity: off */" },
+  ])("reports a function over the limit under a directive $label", ({ comment }) => {
+    const text = `${comment}\n${OVER_LIMIT_FUNCTION}`
     expect(lintFiles({ "src/vault-mcp/search/run.ts": text })).toEqual({
       status: 1,
       report:
         "✕ src/vault-mcp/search/run.ts [complexity-directive]\n" +
-        "  Found: a complexity directive on line 2\n" +
+        "  Found: a function over the complexity limit on line 2\n" +
         COMPLEXITY_ADVICE,
     })
   })
 
-  it("reports a directive on the line it applies to, inside a function in scripts/", () => {
-    const text = "const run = () => {\n  return 1 // eslint-disable-line complexity\n}\n"
-    expect(lintFiles({ "scripts/run.ts": text })).toEqual({
-      status: 1,
-      report:
-        "✕ scripts/run.ts [complexity-directive]\n" +
-        "  Found: a complexity directive on line 2\n" +
-        COMPLEXITY_ADVICE,
-    })
-  })
-
-  it("reports a directive in a config file at the repo root", () => {
-    expect(lintFiles({ "eslint.config.ts": "/* eslint-disable complexity */\n" })).toEqual({
+  it("reports a function over the limit in a config file at the repo root", () => {
+    expect(lintFiles({ "eslint.config.ts": ALLOWED_FUNCTION })).toEqual({
       status: 1,
       report:
         "✕ eslint.config.ts [complexity-directive]\n" +
-        "  Found: a complexity directive on line 1\n" +
+        "  Found: a function over the complexity limit on line 2\n" +
         COMPLEXITY_ADVICE,
     })
   })
 
-  it.each([
-    {
-      label: "a comment that mentions the directive",
-      text: "// A long function carries `eslint-disable-next-line complexity`.\n",
-    },
-    {
-      label: "a string that holds the directive",
-      text: 'const directive = "// eslint-disable-next-line complexity"\n',
-    },
-    {
-      label: "a template string that holds the directive",
-      text: "const directive = `\n// eslint-disable-next-line complexity\n`\n",
-    },
-    {
-      label: "a directive whose reason names the rule",
-      text: "// eslint-disable-next-line max-depth -- not for complexity\n",
-    },
-    {
-      label: "a whole-file directive in a line comment, which ESLint ignores",
-      text: "// eslint-disable complexity\n",
-    },
-    {
-      label: "a directive for a plugin's rule whose name ends in complexity",
-      text: "// eslint-disable-next-line sonarjs/cognitive-complexity\n",
-    },
-    {
-      label: "a setting of a plugin's rule whose name ends in complexity",
-      text: "/* eslint sonarjs/cognitive-complexity: off */\n",
-    },
-    {
-      label: "a setting in a line comment, which ESLint ignores",
-      text: "// eslint complexity: off\n",
-    },
-  ])("accepts $label", ({ text }) => {
+  it("accepts a function at the limit, whatever directive it carries", () => {
+    const text = `// eslint-disable-next-line complexity\n${AT_LIMIT_FUNCTION}`
     expect(lintFiles({ "scripts/run.ts": text })).toEqual(CLEAN_RESULT)
   })
 
   const REMARK_LIST_PORT = "src/vault-mcp/obsidian-markdown/remark-ports/list.ts"
-  const ONE_DIRECTIVE = "// eslint-disable-next-line complexity\nexport const list = () => 1\n"
 
-  it("accepts the two directives the named list allows in the remark port", () => {
-    expect(lintFiles({ [REMARK_LIST_PORT]: ONE_DIRECTIVE.repeat(2) })).toEqual(CLEAN_RESULT)
+  it("accepts the two functions the named list allows in the remark port", () => {
+    expect(lintFiles({ [REMARK_LIST_PORT]: ALLOWED_FUNCTION.repeat(2) })).toEqual(CLEAN_RESULT)
   })
 
-  it("reports a directive beyond the number the named list allows", () => {
-    expect(lintFiles({ [REMARK_LIST_PORT]: ONE_DIRECTIVE.repeat(3) })).toEqual({
+  it("reports a function beyond the number the named list allows", () => {
+    expect(lintFiles({ [REMARK_LIST_PORT]: ALLOWED_FUNCTION.repeat(3) })).toEqual({
       status: 1,
       report:
         `✕ ${REMARK_LIST_PORT} [complexity-directive]\n` +
-        "  Found: a complexity directive on line 1; a complexity directive on line 3; a complexity directive on line 5 (the named list allows 2)\n" +
+        "  Found: a function over the complexity limit on line 2; a function over the complexity limit on line 4; a function over the complexity limit on line 6 (the named list allows 2)\n" +
         COMPLEXITY_ADVICE,
     })
   })
 
-  it("reports a directive in a file the named list allows for another check", () => {
-    expect(lintFiles({ "src/utils/glob-filter-worker.ts": ONE_DIRECTIVE })).toEqual({
+  it("reports a function in a file the named list allows for another check", () => {
+    expect(lintFiles({ "src/utils/glob-filter-worker.ts": ALLOWED_FUNCTION })).toEqual({
       status: 1,
       report:
         "✕ src/utils/glob-filter-worker.ts [complexity-directive]\n" +
-        "  Found: a complexity directive on line 1\n" +
+        "  Found: a function over the complexity limit on line 2\n" +
         COMPLEXITY_ADVICE,
     })
   })
@@ -478,7 +436,6 @@ describe("capability folder root", () => {
 describe("baseline", () => {
   const LOOSE_MOVER = "src/vault-mcp/vault-operations/mover.ts"
   const LOOSE_PATCHER = "src/vault-mcp/vault-operations/vault-patcher.ts"
-  const ONE_DIRECTIVE = "// eslint-disable-next-line complexity\nexport const run = () => 1\n"
   const MOVER_BASELINE = JSON.stringify({ "loose-vault-operation": { [LOOSE_MOVER]: 1 } })
   const TWO_FILE_BASELINE = JSON.stringify({
     "loose-vault-operation": { [LOOSE_MOVER]: 1, [LOOSE_PATCHER]: 1 },
@@ -500,16 +457,16 @@ describe("baseline", () => {
     })
   })
 
-  it("reports a second complexity directive in a file it lists with one", () => {
+  it("reports a second function over the complexity limit in a file it lists with one", () => {
     const result = lintFiles({
-      "scripts/run.ts": ONE_DIRECTIVE.repeat(2),
+      "scripts/run.ts": ALLOWED_FUNCTION.repeat(2),
       [BASELINE_PATH]: JSON.stringify({ "complexity-directive": { "scripts/run.ts": 1 } }),
     })
     expect(result).toEqual({
       status: 1,
       report:
         "✕ scripts/run.ts [complexity-directive]\n" +
-        "  Found: a complexity directive on line 1; a complexity directive on line 3 (the baseline allows 1)\n" +
+        "  Found: a function over the complexity limit on line 2; a function over the complexity limit on line 4 (the baseline allows 1)\n" +
         COMPLEXITY_ADVICE,
     })
   })
@@ -527,7 +484,7 @@ describe("baseline", () => {
 
   it("reports an entry that allows more violations than its file still has", () => {
     const result = lintFiles({
-      "scripts/run.ts": ONE_DIRECTIVE,
+      "scripts/run.ts": ALLOWED_FUNCTION,
       [BASELINE_PATH]: JSON.stringify({ "complexity-directive": { "scripts/run.ts": 2 } }),
     })
     expect(result).toEqual({
@@ -544,7 +501,7 @@ describe("baseline", () => {
       [BASELINE_PATH]: "{}",
       [LOOSE_PATCHER]: "",
       [LOOSE_MOVER]: "",
-      "scripts/run.ts": ONE_DIRECTIVE.repeat(2),
+      "scripts/run.ts": ALLOWED_FUNCTION.repeat(2),
     })
     const { status } = lintStructure({ repoRoot, args: ["--update-baseline"] })
 
@@ -590,7 +547,7 @@ describe("baseline", () => {
     })
     const gitRef = commitAll(repoRoot)
     rmSync(join(repoRoot, LOOSE_MOVER))
-    writeFiles(repoRoot, { "scripts/run.ts": ONE_DIRECTIVE })
+    writeFiles(repoRoot, { "scripts/run.ts": ALLOWED_FUNCTION })
     const args = ["--update-baseline", "--compare-with", gitRef]
 
     expect(lintStructure({ repoRoot, args })).toEqual({
@@ -605,7 +562,7 @@ describe("baseline", () => {
   it("passes --compare-with when only a check the ref's baseline does not name has violations", () => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     const gitRef = commitAll(repoRoot)
-    writeFiles(repoRoot, { "scripts/run.ts": ONE_DIRECTIVE })
+    writeFiles(repoRoot, { "scripts/run.ts": ALLOWED_FUNCTION })
     const args = ["--update-baseline", "--compare-with", gitRef]
 
     expect(lintStructure({ repoRoot, args })).toEqual({
@@ -617,14 +574,14 @@ describe("baseline", () => {
 
   it("passes --compare-with after a listed file moved with its violations", () => {
     const repoRoot = createRepo({
-      "src/vault-mcp/search/search-index.ts": ONE_DIRECTIVE.repeat(2),
+      "src/vault-mcp/search/search-index.ts": ALLOWED_FUNCTION.repeat(2),
       [BASELINE_PATH]: JSON.stringify({
         "complexity-directive": { "src/vault-mcp/search/search-index.ts": 2 },
       }),
     })
     const gitRef = commitAll(repoRoot)
     rmSync(join(repoRoot, "src/vault-mcp/search/search-index.ts"))
-    writeFiles(repoRoot, { "src/vault-mcp/search/db/search-index.ts": ONE_DIRECTIVE.repeat(2) })
+    writeFiles(repoRoot, { "src/vault-mcp/search/db/search-index.ts": ALLOWED_FUNCTION.repeat(2) })
 
     // The move still needs a baseline edit, which the comparison then accepts.
     expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(1)
@@ -689,6 +646,7 @@ it("prints its report and exits with its status when it runs as a script", () =>
     "package.json": '{ "type": "module" }',
     "scripts/lint-structure.ts": readScript("lint-structure.ts"),
     "scripts/is-main-module.ts": readScript("is-main-module.ts"),
+    "scripts/complexity-limit.ts": readScript("complexity-limit.ts"),
   })
   symlinkSync(join(checkoutRoot, "node_modules"), join(repoRoot, "node_modules"))
   const runScript = (): { status: number | null; stdout: string; stderr: string } => {

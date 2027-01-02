@@ -5,6 +5,7 @@ import type { Linter } from "eslint"
 import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
+import { COMPLEXITY_LIMIT } from "./scripts/complexity-limit.js"
 
 // A rule's options replace rather than merge across overlapping config blocks,
 // so any block that narrows the file set has to restate every selector or
@@ -332,7 +333,7 @@ export default defineConfig(
       //   function-valued property at its key. The directive sits on the line
       //   above the reported line, inside the signature when the signature
       //   spans lines.
-      complexity: ["error", { max: 20 }],
+      complexity: ["error", { max: COMPLEXITY_LIMIT }],
       "max-depth": ["error", 4],
     },
   },
