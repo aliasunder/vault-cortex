@@ -428,10 +428,29 @@ const parseBaseline = (json: string): ViolationCounts => {
   return violationCountsSchema.parse(JSON.parse(json))
 }
 
+type BaselineFile =
+  | Readonly<{ status: "read"; baseline: ViolationCounts }>
+  | Readonly<{ status: "unreadable"; problem: string }>
+
 /** A missing file allows nothing, so every violation then fails. */
-const readBaseline = (repoRoot: string): ViolationCounts => {
+const readBaseline = (repoRoot: string): BaselineFile => {
   const baselinePath = join(repoRoot, BASELINE_PATH)
-  return existsSync(baselinePath) ? parseBaseline(readFileSync(baselinePath, "utf-8")) : {}
+
+  if (!existsSync(baselinePath)) return { status: "read", baseline: {} }
+
+  const json = readFileSync(baselinePath, "utf-8")
+  try {
+    return { status: "read", baseline: parseBaseline(json) }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return {
+      status: "unreadable",
+      problem:
+        `✕ ${BASELINE_PATH}\n` +
+        "  Found: the file is not valid JSON; a merge conflict leaves markers in it\n" +
+        `  Fix: after a merge conflict, take the base branch's copy with git checkout <base branch> -- ${BASELINE_PATH}, then run npm run lint:structure -- --update-baseline, which never lists more violations of a check than that copy`,
+    }
+  }
 }
 
 /**
@@ -643,11 +662,15 @@ export const lintStructure = ({
     args: [...args],
     options: { "update-baseline": { type: "boolean" }, "compare-with": { type: "string" } },
   })
+  const baselineFile = readBaseline(repoRoot)
+
+  if (baselineFile.status === "unreadable") return { status: 1, report: baselineFile.problem }
+
+  const { baseline: listedBaseline } = baselineFile
   const results = runChecks(readSourceTree(repoRoot))
   const violationCounts = countViolations(results)
 
   if (options["update-baseline"]) {
-    const listedBaseline = readBaseline(repoRoot)
     const refusals = describeRefusedUpdate({ violationCounts, listedBaseline })
 
     if (refusals.length > 0) {
@@ -659,7 +682,7 @@ export const lintStructure = ({
     writeFileSync(join(repoRoot, BASELINE_PATH), baselineJson)
   }
 
-  const baseline = readBaseline(repoRoot)
+  const baseline = options["update-baseline"] ? violationCounts : listedBaseline
   const gitRef = options["compare-with"]
   const problems = [
     ...describeNewViolations({ results, baseline }),

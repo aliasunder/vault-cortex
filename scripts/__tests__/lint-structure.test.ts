@@ -642,6 +642,23 @@ describe("baseline", () => {
     })
   })
 
+  it.each([
+    { label: "the plain check", args: [] },
+    { label: "--update-baseline", args: ["--update-baseline"] },
+  ])("stops $label when a merge conflict left markers in it", ({ args }) => {
+    const conflictedBaseline = `<<<<<<< HEAD\n${MOVER_BASELINE}\n=======\n${TWO_FILE_BASELINE}\n>>>>>>> main\n`
+    const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: conflictedBaseline })
+
+    expect(lintStructure({ repoRoot, args })).toEqual({
+      status: 1,
+      report:
+        "✕ scripts/structure-baseline.json\n" +
+        "  Found: the file is not valid JSON; a merge conflict leaves markers in it\n" +
+        "  Fix: after a merge conflict, take the base branch's copy with git checkout <base branch> -- scripts/structure-baseline.json, then run npm run lint:structure -- --update-baseline, which never lists more violations of a check than that copy",
+    })
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(conflictedBaseline)
+  })
+
   it("fails --compare-with when it lists more violations of a check than at the ref", () => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     const gitRef = commitAll(repoRoot)
