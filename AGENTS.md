@@ -248,17 +248,17 @@ that `utils/` and `pages/` never import the folder above them.
 **What kind a function is decides where it lives.** Two facts decide most
 kinds: what the header sentence of the function's file says that file is for,
 and who imports the function. An importer is a production file with a
-runtime or a type import.
+runtime or a type import. The first row that fits decides.
 
-| Kind                          | Test                                                                                        | Home                                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked                      | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
-| Step of the main logic        | You would name it while explaining how the folder does its job                              | Where "Main logic" above puts it, also with one importer                                                             |
-| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it                         | That module, exported only when another file imports it                                                              |
-| Private helper                | No header covers it, and one file uses it                                                   | Inside that file, not exported                                                                                       |
-| Domain util                   | No header covers it, and two or more files of one domain import it                          | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
-| Generic primitive             | It clears the `src/utils/` admission below                                                  | `src/utils/`                                                                                                         |
-| Shared domain building block  | No row above fits it, files of two or more domains need it, and it carries domain knowledge | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
+| Kind                          | Test                                                                   | Home                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
+| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                             |
+| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it    | That module, exported only when another file imports it                                                              |
+| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                         |
+| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                       |
+| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
+| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
 - Wrong: a compression helper in `version-history/utils/` that one file imports.
 - Right: private functions of the module that stores the texts.
