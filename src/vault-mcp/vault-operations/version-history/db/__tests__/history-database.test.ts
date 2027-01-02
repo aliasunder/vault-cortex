@@ -50,6 +50,20 @@ const addOperation = (historyDatabase: HistoryDatabase, operationId: string): vo
   }, logger)
 }
 
+/** Matches the error `rmSync` throws when a path it should remove as a file is a
+ *  folder. Node does not export that error's class, so a test cannot build an
+ *  equal error, and its fields are compared one by one instead. */
+const matchFolderRemovalError = (folderPath: string): unknown => {
+  return expect.objectContaining({
+    name: "SystemError",
+    message: `Path is a directory: rm returned EISDIR (is a directory) ${folderPath}`,
+    errno: 21,
+    code: "ERR_FS_EISDIR",
+    syscall: "rm",
+    path: folderPath,
+  })
+}
+
 describe("history database", () => {
   it("creates the file so that removed rows give their room back", async () => {
     const dbPath = await createDbPath()
@@ -207,7 +221,7 @@ describe("history database", () => {
     corruptHistoryDatabase(dbPath)
     // The copy cannot be made while a folder has its name
     await mkdir(copyPath)
-    expect(() => countOperations(historyDatabase)).toThrow(/^Path is a directory/)
+    expect(() => countOperations(historyDatabase)).toThrow(matchFolderRemovalError(copyPath))
     await rm(copyPath, { recursive: true })
 
     addOperation(historyDatabase, "after the obstacle")
@@ -243,7 +257,7 @@ describe("history database", () => {
       // A folder cannot be removed as a file is
       await mkdir(`${copyPath}${suffix}`)
       expect(() => historyDatabase.removeDamagedCopyWrittenBefore(Number.MAX_SAFE_INTEGER)).toThrow(
-        /^Path is a directory/,
+        matchFolderRemovalError(`${copyPath}${suffix}`),
       )
       await rm(`${copyPath}${suffix}`, { recursive: true })
       writeFileSync(`${copyPath}${suffix}`, "damaged")
