@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { lintStructure } from "../lint-structure.js"
 
@@ -11,7 +11,7 @@ const BASELINE_PATH = "scripts/structure-baseline.json"
 const CLEAN_RESULT = {
   status: 0,
   report:
-    "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 0, capability-folder-root 0",
+    "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 0, capability-folder-root 0, capability-folder-factory 0, capability-folder-contract 0",
 }
 
 const TEST_SUPPORT_ADVICE =
@@ -35,8 +35,18 @@ const LOOSE_FILE_ADVICE =
   "  Fix: put it in a capability folder, or in vault-operations/utils/ when two or more files use it and no module's header covers it"
 
 const CAPABILITY_ROOT_ADVICE =
-  "  Rule: A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names\n" +
-  "  Fix: an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); the folder's factory, or a contract file other folders import: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; anything else: move it into a subfolder named for its subject or its kind"
+  "  Rule: A capability folder's root holds only tool operations: each file exports the one function it is named for, and a tool or prompt module, a route, a handler or a page imports it\n" +
+  "  Fix: an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); what start-up calls to build the capability: move it to factory/, in a file ending -factory; types, errors and constants other folders depend on: move them to contract/, in a file ending -contract; anything else: move it into a subfolder named for its subject or its kind"
+
+const CAPABILITY_FACTORY_ADVICE =
+  "  Rule: A capability folder's factory/ holds its files ending -factory, and each exports one create… function\n" +
+  "  Fix: what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+
+const CAPABILITY_CONTRACT_ADVICE =
+  "  Rule: A capability folder's contract/ holds its files ending -contract; each has an importer outside the capability folder and imports nothing from the folder's other subfolders\n" +
+  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+
+const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
 
 /** A function of 21 branches, one over the limit, on one line. */
 const OVER_LIMIT_FUNCTION = `export const run = (value: number) => ${Array(21).fill("value").join(" || ")}\n`
@@ -378,13 +388,19 @@ describe("loose files in vault-operations/", () => {
   it("accepts a module in a folder of vault-operations/", () => {
     const result = lintFiles({
       "src/vault-mcp/vault-operations/moves/move-note.ts": "export const moveNote = () => 1\n",
+      "src/vault-mcp/mcp-core/tools/vault-crud-tools.ts":
+        'import "../../vault-operations/moves/move-note.js"\n',
     })
     expect(result).toEqual(CLEAN_RESULT)
   })
 })
 
 describe("capability folder root", () => {
-  const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
+  const RESTORE_VERSION = `${HISTORY_FOLDER}/restore-version.ts`
+  const RESTORE_TOOL = {
+    "src/vault-mcp/mcp-core/tools/version-tools.ts":
+      'import "../../vault-operations/version-history/restore-version.js"\n',
+  }
 
   it.each([
     {
@@ -428,10 +444,10 @@ describe("capability folder root", () => {
       found: "exports nothing at runtime, not the one function restoreVersion",
     },
   ])("reports a root file $label", ({ text, found }) => {
-    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual({
+    expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual({
       status: 1,
       report:
-        `✕ ${HISTORY_FOLDER}/restore-version.ts [capability-folder-root]\n` +
+        `✕ ${RESTORE_VERSION} [capability-folder-root]\n` +
         `  Found: ${found}\n` +
         CAPABILITY_ROOT_ADVICE,
     })
@@ -443,6 +459,8 @@ describe("capability folder root", () => {
         "export const moveNote = () => 1\nexport const moveFile = () => 2\n",
       "src/vault-mcp/vault-operations/moves/links/rewrite-links.ts":
         "export const findLinks = () => 1\nexport const replaceLinks = () => 2\n",
+      "src/vault-mcp/mcp-core/tools/vault-crud-tools.ts":
+        'import "../../vault-operations/moves/move-note.js"\n',
     })
     expect(result).toEqual({
       status: 1,
@@ -460,6 +478,8 @@ describe("capability folder root", () => {
         "export const lockFile = () => 1\nexport const lockFiles = () => 2\nexport const unlock = () => 3\n",
       "src/vault-mcp/vault-operations/moves/move-note.ts": `${importLock}export const moveNote = () => 1\n`,
       "src/vault-mcp/vault-operations/moves/move-file.ts": `${importLock}export const move = () => 1\n`,
+      "src/vault-mcp/mcp-core/tools/vault-crud-tools.ts":
+        'import "../../vault-operations/moves/move-note.js"\nimport "../../vault-operations/moves/move-file.js"\n',
     })
     expect(result).toEqual({
       status: 1,
@@ -477,26 +497,218 @@ describe("capability folder root", () => {
       "export type { RestoreScope }\n" +
       "export { type RestoreScope as Scope }\n" +
       "export const restoreVersion = async () => 1\n"
-    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
+    expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual(CLEAN_RESULT)
   })
 
   it.each([
     { label: "declaration", text: "export function restoreVersion() {}\n" },
     { label: "expression", text: "export const restoreVersion = function () {}\n" },
   ])("accepts an operation file that exports a function $label", ({ text }) => {
-    expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
+    expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual(CLEAN_RESULT)
   })
 
-  it("accepts the root files the named list allows, and the files of subfolders", () => {
-    const severalExports = "export const first = () => 1\nexport const second = 2\n"
+  it.each([
+    { label: "a tool module", importerPath: "src/vault-mcp/mcp-core/tools/version-tools.ts" },
+    {
+      label: "a prompt module",
+      importerPath: "src/vault-mcp/mcp-core/prompts/daily-review-prompt.ts",
+    },
+    { label: "a route", importerPath: "src/vault-mcp/uploads/upload-routes.ts" },
+    { label: "a handler", importerPath: "src/vault-mcp/oauth/token-handler.ts" },
+    { label: "a file of handlers", importerPath: "src/vault-mcp/oauth/token-handlers.ts" },
+    { label: "a page", importerPath: "src/vault-mcp/oauth/pages/changes-page.ts" },
+  ])("accepts an operation that $label imports", ({ importerPath }) => {
+    const specifier = relative(dirname(importerPath), RESTORE_VERSION).replace(/\.ts$/, ".js")
     const result = lintFiles({
-      [`${HISTORY_FOLDER}/version-history.ts`]: severalExports,
-      [`${HISTORY_FOLDER}/disabled-version-history.ts`]: severalExports,
-      [`${HISTORY_FOLDER}/change-recorder.ts`]: severalExports,
-      [`${HISTORY_FOLDER}/file-state.ts`]: severalExports,
-      [`${HISTORY_FOLDER}/db/versions-store.ts`]: severalExports,
+      [RESTORE_VERSION]: "export const restoreVersion = () => 1\n",
+      [importerPath]: `import { restoreVersion } from "${specifier}"\n`,
     })
     expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("reports an operation that only the wiring, its own folder and a tool's test import", () => {
+    const result = lintFiles({
+      [RESTORE_VERSION]: "export const restoreVersion = () => 1\n",
+      [`${HISTORY_FOLDER}/recording/recorder.ts`]: 'import "../restore-version.js"\n',
+      "src/vault-mcp/server.ts": 'import "./vault-operations/version-history/restore-version.js"\n',
+      "src/vault-mcp/mcp-core/tools/__tests__/version-tools.test.ts":
+        'import "../../../vault-operations/version-history/restore-version.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${RESTORE_VERSION} [capability-folder-root]\n` +
+        "  Found: imported by no tool or prompt module, route, handler or page\n" +
+        CAPABILITY_ROOT_ADVICE,
+    })
+  })
+
+  it("reports a file with another export and no caller as one violation", () => {
+    const helperPath = `${HISTORY_FOLDER}/file-state.ts`
+    expect(lintFiles({ [helperPath]: "export const MAX_BYTES = 5\n" })).toEqual({
+      status: 1,
+      report:
+        `✕ ${helperPath} [capability-folder-root]\n` +
+        "  Found: exports MAX_BYTES, not the one function fileState; imported by no tool or prompt module, route, handler or page\n" +
+        CAPABILITY_ROOT_ADVICE,
+    })
+  })
+})
+
+describe("capability folder factory/", () => {
+  const FACTORY_PATH = `${HISTORY_FOLDER}/factory/version-history-factory.ts`
+
+  it("accepts a file ending -factory that exports one create… function beside types", () => {
+    const text =
+      "export type VersionHistory = { path: string }\nexport const createVersionHistory = () => 1\n"
+    expect(lintFiles({ [FACTORY_PATH]: text })).toEqual(CLEAN_RESULT)
+  })
+
+  it.each([
+    {
+      label: "whose function does not start with create",
+      text: "export const openVersionHistory = () => 1\n",
+      found: "exports openVersionHistory, not one create… function",
+    },
+    {
+      label: "with a second function",
+      text: "export const createHistory = () => 1\nexport const createDisabledHistory = () => 2\n",
+      found: "exports createHistory, createDisabledHistory, not one create… function",
+    },
+    {
+      label: "that exports a value under a create… name",
+      text: "export const createHistory = { run: () => 1 }\n",
+      found: "exports createHistory, not one create… function",
+    },
+    {
+      label: "that exports only types",
+      text: "export type VersionHistory = { path: string }\n",
+      found: "exports nothing at runtime, not one create… function",
+    },
+  ])("reports a factory file $label", ({ text, found }) => {
+    expect(lintFiles({ [FACTORY_PATH]: text })).toEqual({
+      status: 1,
+      report:
+        `✕ ${FACTORY_PATH} [capability-folder-factory]\n` +
+        `  Found: ${found}\n` +
+        CAPABILITY_FACTORY_ADVICE,
+    })
+  })
+
+  it("reports a file in factory/ without the ending", () => {
+    const path = `${HISTORY_FOLDER}/factory/version-history.ts`
+    expect(lintFiles({ [path]: "export const createVersionHistory = () => 1\n" })).toEqual({
+      status: 1,
+      report:
+        `✕ ${path} [capability-folder-factory]\n` +
+        "  Found: in factory/, without the ending -factory\n" +
+        CAPABILITY_FACTORY_ADVICE,
+    })
+  })
+
+  it.each([
+    { label: "at the root", path: `${HISTORY_FOLDER}/version-history-factory.ts` },
+    { label: "in another subfolder", path: `${HISTORY_FOLDER}/db/version-history-factory.ts` },
+  ])("reports a file ending -factory $label, and no other check does", ({ path }) => {
+    expect(lintFiles({ [path]: "export const createVersionHistory = () => 1\n" })).toEqual({
+      status: 1,
+      report:
+        `✕ ${path} [capability-folder-factory]\n` +
+        "  Found: ends -factory, outside the capability folder's factory/\n" +
+        CAPABILITY_FACTORY_ADVICE,
+    })
+  })
+
+  it("leaves a file ending -factory outside the capability folders, and tests, alone", () => {
+    const result = lintFiles({
+      "src/vault-mcp/mcp-core/mcp-server-factory.ts": "export const first = 1\n",
+      [`${HISTORY_FOLDER}/factory/__tests__/version-history-factory.test.ts`]: "",
+      [`${HISTORY_FOLDER}/__tests__/helpers/recorder-factory.ts`]: "export const first = 1\n",
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+})
+
+describe("capability folder contract/", () => {
+  const CONTRACT_PATH = `${HISTORY_FOLDER}/contract/change-recorder-contract.ts`
+  const OUTSIDE_IMPORTER = {
+    "src/vault-mcp/vault-operations/moves/links/rewrite-links.ts":
+      'import type { ChangeRecorder } from "../../version-history/contract/change-recorder-contract.js"\n',
+  }
+
+  it("accepts a contract that another capability folder imports and that imports from outside its own", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        'import "../../moves/links/rewrite-links.js"\nimport "./version-history-contract.js"\nexport const MAX_BYTES = 5\n',
+      [`${HISTORY_FOLDER}/contract/version-history-contract.ts`]: "",
+      "src/vault-mcp/server.ts":
+        'import "./vault-operations/version-history/contract/version-history-contract.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("reports a contract that only its own capability folder and tests import", () => {
+    const result = lintFiles({
+      [CONTRACT_PATH]: "",
+      [`${HISTORY_FOLDER}/recording/recorder.ts`]:
+        'import "../contract/change-recorder-contract.js"\n',
+      "src/vault-mcp/__tests__/server.test.ts":
+        'import "../vault-operations/version-history/contract/change-recorder-contract.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        "  Found: imported by no production file outside the capability folder\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it("reports a contract that imports files of the folder's other subfolders, types included", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        'import type { Operation } from "../db/versions-store.js"\nimport { createHistory } from "../factory/history-factory.js"\n',
+      [`${HISTORY_FOLDER}/db/versions-store.ts`]: "",
+      [`${HISTORY_FOLDER}/factory/history-factory.ts`]: "export const createHistory = () => 1\n",
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        `  Found: imports ${HISTORY_FOLDER}/db/versions-store.ts, ${HISTORY_FOLDER}/factory/history-factory.ts\n` +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it("reports a file in contract/ without the ending", () => {
+    const path = `${HISTORY_FOLDER}/contract/change-recorder.ts`
+    const result = lintFiles({
+      [path]: "",
+      "src/vault-mcp/server.ts":
+        'import "./vault-operations/version-history/contract/change-recorder.js"\n',
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${path} [capability-folder-contract]\n` +
+        "  Found: in contract/, without the ending -contract\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it.each([
+    { label: "at the root", path: `${HISTORY_FOLDER}/change-recorder-contract.ts` },
+    { label: "in another subfolder", path: `${HISTORY_FOLDER}/db/change-recorder-contract.ts` },
+  ])("reports a file ending -contract $label, and no other check does", ({ path }) => {
+    expect(lintFiles({ [path]: "" })).toEqual({
+      status: 1,
+      report:
+        `✕ ${path} [capability-folder-contract]\n` +
+        "  Found: ends -contract, outside the capability folder's contract/\n" +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
   })
 })
 
@@ -512,7 +724,7 @@ describe("baseline", () => {
   const ONE_LOOSE_FILE_RESULT = {
     status: 0,
     report:
-      "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 1, capability-folder-root 0",
+      "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 0, loose-vault-operation 1, capability-folder-root 0, capability-folder-factory 0, capability-folder-contract 0",
   }
 
   it("accepts a violation it lists and reports the one it does not", () => {
@@ -587,7 +799,9 @@ describe("baseline", () => {
     "${LOOSE_MOVER}": 1,
     "${LOOSE_PATCHER}": 1
   },
-  "capability-folder-root": {}
+  "capability-folder-root": {},
+  "capability-folder-factory": {},
+  "capability-folder-contract": {}
 }
 `)
   })
@@ -662,6 +876,8 @@ describe("baseline", () => {
       "complexity-directive": {},
       "loose-vault-operation": { [listedFile]: 1 },
       "capability-folder-root": {},
+      "capability-folder-factory": {},
+      "capability-folder-contract": {},
     })
   })
 
@@ -771,7 +987,7 @@ describe("baseline", () => {
     expect(lintStructure({ repoRoot, args })).toEqual({
       status: 0,
       report:
-        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 1, loose-vault-operation 1, capability-folder-root 0",
+        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 1, loose-vault-operation 1, capability-folder-root 0, capability-folder-factory 0, capability-folder-contract 0",
     })
   })
 
@@ -792,7 +1008,7 @@ describe("baseline", () => {
     expect(lintStructure({ repoRoot, args })).toEqual({
       status: 0,
       report:
-        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 2, loose-vault-operation 0, capability-folder-root 0",
+        "✓ No new structure violations. In the baseline: test-support-placement 0, single-use-helper 0, single-domain-helper 0, complexity-directive 2, loose-vault-operation 0, capability-folder-root 0, capability-folder-factory 0, capability-folder-contract 0",
     })
   })
 

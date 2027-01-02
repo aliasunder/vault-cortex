@@ -62,5 +62,7 @@
     "src/vault-mcp/vault-operations/vault-folder-config.ts": 1,
     "src/vault-mcp/vault-operations/vault-patcher.ts": 1
   },
-  "capability-folder-root": {}
+  "capability-folder-root": {},
+  "capability-folder-factory": {},
+  "capability-folder-contract": {}
 }

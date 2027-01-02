@@ -25,7 +25,7 @@ import { Linter } from "eslint"
 import ts from "typescript"
 import tseslint from "typescript-eslint"
 import { z } from "zod"
-import { isCapabilityFolder } from "./capability-folders.js"
+import { CONTRACT_FOLDER, FACTORY_FOLDER, isCapabilityFolder } from "./capability-folders.js"
 import { COMPLEXITY_LIMIT } from "./complexity-limit.js"
 
 type CheckName =
@@ -35,6 +35,8 @@ type CheckName =
   | "complexity-directive"
   | "loose-vault-operation"
   | "capability-folder-root"
+  | "capability-folder-factory"
+  | "capability-folder-contract"
 
 /** Only the complexity check can report a file more than once, so only its
  *  entries say how many violations they allow. */
@@ -70,26 +72,6 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
     functionsOverLimit: 2,
     reason:
       "a port of remark-parse whose two long functions match the original; splitting them loses that match",
-  },
-  {
-    path: `${VAULT_OPERATIONS_FOLDER}/version-history/version-history.ts`,
-    check: "capability-folder-root",
-    reason: "the folder's factory, which server.ts calls, with the types of what it builds",
-  },
-  {
-    path: `${VAULT_OPERATIONS_FOLDER}/version-history/disabled-version-history.ts`,
-    check: "capability-folder-root",
-    reason: "the factory server.ts calls while version history is switched off",
-  },
-  {
-    path: `${VAULT_OPERATIONS_FOLDER}/version-history/change-recorder.ts`,
-    check: "capability-folder-root",
-    reason: "the contract every module that changes the vault imports to have its changes recorded",
-  },
-  {
-    path: `${VAULT_OPERATIONS_FOLDER}/version-history/file-state.ts`,
-    check: "capability-folder-root",
-    reason: "holds the size limit of a file with versions, which tool modules import",
   },
 ]
 
@@ -351,34 +333,154 @@ const toOperationName = (path: string): string => {
   return [firstWord, ...capitalizedWords].join("")
 }
 
-const isCapabilityRootFile = (path: string): boolean => {
-  const folder = dirname(path)
-  return (
-    dirname(folder) === VAULT_OPERATIONS_FOLDER &&
-    isCapabilityFolder(basename(folder)) &&
-    isProductionFile(path)
-  )
-}
+type CapabilityFile = Readonly<{
+  path: string
+  capabilityFolder: string
+  /** The folder directly in the capability folder that holds the file; null for a
+   *  file at the root. */
+  subfolder: string | null
+}>
 
-const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
-  return [...tree.textByPath].flatMap(([path, text]) => {
-    if (!isCapabilityRootFile(path)) return []
+/** The production files of the capability folders. */
+const listCapabilityFiles = (tree: SourceTree): CapabilityFile[] => {
+  return tree.paths.flatMap((path) => {
+    if (!path.startsWith(`${VAULT_OPERATIONS_FOLDER}/`) || !isProductionFile(path)) return []
 
-    const runtimeExports = parseSource(path, text).statements.flatMap(listStatementExports)
-    const [operation] = runtimeExports
-    const operationName = toOperationName(path)
-    const isOperationFile =
-      runtimeExports.length === 1 && operation?.isFunction && operation.name === operationName
+    const [folderName, ...innerPath] = relative(VAULT_OPERATIONS_FOLDER, path).split("/")
+    const isLooseFile = innerPath.length === 0
 
-    if (isOperationFile) return []
+    if (!folderName || isLooseFile || !isCapabilityFolder(folderName)) return []
 
-    const exportedNames = runtimeExports.map((runtimeExport) => runtimeExport.name).join(", ")
+    const [firstSegment] = innerPath
     return [
       {
         path,
-        found: `exports ${exportedNames || "nothing at runtime"}, not the one function ${operationName}`,
+        capabilityFolder: `${VAULT_OPERATIONS_FOLDER}/${folderName}`,
+        subfolder: innerPath.length > 1 && firstSegment ? firstSegment : null,
       },
     ]
+  })
+}
+
+/** The folders whose files carry the folder's name as their ending. */
+const ENDING_FOLDERS = [CONTRACT_FOLDER, FACTORY_FOLDER]
+
+const hasFolderEnding = (path: string, folderName: string): boolean => {
+  return path.endsWith(`-${folderName}.ts`)
+}
+
+const listRuntimeExports = (tree: SourceTree, path: string): RuntimeExport[] => {
+  const text = tree.textByPath.get(path) ?? ""
+  return parseSource(path, text).statements.flatMap(listStatementExports)
+}
+
+const describeExports = (runtimeExports: ReadonlyArray<RuntimeExport>): string => {
+  const exportedNames = runtimeExports.map((runtimeExport) => runtimeExport.name).join(", ")
+  return `exports ${exportedNames || "nothing at runtime"}`
+}
+
+/** The files that call an operation to do what their own caller asked. */
+const OPERATION_CALLER_GLOBS = [
+  "src/vault-mcp/mcp-core/tools/**",
+  "src/vault-mcp/mcp-core/prompts/**",
+  "src/**/*-routes.ts",
+  "src/**/*-handler.ts",
+  "src/**/*-handlers.ts",
+  "src/**/pages/*-page.ts",
+]
+
+const isOperationCaller = (path: string): boolean => {
+  return OPERATION_CALLER_GLOBS.some((glob) => matchesGlob(path, glob))
+}
+
+/** Joins a file's problems into one violation, because these checks count files. */
+const toFileViolation = (path: string, problems: ReadonlyArray<string | false>): Violation[] => {
+  const found = problems.filter(Boolean).join("; ")
+  return found ? [{ path, found }] : []
+}
+
+const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
+  // A file with the ending of contract/ or factory/ is left to that folder's check
+  const rootFiles = listCapabilityFiles(tree).filter(({ path, subfolder }) => {
+    return !subfolder && !ENDING_FOLDERS.some((folderName) => hasFolderEnding(path, folderName))
+  })
+  return rootFiles.flatMap(({ path }) => {
+    const runtimeExports = listRuntimeExports(tree, path)
+    const [operation] = runtimeExports
+    const operationName = toOperationName(path)
+    const exportsOnlyItsOperation =
+      runtimeExports.length === 1 && operation?.isFunction && operation.name === operationName
+    const hasCaller = listImporters(tree, path).some(isOperationCaller)
+    return toFileViolation(path, [
+      !exportsOnlyItsOperation &&
+        `${describeExports(runtimeExports)}, not the one function ${operationName}`,
+      !hasCaller && "imported by no tool or prompt module, route, handler or page",
+    ])
+  })
+}
+
+/** Checks a subfolder whose files carry its name as their ending:
+ *  - a file inside it needs the ending, and has the problems `findProblems` names;
+ *  - a file elsewhere in the capability folder must not have the ending. */
+const findEndingFolderViolations = (params: {
+  tree: SourceTree
+  folderName: string
+  findProblems: (file: CapabilityFile) => ReadonlyArray<string | false>
+}): Violation[] => {
+  const { tree, folderName, findProblems } = params
+  return listCapabilityFiles(tree).flatMap((file) => {
+    const { path, subfolder } = file
+    const hasEnding = hasFolderEnding(path, folderName)
+
+    if (subfolder !== folderName) {
+      return toFileViolation(path, [
+        hasEnding && `ends -${folderName}, outside the capability folder's ${folderName}/`,
+      ])
+    }
+    return toFileViolation(path, [
+      !hasEnding && `in ${folderName}/, without the ending -${folderName}`,
+      ...findProblems(file),
+    ])
+  })
+}
+
+const findFactoryViolations = (tree: SourceTree): Violation[] => {
+  return findEndingFolderViolations({
+    tree,
+    folderName: FACTORY_FOLDER,
+    findProblems: ({ path }) => {
+      const runtimeExports = listRuntimeExports(tree, path)
+      const [factory] = runtimeExports
+      const exportsOnlyAFactory =
+        runtimeExports.length === 1 && factory?.isFunction && factory.name.startsWith("create")
+      return [
+        !exportsOnlyAFactory && `${describeExports(runtimeExports)}, not one create… function`,
+      ]
+    },
+  })
+}
+
+const findContractViolations = (tree: SourceTree): Violation[] => {
+  const capabilityFiles = listCapabilityFiles(tree)
+  return findEndingFolderViolations({
+    tree,
+    folderName: CONTRACT_FOLDER,
+    findProblems: ({ path, capabilityFolder }) => {
+      const hasOutsideImporter = listImporters(tree, path).some((importerPath) => {
+        return !importerPath.startsWith(`${capabilityFolder}/`)
+      })
+      const otherSubfolderFiles = capabilityFiles.filter((file) => {
+        const isInSubfolder = file.subfolder !== null && file.subfolder !== CONTRACT_FOLDER
+        return isInSubfolder && file.capabilityFolder === capabilityFolder
+      })
+      const importedSubfolderPaths = otherSubfolderFiles
+        .map((file) => file.path)
+        .filter((subfolderPath) => listImporters(tree, subfolderPath).includes(path))
+      return [
+        !hasOutsideImporter && "imported by no production file outside the capability folder",
+        importedSubfolderPaths.length > 0 && `imports ${importedSubfolderPaths.join(", ")}`,
+      ]
+    },
   })
 }
 
@@ -415,9 +517,21 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "capability-folder-root",
-    rule: "A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names",
-    fix: "an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); the folder's factory, or a contract file other folders import: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; anything else: move it into a subfolder named for its subject or its kind",
+    rule: "A capability folder's root holds only tool operations: each file exports the one function it is named for, and a tool or prompt module, a route, a handler or a page imports it",
+    fix: "an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); what start-up calls to build the capability: move it to factory/, in a file ending -factory; types, errors and constants other folders depend on: move them to contract/, in a file ending -contract; anything else: move it into a subfolder named for its subject or its kind",
     findViolations: findMisplacedCapabilityRootFiles,
+  },
+  {
+    name: "capability-folder-factory",
+    rule: "A capability folder's factory/ holds its files ending -factory, and each exports one create… function",
+    fix: "what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    findViolations: findFactoryViolations,
+  },
+  {
+    name: "capability-folder-contract",
+    rule: "A capability folder's contract/ holds its files ending -contract; each has an importer outside the capability folder and imports nothing from the folder's other subfolders",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    findViolations: findContractViolations,
   },
 ]
 
