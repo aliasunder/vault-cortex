@@ -23,6 +23,7 @@ import { createTestHistory } from "../version-history/__tests__/helpers/create-t
 import { createMemoryStore } from "./helpers/writes-with-test-defaults.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { colonNameMessage } from "../../../__tests__/helpers/new-name-messages.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
@@ -957,14 +958,7 @@ created: 2026-01-01T00:00:00-05:00
           },
           logger,
         ),
-      ).rejects.toThrow(
-        Object.assign(new Error(`EACCES: permission denied, mkdir '${memoryFolder}'`), {
-          errno: -13,
-          code: "EACCES",
-          syscall: "mkdir",
-          path: memoryFolder,
-        }),
-      )
+      ).rejects.toThrow(permissionDeniedError({ syscall: "mkdir", path: memoryFolder }))
       expect(warnSpy).not.toHaveBeenCalled()
     },
   )
