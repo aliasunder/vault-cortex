@@ -367,9 +367,8 @@ These gaps are by design:
   swapped in during the instant between the check and the delete
 - Earlier-version guard: while version history is on, a tool's change is refused
   when the file's current text cannot be stored first, so no tool drops a text
-  without a way back. It does not cover images and PDFs, other non-markdown
-  files that are over 5 MiB or not UTF-8 text, or the delete of a non-markdown
-  file the server has no permission to read
+  without a way back. It does not cover images and PDFs, or other non-markdown
+  files that are over 5 MiB or not UTF-8 text
 - Memory shrink guard: refuses writes that would remove >50% of a file's
   bytes — defense-in-depth against bugs that would silently erase most of
   a memory file

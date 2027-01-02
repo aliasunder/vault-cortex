@@ -897,9 +897,10 @@ kept are deleted when they expire.
 
 **With it off,** Obsidian Sync's version history takes back an agent's change
 to a note: in Obsidian's File explorer, right-click the note (on a phone,
-long-press it) and choose **Open version history**. Sync keeps a note's versions for a month on the Standard plan and a
-year on Plus. [Deleting notes and files](#deleting-notes-and-files) says how to
-get a deleted note back.
+long-press it) and choose **Open version history**. Sync keeps a note's versions
+for a month on the Standard plan and a year on Plus.
+[Deleting notes and files](#deleting-notes-and-files) says how to get a deleted
+note back.
 
 **Removed something private from a note?** Its text stays in the versions until
 they expire. You can delete every version now, and your search index and your

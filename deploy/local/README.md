@@ -1007,16 +1007,16 @@ your folders until you label them. Run
 then start again.
 
 **Every edit is refused with "no space left on device" or "its earlier text
-could not be kept".** A disk is full, or the server can't write to the data
-volume. An edit is refused rather than made with no way back.
+could not be kept".** The message says which disk to look at:
 
 - **"no space left on device":** the disk that holds your vault is full. Free
   space on it.
-- **"its earlier text could not be kept":** the disk that holds the data volume
-  is full, or the server can't write to it. Free space on that disk; with
-  Docker Desktop, that is Docker's own virtual disk. If the disk already has
-  room, the [server logs](#verify) name the reason. To edit without versions
-  meanwhile, turn [version history](#version-history) off.
+- **"its earlier text could not be kept":** the server refuses an edit it could
+  not take back. The disk that holds the data volume is full, or the server
+  can't write to it. Free space on that disk; with Docker Desktop, that is
+  Docker's own virtual disk. If the disk already has room, the
+  [server logs](#verify) name the reason. To edit without versions meanwhile,
+  turn [version history](#version-history) off.
 
 **Another computer on your network can't connect.**
 

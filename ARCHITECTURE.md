@@ -688,10 +688,7 @@ sequenceDiagram
 
 **When something fails.**
 
-- **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk.
-  - A save over a text file that the server has no permission to read is refused too.
-  - A delete of such a file goes ahead without a version, unless it is a note.
-  - A change with no text to lose, such as a new note, goes ahead without a record.
+- **A change whose earlier text cannot be kept** is refused, because going ahead would lose the text for good. Every edit therefore needs free space on the data disk. A change with no text to lose, such as a new note, goes ahead without a record.
 - **A damaged `history.db`,** or one whose layout another release wrote, is set aside as `history.damaged.db`, and a new one is started, so that one bad file does not stop every edit. The copy is deleted once the retention time has passed since its last write.
 - **A power cut** can lose the versions of the last seconds, because the server forces neither them nor its saves in the vault to the disk. Forcing each one would hold up every request.
 
