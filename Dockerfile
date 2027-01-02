@@ -84,7 +84,7 @@ ENV NODE_ENV=production PORT=8000 HOST=0.0.0.0
 # set in deploy.yml — keep that description and the one here in sync.
 LABEL io.modelcontextprotocol.server.name="io.github.aliasunder/vault-cortex" \
       org.opencontainers.image.title="vault-cortex" \
-      org.opencontainers.image.description="Obsidian MCP server — hybrid search, notes & files, memory, tasks, version history, OAuth 2.1" \
+      org.opencontainers.image.description="Local or remote Obsidian MCP server — hybrid search, memory, tasks, version history, OAuth 2.1" \
       org.opencontainers.image.source="https://github.com/aliasunder/vault-cortex" \
       org.opencontainers.image.licenses="MIT"
 # Root owns the program so the server's user cannot rewrite it.
