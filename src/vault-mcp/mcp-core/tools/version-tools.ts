@@ -57,9 +57,9 @@ ${FILESYSTEM_ERROR_ENTRY}`,
 
 // ── Results ────────────────────────────────────────────────────
 
-/** How many paths an operation's entry names. The tool's description gives the
- *  number in words. */
-const MAX_PATHS_PER_OPERATION = 5
+/** How many paths first_paths names. The tool's description gives the number in
+ *  words. */
+const MAX_FIRST_PATHS = 5
 
 /** An operation's own fields in a result. A name nobody gave is left out. */
 const formatOperation = ({ operationId, startedAt, tool, member, app }: Operation) => {
@@ -98,8 +98,8 @@ const formatOperationFile = (version: FileVersion) => {
 const formatOperationSummary = (operation: OperationSummary) => {
   return {
     ...formatOperation(operation),
-    file_count: operation.fileCount,
-    first_paths: operation.firstPaths,
+    file_count: operation.changedPaths.length,
+    first_paths: operation.changedPaths.slice(0, MAX_FIRST_PATHS),
   }
 }
 
@@ -225,17 +225,7 @@ Returns: JSON, always with total (the full count before limit).
       return safeHandler(
         reqLogger,
         () => {
-          return listVersions(
-            {
-              ...historyScope,
-              notesOnly,
-              path,
-              operationId,
-              limit,
-              maxPathsPerOperation: MAX_PATHS_PER_OPERATION,
-            },
-            reqLogger,
-          )
+          return listVersions({ ...historyScope, notesOnly, path, operationId, limit }, reqLogger)
         },
         (versionList) => {
           reqLogger.info("tool_result", { total: versionList.total })

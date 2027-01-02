@@ -16,16 +16,12 @@ type VersionQuery = {
   path?: string
   operationId?: string
   limit?: number
-  maxPathsPerOperation?: number
   notesOnly?: boolean
 }
 
 const listWithDefaults = (testHistory: TestHistory, query: VersionQuery): Promise<VersionList> => {
-  const { limit = 20, maxPathsPerOperation = 5, notesOnly = false, ...names } = query
-  return listVersions(
-    { ...createVersionScope(testHistory, notesOnly), ...names, limit, maxPathsPerOperation },
-    logger,
-  )
+  const { limit = 20, notesOnly = false, ...names } = query
+  return listVersions({ ...createVersionScope(testHistory, notesOnly), ...names, limit }, logger)
 }
 
 const isListOfKind = <Kind extends VersionList["kind"]>(
@@ -167,24 +163,19 @@ describe("listVersions with no path or operation", () => {
     })
   })
 
-  it("names the first files of each operation up to the maximum, and the number of all", async () => {
+  it("names every file an operation changed, in the order it was changed", async () => {
     const testHistory = await createTestHistory()
     const recorder = testHistory.startCall("vault_rename_tag")
-    for (const name of ["a", "b", "c", "d"]) {
-      await testHistory.saveFile(`${name}.md`, "text", recorder)
-    }
+    const paths = ["f.md", "e.md", "d.md", "c.md", "b.md", "a.md"]
+    for (const path of paths) await testHistory.saveFile(path, "text", recorder)
 
-    const { operations, total } = await listOfKind("recentOperations", testHistory, {
-      maxPathsPerOperation: 3,
-    })
+    const { operations, total } = await listOfKind("recentOperations", testHistory, {})
 
-    expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
-      { fileCount: 4, firstPaths: ["a.md", "b.md", "c.md"] },
-    ])
+    expect(operations.map(({ changedPaths }) => changedPaths)).toEqual([paths])
     expect(total).toBe(1)
   })
 
-  it("counts and names only the notes of an operation while only notes are served", async () => {
+  it("names only the notes of an operation while only notes are served", async () => {
     const testHistory = await createTestHistory()
     const recorder = testHistory.startCall("vault_move_note")
     await testHistory.saveFile("Map.canvas", "{}", recorder)
@@ -193,8 +184,6 @@ describe("listVersions with no path or operation", () => {
 
     const { operations } = await listOfKind("recentOperations", testHistory, { notesOnly: true })
 
-    expect(operations.map(({ fileCount, firstPaths }) => ({ fileCount, firstPaths }))).toEqual([
-      { fileCount: 2, firstPaths: ["Plan.md", "Home.md"] },
-    ])
+    expect(operations.map(({ changedPaths }) => changedPaths)).toEqual([["Plan.md", "Home.md"]])
   })
 })

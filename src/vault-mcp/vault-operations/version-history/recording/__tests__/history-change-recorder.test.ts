@@ -131,12 +131,7 @@ describe("history change recorder", () => {
 
     await saveFile("Plan.md", "same")
 
-    expect(
-      history.listRecentOperations(
-        { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
-        logger,
-      ),
-    ).toEqual({
+    expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger)).toEqual({
       operations: [],
       total: 0,
     })
@@ -288,10 +283,7 @@ describe("history change recorder", () => {
     expect(removeOperation).toHaveBeenCalledTimes(1)
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).toBe("second")
     expect(readEarlierTexts("Plan.md")).toEqual(["first"])
-    expect(
-      history.listRecentOperations({ limit: 20, maxPathsPerOperation: 5, notesOnly: false }, logger)
-        .total,
-    ).toBe(2)
+    expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
   })
 
   it("starts no retention pass when removing the oldest operation was all it could do", async () => {
@@ -308,10 +300,7 @@ describe("history change recorder", () => {
 
     await saveFile("New.md", "text", recorder)
 
-    const { operations } = history.listRecentOperations(
-      { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
-      logger,
-    )
+    const { operations } = history.listRecentOperations({ limit: 20, notesOnly: false }, logger)
     expect(operations.map(({ tool }) => tool)).toEqual(["new create"])
     expect(runRetention).not.toHaveBeenCalled()
   })
@@ -427,12 +416,7 @@ describe("history change recorder", () => {
       )
 
       await expect(failedSave).rejects.toBe(failure)
-      expect(
-        history.listRecentOperations(
-          { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
-          logger,
-        ).total,
-      ).toBe(0)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
     it("keeps the records of the files the call changed before the one that failed", async () => {
@@ -714,12 +698,7 @@ describe("history change recorder", () => {
       )
 
       await expect(failedMove).rejects.toBe(failure)
-      expect(
-        history.listRecentOperations(
-          { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
-          logger,
-        ).total,
-      ).toBe(0)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
 
     it("keeps the record of a new file that was made all the same", async () => {
@@ -787,7 +766,7 @@ describe("history change recorder", () => {
       )
 
       const { operations, total } = history.listRecentOperations(
-        { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
+        { limit: 20, notesOnly: false },
         logger,
       )
       expect(total).toBe(1)
@@ -834,12 +813,7 @@ describe("history change recorder", () => {
 
       expect(readEarlierTexts("Old.md")).toEqual(["edited on the phone", "moved text"])
       expect(readEarlierTexts("New.md")).toEqual(["moved text"])
-      expect(
-        history.listRecentOperations(
-          { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
-          logger,
-        ).total,
-      ).toBe(2)
+      expect(history.listRecentOperations({ limit: 20, notesOnly: false }, logger).total).toBe(2)
     })
 
     it("records no delete when another program removed the old file during the move", async () => {

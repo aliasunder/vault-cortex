@@ -64,14 +64,11 @@ const readOperationFileList = (
 }
 
 const readRecentOperationList = (
-  params: VersionLookupScope & { limit: number; maxPathsPerOperation: number },
+  params: VersionLookupScope & { limit: number },
   logger: Logger,
 ): VersionList => {
-  const { versionHistory, limit, maxPathsPerOperation, notesOnly } = params
-  const { operations, total } = versionHistory.listRecentOperations(
-    { limit, maxPathsPerOperation, notesOnly },
-    logger,
-  )
+  const { versionHistory, limit, notesOnly } = params
+  const { operations, total } = versionHistory.listRecentOperations({ limit, notesOnly }, logger)
   logger.info("listed operations", { total })
   return { kind: "recentOperations", operations, total }
 }
@@ -85,8 +82,6 @@ export const listVersions = async (
     path?: string | undefined
     operationId?: string | undefined
     limit: number
-    /** How many of its files each of the newest operations names. */
-    maxPathsPerOperation: number
   },
   logger: Logger,
 ): Promise<VersionList> => {

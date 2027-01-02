@@ -998,11 +998,11 @@ describe("version history", () => {
       { ...edit, path: "b.md", earlierText: "---\ntags: [project]\n---\n" },
     ])
     const { operations } = history.listRecentOperations(
-      { limit: 20, maxPathsPerOperation: 5, notesOnly: false },
+      { limit: 20, notesOnly: false },
       createLogger(),
     )
     expect(
-      operations.map(({ tool, firstPaths }) => ({ tool, paths: firstPaths.toSorted() })),
+      operations.map(({ tool, changedPaths }) => ({ tool, paths: changedPaths.toSorted() })),
     ).toEqual([{ tool: "vault_rename_tag", paths: ["a.md", "b.md"] }])
     expect(await isUnchangedSinceLastRecord("a.md")).toBe(true)
     expect(await isUnchangedSinceLastRecord("b.md")).toBe(true)

@@ -40,9 +40,9 @@ export type FileVersion = FileChange &
 /** An operation in the list of the vault's newest ones. */
 export type OperationSummary = Operation &
   Readonly<{
-    fileCount: number
-    /** The first files it changed, up to the number the caller asked for. */
-    firstPaths: readonly string[]
+    /** One path for each file it changed, or for each note with `notesOnly`, in the
+     *  order it was done. */
+    changedPaths: readonly string[]
   }>
 
 export type VersionHistory = {
@@ -62,7 +62,7 @@ export type VersionHistory = {
   ) => FileVersion[]
   /** The newest operations in the vault, and how many there are in all. */
   listRecentOperations: (
-    params: { limit: number; maxPathsPerOperation: number; notesOnly: boolean },
+    params: { limit: number; notesOnly: boolean },
     logger: Logger,
   ) => Readonly<{ operations: OperationSummary[]; total: number }>
   readEarlierText: (textId: number, logger: Logger) => Buffer
@@ -209,12 +209,11 @@ export const createVersionHistory = (
     },
     listRecentOperations: (listParams, readLogger) => {
       return readHistory((store) => {
-        const { maxPathsPerOperation, notesOnly } = listParams
+        const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
           const changes = store.listFirstChangePerFile({ operationId, notesOnly })
-          const firstPaths = changes.slice(0, maxPathsPerOperation).map(getLatestPath)
-          return { ...operation, fileCount: changes.length, firstPaths }
+          return { ...operation, changedPaths: changes.map(getLatestPath) }
         })
         return { operations, total: store.countOperations(listParams) }
       }, readLogger)
