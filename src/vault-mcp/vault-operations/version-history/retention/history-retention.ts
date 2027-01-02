@@ -7,6 +7,7 @@
 import { setImmediate as waitForNextTurn } from "node:timers/promises"
 import { DateTime, Duration } from "luxon"
 import { describeError } from "../../../../utils/describe-error.js"
+import { startRepeatingRun } from "../../../../utils/start-repeating-run.js"
 import type { Logger } from "../../../../logger.js"
 import type { VersionsStore } from "../db/versions-store.js"
 import type { HistoryDatabase } from "../db/history-database.js"
@@ -133,17 +134,7 @@ const createRetentionRunner = (runPass: RetentionRun): RetentionRun => {
 
 /** Starts a retention pass now, and again each day while one is needed. */
 const scheduleDailyRetention = (runRetention: RetentionRun, logger: Logger): void => {
-  // A timeout chain and not setInterval, so a slow run never overlaps the next.
-  // The timer never keeps the process alive.
-  const runAndReschedule = async (): Promise<void> => {
-    const { needsNextRun } = await runRetention(logger)
-
-    if (needsNextRun) {
-      setTimeout(() => void runAndReschedule(), RETENTION_INTERVAL_MS).unref()
-    }
-  }
-
-  void runAndReschedule()
+  startRepeatingRun({ run: () => runRetention(logger), intervalMs: RETENTION_INTERVAL_MS })
 }
 
 export const historyRetention = {

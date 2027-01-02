@@ -23,6 +23,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, lstatOrNull, realpathOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { withFileLock } from "../../utils/file-write-lock.js"
+import { startRepeatingRun } from "../../utils/start-repeating-run.js"
 import { pruneEmptyParents, readTrashFileState, trashDomainLockKey } from "./vault-filesystem.js"
 import type { TrashFileState } from "./vault-filesystem.js"
 import type { TrashEntry, TrashEntryStore } from "../search/search-index.js"
@@ -339,25 +340,22 @@ const sweepExpiredTrashEntries = async (params: SweepParams, logger: Logger): Pr
   })
 }
 
-/** Runs one sweep now and re-arms a daily timer after each run settles — a
- *  timeout chain, not setInterval, so a slow sweep can never overlap the
- *  next one. The timer is unref'd and never holds the process open; a
- *  failed run is logged and the chain continues. */
+/** Starts a sweep now, and again a day after each sweep has settled. Nothing waits
+ *  for a sweep, so startup never does. A failed sweep is logged, and the next one
+ *  still runs. */
 const startTrashSweepSchedule = (params: SweepParams, logger: Logger): void => {
-  const runAndReschedule = async (): Promise<void> => {
+  const runSweep = async (): Promise<{ needsNextRun: boolean }> => {
     try {
       await sweepExpiredTrashEntries(params, logger)
     } catch (error) {
       logger.error("trash retention sweep failed", {
         error: describeError(error),
       })
-    } finally {
-      // Re-arms the chain whether the sweep resolved or failed.
-      setTimeout(() => void runAndReschedule(), SWEEP_INTERVAL_MS).unref()
     }
+    return { needsNextRun: true }
   }
-  // Not awaited, so startup never waits on a sweep.
-  void runAndReschedule()
+
+  startRepeatingRun({ run: runSweep, intervalMs: SWEEP_INTERVAL_MS })
 }
 
 /** Drops trash_entries rows whose .trash/ file no longer exists — runs once

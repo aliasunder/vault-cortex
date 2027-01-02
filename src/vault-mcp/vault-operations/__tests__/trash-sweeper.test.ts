@@ -1108,14 +1108,14 @@ describe("startTrashSweepSchedule", () => {
       logger,
     )
 
-    // Flush the rejected sweep's catch/finally microtasks.
+    // Flush the microtasks of the rejected sweep.
     await vi.advanceTimersByTimeAsync(0)
     expect(errorSpy).toHaveBeenCalledTimes(1)
     expect(errorSpy).toHaveBeenCalledWith("trash retention sweep failed", {
       error: "[Error]: index unavailable",
     })
 
-    // The finally re-armed the chain: one day later the sweep runs again.
+    // The failed sweep re-armed the chain: one day later the sweep runs again.
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
     expect(listExpiredTrashEntries).toHaveBeenCalledTimes(2)
   })

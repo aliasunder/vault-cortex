@@ -59,6 +59,11 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
     reason: "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)",
   },
   {
+    path: "src/utils/start-repeating-run.ts",
+    check: "single-domain-helper",
+    reason: "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)",
+  },
+  {
     path: "src/vault-mcp/obsidian-markdown/remark-ports/list.ts",
     check: "complexity-directive",
     functionsOverLimit: 2,
