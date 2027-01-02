@@ -400,9 +400,9 @@ latest reference**: the files and index that already reached the disk are
 reused, so the second attempt is much faster. If it times out again, deploy
 again: each attempt continues where the last one stopped.
 
-**Every edit is refused with "its earlier text could not be kept".** The disk is
-full, or the server can't write to it. An edit is refused rather than made with
-no way back.
+**Every edit is refused with "no space left on device" or "its earlier text
+could not be kept".** The disk is full, or the server can't write to it. An edit
+is refused rather than made with no way back.
 
 - **If the disk is full,** make it larger under **Settings**. Then, to let
   versions take less of it, add `VERSION_HISTORY_MAX_BYTES` or

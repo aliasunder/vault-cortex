@@ -430,9 +430,9 @@ the vault again, like a first deploy. Remove and re-add the server in each MCP
 client, because the new volume has no record of them. The earlier versions of
 your notes are deleted with the old volume.
 
-**Every edit is refused with "its earlier text could not be kept".** The volume
-is full, or the server can't write to it. An edit is refused rather than made
-with no way back.
+**Every edit is refused with "no space left on device" or "its earlier text
+could not be kept".** The volume is full, or the server can't write to it. An
+edit is refused rather than made with no way back.
 
 - **If the volume is full,** make it larger from its settings on the project
   canvas. For a volume created on the trial plan, follow the entry above
