@@ -4768,6 +4768,10 @@ describe("version history settings", () => {
   it.each([
     { label: "version history is off", env: { VERSION_HISTORY_ENABLED: "false" } },
     { label: "no tool can find a version", env: { DISABLED_TOOLS: "vault_list_versions" } },
+    {
+      label: "versions can only be listed",
+      env: { DISABLED_TOOLS: "vault_read_version,vault_restore_version" },
+    },
   ])("calls a delete and an overwrite final while $label", ({ env }) => {
     const findLine = (toolName: string, linePrefix: string): string | undefined => {
       return findDescriptionLine({ registeredCalls: registerWithConfig(env), toolName, linePrefix })
@@ -4807,22 +4811,19 @@ describe("version history settings", () => {
     )
   })
 
-  it("calls nothing final, and names no way back, while versions can only be listed", () => {
+  it("calls a file delete final while only notes can be restored and no version can be read", () => {
     const registeredCalls = registerWithConfig({
-      DISABLED_TOOLS: "vault_read_version,vault_restore_version",
+      DISABLED_TOOLS: "vault_read_version,vault_write_file",
     })
-    const findLine = (toolName: string, linePrefix: string): string | undefined => {
-      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
-    }
 
-    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
-    )
-    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs.",
-    )
-    expect(findLine("vault_write_file", "Behavior:")).toBe(
-      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link.",
+    expect(
+      findDescriptionLine({
+        registeredCalls,
+        toolName: "vault_delete_file",
+        linePrefix: "Delete a non-markdown file",
+      }),
+    ).toBe(
+      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it for good as the vault's Obsidian \"Deleted files\" setting directs.",
     )
   })
 
@@ -4938,19 +4939,17 @@ describe("version history settings", () => {
   it.each([
     {
       toolName: "vault_move_note",
-      moveBackSentence: "- To take a move back, move the note back.",
       expectedEntry:
         "- To take a move back, move the note back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
     },
     {
       toolName: "vault_move_file",
-      moveBackSentence: "- To take a move back, move the file back.",
       expectedEntry:
         "- To take a move back, move the file back. The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions).",
     },
   ])(
-    "$toolName says how to take a move back, and names the versions only while a tool can open them",
-    ({ toolName, moveBackSentence, expectedEntry }) => {
+    "$toolName says how to take a move back only while a tool can open a version",
+    ({ toolName, expectedEntry }) => {
       const findMoveBackEntry = (env: Record<string, string>): string | undefined => {
         return findDescriptionLine({
           registeredCalls: registerWithConfig(env),
@@ -4964,7 +4963,7 @@ describe("version history settings", () => {
       expect(findMoveBackEntry({ DISABLED_TOOLS: "vault_restore_version" })).toBe(expectedEntry)
       expect(
         findMoveBackEntry({ DISABLED_TOOLS: "vault_read_version,vault_restore_version" }),
-      ).toBe(moveBackSentence)
+      ).toBeUndefined()
       expect(findMoveBackEntry({ VERSION_HISTORY_ENABLED: "false" })).toBeUndefined()
     },
   )

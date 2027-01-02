@@ -178,13 +178,13 @@ const buildDeletedNoteVersionsSentence = (
  *  - Under Obsidian Sync a delete never reads the "Deleted files" setting or
  *    touches .trash/, so the text about that setting, the trash outcomes, and
  *    the errors they produce is left out.
- *  - "for good" is left out while a tool can find the note's versions.
+ *  - "for good" is left out while a tool can restore or read the note's text.
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
 const buildNoteDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
-  const removedForGoodText = restoreAvailability.canFindVersions ? "" : " for good"
   const deletedNoteVersionsSentence = buildDeletedNoteVersionsSentence(config, restoreAvailability)
+  const removedForGoodText = deletedNoteVersionsSentence ? "" : " for good"
 
   if (config.obsidianSyncEnabled) {
     return {
@@ -211,10 +211,12 @@ ${TRASH_COLLISION_ERROR_ENTRY}
 }
 
 /** vault_move_note's Behavior bullet on undoing a move, starting with a line
- *  break because it joins a list; "" while no tool can find a version. */
+ *  break because it joins a list; "" while no tool can restore or read a version. */
 const buildMoveBackEntry = (restoreAvailability: RestoreAvailability): string => {
-  if (!restoreAvailability.canFindVersions) return ""
-  return `\n- To take a move back, move the note back.${buildRelinkedNotesVersionsSentence(restoreAvailability)}`
+  const relinkedNotesSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+
+  if (!relinkedNotesSentence) return ""
+  return `\n- To take a move back, move the note back.${relinkedNotesSentence}`
 }
 
 /** vault_rename_tag's form of the earlier-text bullet: one call changes many

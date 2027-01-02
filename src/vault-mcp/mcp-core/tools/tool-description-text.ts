@@ -212,8 +212,9 @@ export const buildEarlierNoteTextEntry = (restoreAvailability: RestoreAvailabili
 
 /** What both move tools say of the other notes a move changes, starting with a
  *  space because it follows a sentence; "" while no tool can read or restore a
- *  version. The moved file is left out, because a restore at its old path adds a
- *  copy there and leaves the file at its new path. */
+ *  version, and each tool then leaves out its whole bullet on taking a move back.
+ *  The moved file is left out, because a restore at its old path adds a copy there
+ *  and leaves the file at its new path. */
 export const buildRelinkedNotesVersionsSentence = ({
   canRestoreVersions,
   canReadVersions,

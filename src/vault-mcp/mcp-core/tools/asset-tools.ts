@@ -154,7 +154,7 @@ const formatUploadLink = (link: UploadLink): string => {
 
 /** What vault_write_file and vault_get_upload_link say of a file they replace,
  *  starting with a space because it follows a sentence. It calls an overwrite
- *  permanent only while no tool can find a version. */
+ *  permanent only while no tool can restore or read the replaced text. */
 const buildReplacedFileRecoveryText = (
   config: VaultConfig,
   restoreAvailability: RestoreAvailability,
@@ -173,11 +173,7 @@ const buildReplacedFileRecoveryText = (
   if (restoreAvailability.canReadVersions) {
     return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
   }
-
-  const overwriteIsPermanentSentence = restoreAvailability.canFindVersions
-    ? ""
-    : " No tool puts a replaced file back."
-  return `${overwriteIsPermanentSentence}${syncRecoverySentence}`
+  return ` No tool puts a replaced file back.${syncRecoverySentence}`
 }
 
 /** What vault_delete_file says of the file's text in version history, starting
@@ -203,8 +199,8 @@ const buildDeletedFileVersionsSentence = (
  *  attachment versions for two weeks and this server's version history keeps only
  *  text. */
 const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
-  const removedForGoodText = restoreAvailability.canFindVersions ? "" : " for good"
   const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
+  const removedForGoodText = deletedFileVersionsSentence ? "" : " for good"
 
   if (config.obsidianSyncEnabled) {
     return {
@@ -609,8 +605,9 @@ Returns: ${fileDeletionTexts.returns} Notes how many empty folders were pruned w
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
     : "ask the vault's owner to move it in Obsidian"
 
-  const moveBackEntry = restoreAvailability.canFindVersions
-    ? `\n- To take a move back, move the file back.${buildRelinkedNotesVersionsSentence(restoreAvailability)}`
+  const relinkedNotesSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+  const moveBackEntry = relinkedNotesSentence
+    ? `\n- To take a move back, move the file back.${relinkedNotesSentence}`
     : ""
 
   registerTool(

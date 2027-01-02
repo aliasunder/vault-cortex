@@ -5,8 +5,6 @@
 import type { ToolAvailability } from "./tool-availability.js"
 
 export type RestoreAvailability = Readonly<{
-  /** vault_list_versions is served, so an agent can find what a call changed. */
-  canFindVersions: boolean
   /** An agent can find a change and put the earlier text back.
    *  vault_restore_version is served only while vault_write_note is enabled
    *  (tool-definitions.ts), so that tool needs no check here. */
@@ -22,10 +20,11 @@ export type RestoreAvailability = Readonly<{
 export const getRestoreAvailability = ({
   isToolEnabled,
 }: Pick<ToolAvailability, "isToolEnabled">): RestoreAvailability => {
+  // Reading or restoring a version takes an operation ID, which an agent gets from
+  // the list of versions
   const canFindVersions = isToolEnabled("vault_list_versions")
   const canRestoreVersions = canFindVersions && isToolEnabled("vault_restore_version")
   return {
-    canFindVersions,
     canRestoreVersions,
     canReadVersions: canFindVersions && isToolEnabled("vault_read_version"),
     canRestoreNonNoteFiles: canRestoreVersions && isToolEnabled("vault_write_file"),
