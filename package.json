@@ -1,6 +1,6 @@
 {
   "name": "vault-cortex",
-  "version": "1.13.3",
+  "version": "1.14.0",
   "private": true,
   "description": "Local or remote Obsidian MCP server — hybrid search, memory, tasks, version history, OAuth 2.1",
   "license": "MIT",
