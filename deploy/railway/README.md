@@ -433,11 +433,9 @@ If Railway offers no larger size for the volume:
 
 To replace the volume:
 
-1. If files you can leave out of sync filled it, first leave them out under
-   **Variables** and apply the staged change, so they stay off the new volume:
-   set `SYNC_FILE_TYPES` to `image,audio,video,pdf` for archives, office files
-   and other files under **Sync all other types**, or list a folder in
-   `SYNC_EXCLUDED_FOLDERS`.
+1. If files you can leave out of sync filled it, first leave them out with
+   `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS` under **Variables**, and apply
+   the staged change.
 2. Delete the volume (**Settings → Volumes**), add a new one at `/persist`,
    then **Redeploy**.
 3. If you signed in on the setup page,
