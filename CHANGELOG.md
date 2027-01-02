@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.13.3] — 2027-01-02
+
+### Features
+
+- Earlier versions of notes, listed, read and put back (#1053)
+
+### Bug Fixes
+
+- **tools:** The way back to an earlier version in every tool that replaces or removes text (#1076)
+
+### Documentation
+
+- **agents:** File list with the trigger first, and five rules that match the code (#1063)
+
+### CI / Infrastructure
+
+- PR-title check without cancelled runs, embedding tests on lockfile changes (#1072)
+
+### Maintenance
+
+- **deps:** Transformers 4.4.0 and unpdf 3.1.1, with the server's own PDF page limit (#1074)
+- **deps:** Bump the github-actions group across 1 directory with 2 updates (#1068)
+- **deps:** Bump the cli group across 2 directories with 1 update (#1069)
+
 ## [1.13.2] — 2027-01-01
 
 ### Bug Fixes
