@@ -175,7 +175,7 @@ Example: vault_list_versions({ limit: 5 }) — the newest operations in the vaul
 When to use: Finding the version to go back to after an edit, an overwrite, a move or a delete, or seeing what an earlier call changed.${whenToolEnabledText("vault_read_version", " Read a version with vault_read_version.")}${whenToolEnabledText("vault_restore_version", ` Put ${restorableVersionText} back with vault_restore_version.`)}
 
 Parameters:
-- path: a deleted file is found at the path it had. A moved one is found at its new path, with its changes from before the move.
+- path: a deleted file, or one moved in Obsidian, is found at the path it had. One moved through this server is found at its new path, with its changes from before the move.
 - path and operation_id together: what that operation did to that file.
 
 Behavior:

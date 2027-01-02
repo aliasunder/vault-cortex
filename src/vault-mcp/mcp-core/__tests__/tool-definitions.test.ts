@@ -5131,6 +5131,18 @@ describe("version history settings", () => {
     )
   })
 
+  it("vault_list_versions says at which path a deleted file and a moved one are found", () => {
+    expect(
+      findDescriptionLine({
+        registeredCalls: registerWithConfig({}),
+        toolName: "vault_list_versions",
+        linePrefix: "- path: ",
+      }),
+    ).toBe(
+      "- path: a deleted file, or one moved in Obsidian, is found at the path it had. One moved through this server is found at its new path, with its changes from before the move.",
+    )
+  })
+
   it("vault_restore_version names no move tool while both are disabled", () => {
     const registeredCalls = registerWithConfig({
       DISABLED_TOOLS: "vault_move_note,vault_move_file",
