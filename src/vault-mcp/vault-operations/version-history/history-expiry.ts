@@ -87,7 +87,7 @@ export const removeExpiredOperations = async (
 
   releaseFreedSpace()
   historyFile.removeDamagedCopyBefore(cutoff)
-  logger.info("version history expiry complete", { retentionDays, removedOperations })
+  logger.info("version history retention complete", { retentionDays, removedOperations })
 
   const oldestOperation = historyFile.run((store) => store.findOldestOperation(), logger)
   return { hasOperationsLeft: Boolean(oldestOperation) }
@@ -108,7 +108,7 @@ export const createExpiryStarter = (
     try {
       await runExpiry(logger)
     } catch (error) {
-      logger.error("version history expiry failed", { error: describeError(error) })
+      logger.error("version history retention failed", { error: describeError(error) })
     } finally {
       isRunning = false
     }
