@@ -2,7 +2,9 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readFileState } from "../file-state.js"
+import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
+import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
+import { readFileState, readFileStateAllowingUnreadable } from "../file-state.js"
 
 const createFile = async (name: string, bytes: Buffer): Promise<string> => {
   const folderPath = await mkdtemp(join(tmpdir(), "file-state-"))
@@ -55,4 +57,49 @@ describe("readFileState", () => {
       })
     },
   )
+
+  it.skipIf(runsAsRoot)("throws for a text file the server may not read", async () => {
+    const fullPath = await createFile("data.csv", Buffer.from("a,b"))
+    await chmod(fullPath, 0o000)
+
+    expect(await captureRejection(readFileState(fullPath))).toMatchObject({
+      code: "EACCES",
+      syscall: "open",
+      path: fullPath,
+    })
+  })
+})
+
+describe("readFileStateAllowingUnreadable", () => {
+  it("reads the text of a file the server may read", async () => {
+    const fullPath = await createFile("data.csv", Buffer.from("a,b"))
+
+    expect(await readFileStateAllowingUnreadable(fullPath)).toEqual(await readFileState(fullPath))
+  })
+
+  it.skipIf(runsAsRoot)(
+    "reads a text file the server may not read as one whose text is not kept",
+    async () => {
+      const fullPath = await createFile("data.csv", Buffer.from("a,b"))
+      await chmod(fullPath, 0o000)
+      const { mtimeNs } = await stat(fullPath, { bigint: true })
+
+      expect(await readFileStateAllowingUnreadable(fullPath)).toEqual({
+        kind: "other",
+        mode: 0o000,
+        fingerprint: `stat:3:${mtimeNs}`,
+      })
+    },
+  )
+
+  it.skipIf(runsAsRoot)("throws for a note the server may not read", async () => {
+    const fullPath = await createFile("Plan.md", Buffer.from("text"))
+    await chmod(fullPath, 0o000)
+
+    expect(await captureRejection(readFileStateAllowingUnreadable(fullPath))).toMatchObject({
+      code: "EACCES",
+      syscall: "open",
+      path: fullPath,
+    })
+  })
 })

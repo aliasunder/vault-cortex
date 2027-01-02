@@ -13,7 +13,7 @@ import {
   resolveSafePath,
 } from "../vault-filesystem.js"
 import type { ChangeRecording } from "./change-recorder.js"
-import { MAX_KEPT_FILE_MIB, readFileState } from "./file-state.js"
+import { MAX_KEPT_FILE_MIB, readFileStateAllowingUnreadable } from "./file-state.js"
 import type { FileVersion } from "./version-history.js"
 import { findVersion, readEarlierText, resolveVersionedPath } from "./version-reader.js"
 import type { HistoryScope } from "./version-reader.js"
@@ -106,7 +106,7 @@ const restoreVersion = async (
     const { fullPath, path } = await resolveVersionedPath(params)
     const version = findVersion({ versionHistory, path, operationId }, logger)
     const text = readEarlierText({ versionHistory, version }, logger)
-    const currentState = await readFileState(fullPath)
+    const currentState = await readFileStateAllowingUnreadable(fullPath)
     const originAdvisories = describeOriginAdvisories(path, version)
     const restored = { path, outcome: "restored" as const, bytes: text.length }
 

@@ -352,6 +352,47 @@ describe("history recorder", () => {
     },
   )
 
+  it.skipIf(runsAsRoot)("moves a file it may not read, without its text", async () => {
+    const { describeHistory, moveFile, vaultPath, writeOutside } = await createTestHistory()
+    await writeOutside("private.csv", "a,b")
+    await chmod(join(vaultPath, "private.csv"), 0o000)
+
+    await moveFile({ oldPath: "private.csv", newPath: "moved.csv" })
+
+    expect(describeHistory("moved.csv")).toEqual([
+      {
+        change: "moved",
+        path: "private.csv",
+        newPath: "moved.csv",
+        tool: "vault_move_note",
+        earlierText: null,
+      },
+    ])
+    expect(await readdir(vaultPath)).toEqual(["moved.csv"])
+  })
+
+  it.skipIf(runsAsRoot).each([{ path: "private.csv" }, { path: "Private.canvas" }])(
+    "refuses a save over $path, which it may not read, before the save is made",
+    async ({ path }) => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const fullPath = join(vaultPath, path)
+      await writeOutside(path, "{}")
+      await chmod(fullPath, 0o000)
+      const applyChange = vi.fn<() => Promise<void>>()
+
+      const refusal = await captureRejection(
+        startCall().recordChange(
+          { change: { kind: "saved", fullPath, content: "new" }, applyChange },
+          logger,
+        ),
+      )
+
+      expect(refusal).toMatchObject({ code: "EACCES", syscall: "open", path: fullPath })
+      expect(applyChange).not.toHaveBeenCalled()
+      expect(describeHistory(path)).toEqual([])
+    },
+  )
+
   it("lets a change go ahead that loses no text when it cannot be recorded", async () => {
     const { vaultPath, writeOutside } = await createTestHistory()
     const imageBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00])
