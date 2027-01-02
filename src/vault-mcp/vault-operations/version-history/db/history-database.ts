@@ -8,7 +8,8 @@ import { join, parse } from "node:path"
 import { describeError } from "../../../../utils/describe-error.js"
 import { isErrnoException } from "../../../../utils/is-errno-exception.js"
 import type { Logger } from "../../../../logger.js"
-import { createVersionsStore, UnknownHistoryLayoutError } from "./versions-store.js"
+import { UnknownHistoryLayoutError } from "./history-schema.js"
+import { createVersionsStore } from "./versions-store.js"
 import type { VersionsStore } from "./versions-store.js"
 
 /** The database and the two files beside it where SQLite keeps recent writes.

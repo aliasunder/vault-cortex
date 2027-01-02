@@ -16,7 +16,7 @@ const createFile = async (name: string, bytes: Buffer): Promise<string> => {
 }
 
 // history.db holds these fingerprints, so in another form every file would read
-// as changed outside the server until LAYOUT_VERSION (versions-store.ts) is raised
+// as changed outside the server until LAYOUT_VERSION (history-schema.ts) is raised
 describe("readFileState", () => {
   it("fingerprints a text by the SHA-256 of its bytes", async () => {
     const bytes = Buffer.from("abc")
