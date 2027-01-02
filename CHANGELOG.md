@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.14.0] — 2027-01-02
+
+### Refactoring
+
+- Import.meta.main for entry points, and one repeating-run helper for the two daily schedules (#1080)
+
+### Documentation
+
+- Version history in the project's descriptions, README list without Guided workflows (#1079)
+
+### Maintenance
+
+- **docs:** Plain wording for one ARCHITECTURE.md lead and one config comment (#1078)
+
 ## [1.13.3] — 2027-01-02
 
 ### Features

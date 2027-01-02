@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.aliasunder/vault-cortex",
   "title": "Vault Cortex",
-  "description": "Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1",
-  "version": "1.13.3",
+  "description": "Local or remote Obsidian MCP server — hybrid search, memory, tasks, version history, OAuth 2.1",
+  "version": "1.14.0",
   "websiteUrl": "https://github.com/aliasunder/vault-cortex",
   "repository": {
     "url": "https://github.com/aliasunder/vault-cortex",
@@ -13,7 +13,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/aliasunder/vault-cortex:1.13.3",
+      "identifier": "ghcr.io/aliasunder/vault-cortex:1.14.0",
       "runtimeHint": "docker",
       "runtimeArguments": [
         {

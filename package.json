@@ -1,8 +1,8 @@
 {
   "name": "vault-cortex",
-  "version": "1.13.3",
+  "version": "1.14.0",
   "private": true,
-  "description": "Standalone MCP server for Obsidian vaults — hybrid search, notes & files, memory, tasks, OAuth 2.1",
+  "description": "Local or remote Obsidian MCP server — hybrid search, memory, tasks, version history, OAuth 2.1",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -29,6 +29,7 @@
     "hybrid-search",
     "task-management",
     "semantic-search",
+    "version-history",
     "attachments",
     "one-click-deploy",
     "self-hosted",

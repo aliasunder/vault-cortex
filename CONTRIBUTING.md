@@ -689,6 +689,7 @@ the most common changes and holds more rules for editing them.
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes
 - `ROADMAP.md`: A priority moves between Planned and Exploring, or a non-goal is decided. Not updated per feature PR: periodic passes remove completed Planned entries, and shipped items never move to Delivered
 - `server.json`: Description changes (100 code points at most; CI guards it), and a new setting or changed default the `:latest` image reads (`templates.test.ts` compares only the names)
+- `package.json` (root): The `server.json` description changes — update `description` to match. Feature category changes — update `keywords`, here and in `cli/package.json`
 - `Dockerfile`: The `server.json` description changes — update the `image.description` labels to match, here and in `deploy.yml`
 - `assets/social-preview.svg` + `.png`: Feature category changes — edit the SVG, then run `npm run render:social-preview`
 - `.devin/wiki.json`: New architectural area (new page), new tool or prompt, module renamed/moved (update `repo_notes` or `purpose` references). A purpose says what the page covers and which modules and tools, never capability narratives, counts, or tuning values. The Tool Reference purpose names every tool (`tool-registry.test.ts` compares the names)
