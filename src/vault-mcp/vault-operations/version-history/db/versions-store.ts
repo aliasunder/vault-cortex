@@ -275,8 +275,9 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
   }
 
   /** Deletes a text whose change is gone.
-   *  - The whole text it differs from goes with it when no other difference needs
-   *    that one. A whole text has no base itself, so the deletion ends there.
+   *  - The whole text it differs from goes with it when no change and no other
+   *    difference needs that one. A whole text has no base itself, so the deletion
+   *    ends there.
    *  - The change of that whole text can have left earlier. */
   const deleteTextIfUnused = (textId: number): void => {
     // Read first, because the delete removes the row that names the base
