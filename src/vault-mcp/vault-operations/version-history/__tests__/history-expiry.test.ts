@@ -311,16 +311,16 @@ describe("version history expiry", () => {
 
 describe("createExpiryStarter", () => {
   it("starts no second expiry while one runs, and starts one again afterwards", async () => {
-    const firstRun = Promise.withResolvers<undefined>()
+    const firstRun = Promise.withResolvers<{ needsNextRun: boolean }>()
     const runExpiry = vi.fn(() => firstRun.promise)
     const startExpiry = createExpiryStarter(runExpiry)
 
     const firstStart = startExpiry(logger)
-    await startExpiry(logger)
+    expect(await startExpiry(logger)).toEqual({ needsNextRun: true })
     expect(runExpiry).toHaveBeenCalledTimes(1)
 
-    firstRun.resolve(undefined)
-    await firstStart
+    firstRun.resolve({ needsNextRun: false })
+    expect(await firstStart).toEqual({ needsNextRun: false })
     await startExpiry(logger)
     expect(runExpiry).toHaveBeenCalledTimes(2)
   })
@@ -330,8 +330,8 @@ describe("createExpiryStarter", () => {
     const runExpiry = vi.fn(() => Promise.reject(new Error("database or disk is full")))
     const startExpiry = createExpiryStarter(runExpiry)
 
-    await startExpiry({ ...logger, error })
-    await startExpiry({ ...logger, error })
+    expect(await startExpiry({ ...logger, error })).toEqual({ needsNextRun: true })
+    expect(await startExpiry({ ...logger, error })).toEqual({ needsNextRun: true })
 
     expect(runExpiry).toHaveBeenCalledTimes(2)
     expect(error).toHaveBeenCalledTimes(2)

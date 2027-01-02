@@ -1058,6 +1058,39 @@ describe("startTrashSweepSchedule", () => {
     await expect(stat(join(vault, ".trash", "startup.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  it("sweeps again a day after a sweep that succeeded", async () => {
+    const vault = await createTestVault()
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const info = vi.fn()
+    const emptyStore: TrashEntryStore = {
+      listAllTrashEntries: () => [],
+      listExpiredTrashEntries: () => [],
+      getTrashEntry: () => null,
+      deleteTrashEntry: (): void => undefined,
+    }
+
+    trashSweeper.startTrashSweepSchedule(
+      { vaultPath: vault, retentionDays: 30, trashEntryStore: emptyStore },
+      { ...logger, info },
+    )
+
+    // A sweep logs its one info line only when it succeeds
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000 - 1)
+    expect(info).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(info).toHaveBeenCalledTimes(2)
+    expect(info).toHaveBeenLastCalledWith("trash retention sweep complete", {
+      retentionDays: 30,
+      expired: 0,
+      purged: 0,
+      droppedMissing: 0,
+      droppedUnmatched: 0,
+    })
+  })
+
   it("logs the failure and re-arms the daily chain when a sweep throws", async () => {
     const vault = await createTestVault()
     // The daily re-arm is the contract under test, so fake timers drive the
@@ -1083,14 +1116,14 @@ describe("startTrashSweepSchedule", () => {
       logger,
     )
 
-    // Flush the rejected sweep's catch/finally microtasks.
+    // Flush the microtasks of the rejected sweep.
     await vi.advanceTimersByTimeAsync(0)
     expect(errorSpy).toHaveBeenCalledTimes(1)
     expect(errorSpy).toHaveBeenCalledWith("trash retention sweep failed", {
       error: "[Error]: index unavailable",
     })
 
-    // The finally re-armed the chain: one day later the sweep runs again.
+    // The failed sweep re-armed the chain: one day later the sweep runs again.
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
     expect(listExpiredTrashEntries).toHaveBeenCalledTimes(2)
   })

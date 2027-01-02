@@ -364,7 +364,7 @@ const runFixture = (fixture: string): unknown => {
   throw new Error(`unknown adversarial fixture: ${fixture}`)
 }
 
-if (process.argv[1] === parserWorkerPath) {
+if (import.meta.main) {
   const fixture = process.argv[2]
 
   if (!fixture) throw new Error("missing adversarial fixture")
