@@ -13,7 +13,8 @@ access to your Obsidian vault, from your laptop or your phone. Its file tools
 read the vault's images, PDFs, canvases, web pages, scripts, and data files,
 and write the text formats back. They save small images and PDFs from any
 client and, once you turn upload links on, large ones from an agent that can
-run `curl`. See the
+run `curl`. Version history lets the agent put back a note or text file it
+changed or deleted. See the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
 
 The server runs as a Docker container; this CLI scaffolds the config and
