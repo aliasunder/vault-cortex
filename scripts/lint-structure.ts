@@ -120,6 +120,82 @@ const isProductionFile = (path: string): boolean => {
   )
 }
 
+const parseSource = (path: string, text: string): ts.SourceFile => {
+  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+}
+
+/** The module a node imports: an import, an `export … from`, `import("./x.js")`
+ *  in code, or `import("./x.js").Name` in a type. */
+const findImportSpecifier = (node: ts.Node): ts.Node | undefined => {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier
+
+  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    return node.arguments[0]
+  }
+
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    return node.argument.literal
+  }
+  return undefined
+}
+
+/** Walks the syntax tree, because TypeScript's faster `preProcessFile` misses
+ *  an import that follows a regex literal holding a backtick. */
+const listImportSpecifiers = (sourceFile: ts.SourceFile): string[] => {
+  const specifiers: string[] = []
+  const collectSpecifiersFrom = (node: ts.Node): void => {
+    const specifier = findImportSpecifier(node)
+
+    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier.text)
+    ts.forEachChild(node, collectSpecifiersFrom)
+  }
+  collectSpecifiersFrom(sourceFile)
+  return specifiers
+}
+
+/** The modules of the tree that `text`, the source of `importerPath`, imports. */
+const listImportedPaths = ({
+  importerPath,
+  text,
+  textByPath,
+}: {
+  importerPath: string
+  text: string
+  textByPath: ReadonlyMap<string, string>
+}): string[] => {
+  return listImportSpecifiers(parseSource(importerPath, text))
+    .filter((specifier) => specifier.startsWith("."))
+    .map((specifier) => join(dirname(importerPath), specifier).replace(IMPORT_EXTENSION, ".ts"))
+    .filter((importedPath) => textByPath.has(importedPath))
+}
+
+const readSourceTree = (repoRoot: string): SourceTree => {
+  const paths = globSync(SCANNED_GLOBS, { cwd: repoRoot, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(repoRoot, join(entry.parentPath, entry.name)))
+    .toSorted()
+  const textByPath = new Map(
+    paths
+      .filter((path) => path.endsWith(".ts"))
+      .map((path) => [path, readFileSync(join(repoRoot, path), "utf-8")]),
+  )
+
+  const imports = [...textByPath]
+    .filter(([path]) => isProductionFile(path))
+    .flatMap(([importerPath, text]) => {
+      const importedPaths = new Set(listImportedPaths({ importerPath, text, textByPath }))
+      return [...importedPaths].map((importedPath) => ({ importerPath, importedPath }))
+    })
+  const importsByImportedPath = Map.groupBy(imports, ({ importedPath }) => importedPath)
+  const importersByPath = new Map(
+    [...importsByImportedPath].map(([importedPath, importsOfPath]) => [
+      importedPath,
+      importsOfPath.map(({ importerPath }) => importerPath),
+    ]),
+  )
+  return { paths, textByPath, importersByPath }
+}
+
 const listImporters = (tree: SourceTree, path: string): ReadonlyArray<string> => {
   return tree.importersByPath.get(path) ?? []
 }
@@ -172,10 +248,6 @@ const findSingleDomainHelpers = (tree: SourceTree): Violation[] => {
       const found = domain ? `imported only from ${domain}/` : "imported by no production file"
       return [{ path, found }]
     })
-}
-
-const parseSource = (path: string, text: string): ts.SourceFile => {
-  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
 }
 
 const linter = new Linter()
@@ -334,78 +406,6 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
     findViolations: findMisplacedCapabilityRootFiles,
   },
 ]
-
-/** The module a node imports: an import, an `export … from`, `import("./x.js")`
- *  in code, or `import("./x.js").Name` in a type. */
-const findImportSpecifier = (node: ts.Node): ts.Node | undefined => {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier
-
-  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-    return node.arguments[0]
-  }
-
-  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-    return node.argument.literal
-  }
-  return undefined
-}
-
-/** Walks the syntax tree, because TypeScript's faster `preProcessFile` misses
- *  an import that follows a regex literal holding a backtick. */
-const listImportSpecifiers = (sourceFile: ts.SourceFile): string[] => {
-  const specifiers: string[] = []
-  const collectSpecifiersFrom = (node: ts.Node): void => {
-    const specifier = findImportSpecifier(node)
-
-    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier.text)
-    ts.forEachChild(node, collectSpecifiersFrom)
-  }
-  collectSpecifiersFrom(sourceFile)
-  return specifiers
-}
-
-/** The modules of the tree that `text`, the source of `importerPath`, imports. */
-const listImportedPaths = ({
-  importerPath,
-  text,
-  textByPath,
-}: {
-  importerPath: string
-  text: string
-  textByPath: ReadonlyMap<string, string>
-}): string[] => {
-  return listImportSpecifiers(parseSource(importerPath, text))
-    .filter((specifier) => specifier.startsWith("."))
-    .map((specifier) => join(dirname(importerPath), specifier).replace(IMPORT_EXTENSION, ".ts"))
-    .filter((importedPath) => textByPath.has(importedPath))
-}
-
-const readSourceTree = (repoRoot: string): SourceTree => {
-  const paths = globSync(SCANNED_GLOBS, { cwd: repoRoot, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(repoRoot, join(entry.parentPath, entry.name)))
-    .toSorted()
-  const textByPath = new Map(
-    paths
-      .filter((path) => path.endsWith(".ts"))
-      .map((path) => [path, readFileSync(join(repoRoot, path), "utf-8")]),
-  )
-
-  const imports = [...textByPath]
-    .filter(([path]) => isProductionFile(path))
-    .flatMap(([importerPath, text]) => {
-      const importedPaths = new Set(listImportedPaths({ importerPath, text, textByPath }))
-      return [...importedPaths].map((importedPath) => ({ importerPath, importedPath }))
-    })
-  const importsByImportedPath = Map.groupBy(imports, ({ importedPath }) => importedPath)
-  const importersByPath = new Map(
-    [...importsByImportedPath].map(([importedPath, importsOfPath]) => [
-      importedPath,
-      importsOfPath.map(({ importerPath }) => importerPath),
-    ]),
-  )
-  return { paths, textByPath, importersByPath }
-}
 
 /** Violations per check name, then per file: a file can hold more than one
  *  function over the complexity limit, and adding another to it has to fail. */
