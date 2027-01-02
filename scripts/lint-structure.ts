@@ -417,20 +417,25 @@ const readBaseline = (repoRoot: string): ViolationCounts => {
   return existsSync(baselinePath) ? parseBaseline(readFileSync(baselinePath, "utf-8")) : {}
 }
 
-/** Returns null when the ref has no baseline. A ref git cannot resolve throws
- *  git's own error, so a run that cannot compare never passes. */
+/**
+ * - A ref without the file gives an empty baseline: there is no check to compare
+ *   with, so no growth is found. In readBaseline the same empty result means
+ *   that nothing is allowed.
+ * - A ref git cannot resolve throws git's own error, so a run that cannot
+ *   compare never passes.
+ */
 const readBaselineAtRef = ({
   repoRoot,
   gitRef,
 }: {
   repoRoot: string
   gitRef: string
-}): ViolationCounts | null => {
+}): ViolationCounts => {
   const runGit = (gitArgs: ReadonlyArray<string>): string => {
     return execFileSync("git", gitArgs, { cwd: repoRoot, encoding: "utf-8" })
   }
 
-  if (!runGit(["ls-tree", "--name-only", gitRef, "--", BASELINE_PATH])) return null
+  if (!runGit(["ls-tree", "--name-only", gitRef, "--", BASELINE_PATH])) return {}
   return parseBaseline(runGit(["show", `${gitRef}:${BASELINE_PATH}`]))
 }
 
@@ -539,7 +544,6 @@ const sumCounts = (countByPath: Readonly<Record<string, number>>): number => {
   return Object.values(countByPath).reduce((total, count) => total + count, 0)
 }
 
-/** Reports nothing when the ref has no baseline to compare with. */
 const describeBaselineGrowth = ({
   repoRoot,
   baseline,
@@ -550,10 +554,9 @@ const describeBaselineGrowth = ({
   gitRef: string
 }): string[] => {
   const earlierBaseline = readBaselineAtRef({ repoRoot, gitRef })
-
-  if (!earlierBaseline) return []
   return Object.entries(baseline).flatMap(([checkName, countByPath]) => {
-    const earlierCountByPath = earlierBaseline[checkName]
+    const earlierCountByPath =
+      Object.hasOwn(earlierBaseline, checkName) && earlierBaseline[checkName]
 
     // A check newer than the ref starts with the violations it found when added.
     if (!earlierCountByPath) return []
