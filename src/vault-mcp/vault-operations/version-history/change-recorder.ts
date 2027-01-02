@@ -17,7 +17,7 @@ export type ChangeRecorder = Readonly<{
   /** Keeps the file's current text, then runs `applyChange`, which makes the
    *  described change. When the text cannot be kept, it throws with nothing changed:
    *  - the read's own error, when the server has no permission to read a file whose
-   *    text is kept, for a move or a delete too;
+   *    text may be kept, for a move or a delete too;
    *  - EarlierTextNotKeptError, when the text cannot be stored.
    *
    *  A change that loses no text, such as a new file, is made even when its record
