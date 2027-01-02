@@ -1,9 +1,7 @@
 /** Calls `run` now, and again each time `intervalMs` have passed since the last
- *  run settled, until one returns `needsNextRun: false`.
- *  - Nothing waits for a run, so `run` handles its own failures. A rejection
- *    would go unhandled.
- *  - It is a chain of timeouts and not setInterval, so a slow run never overlaps
- *    the next.
+ *  run ended, until a run returns `needsNextRun: false`.
+ *  - `run` must catch its own failures. Nothing waits for a run, so a rejection
+ *    would go unhandled, and Node then ends the process.
  *  - The timer never keeps the process alive. */
 export const startRepeatingRun = ({
   run,
@@ -15,6 +13,7 @@ export const startRepeatingRun = ({
   const runAndReschedule = async (): Promise<void> => {
     const { needsNextRun } = await run()
 
+    // setInterval would start the next run while a slow one is still going.
     if (needsNextRun) setTimeout(() => void runAndReschedule(), intervalMs).unref()
   }
 

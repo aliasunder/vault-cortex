@@ -340,9 +340,8 @@ const sweepExpiredTrashEntries = async (params: SweepParams, logger: Logger): Pr
   })
 }
 
-/** Starts a sweep now, and again a day after each sweep has settled. Nothing waits
- *  for a sweep, so startup never does. A failed sweep is logged, and the next one
- *  still runs. */
+/** Starts a sweep now, and again a day after each sweep has ended. A failed sweep
+ *  is logged, and the next one still runs. */
 const startTrashSweepSchedule = (params: SweepParams, logger: Logger): void => {
   const runSweep = async (): Promise<{ needsNextRun: boolean }> => {
     try {
