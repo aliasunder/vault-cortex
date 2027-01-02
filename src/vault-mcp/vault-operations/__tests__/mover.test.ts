@@ -39,8 +39,8 @@ import { vaultFs, vaultPatcher } from "./helpers/writes-with-test-defaults.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { statOrNull } from "../../../utils/fs.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
-import { openDeniedError } from "./helpers/open-denied-error.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import {
   colonNameMessage,
@@ -8768,7 +8768,7 @@ describe("version history", () => {
     expect(await isAsLastRecorded("pictures/photo.png")).toBe(true)
   })
 
-  it.skipIf(runsAsRoot)("refuses a file the server may not read", async () => {
+  it.skipIf(runsAsRoot)("refuses to move a file the server may not read", async () => {
     const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
     const fullPath = join(vaultPath, "private.csv")
     await writeOutside("private.csv", "a,b")
@@ -8783,7 +8783,7 @@ describe("version history", () => {
         backlinkSources: [],
         changeRecorder: startCall("vault_move_file"),
       }),
-    ).rejects.toThrow(openDeniedError(fullPath))
+    ).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
 
     expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
     await chmod(fullPath, 0o600)

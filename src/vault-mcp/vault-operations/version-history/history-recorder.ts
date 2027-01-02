@@ -67,6 +67,12 @@ const planChange = async (params: {
   change: VaultChange
 }): Promise<PlannedChange> => {
   const { vaultRoot, change } = params
+
+  // The file is read for a move or a delete too, so one that the server has no
+  // permission to read is refused:
+  // - a delete without the read would lose the text;
+  // - a move ends by deleting the old file (mover.ts), so refusing only deletes
+  //   would leave a move half made.
   const [stateBefore, storedPath] = await Promise.all([
     readFileState(change.fullPath),
     readStoredPath({ rootPath: vaultRoot, fullPath: change.fullPath }),

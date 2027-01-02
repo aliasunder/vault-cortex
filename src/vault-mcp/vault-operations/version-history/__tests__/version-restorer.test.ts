@@ -7,10 +7,10 @@ import { join } from "node:path"
 // under two spellings (stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
+import { permissionDeniedError } from "../../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { withExclusiveFileLock } from "../../../../utils/file-write-lock.js"
-import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
 import { stubLstatAliases } from "../../__tests__/helpers/stub-entry-identity.js"
 import type { RestoreResult } from "../version-restorer.js"
 import { versionRestorer } from "../version-restorer.js"
@@ -433,7 +433,7 @@ describe("restoreVersion", () => {
       await chmod(fullPath, 0o000)
 
       await expect(restore({ path: "data.csv", overwrite: true })).rejects.toThrow(
-        openDeniedError(fullPath),
+        permissionDeniedError({ syscall: "open", path: fullPath }),
       )
       expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
       await chmod(fullPath, 0o600)

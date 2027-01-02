@@ -13,6 +13,7 @@ import {
   readVisibleStoredPath,
 } from "../stored-path.js"
 import type { EntryIdentity } from "../stored-path.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
   stubFolderListing,
@@ -37,17 +38,6 @@ const createVault = async (files: Readonly<Record<string, string>>): Promise<str
 const readIdentity = async (fullPath: string): Promise<EntryIdentity> => {
   const stats = await lstat(fullPath, { bigint: true })
   return { dev: stats.dev, ino: stats.ino }
-}
-
-/** The error Node raises when a permission check refuses `syscall`. */
-const permissionDenied = (params: { syscall: string; path: string }): Error => {
-  const { syscall, path } = params
-  return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
-    errno: -13,
-    code: "EACCES",
-    syscall,
-    path,
-  })
 }
 
 describe("listNewNames", () => {
@@ -425,7 +415,7 @@ describe("findNewNameCollision", () => {
     await chmod(lockedFolder, 0o300)
 
     await expect(findNewNameCollision({ rootPath: vault, storedPath })).rejects.toThrow(
-      permissionDenied({ syscall: "scandir", path: lockedFolder }),
+      permissionDeniedError({ syscall: "scandir", path: lockedFolder }),
     )
   })
 
@@ -467,7 +457,7 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     const { vault, notePath } = await createLockedVault(0o000)
 
     await expect(readStoredPath({ rootPath: vault, fullPath: notePath })).rejects.toThrow(
-      permissionDenied({ syscall: "lstat", path: notePath }),
+      permissionDeniedError({ syscall: "lstat", path: notePath }),
     )
   })
 
@@ -489,7 +479,7 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     const { vault, lockedFolder, notePath } = await createLockedVault(0o100)
 
     await expect(readStoredPath({ rootPath: vault, fullPath: notePath })).rejects.toThrow(
-      permissionDenied({ syscall: "scandir", path: lockedFolder }),
+      permissionDeniedError({ syscall: "scandir", path: lockedFolder }),
     )
   })
 })

@@ -2,8 +2,8 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { permissionDeniedError } from "../../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
-import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
 import { readFileState } from "../file-state.js"
 
 const createFile = async (name: string, bytes: Buffer): Promise<string> => {
@@ -62,7 +62,9 @@ describe("readFileState", () => {
     const fullPath = await createFile("data.csv", Buffer.from("a,b"))
     await chmod(fullPath, 0o000)
 
-    await expect(readFileState(fullPath)).rejects.toThrow(openDeniedError(fullPath))
+    await expect(readFileState(fullPath)).rejects.toThrow(
+      permissionDeniedError({ syscall: "open", path: fullPath }),
+    )
   })
 
   // No text of these is kept, so a move or a delete of one needs no read

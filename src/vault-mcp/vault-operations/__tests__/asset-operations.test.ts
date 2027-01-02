@@ -22,6 +22,7 @@ import { assetOperations, vaultFs } from "./helpers/writes-with-test-defaults.js
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import {
@@ -41,7 +42,6 @@ vi.mock("../../../utils/fs.js", { spy: true })
 // makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
 import { createTempVault } from "./helpers/create-temp-vault.js"
-import { openDeniedError } from "./helpers/open-denied-error.js"
 import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 import { atomicCreateFile } from "../vault-filesystem.js"
@@ -2506,7 +2506,7 @@ describe("version history", () => {
           windowsBindMount: false,
           changeRecorder: startCall("the_write_tool"),
         }),
-      ).rejects.toThrow(openDeniedError(fullPath))
+      ).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
 
       expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
       await chmod(fullPath, 0o600)

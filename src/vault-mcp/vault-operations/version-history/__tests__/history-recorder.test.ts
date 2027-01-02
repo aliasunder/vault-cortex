@@ -20,9 +20,9 @@ vi.mock("node:fs/promises", { spy: true })
 import { logger } from "../../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { UUID_PATTERN } from "../../../../__tests__/helpers/uuid-pattern.js"
+import { permissionDeniedError } from "../../../../__tests__/helpers/permission-denied-error.js"
 import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
-import { openDeniedError } from "../../__tests__/helpers/open-denied-error.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../change-recorder.js"
 import { MAX_KEPT_FILE_BYTES } from "../file-state.js"
@@ -347,7 +347,7 @@ describe("history recorder", () => {
 
     const change = newPath ? moveFile({ oldPath: path, newPath }) : deleteFile(path)
 
-    await expect(change).rejects.toThrow(openDeniedError(fullPath))
+    await expect(change).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
     expect(await readdir(vaultPath)).toEqual([path])
     expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
     await chmod(fullPath, 0o600)
@@ -369,7 +369,7 @@ describe("history recorder", () => {
         logger,
       )
 
-      await expect(save).rejects.toThrow(openDeniedError(fullPath))
+      await expect(save).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
       expect(applyChange).not.toHaveBeenCalled()
       expect(describeHistory(path)).toEqual([])
     },
