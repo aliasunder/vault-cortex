@@ -19,6 +19,7 @@ import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   FILESYSTEM_ERROR_ENTRY,
+  formatVersionRetention,
   PATH_SAFETY_ERROR_ENTRY,
 } from "./tool-description-text.js"
 
@@ -179,7 +180,7 @@ Parameters:
 - path and operation_id together: what that operation did to that file.
 
 Behavior:
-- Versions are kept for up to ${config.versionHistoryRetentionDays} days. ${keptFilesText}
+- Versions are kept for up to ${formatVersionRetention(config)}. ${keptFilesText}
 - A change made in Obsidian has no entry. The text it left is the version of the first entry made after it.
 - A path or an operation with nothing recorded returns an empty list, not an error.
 

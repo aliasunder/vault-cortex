@@ -38,6 +38,7 @@ import {
   LISTING_FILESYSTEM_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
   FIND_VERSION_CLAUSE,
+  formatVersionRetention,
   buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
   buildEarlierNoteTextEntry,
@@ -161,13 +162,13 @@ const buildDeletedNoteVersionsSentence = (
   config: VaultConfig,
   { canRestoreVersions, canReadVersions }: RestoreAvailability,
 ): string => {
-  const retentionDays = config.versionHistoryRetentionDays
+  const retentionPeriod = formatVersionRetention(config)
 
   if (canRestoreVersions) {
-    return ` vault_restore_version can put its text back for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.`
+    return ` vault_restore_version can put its text back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
   }
   if (canReadVersions) {
-    return ` vault_read_version can show its text for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.`
+    return ` vault_read_version can show its text for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
   }
   return ""
 }

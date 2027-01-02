@@ -5184,46 +5184,68 @@ describe("version history settings", () => {
   })
 
   it.each([
-    { label: "while a restore is served", env: {} },
-    { label: "while no restore is served", env: { DISABLED_TOOLS: "vault_restore_version" } },
-  ])("every text that says how long a version is kept names the days set $label", ({ env }) => {
-    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7", ...env })
-    const findToolsSaying = (text: string): string[] => {
+    { label: "7 days while a restore is served", days: "7", period: "7 days", env: {} },
+    {
+      label: "7 days while no restore is served",
+      days: "7",
+      period: "7 days",
+      env: { DISABLED_TOOLS: "vault_restore_version" },
+    },
+    { label: "1 day while a restore is served", days: "1", period: "1 day", env: {} },
+    {
+      label: "1 day while no restore is served",
+      days: "1",
+      period: "1 day",
+      env: { DISABLED_TOOLS: "vault_restore_version" },
+    },
+  ])("every text that says how long a version is kept says $label", ({ days, period, env }) => {
+    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: days, ...env })
+    const findToolsSaying = (keptFor: string): string[] => {
+      // The word boundary keeps "1 day" from matching "1 days"
+      const keptForPattern = new RegExp(`for up to ${keptFor}\\b`)
       return registeredCalls
-        .filter(([toolName, toolConfig]) => requireDescription(toolConfig, toolName).includes(text))
+        .filter(([toolName, toolConfig]) => {
+          return keptForPattern.test(requireDescription(toolConfig, toolName))
+        })
         .map(([toolName]) => toolName)
         .toSorted()
     }
 
-    expect(findToolsSaying("for up to 7 days")).toEqual([
+    expect(findToolsSaying(period)).toEqual([
       "vault_delete_file",
       "vault_delete_note",
       "vault_get_upload_link",
       "vault_list_versions",
       "vault_write_file",
     ])
-    expect(findToolsSaying("for up to 30 days")).toEqual([])
+    expect(findToolsSaying("30 days")).toEqual([])
   })
 
-  it("names the days of VERSION_HISTORY_RETENTION_DAYS in the deletes, the file write and the version list", () => {
-    const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: "7" })
-    const findLine = (toolName: string, linePrefix: string): string | undefined => {
-      return findDescriptionLine({ registeredCalls, toolName, linePrefix })
-    }
+  it.each([
+    { days: "7", period: "7 days" },
+    { days: "1", period: "1 day" },
+  ])(
+    "VERSION_HISTORY_RETENTION_DAYS=$days reads $period in the deletes, the file write and the version list",
+    ({ days, period }) => {
+      const registeredCalls = registerWithConfig({ VERSION_HISTORY_RETENTION_DAYS: days })
+      const findLine = (toolName: string, linePrefix: string): string | undefined => {
+        return findDescriptionLine({ registeredCalls, toolName, linePrefix })
+      }
 
-    expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
-      "Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put its text back for up to 7 days (find the version with vault_list_versions).",
-    )
-    expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
-      "Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian \"Deleted files\" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to 7 days (find the version with vault_list_versions), but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.",
-    )
-    expect(findLine("vault_write_file", "Behavior:")).toBe(
-      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to 7 days (find the version with vault_list_versions); a replaced image or PDF cannot.",
-    )
-    expect(findLine("vault_list_versions", "- Versions are kept")).toBe(
-      "- Versions are kept for up to 7 days. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.",
-    )
-  })
+      expect(findLine("vault_delete_note", "Delete a markdown note")).toBe(
+        `Delete a markdown note, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian "Deleted files" setting directs. vault_restore_version can put its text back for up to ${period} (find the version with vault_list_versions).`,
+      )
+      expect(findLine("vault_delete_file", "Delete a non-markdown file")).toBe(
+        `Delete a non-markdown file, moving it to the vault's .trash/ folder or removing it as the vault's Obsidian "Deleted files" setting directs. vault_restore_version can put a UTF-8 text file of up to 5 MiB back for up to ${period} (find the version with vault_list_versions), but not an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF.`,
+      )
+      expect(findLine("vault_write_file", "Behavior:")).toBe(
+        `Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token, so shrink a large image first. For a larger file, use vault_get_upload_link. A replaced UTF-8 text file of up to 5 MiB can be put back with vault_restore_version for up to ${period} (find the version with vault_list_versions); a replaced image or PDF cannot.`,
+      )
+      expect(findLine("vault_list_versions", "- Versions are kept")).toBe(
+        `- Versions are kept for up to ${period}. The text of every note is kept, and of any other UTF-8 file up to 5 MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.`,
+      )
+    },
+  )
 })
 
 describe("version tool handlers", () => {

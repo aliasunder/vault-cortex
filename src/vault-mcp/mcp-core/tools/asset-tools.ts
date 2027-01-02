@@ -31,6 +31,7 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   FIND_VERSION_CLAUSE,
+  formatVersionRetention,
   buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
@@ -158,7 +159,7 @@ const buildReplacedFileRecoveryText = (
   config: VaultConfig,
   restoreAvailability: RestoreAvailability,
 ): string => {
-  const retentionDays = config.versionHistoryRetentionDays
+  const retentionPeriod = formatVersionRetention(config)
   const syncRecoverySentence = config.obsidianSyncEnabled
     ? " The vault's owner may recover any replaced file, such as an image or a PDF, from Obsidian Sync's version history, which keeps attachment versions for two weeks."
     : ""
@@ -167,10 +168,10 @@ const buildReplacedFileRecoveryText = (
     const imageOrPdfText = syncRecoverySentence
       ? `.${syncRecoverySentence}`
       : "; a replaced image or PDF cannot."
-    return ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionDays} days${FIND_VERSION_CLAUSE}${imageOrPdfText}`
+    return ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}${imageOrPdfText}`
   }
   if (restoreAvailability.canReadVersions) {
-    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
+    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
   }
 
   const overwriteIsPermanentSentence = restoreAvailability.canFindVersions
@@ -185,13 +186,13 @@ const buildDeletedFileVersionsSentence = (
   config: VaultConfig,
   restoreAvailability: RestoreAvailability,
 ): string => {
-  const retentionDays = config.versionHistoryRetentionDays
+  const retentionPeriod = formatVersionRetention(config)
 
   if (restoreAvailability.canRestoreNonNoteFiles) {
-    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${retentionDays} days${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
+    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
   }
   if (restoreAvailability.canReadVersions) {
-    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionDays} days${FIND_VERSION_CLAUSE}.`
+    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
   }
   return ""
 }

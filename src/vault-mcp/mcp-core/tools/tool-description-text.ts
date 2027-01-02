@@ -165,6 +165,14 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
+/** How long a version is kept, as "1 day" or "30 days". */
+export const formatVersionRetention = ({
+  versionHistoryRetentionDays,
+}: Pick<VaultConfig, "versionHistoryRetentionDays">): string => {
+  const dayWord = versionHistoryRetentionDays === 1 ? "day" : "days"
+  return `${versionHistoryRetentionDays} ${dayWord}`
+}
+
 /** The move tools' Errors entry for a rename that changes only letter case. Such a
  *  rename waits until the Sync client's list of files no longer holds the old name,
  *  and stops when the name stays listed too long or the list cannot be read.
