@@ -9,7 +9,7 @@
 import { resolve } from "node:path"
 import type { Logger } from "../../../../logger.js"
 import type { VersionHistory } from "../contract/version-history-contract.js"
-import { openHistoryDatabase } from "../db/history-database.js"
+import { createHistoryDatabase } from "../db/history-database.js"
 import { createHistoryReader } from "../reading/history-reader.js"
 import { createHistoryChangeRecorder } from "../recording/history-change-recorder.js"
 import { historyRetention } from "../retention/history-retention.js"
@@ -22,7 +22,7 @@ export const createVersionHistory = (
 ): VersionHistory => {
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
-  const historyDatabase = openHistoryDatabase(dbPath, logger)
+  const historyDatabase = createHistoryDatabase(dbPath, logger)
   const runRetention = historyRetention.createRetentionRunner(async (retentionLogger) => {
     await historyRetention.runRetentionPass(
       { historyDatabase, retentionDays, maxBytes },

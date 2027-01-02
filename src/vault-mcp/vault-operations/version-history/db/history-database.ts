@@ -60,9 +60,10 @@ export const isUnusableHistoryDatabaseError = (error: unknown): boolean => {
   return error.code.startsWith("SQLITE_CORRUPT")
 }
 
-/** Moves a damaged file and its two companions out of the way, in place of an
- *  earlier damaged copy, so at most one is ever kept. */
-const setAsideDamagedDatabase = (
+/** Moves a file the server cannot use, damaged or of another layout, and its two
+ *  companions out of the way, in place of an earlier such copy, so at most one is
+ *  ever kept. */
+const setAsideUnusableDatabase = (
   params: { dbPath: string; error: unknown },
   logger: Logger,
 ): void => {
@@ -85,15 +86,15 @@ const setAsideDamagedDatabase = (
   })
 }
 
-/** Opens history.db, creating it when it is missing. An error other than damage,
- *  such as a missing permission, is thrown. */
-export const openHistoryDatabase = (dbPath: string, logger: Logger): HistoryDatabase => {
+/** Opens history.db, creating it when it is missing. An error that leaves the file
+ *  usable, such as a missing permission, is thrown. */
+export const createHistoryDatabase = (dbPath: string, logger: Logger): HistoryDatabase => {
   const openStore = (): VersionsStore => {
     try {
       return createVersionsStore(dbPath)
     } catch (error) {
       if (!isUnusableHistoryDatabaseError(error)) throw error
-      setAsideDamagedDatabase({ dbPath, error }, logger)
+      setAsideUnusableDatabase({ dbPath, error }, logger)
       return createVersionsStore(dbPath)
     }
   }
@@ -111,7 +112,7 @@ export const openHistoryDatabase = (dbPath: string, logger: Logger): HistoryData
         if (!isUnusableHistoryDatabaseError(error)) throw error
         store.close()
         store = null
-        setAsideDamagedDatabase({ dbPath, error }, workLogger)
+        setAsideUnusableDatabase({ dbPath, error }, workLogger)
         store = openStore()
         return work(store)
       }

@@ -16,7 +16,7 @@ import type { VersionsStore } from "../db/versions-store.js"
 /** How long a whole text serves as the base of later ones.
  *  - A base outlives its own operation while a difference needs it.
  *  - So this is also how much longer than the retention time a text can stay. */
-const BASE_TEXT_LIFETIME = { hours: 24 }
+const MAX_BASE_TEXT_AGE = { hours: 24 }
 
 /** A text whose difference is larger than this part of it is stored whole.
  *  - Each later difference to the same base would be about as large.
@@ -71,7 +71,7 @@ const buildDifferenceOrNull = (
   { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,
 ): { baseId: number; data: Buffer } | null => {
-  const storedSince = DateTime.fromMillis(now).minus(BASE_TEXT_LIFETIME).toMillis()
+  const storedSince = DateTime.fromMillis(now).minus(MAX_BASE_TEXT_AGE).toMillis()
   const base = store.findNewestWholeText({ path, storedSince })
 
   if (!base) return null

@@ -26,7 +26,7 @@ import { captureRejection } from "../../../__tests__/helpers/capture-rejection.j
 import { stubFolderListing } from "../../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../../contract/change-recorder-contract.js"
 import { MAX_VERSIONED_FILE_BYTES } from "../../contract/version-history-contract.js"
-import { openHistoryDatabase } from "../../db/history-database.js"
+import { createHistoryDatabase } from "../../db/history-database.js"
 import type { HistoryDatabase } from "../../db/history-database.js"
 import { createHistoryChangeRecorder } from "../history-change-recorder.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
@@ -260,7 +260,7 @@ describe("history change recorder", () => {
     await writeOutsideServer("Old.md", "old")
     await saveFile("Old.md", "new")
     await writeOutsideServer("Plan.md", "first")
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     const removeOperation = vi.fn(() => {
       throw new Database.SqliteError("database or disk is full", "SQLITE_FULL")
     })
@@ -294,7 +294,7 @@ describe("history change recorder", () => {
     const runRetention = vi.fn(() => Promise.resolve())
     const recorder = createHistoryChangeRecorder({
       vaultRoot: vaultPath,
-      historyDatabase: openHistoryDatabase(dbPath, logger),
+      historyDatabase: createHistoryDatabase(dbPath, logger),
       maxBytes: 1,
       runRetention,
       source: { tool: "new create", member: undefined, app: undefined },
@@ -312,7 +312,7 @@ describe("history change recorder", () => {
     await writeOutsideServer("Old.md", "old")
     await saveFile("Old.md", "new")
     await writeOutsideServer("Plan.md", "first")
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     const removeOperation = vi.fn(() => {
       throw new Database.SqliteError("database disk image is malformed", "SQLITE_CORRUPT")
     })
@@ -494,7 +494,7 @@ describe("history change recorder", () => {
     it("throws the change's own error when its record cannot be taken back, and keeps the record", async () => {
       const { dbPath, readEarlierTexts, vaultPath, writeOutsideServer } = await createTestHistory()
       await writeOutsideServer("Plan.md", "first")
-      const historyDatabase = openHistoryDatabase(dbPath, logger)
+      const historyDatabase = createHistoryDatabase(dbPath, logger)
       const removeChange = vi.fn(() => {
         throw new Database.SqliteError("database or disk is full", "SQLITE_FULL")
       })

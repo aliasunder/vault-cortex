@@ -5,7 +5,7 @@
 import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
 import { unrecordedChanges } from "../contract/change-recorder-contract.js"
-import { hasHistoryDatabaseFiles, openHistoryDatabase } from "../db/history-database.js"
+import { hasHistoryDatabaseFiles, createHistoryDatabase } from "../db/history-database.js"
 import type { HistoryDatabase } from "../db/history-database.js"
 import { historyRetention } from "../retention/history-retention.js"
 import type { VersionHistory } from "../contract/version-history-contract.js"
@@ -19,7 +19,7 @@ const openForRetentionOrNull = (dbPath: string, logger: Logger): HistoryDatabase
   if (!hasHistoryDatabaseFiles(dbPath)) return null
 
   try {
-    return openHistoryDatabase(dbPath, logger)
+    return createHistoryDatabase(dbPath, logger)
   } catch (error) {
     logger.error("version history is off, and its old versions cannot be removed", {
       error: describeError(error),

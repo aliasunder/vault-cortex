@@ -36,7 +36,7 @@ const toFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): File
 
 /** A moved file is named by its new path, because its whole history is found
  *  there. */
-const getLatestPath = (recordedChange: RecordedChange): string => {
+const getChangedPath = (recordedChange: RecordedChange): string => {
   const fileChange = toFileChange(recordedChange)
   return fileChange.changeKind === "moved" ? fileChange.newPath : fileChange.path
 }
@@ -81,7 +81,7 @@ export const createHistoryReader = (historyDatabase: HistoryDatabase): HistoryRe
   /** Runs a read, and throws its error again as an EIO error. remedyForCodedError
    *  (mcp-core/utils/coded-error-remedy.ts) would give a SQLITE_ error the search
    *  index's remedy. */
-  const readHistory = <T>(work: (store: VersionsStore) => T, logger: Logger): T => {
+  const runHistoryRead = <T>(work: (store: VersionsStore) => T, logger: Logger): T => {
     try {
       return historyDatabase.runOnStore(work, logger)
     } catch (error) {
@@ -94,14 +94,14 @@ export const createHistoryReader = (historyDatabase: HistoryDatabase): HistoryRe
   }
 
   const readEarlierText: VersionHistory["readEarlierText"] = (textId, logger) => {
-    return readHistory((store) => earlierTextStorage.readEarlierText(store, textId), logger)
+    return runHistoryRead((store) => earlierTextStorage.readEarlierText(store, textId), logger)
   }
 
   const isUnchangedSinceLastRecord: VersionHistory["isUnchangedSinceLastRecord"] = (
     { path, fingerprint },
     logger,
   ) => {
-    const newestChange = readHistory((store) => store.findNewestChangeAtPath(path), logger)
+    const newestChange = runHistoryRead((store) => store.findNewestChangeAtPath(path), logger)
 
     if (!newestChange) return false
 
@@ -124,20 +124,20 @@ export const createHistoryReader = (historyDatabase: HistoryDatabase): HistoryRe
 
   return {
     listFileVersions: (path, logger) => {
-      const changes = readHistory((store) => store.listChangesOfPath(path), logger)
+      const changes = runHistoryRead((store) => store.listChangesOfPath(path), logger)
       return pickOneChangePerOperation(changes, path).map(toFileVersion)
     },
     listOperationFiles: (listParams, logger) => {
-      const changes = readHistory((store) => store.listFirstChangePerFile(listParams), logger)
+      const changes = runHistoryRead((store) => store.listFirstChangePerFile(listParams), logger)
       return changes.map(toFileVersion)
     },
     listRecentOperations: (listParams, logger) => {
-      return readHistory((store) => {
+      return runHistoryRead((store) => {
         const { notesOnly } = listParams
         const operations = store.listOperations(listParams).map((operation) => {
           const { operationId } = operation
           const changes = store.listFirstChangePerFile({ operationId, notesOnly })
-          return { ...operation, changedPaths: changes.map(getLatestPath) }
+          return { ...operation, changedPaths: changes.map(getChangedPath) }
         })
         return { operations, total: store.countOperations(listParams) }
       }, logger)

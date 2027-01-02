@@ -44,7 +44,7 @@ const createOperation = ({ tool, member, app }: OperationSource): Operation => {
   }
 }
 
-const getStateFingerprint = (state: FileState): string | null => {
+const getFileStateFingerprint = (state: FileState): string | null => {
   return state.kind === "absent" ? null : state.fingerprint
 }
 
@@ -87,7 +87,7 @@ const readPlannedChange = async (params: {
         pathAfter: relative(vaultRoot, change.newFullPath),
         resultFingerprint:
           change.newContent === undefined
-            ? getStateFingerprint(stateBefore)
+            ? getFileStateFingerprint(stateBefore)
             : contentFingerprint(change.newContent),
       }
     case "deleted":
@@ -99,7 +99,7 @@ const hasFingerprint = async (params: {
   fullPath: string
   fingerprint: string | null
 }): Promise<boolean> => {
-  return getStateFingerprint(await readFileState(params.fullPath)) === params.fingerprint
+  return getFileStateFingerprint(await readFileState(params.fullPath)) === params.fingerprint
 }
 
 /** Whether a change that threw was applied all the same: a network disk can report
@@ -288,7 +288,7 @@ export const createHistoryChangeRecorder = ({
     recordChange: async ({ change, applyChange }, logger) => {
       const plannedChange = await readPlannedChange({ vaultRoot, change })
       const { path, stateBefore, resultFingerprint } = plannedChange
-      const fingerprintBefore = getStateFingerprint(stateBefore)
+      const fingerprintBefore = getFileStateFingerprint(stateBefore)
 
       // Also true for a delete of a file that another program has removed already
       const leavesFileAsItIs = change.kind !== "moved" && resultFingerprint === fingerprintBefore

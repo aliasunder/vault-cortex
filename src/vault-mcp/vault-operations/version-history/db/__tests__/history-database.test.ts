@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import Database from "better-sqlite3"
 import { logger } from "../../../../../logger.js"
 import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
-import { openHistoryDatabase } from "../history-database.js"
+import { createHistoryDatabase } from "../history-database.js"
 import type { HistoryDatabase } from "../history-database.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 import { createPoorlyCompressibleText } from "../../__tests__/helpers/create-poorly-compressible-text.js"
@@ -67,7 +67,7 @@ const matchFolderRemovalError = (folderPath: string): unknown => {
 describe("history database", () => {
   it("creates the file so that removed rows give their room back", async () => {
     const dbPath = await createDbPath()
-    openHistoryDatabase(dbPath, logger)
+    createHistoryDatabase(dbPath, logger)
     const db = new Database(dbPath, { readonly: true })
     onTestFinished(() => {
       db.close()
@@ -85,7 +85,7 @@ describe("history database", () => {
     const damagedText = "not a database, and long enough to be read as one".repeat(100)
     writeFileSync(dbPath, damagedText)
 
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
 
     expect(countOperations(historyDatabase)).toBe(0)
     expect(readFileSync(copyPath, "utf8")).toBe(damagedText)
@@ -109,11 +109,11 @@ describe("history database", () => {
     }
 
     writeOtherLayout(7)
-    openHistoryDatabase(dbPath, logger)
+    createHistoryDatabase(dbPath, logger)
     expect(readLayoutOfCopy()).toBe(7)
 
     writeOtherLayout(8)
-    openHistoryDatabase(dbPath, logger)
+    createHistoryDatabase(dbPath, logger)
     expect(readLayoutOfCopy()).toBe(8)
   })
 
@@ -125,7 +125,7 @@ describe("history database", () => {
     otherLayout.close()
     const error = vi.fn()
 
-    openHistoryDatabase(dbPath, { ...logger, error })
+    createHistoryDatabase(dbPath, { ...logger, error })
 
     expect(error).toHaveBeenCalledTimes(1)
     expect(error).toHaveBeenCalledWith(
@@ -143,7 +143,7 @@ describe("history database", () => {
     otherLayout.pragma("user_version = 7")
     otherLayout.close()
 
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     historyDatabase.runOnStore((store) => store.close(), logger)
 
     // SQLite removes a database's two side files when its last connection closes
@@ -159,7 +159,7 @@ describe("history database", () => {
     otherProgram.exec("CREATE TABLE bookmarks (url TEXT)")
     otherProgram.close()
 
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
 
     expect(countOperations(historyDatabase)).toBe(0)
     const copy = new Database(dbPath.replace(".db", ".damaged.db"), { readonly: true })
@@ -174,7 +174,7 @@ describe("history database", () => {
     { label: "has damaged tables", firstDamagedPage: 2 },
   ])("repeats the work on a new file when the open one $label", async ({ firstDamagedPage }) => {
     const dbPath = await createDbPath()
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "before the damage")
     corruptHistoryDatabase(dbPath, firstDamagedPage)
 
@@ -190,7 +190,7 @@ describe("history database", () => {
 
   it("moves the files SQLite keeps beside a database out of the way too", async () => {
     const dbPath = await createDbPath()
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "before the damage")
     // While another program has the database open, closing it here leaves both files
     const otherProgram = new Database(dbPath)
@@ -210,7 +210,7 @@ describe("history database", () => {
 
   it("moves no side file out of the way when the damaged database cannot be moved", async () => {
     const dbPath = await createDbPath()
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "before the damage")
     // While another program has the database open, closing it here leaves both files
     const otherProgram = new Database(dbPath)
@@ -269,7 +269,7 @@ describe("history database", () => {
   it("opens the file again after a damaged one could not be set aside", async () => {
     const dbPath = await createDbPath()
     const copyPath = dbPath.replace(".db", ".damaged.db")
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     corruptHistoryDatabase(dbPath)
     // The copy cannot be made while a folder has its name
     await mkdir(copyPath)
@@ -285,7 +285,7 @@ describe("history database", () => {
   it("removes the file, its two companions and a damaged copy", async () => {
     const dbPath = await createDbPath()
     writeFileSync(dbPath, "damaged")
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "last one")
     expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
       "history.damaged.db",
@@ -304,7 +304,7 @@ describe("history database", () => {
     async (suffix) => {
       const dbPath = await createDbPath()
       const copyPath = dbPath.replace(".db", ".damaged.db")
-      const historyDatabase = openHistoryDatabase(dbPath, logger)
+      const historyDatabase = createHistoryDatabase(dbPath, logger)
       writeFileSync(copyPath, "damaged")
       // A folder cannot be removed as a file is
       await mkdir(`${copyPath}${suffix}`)
@@ -323,7 +323,7 @@ describe("history database", () => {
 
   it.skipIf(runsAsRoot)("can remove the files later when a first try failed", async () => {
     const dbPath = await createDbPath()
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "last one")
     // A folder without write permission keeps its files from being deleted
     chmodSync(dirname(dbPath), 0o555)
@@ -346,7 +346,7 @@ describe("history database", () => {
 
   it("throws an error that is no damage, and keeps the file", async () => {
     const dbPath = await createDbPath()
-    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    const historyDatabase = createHistoryDatabase(dbPath, logger)
     addOperation(historyDatabase, "kept")
     const fullDisk = new Database.SqliteError("database or disk is full", "SQLITE_FULL")
 
