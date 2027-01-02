@@ -436,10 +436,11 @@ with no way back.
 
 - **If the volume is full,** make it larger from its settings on the project
   canvas. For a volume created on the trial plan, follow the entry above
-  instead. To let versions take less of it, add `VERSION_HISTORY_MAX_BYTES` or
-  `VERSION_HISTORY_RETENTION_DAYS` under **Variables** with a value below its
-  default, and apply the staged change. The remote guide's
-  [Configuration](../remote/README.md#configuration) table has the defaults.
+  instead. Then, to let versions take less of it, add
+  `VERSION_HISTORY_MAX_BYTES` or `VERSION_HISTORY_RETENTION_DAYS` under
+  **Variables** with a value below its default, and apply the staged change.
+  The remote guide's [Configuration](../remote/README.md#configuration) table
+  has the defaults.
 - **If the volume already has room,** the service's logs (**Deployments → View
   logs**) name the reason. To edit without versions meanwhile, add
   `VERSION_HISTORY_ENABLED=false` under **Variables** and apply the staged change.

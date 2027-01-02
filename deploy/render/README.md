@@ -404,8 +404,8 @@ again: each attempt continues where the last one stopped.
 full, or the server can't write to it. An edit is refused rather than made with
 no way back.
 
-- **If the disk is full,** make it larger under **Settings**. To let versions
-  take less of it, add `VERSION_HISTORY_MAX_BYTES` or
+- **If the disk is full,** make it larger under **Settings**. Then, to let
+  versions take less of it, add `VERSION_HISTORY_MAX_BYTES` or
   `VERSION_HISTORY_RETENTION_DAYS` under **Environment** with a value below its
   default, and save. The remote guide's
   [Configuration](../remote/README.md#configuration) table has the defaults.
