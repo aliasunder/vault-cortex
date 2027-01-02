@@ -686,19 +686,6 @@ describe("baseline", () => {
   })
 })
 
-it("checks the whole tree when lint-staged passes the staged files", () => {
-  const repoRoot = createRepo({ "README.md": "", "src/vault-mcp/vault-operations/mover.ts": "" })
-  const result = lintStructure({ repoRoot, args: [join(repoRoot, "README.md")] })
-
-  expect(result).toEqual({
-    status: 1,
-    report:
-      "✕ src/vault-mcp/vault-operations/mover.ts [loose-vault-operation]\n" +
-      "  Found: a loose file at the root of vault-operations/\n" +
-      LOOSE_FILE_ADVICE,
-  })
-})
-
 it("prints its report and exits with its status when it runs as a script", () => {
   const checkoutRoot = resolve(import.meta.dirname, "../..")
   const readScript = (name: string): string => {

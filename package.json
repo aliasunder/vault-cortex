@@ -92,10 +92,7 @@
     "compare:body-tags": "tsx scripts/compare-body-tags-random.ts"
   },
   "lint-staged": {
-    "*": [
-      "tsx scripts/lint-shell.ts",
-      "tsx scripts/lint-structure.ts"
-    ],
+    "*": "tsx scripts/lint-shell.ts",
     "*.json": "prettier --write",
     "*.md": [
       "markdownlint-cli2 --fix",

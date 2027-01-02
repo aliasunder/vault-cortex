@@ -1,3 +1,4 @@
 npx tsc --noEmit
 npx knip
+npm run lint:structure
 npx lint-staged

@@ -789,7 +789,7 @@ The rest are the author's responsibility at write time.
   new shell script's path there. ShellCheck cannot read
   `#!/command/with-contenv sh`, so s6 scripts that start with it carry
   `# shellcheck shell=sh`. A disable directive gets a comment saying why.
-- **Structure check** (`npm run lint:structure`, lint-staged + CI) reports what
+- **Structure check** (`npm run lint:structure`, pre-commit + CI) reports what
   ESLint does not, such as a helper one domain imports or a new loose file at
   the root of `vault-operations/`. Fix what it reports;
   `scripts/structure-baseline.json` only shrinks. The one way to allow a file is

@@ -10,9 +10,8 @@
  *   violations of a check than it does at that ref. It compares totals, not
  *   files, so a listed file can move. CI compares with the commit a pull
  *   request merges into.
- * - File arguments (lint-staged passes every staged file) are ignored: one
- *   file's change can move the importer count of any other, so every run reads
- *   the whole tree.
+ * - Every run reads the whole tree, because one file's change can move the
+ *   importer count of any other.
  */
 
 import { execFileSync } from "node:child_process"
@@ -593,7 +592,6 @@ export const lintStructure = ({
   const { values: options } = parseArgs({
     args: [...args],
     options: { "update-baseline": { type: "boolean" }, "compare-with": { type: "string" } },
-    allowPositionals: true,
   })
   const results = runChecks(readSourceTree(repoRoot))
   const violationCounts = countViolations(results)
