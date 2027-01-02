@@ -271,16 +271,14 @@ decides. An importer is a production file with a runtime or a type import.
 directly under `vault-operations/` is one, except `utils/` and `__tests__/`, and
 `version-history/` is the model.
 
-- **The root** holds only tool operations: one file per operation, named for it
-  and exporting it by its full name (`restore-version.ts` exports
-  `restoreVersion`).
+- **The root** holds only tool operations, one file each, exporting it by its
+  full name (`restore-version.ts` exports `restoreVersion`).
 - **`contract/`** holds the types, errors and constants other folders depend on,
-  in files ending `-contract` that export no function.
-- **`factory/`** holds what `server.ts` calls to build the capability, in files
-  ending `-factory` that export one `create…` function.
-- **Every other subfolder** is how the capability works inside, named for its
-  subject (`recording/`) or its kind (`db/`). Other folders never import one,
-  type-only imports included (lint-enforced; tests exempt).
+  and exports no function.
+- **`factory/`** holds what `server.ts` calls to build the capability, one
+  `create…` function per file.
+- **Every other subfolder** is how the capability works inside. Other folders
+  never import one, types included (lint-enforced; tests exempt).
 - `npm run lint:structure` checks the three places.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
