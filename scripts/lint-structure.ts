@@ -252,33 +252,41 @@ const findSingleDomainHelpers = (tree: SourceTree): Violation[] => {
 
 const linter = new Linter()
 
+const findFunctionsOverLimitInFile = ({
+  path,
+  text,
+}: {
+  path: string
+  text: string
+}): Violation[] => {
+  const messages = linter.verify(
+    text,
+    {
+      files: ["**/*.ts"],
+      languageOptions: { parser: tseslint.parser },
+      rules: { complexity: ["error", { max: COMPLEXITY_LIMIT }] },
+    },
+    { filename: path, allowInlineConfig: false },
+  )
+  const parseError = messages.find(({ fatal }) => fatal)
+
+  // ESLint ran no rule on the file, so the functions its baseline entry allows
+  // would read as fixed
+  if (parseError) throw new Error(`${path}:${parseError.line}: ${parseError.message}`)
+  return messages
+    .filter(({ ruleId }) => ruleId === "complexity")
+    .map(({ line }) => ({ path, found: `a function over the complexity limit on line ${line}` }))
+}
+
 /**
  * Finds the functions over ESLint's complexity limit whose file turns the rule
  * off for them. `npm run lint` reports every other one, so it is enough to run
  * the rule again without the comments, in the files that hold one for ESLint.
  */
 const findFunctionsOverLimit = (tree: SourceTree): Violation[] => {
-  return [...tree.textByPath].flatMap(([path, text]) => {
-    if (!text.includes("eslint")) return []
-
-    const messages = linter.verify(
-      text,
-      {
-        files: ["**/*.ts"],
-        languageOptions: { parser: tseslint.parser },
-        rules: { complexity: ["error", { max: COMPLEXITY_LIMIT }] },
-      },
-      { filename: path, allowInlineConfig: false },
-    )
-    const parseError = messages.find(({ fatal }) => fatal)
-
-    // ESLint ran no rule on the file, so the functions its baseline entry allows
-    // would read as fixed
-    if (parseError) throw new Error(`${path}:${parseError.line}: ${parseError.message}`)
-    return messages
-      .filter(({ ruleId }) => ruleId === "complexity")
-      .map(({ line }) => ({ path, found: `a function over the complexity limit on line ${line}` }))
-  })
+  return [...tree.textByPath]
+    .filter(([, text]) => text.includes("eslint"))
+    .flatMap(([path, text]) => findFunctionsOverLimitInFile({ path, text }))
 }
 
 const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
