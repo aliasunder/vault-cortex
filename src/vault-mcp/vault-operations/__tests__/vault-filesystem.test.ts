@@ -20,6 +20,8 @@ import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { basename, join } from "node:path"
 import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
@@ -6583,6 +6585,36 @@ describe("version history", () => {
       { change: "deleted", path, tool: "the_delete_tool", earlierText: text },
     ])
   })
+
+  it.skipIf(runsAsRoot).each([{ trashOption: "none" as const }, { trashOption: "local" as const }])(
+    "deleteAsset refuses a file the server may not read, with trashOption $trashOption",
+    async ({ trashOption }) => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const fullPath = join(vaultPath, "private.csv")
+      await writeOutside("private.csv", "a,b")
+      await chmod(fullPath, 0o000)
+
+      await expect(
+        recordedVaultFs.deleteAsset(
+          {
+            vaultPath,
+            path: "private.csv",
+            protectedPaths: [],
+            pruneEmptyFolders: false,
+            trashOption,
+            changeRecorder: startCall("vault_delete_file"),
+          },
+          logger,
+        ),
+      ).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
+
+      expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("a,b")
+      expect(await readdir(vaultPath)).toEqual(["private.csv"])
+      expect(describeHistory("private.csv")).toEqual([])
+    },
+  )
 
   it("keeps the text another program saved while the new one was being written", async () => {
     const { startCall, readEarlierTexts, vaultPath, writeOutside } = await createTestHistory()

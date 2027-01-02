@@ -6,7 +6,6 @@ import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import type { BigIntStats } from "node:fs"
 import { isMissingPathError } from "../../../utils/fs.js"
-import { isErrnoException } from "../../../utils/is-errno-exception.js"
 import { getFileKind } from "../../obsidian-markdown/file-kinds.js"
 import { MAX_CLIENT_TEXT_BYTES } from "../client-text-limit.js"
 
@@ -46,21 +45,13 @@ const statBigintOrNull = async (fullPath: string): Promise<BigIntStats | null> =
   }
 }
 
-/** Reads a file whose text may be kept, or returns null for one that is not a note
- *  and that the server has no permission to read. Whether such a file is text is
- *  unknown, and moving or deleting it needs no read. */
-const readKeptBytesOrNull = async (fullPath: string, isNote: boolean): Promise<Buffer | null> => {
-  try {
-    return await readFile(fullPath)
-  } catch (error) {
-    if (!isNote && isErrnoException(error, "EACCES")) return null
-    throw error
-  }
-}
-
-/** Reads the state of the file at a path. A symlink is followed, as every read
- *  of the vault follows it, so a broken one counts as absent. The size is read
- *  before the content, so a large file that is not a note never enters memory. */
+/** Reads the state of the file at a path.
+ *  - A symlink is followed, as every read of the vault follows it, so a broken one
+ *    counts as absent.
+ *  - The size is read before the content, so a large file that is not a note never
+ *    enters memory.
+ *  - It throws for a file whose text may be kept and that the server has no
+ *    permission to read. */
 export const readFileState = async (fullPath: string): Promise<FileState> => {
   const stats = await statBigintOrNull(fullPath)
 
@@ -75,11 +66,11 @@ export const readFileState = async (fullPath: string): Promise<FileState> => {
 
   if (!needsRead) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
 
-  const bytes = await readKeptBytesOrNull(fullPath, isNote)
+  const bytes = await readFile(fullPath)
 
   // A note is kept with bytes that are not UTF-8 too, because the edit tools
   // change such a note
-  const isKept = bytes && (isNote || isUtf8(bytes))
+  const isKept = isNote || isUtf8(bytes)
 
   if (!isKept) return { kind: "other", mode, fingerprint: statFingerprint(stats) }
   return { kind: "text", bytes, mode, fingerprint: contentFingerprint(bytes) }

@@ -4,19 +4,21 @@
  *  different groups share. Text only one group states stays in that group's
  *  module. `formatServedSentencesLine` joins sentences that depend on the
  *  enabled tool set. All of it is built at registration; the text a handler
- *  returns per call is in tool-helpers.ts. tool-definitions.test.ts fails when
- *  a sibling's copy drifts. */
+ *  returns per call is in tool-helpers.ts. tool-surface-snapshot.test.ts fails
+ *  when a tool's copy of one of these texts changes, and tool-definitions.test.ts
+ *  names the tools that must state some of them. */
 
 import type { VaultConfig } from "../../config.js"
+import type { RestoreAvailability } from "../utils/restore-availability.js"
 import type { ToolAvailability } from "../utils/tool-availability.js"
 import { DEFAULT_DAILY_NOTES_FOLDER } from "../../vault-operations/daily-notes.js"
 import { TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
 import { MAX_LISTED_HEADINGS } from "../../obsidian-markdown/headings.js"
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 
-/** Sentences, any of them "" when gated off, as one line that starts with a
- *  line break. Empty sentences drop out before the join, so none leaves a
- *  leading space or an empty line. */
+/** Sentences as one line that starts with a line break. A sentence is "" when
+ *  this server does not serve the tool it names. Empty sentences drop out before
+ *  the join, so none leaves a leading space or an empty line. */
 export const formatServedSentencesLine = (gatedSentences: readonly string[]): string => {
   const servedSentences = gatedSentences.filter(Boolean).join(" ")
 
@@ -105,6 +107,11 @@ export const PRUNE_KEEPS_FOLDER_SENTENCE =
 export const PRUNE_BEST_EFFORT_SENTENCE =
   "Pruning is best-effort: a folder that can't be removed never fails the call."
 
+/** Says how to find a version. It follows words such as "vault_restore_version can
+ *  put its text back for up to 30 days" in the texts of the two delete tools,
+ *  vault_write_file and vault_get_upload_link. */
+export const FIND_VERSION_CLAUSE = " (find the version with vault_list_versions)"
+
 /** The Errors entry of a tool that filters by one tag. */
 export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'
 
@@ -116,7 +123,7 @@ export const LISTING_FILESYSTEM_ERROR_ENTRY =
 /** The Errors entry of a listing tool that filters by glob: a glob still
  *  matching at the deadline, or one waiting behind too many others, is refused. */
 export const GLOB_TIMEOUT_ERROR_ENTRY =
-  "- glob matching timed out — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry."
+  "- glob matching timed out — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry"
 
 /** The Errors entry of a tool that reads stored index rows back through the
  *  parsers in search-helpers.ts: a SQLite engine failure or a row the server
@@ -132,7 +139,7 @@ export const INDEX_ENGINE_ERROR_ENTRY =
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
-  "- cannot change only the letter case of the folder — the message says what to do."
+  "- cannot change only the letter case of the folder — the message says what to do"
 
 // Text that depends on the server's config: built once at registration, so it
 // names defaults and the tools that show the values in use.
@@ -159,20 +166,71 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
-/** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
- *  state stops, starting with a line break because it joins a list mid-way. It is
- *  "" on a server that runs no Sync client, which never raises these. */
+/** How long a version is kept, as "1 day" or "30 days". */
+export const formatVersionRetention = ({
+  versionHistoryRetentionDays,
+}: Pick<VaultConfig, "versionHistoryRetentionDays">): string => {
+  const dayWord = versionHistoryRetentionDays === 1 ? "day" : "days"
+  return `${versionHistoryRetentionDays} ${dayWord}`
+}
+
+/** The move tools' Errors entry for a rename that changes only letter case. Such a
+ *  rename waits until the Sync client's list of files no longer holds the old name,
+ *  and stops when the name stays listed too long or the list cannot be read.
+ *  - It starts with a line break because it joins a list mid-way.
+ *  - It is "" on a server that runs no Sync client, which never raises these. */
 export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
   if (!config.obsidianSyncEnabled) return ""
   return `\n- move aborted: Obsidian Sync has not noticed, or its record cannot be read (a case-only rename) — nothing was renamed; the message says what to do.`
 }
 
+/** What a tool that can replace or remove text of a note says of the way back,
+ *  or "" while no tool can read or restore a version.
+ *  - Every such tool gets the same words. They say "an existing note" because one
+ *    of these tools, vault_write_note, also creates notes, and a created note has
+ *    no earlier text.
+ *  - A tool that only adds text leaves the sentence out. */
+export const buildEarlierNoteTextSentence = ({
+  canRestoreVersions,
+  canReadVersions,
+}: RestoreAvailability): string => {
+  if (canRestoreVersions) {
+    return "To take back a change to an existing note, find it with vault_list_versions and put the earlier text back with vault_restore_version."
+  }
+  if (canReadVersions) {
+    return "To see the text a note had before a change, find the change with vault_list_versions and read the text with vault_read_version."
+  }
+  return ""
+}
+
+/** buildEarlierNoteTextSentence as a Behavior bullet, starting with a line break
+ *  because it joins a list. */
+export const buildEarlierNoteTextEntry = (restoreAvailability: RestoreAvailability): string => {
+  const earlierTextSentence = buildEarlierNoteTextSentence(restoreAvailability)
+  return earlierTextSentence ? `\n- ${earlierTextSentence}` : ""
+}
+
+/** What both move tools say of the other notes a move changes, starting with a
+ *  space because it follows a sentence; "" while no tool can read or restore a
+ *  version, and each tool then leaves out its whole bullet on taking a move back.
+ *  The moved file is left out, because a restore at its old path adds a copy there
+ *  and leaves the file at its new path. */
+export const buildRelinkedNotesVersionsSentence = ({
+  canRestoreVersions,
+  canReadVersions,
+}: RestoreAvailability): string => {
+  if (!canRestoreVersions && !canReadVersions) return ""
+  return " The earlier text of the notes whose links it rewrote is in their versions (vault_list_versions)."
+}
+
 /** The Errors entry for an unreadable daily-notes.json, starting with a line
- *  break because it joins a list mid-way. It is "" when the delete and move
- *  guard skips the file: DAILY_NOTES_FOLDER and PROTECTED_PATHS both bypass it. */
+ *  break because it joins a list mid-way. It is "" when
+ *  resolveEffectiveProtectedPaths (vault-folder-config.ts), which lists the folders
+ *  a delete or a move refuses, does not read the file, because DAILY_NOTES_FOLDER
+ *  or PROTECTED_PATHS is set. */
 export const describeDailyNotesConfigErrorEntry = (config: VaultConfig): string => {
   // DAILY_NOTES_FOLDER set to the vault root loads as "" and still skips the
-  // file, so the delete and move guard reads it only when the folder is unset.
+  // file, so resolveEffectiveProtectedPaths reads it only when the folder is unset.
   const readsDailyNotesConfig =
     !config.protectedPathsOverride && config.dailyNotesFolder === undefined
 

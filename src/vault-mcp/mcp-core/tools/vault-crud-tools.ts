@@ -18,6 +18,7 @@ import { pageTextByLines } from "../../obsidian-markdown/lines.js"
 import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
+import type { RestoreAvailability } from "../utils/restore-availability.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
@@ -36,7 +37,11 @@ import {
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
+  FIND_VERSION_CLAUSE,
+  formatVersionRetention,
+  buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
+  buildEarlierNoteTextEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
   TRASH_COLLISION_ERROR_ENTRY,
@@ -62,10 +67,6 @@ const EDIT_SAVE_RULES_SENTENCE =
  *  adds "and by at least one", while a whole-line delete does not. */
 const BLANK_LINES_NEVER_DOUBLE_CLAUSE =
   "blank lines never double: the text above and below ends up separated by the wider of the two runs of empty lines that stood there"
-
-/** The same rule at the note's end, where no text follows the gap. */
-const NOTE_END_BLANK_LINES_SENTENCE =
-  'At the note\'s end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").'
 
 /** What counts as an empty line for the blank-line rules. */
 const WHITESPACE_ONLY_LINE_CLAUSE =
@@ -151,40 +152,51 @@ const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   return `\n- When this session's sign-in was approved with a member secret, a new note's ${quotedProperty} property is set to that member's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
+/** What vault_delete_note says of the note's text in version history, starting
+ *  with a space because it follows a sentence. */
+const buildDeletedNoteVersionsSentence = (
+  config: VaultConfig,
+  { canRestoreVersions, canReadVersions }: RestoreAvailability,
+): string => {
+  const retentionPeriod = formatVersionRetention(config)
+
+  if (canRestoreVersions) {
+    return ` vault_restore_version can put its text back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
+  }
+  if (canReadVersions) {
+    return ` vault_read_version can show its text for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
+  }
+  return ""
+}
+
 /** The parts of vault_delete_note's description that say what becomes of the
  *  note.
  *  - Under Obsidian Sync a delete never reads the "Deleted files" setting or
  *    touches .trash/, so the text about that setting, the trash outcomes, and
  *    the errors they produce is left out.
- *  - "for good" is left out while a tool can find the note's versions.
+ *  - "for good" is left out while a tool can restore or read the note's text.
+ *    Under Obsidian Sync, whose history keeps the note, "No tool puts it back."
+ *    takes its place.
  *  - Each entry text starts with a line break because it joins a list mid-way,
  *    and is "" when left out.
  *  - vault_delete_file states the same outcomes for a file. */
-const describeNoteDeletion = ({
-  config,
-  canFindVersions,
-  canRestoreVersions,
-}: {
-  config: VaultConfig
-  canFindVersions: boolean
-  canRestoreVersions: boolean
-}) => {
-  const removedForGoodText = canFindVersions ? "" : " for good"
-  const restoreDeletedNoteSentence = canRestoreVersions
-    ? ` vault_restore_version can put its text back for up to ${config.versionHistoryRetentionDays} days.`
-    : ""
+const buildNoteDeletionTexts = (config: VaultConfig, restoreAvailability: RestoreAvailability) => {
+  const deletedNoteVersionsSentence = buildDeletedNoteVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
+    const wayBackSentence = deletedNoteVersionsSentence || " No tool puts it back."
     return {
-      opener: `Delete a markdown note${removedForGoodText}.${restoreDeletedNoteSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
+      opener: `Delete a markdown note.${wayBackSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
       trashOutcomeEntries: "",
       trashMoveErrorEntries: "",
       trashConfigErrorEntry: "",
       returns: `Confirmation message — "Deleted <path>".`,
     }
   }
+
+  const removedForGoodText = deletedNoteVersionsSentence ? "" : " for good"
   return {
-    opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${restoreDeletedNoteSentence}`,
+    opener: `Delete a markdown note, moving it to the vault's .trash/ folder or removing it${removedForGoodText} as the vault's Obsidian "Deleted files" setting directs.${deletedNoteVersionsSentence}`,
     trashOutcomeEntries: `
 - The "Deleted files" setting decides the outcome, which the caller can't choose or see in advance:
   - "Move to system trash" moves the note to \`.trash/\`. Notes this server moved there are deleted after its retention period (TRASH_RETENTION_DAYS: 30 days by default, never when set to none).
@@ -196,6 +208,26 @@ ${TRASH_COLLISION_ERROR_ENTRY}
     trashConfigErrorEntry: `\n${TRASH_CONFIG_ERROR_ENTRY}`,
     returns: `Confirmation message naming the outcome — "Deleted <path>" when the note was removed, "Moved <path> to trash (<.trash/ path>)" when the note landed in .trash/.`,
   }
+}
+
+/** vault_move_note's Behavior bullet on undoing a move, starting with a line
+ *  break because it joins a list; "" while no tool can restore or read a version.
+ *  The bullet keeps an agent from restoring the note at its old path, which would
+ *  leave a second copy, so it is needed only beside the version tools. */
+const buildMoveBackEntry = (restoreAvailability: RestoreAvailability): string => {
+  const relinkedNotesVersionsSentence = buildRelinkedNotesVersionsSentence(restoreAvailability)
+
+  if (!relinkedNotesVersionsSentence) return ""
+  return `\n- To take a move back, move the note back.${relinkedNotesVersionsSentence}`
+}
+
+/** vault_rename_tag's form of the earlier-text bullet: one call changes many
+ *  notes, and a restore puts back one. */
+const buildRenamedNotesTextEntry = (restoreAvailability: RestoreAvailability): string => {
+  const earlierNoteTextEntry = buildEarlierNoteTextEntry(restoreAvailability)
+
+  if (!restoreAvailability.canRestoreVersions) return earlierNoteTextEntry
+  return `${earlierNoteTextEntry} Each changed note takes its own restore.`
 }
 
 export const registerVaultCrudTools = ({
@@ -231,6 +263,10 @@ export const registerVaultCrudTools = ({
   // Errors entries built from those remedies that two or more tools share word for word.
   const noteNotFoundErrorEntry = `- note not found — ${noteNotFoundRemedy}`
   const spanAnchorNotFoundErrorEntry = `- start or end anchor not found — ${anchorNotFoundRemedy}`
+
+  // The Behavior bullet of each tool here that can replace or remove text of a note
+  const restoreAvailability = getRestoreAvailability({ isToolEnabled })
+  const earlierNoteTextEntry = buildEarlierNoteTextEntry(restoreAvailability)
 
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
   const dailyNotesConfigErrorEntry = describeDailyNotesConfigErrorEntry(config)
@@ -532,7 +568,7 @@ Behavior: A nonexistent folder or no glob matches returns an empty array, not an
 
 Errors:
 - absolute, traversal or hidden path blocked — use a vault-relative folder outside hidden folders, or omit folder to list the whole vault.
-${GLOB_TIMEOUT_ERROR_ENTRY}
+${GLOB_TIMEOUT_ERROR_ENTRY}.
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md", "Projects/plan.md"]).`,
@@ -610,7 +646,7 @@ When to use: Creating a new note, or replacing a whole note's body.${writeNoteAl
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
-- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}
+- With template, the new note is the template's text with Obsidian's {{title}}, {{date}} and {{time}} filled in (now, in the server's timezone), properties merged in and body below. Templater commands (<% %>) stay as written.${describeAuthorPropertyBehavior(config)}${earlierNoteTextEntry}
 
 Errors:
 - note already exists — set overwrite: true to replace it; with template, add to the existing note instead
@@ -750,7 +786,7 @@ Operations:
 
 Behavior:
 - Heading-targeted operations keep the matched heading. Every operation inserts content as whole lines and adds no empty lines of its own: content ending in a newline ("Done.\\n") leaves an empty line after it, and content without one ("Done.") puts the next line directly below.
-- A section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted${whenToolEnabledText("vault_replace_in_note", "; edit their content via vault_replace_in_note instead")}.${leadingCalloutEditEntry}
+- A section spans from its heading to the next heading with the same or a smaller level number (or EOF), so it includes its child headings. Empty headings ("##" with no text) act as boundaries but cannot be targeted${whenToolEnabledText("vault_replace_in_note", "; edit their content via vault_replace_in_note instead")}.${leadingCalloutEditEntry}${earlierNoteTextEntry}
 
 Errors:
 ${noteNotFoundErrorEntry}
@@ -888,7 +924,7 @@ Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "TODO: writ
 Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "- [ ] draft outline\\n", new_text: "" })
 Example: vault_replace_in_note({ path: "Projects/plan.md", old_text: "Q3", new_text: "Q4", replace_all_occurrences: true })
 
-When to use: Targeted text changes within a single location — fixing typos, updating values, renaming terms, or removing a short line (new_text="").${replaceInNoteAlternativesLine}
+When to use: Targeted text changes in one note — fixing typos, updating values, renaming terms, or removing a short line (new_text="").${replaceInNoteAlternativesLine}
 
 Parameters:
 - old_text: include enough surrounding context to ensure uniqueness when the target text appears in multiple places.
@@ -897,9 +933,9 @@ Parameters:
 Behavior:
 - A non-empty new_text replaces the match exactly; new_text="" deletes it, and when text remains on the line, the line is written exactly as asked.
 - When new_text="" leaves the match's line empty, ${BLANK_LINES_NEVER_DOUBLE_CLAUSE}, and by at least one.
-- ${NOTE_END_BLANK_LINES_SENTENCE}
+- When new_text="" empties the note's last line, the run of empty lines above it is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").
 - To remove a table row or list item, include its line break in old_text, or the empty line left behind splits the table or list.
-- A ${WHITESPACE_ONLY_LINE_CLAUSE}.
+- A ${WHITESPACE_ONLY_LINE_CLAUSE}.${earlierNoteTextEntry}
 
 Errors:
 ${noteNotFoundErrorEntry}
@@ -1010,8 +1046,8 @@ Parameters:
 
 Behavior:
 - Where the removed lines stood, ${BLANK_LINES_NEVER_DOUBLE_CLAUSE}. So removing a table row leaves the table whole.
-- ${NOTE_END_BLANK_LINES_SENTENCE}
-- A ${WHITESPACE_ONLY_LINE_CLAUSE}.
+- At the note's end, where no text follows, the run of empty lines above is kept one line shorter ("A\\n\\nB\\n" without "B" → "A\\n").
+- A ${WHITESPACE_ONLY_LINE_CLAUSE}.${earlierNoteTextEntry}
 
 Errors:
 ${noteNotFoundErrorEntry}
@@ -1112,7 +1148,7 @@ Parameters:
 Behavior:
 - Each line break at content's start or end becomes an empty line on that side, so content ending in one ("| X |\\n") leaves an empty line after it, which splits a table.
 - Where the note already has empty lines next to content's start or end, the wider run (the note's or content's) is kept, so blank lines never double. At the note's end, content's trailing line breaks count one fewer ("| X |\\n" leaves no empty line).
-- Empty lines inside content are kept as written, and a ${WHITESPACE_ONLY_LINE_CLAUSE}.
+- Empty lines inside content are kept as written, and a ${WHITESPACE_ONLY_LINE_CLAUSE}.${earlierNoteTextEntry}
 
 Errors:
 ${noteNotFoundErrorEntry}
@@ -1284,12 +1320,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     },
   )
 
-  const restoreAvailability = getRestoreAvailability({ isToolEnabled })
-  const noteDeletionText = describeNoteDeletion({
-    config,
-    canFindVersions: restoreAvailability.canFindVersions,
-    canRestoreVersions: restoreAvailability.canRestoreVersions,
-  })
+  const noteDeletionTexts = buildNoteDeletionTexts(config, restoreAvailability)
 
   // A memory entry has a tool of its own; a daily note has none, so its remedy
   // is always Obsidian.
@@ -1301,14 +1332,14 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
     TOOL_NAMES.VAULT_DELETE_NOTE,
     {
       title: "Delete Note",
-      description: `${noteDeletionText.opener}
+      description: `${noteDeletionTexts.opener}
 
 Example: vault_delete_note({ path: "Scratch/temp.md" })
 Example: vault_delete_note({ path: "Archive/2024/old.md", prune_empty_folders: true }) — also remove "Archive/2024" (and "Archive") if deleting the note empties them.
 
 When to use: Removing a note you no longer need.${whenToolEnabledText("vault_delete_memory", `\nPrefer vault_delete_memory for removing individual dated entries from ${config.memoryDir}/ memory files.`)}${whenToolEnabledText("vault_move_note", "\nTo relocate a note, use vault_move_note instead.")}${whenToolEnabledText("vault_write_note", "\nTo replace a note's content, use vault_write_note with overwrite: true instead.")}${whenToolEnabledText("vault_delete_file", "\nFor a non-markdown file (a canvas, an image, a PDF), use vault_delete_file.")}
 
-Behavior:${noteDeletionText.trashOutcomeEntries}
+Behavior:${noteDeletionTexts.trashOutcomeEntries}
 - Links to the note from other notes become broken${whenToolEnabledText("vault_get_backlinks", "; list them first with vault_get_backlinks")}. Protected paths are refused: ${protectedPathsText}.
 
 Parameters:
@@ -1319,11 +1350,11 @@ Errors:
 ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
-${noteNotFoundErrorEntry}${noteDeletionText.trashMoveErrorEntries}
+${noteNotFoundErrorEntry}${noteDeletionTexts.trashMoveErrorEntries}
 - cannot delete (other than a protected path) — the note stays put; ask the vault's owner to fix the cause (e.g. permissions), then retry
-${FILESYSTEM_ERROR_ENTRY}; the note stays put${noteDeletionText.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
+${FILESYSTEM_ERROR_ENTRY}; the note stays put${noteDeletionTexts.trashConfigErrorEntry}${dailyNotesConfigErrorEntry}
 
-Returns: ${noteDeletionText.returns} Notes how many empty folders were pruned when any were.`,
+Returns: ${noteDeletionTexts.returns} Notes how many empty folders were pruned when any were.`,
       inputSchema: {
         path: z
           .string()
@@ -1402,14 +1433,14 @@ Parameters:
 
 Behavior:
 - A link is rewritten only when leaving it would break it, send it to another file or keep an old file name, so a short [[Note]] that stays unambiguous after a folder move is left alone.
-- Protected paths can be neither moved nor moved into: ${protectedPathsText}.
+- Protected paths can be neither moved nor moved into: ${protectedPathsText}.${buildMoveBackEntry(restoreAvailability)}
 
 Errors:
 - destination exists — this tool never overwrites; pick a free new_path or delete the existing note first.
 - note not found at old_path — ${noteNotFoundRemedy}.
 ${SAME_PATH_MOVE_ERROR_ENTRY}.
 - cannot move a protected path, or into one — pick a new_path outside the protected folder, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
-${FOLDER_LETTER_CASE_ERROR_ENTRY}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}.
 ${NOTE_EXTENSION_ERROR_ENTRY}.
 - absolute, traversal or hidden path blocked — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}.
@@ -1524,7 +1555,7 @@ When to use: Changing tags, status, type, or any property without reading/rewrit
 
 Behavior:
 - By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved as written, YAML comments included. Arrays are replaced entirely, not appended to.
-- With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.
+- With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.${earlierNoteTextEntry}
 
 Errors:
 - note not found — ${updatePropertiesNoteNotFoundRemedy}
@@ -1606,7 +1637,7 @@ Parameters:
 Behavior:
 - Notes in every folder change, protected folders included.
 - A tags list that would hold the new tag twice keeps it once.
-- A large rename goes on after a client stops waiting for it.${whenToolEnabledText("vault_search_by_tag", " After a timeout or lost response, look up both tags with vault_search_by_tag before you call again.")}
+- A large rename goes on after a client stops waiting for it.${whenToolEnabledText("vault_search_by_tag", " After a timeout or lost response, look up both tags with vault_search_by_tag before you call again.")}${buildRenamedNotesTextEntry(restoreAvailability)}
 
 Errors:
 - no note has the tag — check the name${whenToolEnabledText("vault_list_tags", " with vault_list_tags")}; an earlier call that timed out may have renamed it

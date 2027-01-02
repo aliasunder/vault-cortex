@@ -1047,6 +1047,32 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
   })
 
   it.skipIf(runsAsRoot)(
+    "vault_write_file refuses to replace a text file it cannot open, and leaves it as it is",
+    async () => {
+      await plantFileWithMode({ filePath: "Locked.csv", mode: 0o000 })
+
+      const result = await callTool({
+        client,
+        name: "vault_write_file",
+        args: { path: "Locked.csv", content: "a,b\n", overwrite: true },
+      })
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `[Error]: EACCES: permission denied, open 'Locked.csv'. ${PERMISSIONS_REMEDY}`,
+          },
+        ],
+        isError: true,
+      })
+      const fullPath = join(serverVaultPath, "Locked.csv")
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("line one\n- [ ] a task\n")
+    },
+  )
+
+  it.skipIf(runsAsRoot)(
     "vault_read_file on a file it cannot open names the file vault-relative",
     async () => {
       await plantFileWithMode({ filePath: "Locked.png", mode: 0o000 })

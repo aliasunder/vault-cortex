@@ -79,31 +79,41 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Four more combos change one setting
- *  each:
+ *  several settings are flipped together. Five more combos each pin text that no
+ *  subset of the axes shows:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
  *    tools are disabled.
- *  - obsidian-sync: OBSIDIAN_SYNC changes only the text of the two delete and
- *    two move tools (vault-crud-tools.ts and asset-tools.ts), so one combo pins
- *    it; crossing it with the axes would double the baseline without adding a
- *    rendered state.
+ *  - obsidian-sync: OBSIDIAN_SYNC changes only the text of the two delete tools,
+ *    the two move tools, vault_write_file and vault_get_upload_link
+ *    (vault-crud-tools.ts and asset-tools.ts), so one combo pins it; crossing it
+ *    with the axes would double the baseline to add one state. That state is
+ *    vault_get_upload_link, which needs upload links on and then says what
+ *    vault_write_file says; tool-definitions.test.ts checks it.
  *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
- *    vault_write_note and changes no other text, for the same reason.
+ *    vault_write_note and changes no other text, so one combo pins it.
  *  - version-history-off: VERSION_HISTORY_ENABLED=false hides the three version
- *    tools and restores the sentences that call a delete or an overwrite final.
- *    Three other settings change these texts too. With file-tools-off the version
- *    tools leave non-markdown files out, which the crossed combos show.
- *    tool-definitions.test.ts checks the other two: under OBSIDIAN_SYNC the two
- *    delete tools open differently, and while DISABLED_TOOLS names
- *    vault_write_file a restore serves notes only. */
+ *    tools, drops the sentences that name them, and restores the ones that call a
+ *    delete or an overwrite final.
+ *  - obsidian-sync+version-history-off: the two delete tools and vault_write_file
+ *    then say that no tool takes the change back, and name only Obsidian Sync's
+ *    own history.
+ *  Two other settings change what the texts say of versions. With file-tools-off
+ *  the version tools leave non-markdown files out, which the crossed combos show.
+ *  While DISABLED_TOOLS names vault_write_file a restore serves notes only, and
+ *  while it names vault_write_note none is served; tool-definitions.test.ts checks
+ *  both. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
   { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
   { name: "version-history-off", env: { VERSION_HISTORY_ENABLED: "false" } },
+  {
+    name: "obsidian-sync+version-history-off",
+    env: { OBSIDIAN_SYNC: "true", VERSION_HISTORY_ENABLED: "false" },
+  },
 ]
 
 const noop = (): void => {}

@@ -39,7 +39,7 @@ const countStoredTexts = (dbPath: string): unknown => {
   }
 }
 
-const EXPIRY_LOG_LINE = "version history expiry complete"
+const EXPIRY_LOG_LINE = "version history retention complete"
 
 /** Runs one expiry and waits for the line it ends with. */
 const runExpiry = async (history: VersionHistory): Promise<void> => {
@@ -280,7 +280,7 @@ describe("version history expiry", () => {
     history.startExpirySchedule({ ...logger, error, info })
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
     expect(error).toHaveBeenCalledTimes(1)
-    expect(error).toHaveBeenCalledWith("version history expiry failed", {
+    expect(error).toHaveBeenCalledWith("version history retention failed", {
       error: expect.stringContaining("Path is a directory"),
     })
     expect(info).not.toHaveBeenCalled()
@@ -335,7 +335,7 @@ describe("createExpiryStarter", () => {
 
     expect(runExpiry).toHaveBeenCalledTimes(2)
     expect(error).toHaveBeenCalledTimes(2)
-    expect(error).toHaveBeenLastCalledWith("version history expiry failed", {
+    expect(error).toHaveBeenLastCalledWith("version history retention failed", {
       error: "[Error]: database or disk is full",
     })
   })

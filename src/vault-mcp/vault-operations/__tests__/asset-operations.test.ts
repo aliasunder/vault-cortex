@@ -1,5 +1,16 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
-import { link, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  link,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
 import sharp from "sharp"
@@ -11,6 +22,8 @@ import { assetOperations, vaultFs } from "./helpers/writes-with-test-defaults.js
 import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
+import { permissionDeniedError } from "../../../__tests__/helpers/permission-denied-error.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import {
   colonNameMessage,
@@ -2448,4 +2461,58 @@ describe("version history", () => {
     expect(await isAsLastRecorded("Old.canvas")).toBe(true)
     expect(await isAsLastRecorded("New.canvas")).toBe(true)
   })
+
+  it.skipIf(runsAsRoot).each([
+    {
+      label: "writeAssetContent over a .csv",
+      path: "private.csv",
+      write: (params: FileWrite) => {
+        return recordedAssetOperations.writeAssetContent({ ...params, content: "c,d" }, logger)
+      },
+    },
+    {
+      label: "writeAssetContent over a .canvas",
+      path: "Private.canvas",
+      write: (params: FileWrite) => {
+        return recordedAssetOperations.writeAssetContent(
+          { ...params, content: '{"nodes":[],"edges":[]}' },
+          logger,
+        )
+      },
+    },
+    {
+      label: "writeAssetBytes over a .csv",
+      path: "private.csv",
+      write: (params: FileWrite) => {
+        return recordedAssetOperations.writeAssetBytes(
+          { ...params, bytes: Buffer.from("c,d") },
+          logger,
+        )
+      },
+    },
+  ])(
+    "$label the server may not read is refused and leaves the file as it is",
+    async ({ path, write }) => {
+      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const fullPath = join(vaultPath, path)
+      await writeOutside(path, "earlier text")
+      await chmod(fullPath, 0o000)
+
+      await expect(
+        write({
+          vaultPath,
+          path,
+          overwrite: true,
+          windowsBindMount: false,
+          changeRecorder: startCall("the_write_tool"),
+        }),
+      ).rejects.toThrow(permissionDeniedError({ syscall: "open", path: fullPath }))
+
+      expect((await stat(fullPath)).mode & 0o777).toBe(0o000)
+      await chmod(fullPath, 0o600)
+      expect(await readFile(fullPath, "utf8")).toBe("earlier text")
+      expect(await readdir(vaultPath)).toEqual([path])
+      expect(describeHistory(path)).toEqual([])
+    },
+  )
 })
