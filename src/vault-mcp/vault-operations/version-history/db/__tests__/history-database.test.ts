@@ -117,6 +117,58 @@ describe("history database", () => {
     expect(readLayoutOfCopy()).toBe(8)
   })
 
+  it("logs which layout a file it sets aside has", async () => {
+    const dbPath = await createDbPath()
+    const copyPath = dbPath.replace(".db", ".damaged.db")
+    const otherLayout = new Database(dbPath)
+    otherLayout.pragma("user_version = 7")
+    otherLayout.close()
+    const error = vi.fn()
+
+    openHistoryDatabase(dbPath, { ...logger, error })
+
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith(
+      "version history could not be read, so it was set aside and a new one started",
+      {
+        copyPath,
+        error: "[Error]: the version history has layout 7, and this version reads layout 1",
+      },
+    )
+  })
+
+  it("closes a file with another layout before it sets the file aside", async () => {
+    const dbPath = await createDbPath()
+    const otherLayout = new Database(dbPath)
+    otherLayout.pragma("user_version = 7")
+    otherLayout.close()
+
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+    historyDatabase.runOnStore((store) => store.close(), logger)
+
+    // SQLite removes a database's two side files when its last connection closes
+    expect((await readdir(dirname(dbPath))).toSorted()).toEqual([
+      "history.damaged.db",
+      "history.db",
+    ])
+  })
+
+  it("sets a database aside that has tables and no layout number, and adds nothing to it", async () => {
+    const dbPath = await createDbPath()
+    const otherProgram = new Database(dbPath)
+    otherProgram.exec("CREATE TABLE bookmarks (url TEXT)")
+    otherProgram.close()
+
+    const historyDatabase = openHistoryDatabase(dbPath, logger)
+
+    expect(countOperations(historyDatabase)).toBe(0)
+    const copy = new Database(dbPath.replace(".db", ".damaged.db"), { readonly: true })
+    onTestFinished(() => {
+      copy.close()
+    })
+    expect(copy.prepare("SELECT name FROM sqlite_schema").pluck().all()).toEqual(["bookmarks"])
+  })
+
   it.each([
     { label: "is no database any more", firstDamagedPage: 1 },
     { label: "has damaged tables", firstDamagedPage: 2 },

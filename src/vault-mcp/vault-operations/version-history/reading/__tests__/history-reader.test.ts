@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import Database from "better-sqlite3"
 import { logger } from "../../../../../logger.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
+import { createHistoryReader } from "../history-reader.js"
 
 describe("history reader", () => {
   it("lists a note's versions newest first, each with the text from before it", async () => {
@@ -83,8 +85,8 @@ describe("history reader", () => {
     ])
   })
 
-  it("shows an operation that changed a note twice as one change, with the first text", async () => {
-    const { history, moveFile, readEarlierTexts, saveFile, startCall, writeOutsideServer } =
+  it("shows an operation that changed a note twice as its first change", async () => {
+    const { describeHistory, history, moveFile, saveFile, startCall, writeOutsideServer } =
       await createTestHistory()
     await writeOutsideServer("plan.md", "[[plan]]")
     const recorder = startCall("vault_move_note")
@@ -93,7 +95,15 @@ describe("history reader", () => {
     await moveFile({ oldPath: "plan.md", newPath: "Plan.md" }, recorder)
     await saveFile("Plan.md", "[[Plan]]", recorder)
 
-    expect(readEarlierTexts("Plan.md")).toEqual(["[[plan]]"])
+    expect(describeHistory("Plan.md")).toEqual([
+      {
+        changeKind: "moved",
+        path: "plan.md",
+        newPath: "Plan.md",
+        tool: "vault_move_note",
+        earlierText: "[[plan]]",
+      },
+    ])
     const { operations } = history.listRecentOperations({ limit: 20, notesOnly: false }, logger)
     expect(operations.map(({ changedPaths }) => changedPaths)).toEqual([["Plan.md"]])
     const files = history.listOperationFiles(
@@ -102,6 +112,33 @@ describe("history reader", () => {
     )
     expect(files.map(({ changeKind, path }) => ({ changeKind, path }))).toEqual([
       { changeKind: "moved", path: "plan.md" },
+    ])
+  })
+
+  it("shows an operation that changed a note twice as its first change after a later move too", async () => {
+    const { describeHistory, moveFile, saveFile, startCall, writeOutsideServer } =
+      await createTestHistory()
+    await writeOutsideServer("plan.md", "[[plan]]")
+    const recorder = startCall("letter-case rename")
+    await moveFile({ oldPath: "plan.md", newPath: "Plan.md" }, recorder)
+    await saveFile("Plan.md", "[[Plan]]", recorder)
+    await moveFile({ oldPath: "Plan.md", newPath: "Roadmap.md" })
+
+    expect(describeHistory("Roadmap.md")).toEqual([
+      {
+        changeKind: "moved",
+        path: "Plan.md",
+        newPath: "Roadmap.md",
+        tool: "vault_move_note",
+        earlierText: "[[Plan]]",
+      },
+      {
+        changeKind: "moved",
+        path: "plan.md",
+        newPath: "Plan.md",
+        tool: "letter-case rename",
+        earlierText: "[[plan]]",
+      },
     ])
   })
 
@@ -180,6 +217,29 @@ describe("history reader", () => {
     expect(listTools({ limit: 20, notesOnly: true })).toEqual({
       tools: ["third", "first"],
       total: 2,
+    })
+  })
+
+  it("logs why a read failed, and throws an error without SQLite's code", () => {
+    const readFailure = new Database.SqliteError("disk I/O error", "SQLITE_IOERR_READ")
+    const reader = createHistoryReader({
+      runOnStore: () => {
+        throw readFailure
+      },
+      removeDamagedCopyWrittenBefore: () => {},
+      closeAndDeleteFiles: () => {},
+    })
+    const error = vi.fn()
+
+    expect(() => reader.listFileVersions("Plan.md", { ...logger, error })).toThrow(
+      new Error(
+        "EIO: the server could not read its version history; ask the server's operator to read the server log",
+        { cause: readFailure },
+      ),
+    )
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith("version history could not be read", {
+      error: "[SqliteError]: disk I/O error",
     })
   })
 

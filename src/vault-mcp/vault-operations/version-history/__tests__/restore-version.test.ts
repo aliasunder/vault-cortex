@@ -82,6 +82,20 @@ describe("restoreVersion", () => {
     ])
   })
 
+  it("leaves an existing file the permission bits it has now", async () => {
+    const { readText, restore, saveFile, vaultPath, writeOutsideServer } =
+      await createRestorableVault()
+    await writeOutsideServer("Plan.md", "first")
+    await chmod(join(vaultPath, "Plan.md"), 0o640)
+    await saveFile("Plan.md", "second")
+    await chmod(join(vaultPath, "Plan.md"), 0o600)
+
+    await restore({ path: "Plan.md" })
+
+    expect(await readText("Plan.md")).toBe("first")
+    expect((await stat(join(vaultPath, "Plan.md"))).mode & 0o777).toBe(0o600)
+  })
+
   it("takes a restore back like any other change", async () => {
     const { readText, restore, saveFile, writeOutsideServer } = await createRestorableVault()
     await writeOutsideServer("Plan.md", "first")

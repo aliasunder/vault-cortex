@@ -120,10 +120,10 @@ it.each([
 
 // A later config block that sets no-restricted-imports for some files replaces the
 // rule's options there, and lint then reports nothing
-it("refuses a type from a private subfolder in every production file of src/", async () => {
+it("refuses a type from a private subfolder in every production file of src/ and scripts/", async () => {
   const repoRoot = createLintedRepo(["moves"])
   const eslint = new ESLint({ cwd: repoRoot })
-  const productionPaths = globSync("src/**/*.ts", {
+  const productionPaths = globSync(["src/**/*.ts", "scripts/**/*.ts"], {
     cwd: CHECKOUT_ROOT,
     exclude: ["**/__tests__/**", "**/*.test.ts"],
   })
@@ -142,5 +142,6 @@ it("refuses a type from a private subfolder in every production file of src/", a
 
   // An empty list of files would pass the check below
   expect(productionPaths).toContain("src/vault-mcp/server.ts")
+  expect(productionPaths).toContain("scripts/tool-surface-capture.ts")
   expect(pathsWithoutRefusal).toEqual([])
 }, 30_000)

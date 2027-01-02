@@ -41,6 +41,8 @@ describe("readFileState", () => {
 
   it.each([
     { label: "is not UTF-8", name: "notes.zip", bytes: Buffer.from([0x50, 0x4b, 0xff]) },
+    // A note of these bytes is kept as text, and only the exact ending .md makes a note
+    { label: "is not UTF-8 and ends .MD", name: "Plan.MD", bytes: Buffer.from([0x50, 0x4b, 0xff]) },
     // Its content reads as text, so only a file that is never read passes
     { label: "is a PDF, which it does not read", name: "Scan.PDF", bytes: Buffer.from("abc") },
     { label: "is an image, which it does not read", name: "photo.png", bytes: Buffer.from("abc") },
