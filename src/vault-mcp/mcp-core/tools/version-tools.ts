@@ -91,8 +91,8 @@ const formatChange = (version: FileVersion) => {
   }
 }
 
-const formatFileVersion = (version: FileVersion, requestedPath: string) => {
-  const hadAnotherPath = version.path !== requestedPath
+const formatFileVersion = (version: FileVersion, storedPath: string) => {
+  const hadAnotherPath = version.path !== storedPath
   return {
     ...formatOperation(version.operation),
     // A moved file's entry names both paths, so that new_path never stands alone

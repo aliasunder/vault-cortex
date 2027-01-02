@@ -109,7 +109,7 @@ const isProductionFile = (path: string): boolean => {
   )
 }
 
-const parseSource = (path: string, text: string): ts.SourceFile => {
+const parseSource = ({ path, text }: { path: string; text: string }): ts.SourceFile => {
   return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
 }
 
@@ -152,7 +152,7 @@ const listImportedPaths = ({
   text: string
   textByPath: ReadonlyMap<string, string>
 }): string[] => {
-  return listImportSpecifiers(parseSource(importerPath, text))
+  return listImportSpecifiers(parseSource({ path: importerPath, text }))
     .filter((specifier) => specifier.startsWith("."))
     .map((specifier) => join(dirname(importerPath), specifier).replace(IMPORT_EXTENSION, ".ts"))
     .filter((importedPath) => textByPath.has(importedPath))
@@ -346,32 +346,25 @@ const listCapabilityFiles = (tree: SourceTree): CapabilityFile[] => {
   return tree.paths.flatMap((path) => {
     if (!path.startsWith(`${VAULT_OPERATIONS_FOLDER}/`) || !isProductionFile(path)) return []
 
-    const [folderName, ...innerPath] = relative(VAULT_OPERATIONS_FOLDER, path).split("/")
-    const isLooseFile = innerPath.length === 0
+    // The first name is empty for a loose file at the root of vault-operations/
+    const folderNames = relative(VAULT_OPERATIONS_FOLDER, dirname(path)).split("/")
+    const [folderName, subfolder = null] = folderNames
 
-    if (!folderName || isLooseFile || !isCapabilityFolder(folderName)) return []
-
-    const [firstSegment] = innerPath
-    return [
-      {
-        path,
-        capabilityFolder: `${VAULT_OPERATIONS_FOLDER}/${folderName}`,
-        subfolder: innerPath.length > 1 && firstSegment ? firstSegment : null,
-      },
-    ]
+    if (!folderName || !isCapabilityFolder(folderName)) return []
+    return [{ path, capabilityFolder: `${VAULT_OPERATIONS_FOLDER}/${folderName}`, subfolder }]
   })
 }
 
 /** The folders whose files carry the folder's name as their ending. */
 const ENDING_FOLDERS = [CONTRACT_FOLDER, FACTORY_FOLDER]
 
-const hasFolderEnding = (path: string, folderName: string): boolean => {
+const hasFolderEnding = ({ path, folderName }: { path: string; folderName: string }): boolean => {
   return path.endsWith(`-${folderName}.ts`)
 }
 
 const listRuntimeExports = (tree: SourceTree, path: string): RuntimeExport[] => {
   const text = tree.textByPath.get(path) ?? ""
-  return parseSource(path, text).statements.flatMap(listStatementExports)
+  return parseSource({ path, text }).statements.flatMap(listStatementExports)
 }
 
 const describeExports = (runtimeExports: ReadonlyArray<RuntimeExport>): string => {
@@ -402,7 +395,7 @@ const toFileViolation = (path: string, problems: ReadonlyArray<string | false>):
 const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
   // A file with the ending of contract/ or factory/ is left to that folder's check
   const rootFiles = listCapabilityFiles(tree).filter(({ path, subfolder }) => {
-    return !subfolder && !ENDING_FOLDERS.some((folderName) => hasFolderEnding(path, folderName))
+    return !subfolder && !ENDING_FOLDERS.some((folderName) => hasFolderEnding({ path, folderName }))
   })
   return rootFiles.flatMap(({ path }) => {
     const runtimeExports = listRuntimeExports(tree, path)
@@ -430,7 +423,7 @@ const findEndingFolderViolations = (params: {
   const { tree, folderName, findProblems } = params
   return listCapabilityFiles(tree).flatMap((file) => {
     const { path, subfolder } = file
-    const hasEnding = hasFolderEnding(path, folderName)
+    const hasEnding = hasFolderEnding({ path, folderName })
 
     if (subfolder !== folderName) {
       return toFileViolation(path, [

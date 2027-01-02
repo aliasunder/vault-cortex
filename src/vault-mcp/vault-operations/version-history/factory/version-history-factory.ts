@@ -68,7 +68,9 @@ const pickOneChangePerOperation = (
   }
   const changesByOperation = Map.groupBy(changes, ({ operationId }) => operationId)
   return [...changesByOperation.values()].flatMap((changesOfOperation) => {
-    const pickedChange = changesOfOperation.findLast(isAtPath) ?? changesOfOperation.at(-1)
+    const earliestChangeAtPath = changesOfOperation.findLast(isAtPath)
+    const earliestChange = changesOfOperation.at(-1)
+    const pickedChange = earliestChangeAtPath ?? earliestChange
     return pickedChange ? [pickedChange] : []
   })
 }
@@ -129,7 +131,9 @@ export const createVersionHistory = (
     const hasEarlierTextAtPath = pathBefore === path && textId !== null
 
     if (!hasEarlierTextAtPath) return false
-    return contentFingerprint(readEarlierText(textId, readLogger)) === fingerprint
+
+    const fingerprintBeforeChange = contentFingerprint(readEarlierText(textId, readLogger))
+    return fingerprintBeforeChange === fingerprint
   }
 
   return {

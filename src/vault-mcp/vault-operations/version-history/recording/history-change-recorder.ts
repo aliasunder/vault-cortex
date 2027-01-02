@@ -95,8 +95,11 @@ const readPlannedChange = async (params: {
   }
 }
 
-const hasFingerprint = async (fullPath: string, fingerprint: string | null): Promise<boolean> => {
-  return getStateFingerprint(await readFileState(fullPath)) === fingerprint
+const hasFingerprint = async (params: {
+  fullPath: string
+  fingerprint: string | null
+}): Promise<boolean> => {
+  return getStateFingerprint(await readFileState(params.fullPath)) === params.fingerprint
 }
 
 /** Whether a change that threw was applied all the same: a network disk can report
@@ -108,9 +111,14 @@ const wasFailedChangeApplied = async (params: {
   const { vaultRoot, plannedChange } = params
   const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
 
-  if (change.kind !== "moved") return hasFingerprint(change.fullPath, resultFingerprint)
+  if (change.kind !== "moved") {
+    return hasFingerprint({ fullPath: change.fullPath, fingerprint: resultFingerprint })
+  }
 
-  const isResultAtNewPath = await hasFingerprint(change.newFullPath, resultFingerprint)
+  const isResultAtNewPath = await hasFingerprint({
+    fullPath: change.newFullPath,
+    fingerprint: resultFingerprint,
+  })
 
   if (!isResultAtNewPath || stateBefore.kind === "absent") return false
 
@@ -140,7 +148,10 @@ const mustKeepRecordOfFailedChange = async (params: {
   // No text can be lost where no file was
   if (stateBefore.kind === "absent") return false
 
-  const holdsEarlierText = await hasFingerprint(change.fullPath, stateBefore.fingerprint)
+  const holdsEarlierText = await hasFingerprint({
+    fullPath: change.fullPath,
+    fingerprint: stateBefore.fingerprint,
+  })
   return !holdsEarlierText
 }
 
@@ -284,15 +295,15 @@ export const createHistoryChangeRecorder = ({
 
       // A move reaches this twice: for the move itself, whose record holds this
       // text, and at its end for the delete of the old file, which needs no record.
-      const isChangedAlready = fingerprintsBeforeChange.has(path)
+      const hasCallChangedPath = fingerprintsBeforeChange.has(path)
       const isSameFileAgain =
-        isChangedAlready && fingerprintsBeforeChange.get(path) === fingerprintBefore
+        hasCallChangedPath && fingerprintsBeforeChange.get(path) === fingerprintBefore
 
       if (isSameFileAgain) return applyChange()
 
       // Somebody saved another text at the old path while the move ran. An
       // operation names one text per path, so this one gets its own operation.
-      const operation = isChangedAlready ? createOperation(source) : toolCallOperation
+      const operation = hasCallChangedPath ? createOperation(source) : toolCallOperation
       const { changeId } = storeChangeRecord({ operation, plannedChange }, logger)
       try {
         const result = await applyChange()

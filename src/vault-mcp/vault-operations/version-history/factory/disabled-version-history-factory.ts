@@ -55,8 +55,10 @@ export const createDisabledVersionHistory = (
           passLogger,
         )
 
-        if (!hasOperationsLeft) historyDatabase.closeAndDeleteFiles()
-        return { needsNextRun: hasOperationsLeft }
+        if (hasOperationsLeft) return { needsNextRun: true }
+
+        historyDatabase.closeAndDeleteFiles()
+        return { needsNextRun: false }
       })
       historyRetention.scheduleDailyRetention(runRetention, retentionLogger)
     },

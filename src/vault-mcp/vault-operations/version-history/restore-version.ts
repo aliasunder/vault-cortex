@@ -39,12 +39,13 @@ const didVaultHavePath = (
 ): boolean => {
   const { versionHistory, path } = params
   // The path's newest entry, not the one to restore, says why no file is there.
-  // Only a change made at this path, other than a move, shows that the vault
-  // had the name:
+  // Only a change other than a move shows that the vault had the name:
   // - a file moved away keeps its new name, so a copy here is a second file;
   // - a move to this path may have failed, so the name may never have existed.
   const newestVersion = versionHistory.listFileVersions(path, logger).at(0)
-  return newestVersion?.path === path && newestVersion.changeKind !== "moved"
+
+  if (!newestVersion) return false
+  return newestVersion.changeKind !== "moved"
 }
 
 /** Creates the file with the earlier text. It gets the permission bits it had, less
@@ -165,6 +166,7 @@ export const restoreVersion = async (
         : `what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB`
       throw new Error(`cannot restore "${path}": ${obstacle}, so no version of it could be kept`)
     }
+
     if (currentState.bytes.equals(text)) {
       return { path, outcome: "unchanged", byteLength: text.length, advisories: [] }
     }
@@ -177,6 +179,7 @@ export const restoreVersion = async (
       )
 
     if (!isReplaceable) throw new Error(changedSinceMessage(path))
+
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
     logger.info("restored version", { path, operationId, created: false })
     return { ...restoredResult, advisories: originAdvisories }
