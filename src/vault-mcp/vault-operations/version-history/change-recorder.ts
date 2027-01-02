@@ -15,9 +15,12 @@ export type VaultChange =
 
 export type ChangeRecorder = Readonly<{
   /** Keeps the file's current text, then runs `applyChange`, which makes the
-   *  described change. Throws EarlierTextNotKeptError, with nothing changed, when
-   *  the text cannot be kept. A change that loses no text, such as a new file, is
-   *  made even when its record cannot be written. */
+   *  described change. When the text cannot be kept, it throws with nothing changed:
+   *  - the read's own error, when the server may not read a file that a save replaces;
+   *  - EarlierTextNotKeptError, when the text cannot be stored.
+   *
+   *  A change that loses no text, such as a new file, is made even when its record
+   *  cannot be written. */
   recordChange: <T>(
     params: { change: VaultChange; applyChange: () => Promise<T> },
     logger: Logger,

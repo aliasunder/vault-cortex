@@ -677,10 +677,10 @@ describe("registerTools", () => {
   })
 })
 
-// Facts several tools state are rendered from one sentence each, so an edit to
-// one tool's copy is an edit to all of them. These are test-owned copies: a
-// changed sentence fails here until the new wording is confirmed on purpose,
-// and a tool that stops rendering the shared sentence fails on its own row.
+// Most of these facts are rendered from one sentence that several tools share,
+// so an edit to one tool's copy is an edit to all of them. These are test-owned
+// copies: a changed sentence fails here until the new wording is confirmed on
+// purpose, and a tool that stops stating its sentence fails on its own row.
 describe("sentences the tools must state", () => {
   const BODY_EDIT_TOOLS = [
     TOOL_NAMES.VAULT_PATCH_NOTE,
@@ -1369,6 +1369,31 @@ describe("the memory tools' section-not-found entry", () => {
     })
 
     expect(sectionNotFoundEntry).toBe(expectedEntry)
+  })
+})
+
+describe("vault_update_memory's entry for a heading without its ending", () => {
+  it.each([
+    {
+      label: "names the note editor while it is served",
+      env: {},
+      expectedEntry:
+        '- section names an existing section whose H2 lacks its ending — add the H2\'s "(newest first)" with vault_replace_in_note.',
+    },
+    {
+      label: "sends the caller to the vault's owner while the note editor is disabled",
+      env: { DISABLED_TOOLS: "vault_replace_in_note" },
+      expectedEntry:
+        "- section names an existing section whose H2 lacks its ending — ask the vault's owner to add the H2's \"(newest first)\".",
+    },
+  ])("$label", ({ env, expectedEntry }) => {
+    const missingEndingEntry = findDescriptionLine({
+      registeredCalls: registerWithConfig(env),
+      toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY,
+      linePrefix: "- section names an existing section",
+    })
+
+    expect(missingEndingEntry).toBe(expectedEntry)
   })
 })
 
