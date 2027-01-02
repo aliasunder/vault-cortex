@@ -180,8 +180,8 @@ export const restoreVersion = async (
 
     if (!isReplaceable) throw new Error(changedSinceMessage(path))
 
-    // The file keeps the permission bits it has now. Only a file that is created
-    // again gets the ones it had.
+    // An existing file takes no permission bits from the version. Only a file that
+    // is created again gets the ones it had.
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
     logger.info("restored version", { path, operationId, created: false })
     return { ...restoredResult, advisories: originAdvisories }
