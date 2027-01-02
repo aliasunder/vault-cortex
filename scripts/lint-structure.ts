@@ -320,7 +320,7 @@ const unwrapExpression = (expression: ts.Expression): ts.Expression => {
 const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
   if (!isExportingStatement(statement)) return []
 
-  if (ts.isVariableStatement(statement)) {
+  if (ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
     return statement.declarationList.declarations.map(({ name, initializer }) => {
       const value = initializer && unwrapExpression(initializer)
       const isFunction =
@@ -329,7 +329,11 @@ const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
     })
   }
 
-  if (ts.isClassDeclaration(statement) && statement.name) {
+  if (
+    ts.isClassDeclaration(statement) &&
+    statement.name &&
+    !(ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Default)
+  ) {
     return [{ name: statement.name.text, kind: "value" }]
   }
 
