@@ -288,13 +288,19 @@ and `version-history/` is the model.
   `restoreVersion`). A tool or prompt handler, a route or a page imports it.
 - **`contract/` holds what other folders depend on:** the types they are handed
   or get back, the errors they catch and the constants their texts quote. Each
-  file ends `-contract` (`change-recorder-contract.ts`) and imports nothing
-  from the folder's other subfolders.
+  file ends `-contract` (`change-recorder-contract.ts`), exports no function
+  and imports nothing from the folder's other subfolders. The result type of
+  one operation stays in that operation's file (`RestoreResult` in
+  `restore-version.ts`).
 - **`factory/` holds what start-up calls to build the capability.** Each file
-  ends `-factory` and exports one `create…` function
-  (`version-history-factory.ts` exports `createVersionHistory`).
+  ends `-factory`, exports one `create…` function
+  (`version-history-factory.ts` exports `createVersionHistory`) and is imported
+  by `server.ts`. It opens what the capability keeps open and joins its parts.
+  How a part works stays in that part's subfolder, also when a `create…`
+  function builds the part (`createHistoryReader` in `reading/`).
 - **Every other file is how the capability works inside,** in a subfolder named
-  for its subject (`recording/`, `retention/`) or its kind (`db/`, `utils/`).
+  for its subject (`reading/`, `recording/`, `retention/`) or its kind (`db/`,
+  `utils/`).
 - **Other folders import the root, `contract/` and `factory/`, and nothing
   else,** type-only imports included (lint-enforced; tests exempt).
 - `npm run lint:structure` checks the three places.
