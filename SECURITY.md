@@ -390,14 +390,16 @@ These gaps are by design:
   message; the library's error, which can quote the server's install paths,
   stays in the server log
 - A Node error's paths (a filesystem failure or an invalid path argument)
-  reach the client vault-relative, from tools and from the prompts' fallback
-  messages alike, so the container's absolute path stays in the server log
+  reach the client vault-relative, from tools, from `PUT /upload` and from the
+  prompts' fallback messages alike, so the container's absolute path stays in
+  the server log
 - In-lock existence checks return the documented "note not found" error
   instead of Node's ENOENT text
 - Both Express apps return exposed 4xx request-body errors with their status
   and `{"error":"request body too large"}` for oversized bodies or
-  `{"error":"invalid request body"}` otherwise; other failures return 500 with
-  `"internal server error"`. Stack traces stay in server-error logs
+  `{"error":"invalid request body"}` otherwise; a failure that no route handles
+  returns 500 with `"internal server error"`. Stack traces stay in server-error
+  logs
 
 ### Request bodies and log storage
 
