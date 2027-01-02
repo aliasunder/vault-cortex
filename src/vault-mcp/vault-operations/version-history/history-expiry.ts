@@ -94,22 +94,27 @@ export const removeExpiredOperations = async (
   return { hasOperationsLeft: Boolean(oldestOperation) }
 }
 
+/** Runs an expiry, and says whether the daily schedule has to go on. */
+type ExpiryRun = (logger: Logger) => Promise<{ needsNextRun: boolean }>
+
 /** Returns a function that starts an expiry, unless one that it started still
- *  runs. An expiry that fails is logged. A change calls it when it could not make
- *  enough room by itself, and startDailyExpiry calls it each day. */
-export const createExpiryStarter = (
-  runExpiry: (logger: Logger) => Promise<void>,
-): ((logger: Logger) => Promise<void>) => {
+ *  runs.
+ *  - An expiry that fails is logged. It needs a next run, and so does a call that
+ *    was skipped.
+ *  - A change calls the function when it could not make enough room by itself,
+ *    and startDailyExpiry calls it each day. */
+export const createExpiryStarter = (runExpiry: ExpiryRun): ExpiryRun => {
   // Set while an expiry runs, so that many large changes in a row start only one
   let isRunning = false
 
   return async (logger) => {
-    if (isRunning) return
+    if (isRunning) return { needsNextRun: true }
     isRunning = true
     try {
-      await runExpiry(logger)
+      return await runExpiry(logger)
     } catch (error) {
       logger.error("version history retention failed", { error: describeError(error) })
+      return { needsNextRun: true }
     } finally {
       isRunning = false
     }
@@ -117,15 +122,6 @@ export const createExpiryStarter = (
 }
 
 /** Starts an expiry now, and again each day while one is needed. */
-export const startDailyExpiry = (params: {
-  startExpiry: () => Promise<void>
-  isNeededAgain: () => boolean
-}): void => {
-  const { startExpiry, isNeededAgain } = params
-  const runDailyExpiry = async (): Promise<{ needsNextRun: boolean }> => {
-    await startExpiry()
-    return { needsNextRun: isNeededAgain() }
-  }
-
-  startRepeatingRun({ run: runDailyExpiry, intervalMs: EXPIRY_INTERVAL_MS })
+export const startDailyExpiry = (startExpiry: ExpiryRun, logger: Logger): void => {
+  startRepeatingRun({ run: () => startExpiry(logger), intervalMs: EXPIRY_INTERVAL_MS })
 }

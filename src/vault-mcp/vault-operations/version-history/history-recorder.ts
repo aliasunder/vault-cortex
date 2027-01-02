@@ -145,7 +145,7 @@ export const createHistoryRecorder = (params: {
   historyFile: HistoryFile
   maxBytes: number
   /** Called when a change could not bring the file within its limit. */
-  startExpiry: (logger: Logger) => Promise<void>
+  startExpiry: (logger: Logger) => Promise<unknown>
   source: OperationSource
 }): ChangeRecorder => {
   const { vaultRoot, historyFile, maxBytes, startExpiry, source } = params

@@ -45,21 +45,17 @@ export const createSwitchedOffHistory = (
     isAsLastRecorded: failWhileOff,
     startExpirySchedule: (expiryLogger) => {
       if (!historyFile) return
-      // Stays true after an expiry that failed, so that the next day tries again
-      let isNeededAgain = true
-      const startExpiry = createExpiryStarter(async () => {
+
+      const startExpiry = createExpiryStarter(async (runLogger) => {
         const { hasOperationsLeft } = await removeExpiredOperations(
           { historyFile, retentionDays, maxBytes },
-          expiryLogger,
+          runLogger,
         )
 
         if (!hasOperationsLeft) historyFile.remove()
-        isNeededAgain = hasOperationsLeft
+        return { needsNextRun: hasOperationsLeft }
       })
-      startDailyExpiry({
-        startExpiry: () => startExpiry(expiryLogger),
-        isNeededAgain: () => isNeededAgain,
-      })
+      startDailyExpiry(startExpiry, expiryLogger)
     },
   }
 }

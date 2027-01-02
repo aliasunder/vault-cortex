@@ -129,11 +129,10 @@ export const createVersionHistory = (
   const { dbPath, retentionDays, maxBytes } = params
   const vaultRoot = resolve(params.vaultPath)
   const historyFile = openHistoryFile(dbPath, logger)
-  const runExpiry = async (expiryLogger: Logger): Promise<void> => {
+  const startExpiry = createExpiryStarter(async (expiryLogger) => {
     await removeExpiredOperations({ historyFile, retentionDays, maxBytes }, expiryLogger)
-  }
-
-  const startExpiry = createExpiryStarter(runExpiry)
+    return { needsNextRun: true }
+  })
 
   /** Runs a read. An error of SQLite leaves as an error of the server's disk,
    *  because remedyForCodedError (mcp-core/utils/coded-error-remedy.ts) explains
@@ -202,7 +201,7 @@ export const createVersionHistory = (
     readText,
     isAsLastRecorded,
     startExpirySchedule: (expiryLogger) => {
-      startDailyExpiry({ startExpiry: () => startExpiry(expiryLogger), isNeededAgain: () => true })
+      startDailyExpiry(startExpiry, expiryLogger)
     },
   }
 }
