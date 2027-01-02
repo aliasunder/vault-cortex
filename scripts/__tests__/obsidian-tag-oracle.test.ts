@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -217,4 +218,54 @@ describe("readOracleInputs", () => {
       new Error(`${inputsPath}[1] is neither a string nor { label, input }`),
     )
   })
+})
+
+describe("obsidian-tag-oracle entry script", () => {
+  const runEntryScript = (
+    args: ReadonlyArray<string>,
+  ): { status: number | null; stdout: string; stderr: string } => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/obsidian-tag-oracle.ts", ...args],
+      { encoding: "utf8" },
+    )
+    return { status, stdout, stderr }
+  }
+
+  it("prints what the worker reads in each input", async () => {
+    const workerPath = await writeTempFile("echoing-worker.js", ECHOING_WORKER_SOURCE)
+    const reply = {
+      tags: [{ tag: "#a/" }],
+      links: [{ link: "b.md" }],
+      headings: [{ heading: "Plan", level: 2 }],
+      listItems: [{ task: " ", position: { start: { line: 3 } } }],
+    }
+    const input = JSON.stringify(reply)
+    const inputsPath = await writeTempFile("inputs.json", JSON.stringify([input]))
+
+    const { status, stdout, stderr } = runEntryScript([workerPath, inputsPath])
+
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" })
+    expect(JSON.parse(stdout)).toEqual([
+      {
+        label: "input 1",
+        input,
+        rawTags: ["#a/"],
+        listedNames: ["a"],
+        storedLinks: ["b.md"],
+        headings: ["## Plan"],
+        taskLines: [4],
+      },
+    ])
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
+
+  it("prints its usage and fails when the inputs file is not named", () => {
+    expect(runEntryScript(["worker.js"])).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "usage: tsx scripts/obsidian-tag-oracle.ts <worker.js> <inputs.json>\n",
+    })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 })

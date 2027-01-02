@@ -231,6 +231,25 @@ const startEntryScript = async ({
 }
 
 describe("run-sst entry script", () => {
+  it("starts nothing when another module imports it", async () => {
+    const childProcess =
+      await vi.importActual<typeof import("node:child_process")>("node:child_process")
+    const homeDirectory = mkdtempSync(join(tmpdir(), "vault-cortex-run-sst-import-"))
+    onTestFinished(() => rmSync(homeDirectory, { recursive: true, force: true }))
+    const importScript = 'await import("./scripts/run-sst.ts"); console.log("imported")'
+
+    // The home folder holds no deployment settings, so a run that starts anyway
+    // stops at their missing file and never reaches SST
+    const { status, stdout, stderr } = childProcess.spawnSync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", importScript],
+      { env: { HOME: homeDirectory }, encoding: "utf8" },
+    )
+
+    expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: "imported\n", stderr: "" })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
+
   it("passes its arguments and the external env file through SST's launcher", async () => {
     const entryScript = await startEntryScript({
       args: ["deploy", "--stage", "test"],
@@ -243,7 +262,8 @@ describe("run-sst entry script", () => {
     expect(readFileSync(join(entryScript.homeDirectory, "sst-arguments.txt"), "utf8")).toBe(
       "deploy\n--stage\ntest\n",
     )
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 
   it("stays running through Ctrl-C until SST finishes shutting down", async () => {
     // The stub models SST's graceful shutdown. On SIGINT it takes a moment,
@@ -265,5 +285,6 @@ describe("run-sst entry script", () => {
     expect(readFileSync(join(entryScript.homeDirectory, "sst-shutdown.txt"), "utf8")).toBe(
       "finished\n",
     )
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 })
