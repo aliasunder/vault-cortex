@@ -310,13 +310,13 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "single-use-helper",
     rule: "A file in a domain's utils/ has two or more production importers",
-    fix: "used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic",
+    fix: "used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
     findViolations: findSingleUseHelpers,
   },
   {
     name: "single-domain-helper",
     rule: "A src/utils/ file has importers in two or more domains",
-    fix: "used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it",
+    fix: "used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
     findViolations: findSingleDomainHelpers,
   },
   {
