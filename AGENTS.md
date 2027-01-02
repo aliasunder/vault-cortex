@@ -220,9 +220,14 @@ violation.
 
 **Judge a structure by the listing it leaves.** Before settling a folder's
 layout, a file's name or a module's split, read the resulting listing as someone
-who did not make the change: what does the folder do, which file would I open
-for a given task, what kind is each file, and where would a new one go. A
-structure that passes lint and fails that reading is not done. What a tool can
+who did not make the change, and answer four questions:
+
+- What does the folder do?
+- Which file would I open for a given task?
+- What kind is each file?
+- Where would a new one go?
+
+A structure that passes lint and fails that reading is not done. What a tool can
 enforce decides how a rule is checked, never what the rule is.
 
 **A file's name and folder show what kind of file it is.** This covers every new
@@ -248,10 +253,6 @@ that `utils/` and `pages/` never import the folder above them.
 - **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
-- **What other folders depend on, in a capability folder:** its `contract/`,
-  ending `-contract`.
-- **What start-up calls to build a capability:** its `factory/`, ending
-  `-factory`.
 - **Helpers without Express:** named for their function and placed by kind, as
   the table below says; `http/utils/` holds the ones any route can use.
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
@@ -278,17 +279,18 @@ directly under `vault-operations/` is one, except `utils/` and `__tests__/`, and
 
 - **The root** holds only tool operations, one file each, exporting it by its
   full name (`restore-version.ts` exports `restoreVersion`).
-- **`contract/`** holds the types, errors and constants other folders depend on.
-  It exports no function and imports none of the folder's other subfolders. The
-  result type of one operation stays in that operation's file (`RestoreResult`
-  in `restore-version.ts`).
-- **`factory/`** holds what `server.ts` calls to build the capability, one
-  `create…` function per file. A `create…` function that builds one part stays
-  in that part's subfolder (`createHistoryReader` in `reading/`).
+- **`contract/`** holds the types, errors and constants other folders depend on,
+  in files ending `-contract`. It exports no function and imports none of the
+  folder's other subfolders. The result type of one operation stays in that
+  operation's file (`RestoreResult` in `restore-version.ts`).
+- **`factory/`** holds what `server.ts` calls to build the capability, in files
+  ending `-factory` with one `create…` function each. A `create…` function that
+  builds one part stays in that part's subfolder (`createHistoryReader` in
+  `reading/`).
 - **Every other subfolder** is how the capability works inside, named for its
   subject (`recording/`) or its kind (`db/`). Other folders never import one,
   types included (lint-enforced; tests exempt).
-- `npm run lint:structure` checks the three places.
+- `npm run lint:structure` checks the root, `contract/` and `factory/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
@@ -921,8 +923,8 @@ the description and each parameter's Zod `.describe()` text.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
    says: in a capability folder, a file of its own at the folder's root, named
-   for the function. Write the description and input schema to the rules in "MCP tool
-   definitions" above.
+   for the function. Write the description and input schema to the rules in
+   "MCP tool definitions" above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says. Some mounts open one entry under
    several spellings, so before the first read or write, inside the write
