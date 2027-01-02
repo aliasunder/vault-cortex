@@ -23,6 +23,7 @@ import { runsAsRoot } from "../../../../__tests__/runs-as-root.js"
 import { captureRejection } from "../../__tests__/helpers/capture-rejection.js"
 import { stubFolderListing } from "../../__tests__/helpers/stub-entry-identity.js"
 import { EarlierTextNotKeptError } from "../change-recorder.js"
+import type { VaultChange } from "../change-recorder.js"
 import { MAX_KEPT_FILE_BYTES } from "../file-state.js"
 import { openHistoryFile } from "../history-file.js"
 import type { HistoryFile } from "../history-file.js"
@@ -442,6 +443,48 @@ describe("history recorder", () => {
       await expect(failedSave).rejects.toBe(failure)
       expect(history.listOperations({ limit: 20, notesOnly: false }, logger).total).toBe(0)
     })
+
+    it.skipIf(runsAsRoot).each([
+      {
+        label: "delete",
+        describeChange: (vaultPath: string): VaultChange => {
+          return { kind: "deleted", fullPath: join(vaultPath, "private.csv") }
+        },
+      },
+      {
+        label: "move",
+        describeChange: (vaultPath: string): VaultChange => {
+          return {
+            kind: "moved",
+            fullPath: join(vaultPath, "private.csv"),
+            newFullPath: join(vaultPath, "moved.csv"),
+          }
+        },
+      },
+    ])(
+      "takes back the record of a $label of a file it may not read",
+      async ({ describeChange }) => {
+        const { history, startCall, vaultPath, writeOutside } = await createTestHistory()
+        await writeOutside("private.csv", "a,b")
+        await chmod(join(vaultPath, "private.csv"), 0o000)
+        const countOperations = (): number => {
+          return history.listOperations({ limit: 20, notesOnly: false }, logger).total
+        }
+        const applyChange = vi.fn(() => {
+          // The record is written before the change is made
+          expect(countOperations()).toBe(1)
+          return Promise.reject(failure)
+        })
+
+        const failedChange = startCall().recordChange(
+          { change: describeChange(vaultPath), applyChange },
+          logger,
+        )
+
+        await expect(failedChange).rejects.toBe(failure)
+        expect(countOperations()).toBe(0)
+      },
+    )
 
     it("keeps the records of the files the call changed before the one that failed", async () => {
       const { describeHistory, save, startCall, vaultPath, writeOutside } =
