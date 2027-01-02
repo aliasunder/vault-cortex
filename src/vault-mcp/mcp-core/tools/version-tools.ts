@@ -136,11 +136,11 @@ export const registerVersionTools = ({
   const restoredFilesTexts = restoresNotesOnly ? NOTES_ONLY_TEXTS : NOTES_AND_TEXT_FILES_TEXTS
   const restorableVersionText = restoresNotesOnly ? "a note's version" : "a version"
 
-  // A note's text is kept whatever its size or encoding, so only a folder can be in
-  // the way of restoring one
+  // A note's text is kept whatever its size or encoding, so only a folder or a
+  // broken link can be in the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
-    ? "- cannot restore, a folder has this name now — ask the user to move it away first"
-    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB — no version of it could be kept, so ask the user to move it away first`
+    ? "- cannot restore, a folder has this name now; or not a file, a broken link has this name — ask the user to move it away first"
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB; or not a file, a broken link has this name — ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
@@ -339,7 +339,6 @@ ${noSuchVersionErrorEntry}
 ${restoredFilesTexts.noEarlierTextErrorEntry}; ${earlierTextRemedy}
 - changed since the last recorded change — somebody edited the file outside this server; tell the user what the restore would replace, then set overwrite: true
 ${obstacleErrorEntry}
-- not a file — a broken link has this name; ask the user to move it away
 ${CONCURRENT_WRITE_RETRY_ERROR_ENTRY}
 ${restoredFilesTexts.pathErrorEntries}
 

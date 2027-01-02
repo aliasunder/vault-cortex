@@ -370,7 +370,7 @@ Errors:
 - date must be a real ISO calendar date — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - entry or section contains a control character — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- section names an existing section whose H2 lacks (newest first) — ${missingSuffixRemedy}.
+- section names an existing section whose H2 lacks the (newest first) suffix — ${missingSuffixRemedy}.
 - section is nearly identical to an existing one — use the existing heading or a clearly different name.
 ${INSIDE_CODE_BLOCK_ERROR_ENTRY}
 ${memoryFileReadErrorEntry}

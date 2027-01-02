@@ -1372,28 +1372,28 @@ describe("the memory tools' section-not-found entry", () => {
   })
 })
 
-describe("vault_update_memory's entry for a heading without its ending", () => {
+describe("vault_update_memory's entry for a heading without its suffix", () => {
   it.each([
     {
       label: "names the note editor while it is served",
       env: {},
       expectedEntry:
-        "- section names an existing section whose H2 lacks (newest first) — add it with vault_replace_in_note.",
+        "- section names an existing section whose H2 lacks the (newest first) suffix — add it with vault_replace_in_note.",
     },
     {
       label: "sends the caller to the vault's owner while the note editor is disabled",
       env: { DISABLED_TOOLS: "vault_replace_in_note" },
       expectedEntry:
-        "- section names an existing section whose H2 lacks (newest first) — ask the vault's owner to add it.",
+        "- section names an existing section whose H2 lacks the (newest first) suffix — ask the vault's owner to add it.",
     },
   ])("$label", ({ env, expectedEntry }) => {
-    const missingEndingEntry = findDescriptionLine({
+    const missingSuffixEntry = findDescriptionLine({
       registeredCalls: registerWithConfig(env),
       toolName: TOOL_NAMES.VAULT_UPDATE_MEMORY,
       linePrefix: "- section names an existing section",
     })
 
-    expect(missingEndingEntry).toBe(expectedEntry)
+    expect(missingSuffixEntry).toBe(expectedEntry)
   })
 })
 
@@ -5138,7 +5138,7 @@ describe("version history settings", () => {
       "- path must end in .md — add the extension; only notes are served",
     )
     expect(findRestoreLine("- cannot restore")).toBe(
-      "- cannot restore, a folder has this name now — ask the user to move it away first",
+      "- cannot restore, a folder has this name now; or not a file, a broken link has this name — ask the user to move it away first",
     )
     expect(findRestoreLine("- no earlier text")).toBe(
       "- no earlier text — the operation created the note; use an operation that vault_list_versions shows with earlier_bytes",
@@ -5222,7 +5222,7 @@ describe("version history settings", () => {
         linePrefix: "- cannot restore",
       }),
     ).toBe(
-      "- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than 5 MiB — no version of it could be kept, so ask the user to move it away first",
+      "- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than 5 MiB; or not a file, a broken link has this name — ask the user to move it away first",
     )
   })
 
