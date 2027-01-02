@@ -29,8 +29,10 @@ type FileChange =
 export type FileVersion = FileChange &
   Readonly<{
     operation: Operation
-    /** Null when no earlier text is kept: the operation created the file, or the
-     *  file is an image, a PDF, another file that is no text, or too large. */
+    /** Null when no earlier text is kept.
+     *  - The operation created the file.
+     *  - The file is an image, a PDF, another file that is no text, or too large.
+     *  - The server had no permission to read the file. */
     earlierText: Readonly<{ textId: number; bytes: number }> | null
     /** The file's permission bits before the operation. */
     modeBefore: number | null
