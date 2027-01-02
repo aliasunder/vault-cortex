@@ -197,6 +197,11 @@ const findComplexityDirectives = (tree: SourceTree): Violation[] => {
       },
       { filename: path, allowInlineConfig: false },
     )
+    const parseError = messages.find(({ fatal }) => fatal)
+
+    // ESLint ran no rule on the file, so the functions its baseline entry allows
+    // would read as fixed
+    if (parseError) throw new Error(`${path}:${parseError.line}: ${parseError.message}`)
     return messages
       .filter(({ ruleId }) => ruleId === "complexity")
       .map(({ line }) => ({ path, found: `a function over the complexity limit on line ${line}` }))
@@ -606,7 +611,8 @@ export const lintStructure = ({
   const problems = [
     ...describeNewViolations({ results, baseline }),
     ...describeStaleEntries({ baseline, violationCounts }),
-    ...(gitRef ? describeBaselineGrowth({ repoRoot, baseline, gitRef }) : []),
+    // An empty ref, such as an unset variable, goes to git, which refuses it
+    ...(gitRef === undefined ? [] : describeBaselineGrowth({ repoRoot, baseline, gitRef })),
   ]
 
   if (problems.length > 0) return { status: 1, report: problems.join("\n\n") }

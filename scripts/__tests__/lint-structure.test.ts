@@ -676,13 +676,29 @@ describe("baseline", () => {
     expect(lintStructure({ repoRoot, args: ["--compare-with", gitRef] }).status).toBe(0)
   })
 
-  it("throws when git cannot resolve the --compare-with ref", () => {
+  it.each([
+    { label: "git cannot resolve", gitRef: "origin/main" },
+    { label: "that is empty", gitRef: "" },
+  ])("throws for a --compare-with ref $label", ({ gitRef }) => {
     const repoRoot = createRepo({ [LOOSE_MOVER]: "", [BASELINE_PATH]: MOVER_BASELINE })
     commitAll(repoRoot)
 
-    expect(() => lintStructure({ repoRoot, args: ["--compare-with", "origin/main"] })).toThrow(
-      "fatal: Not a valid object name origin/main",
+    expect(() => lintStructure({ repoRoot, args: ["--compare-with", gitRef] })).toThrow(
+      `fatal: Not a valid object name ${gitRef}`,
     )
+  })
+
+  it("keeps the entry of a file ESLint cannot parse, and throws the parse error", () => {
+    const baselineJson = JSON.stringify({ "complexity-directive": { "scripts/run.ts": 1 } })
+    const repoRoot = createRepo({
+      "scripts/run.ts": `${ALLOWED_FUNCTION}const half = ;\n`,
+      [BASELINE_PATH]: baselineJson,
+    })
+
+    expect(() => lintStructure({ repoRoot, args: ["--update-baseline"] })).toThrow(
+      new Error("scripts/run.ts:3: Parsing error: Expression expected."),
+    )
+    expect(readFileSync(join(repoRoot, BASELINE_PATH), "utf-8")).toBe(baselineJson)
   })
 })
 
