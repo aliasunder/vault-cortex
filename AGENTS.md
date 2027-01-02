@@ -241,8 +241,8 @@ that `utils/` and `pages/` never import the folder above them.
 - **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
-- **Helpers without Express:** by kind, as the table below says; `http/utils/`
-  holds the ones any route can use.
+- **Helpers without Express:** named for their function and placed by kind, as
+  the table below says; `http/utils/` holds the ones any route can use.
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
 **What kind a function is decides where it lives.** Two facts decide most
