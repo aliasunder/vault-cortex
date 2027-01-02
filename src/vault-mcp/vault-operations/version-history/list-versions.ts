@@ -7,8 +7,8 @@ import type {
   Operation,
   OperationSummary,
 } from "./contract/version-history-contract.js"
-import { versionLookup } from "./lookup/version-lookup.js"
-import type { VersionLookupScope } from "./lookup/version-lookup.js"
+import { versionLookup } from "./reading/version-lookup.js"
+import type { VersionLookupScope } from "./reading/version-lookup.js"
 
 /** One member per query form. `total` counts every match, before `limit`. */
 export type VersionList =

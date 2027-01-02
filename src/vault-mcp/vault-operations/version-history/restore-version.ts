@@ -15,9 +15,9 @@ import {
 import type { ChangeRecording } from "./contract/change-recorder-contract.js"
 import { MAX_VERSIONED_FILE_MIB } from "./contract/version-history-contract.js"
 import type { FileVersion, VersionHistory } from "./contract/version-history-contract.js"
-import { versionLookup } from "./lookup/version-lookup.js"
-import type { VersionLookupScope } from "./lookup/version-lookup.js"
-import { readFileState } from "./utils/file-state.js"
+import { versionLookup } from "./reading/version-lookup.js"
+import type { VersionLookupScope } from "./reading/version-lookup.js"
+import { readFileState } from "./versioned-files/file-state.js"
 
 export type RestoreResult = Readonly<{
   /** The path as the vault stores it. */

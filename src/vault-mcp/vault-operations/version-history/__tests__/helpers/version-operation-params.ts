@@ -1,5 +1,5 @@
 import { logger } from "../../../../../logger.js"
-import type { VersionLookupScope } from "../../lookup/version-lookup.js"
+import type { VersionLookupScope } from "../../reading/version-lookup.js"
 import type { TestHistory } from "./create-test-history.js"
 
 export const createVersionScope = (

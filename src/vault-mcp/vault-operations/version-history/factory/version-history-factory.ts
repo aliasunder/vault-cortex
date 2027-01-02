@@ -17,7 +17,7 @@ import type {
 import type { RecordedChange, VersionsStore } from "../db/versions-store.js"
 import { earlierTextStorage } from "../db/earlier-text-storage.js"
 import { openHistoryDatabase } from "../db/history-database.js"
-import { contentFingerprint } from "../utils/file-state.js"
+import { contentFingerprint } from "../versioned-files/file-state.js"
 import { createHistoryChangeRecorder } from "../recording/history-change-recorder.js"
 import { historyRetention } from "../retention/history-retention.js"
 
