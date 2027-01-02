@@ -5,6 +5,7 @@
 import { setImmediate as waitForNextTurn } from "node:timers/promises"
 import { DateTime, Duration } from "luxon"
 import { describeError } from "../../../utils/describe-error.js"
+import { startRepeatingRun } from "../../../utils/start-repeating-run.js"
 import type { Logger } from "../../../logger.js"
 import type { VersionsStore } from "./db/versions-store.js"
 import type { HistoryFile } from "./history-file.js"
@@ -121,14 +122,10 @@ export const startDailyExpiry = (params: {
   isNeededAgain: () => boolean
 }): void => {
   const { startExpiry, isNeededAgain } = params
-
-  // A timeout chain and not setInterval, so a slow run never overlaps the next.
-  // The timer never keeps the process alive.
-  const runAndReschedule = async (): Promise<void> => {
+  const runDailyExpiry = async (): Promise<{ needsNextRun: boolean }> => {
     await startExpiry()
-
-    if (isNeededAgain()) setTimeout(() => void runAndReschedule(), EXPIRY_INTERVAL_MS).unref()
+    return { needsNextRun: isNeededAgain() }
   }
 
-  void runAndReschedule()
+  startRepeatingRun({ run: runDailyExpiry, intervalMs: EXPIRY_INTERVAL_MS })
 }
