@@ -46,6 +46,8 @@ type AllowedFile = Readonly<{ path: string; reason: string }> &
 const STANDALONE_PRIMITIVE =
   "a complete standalone primitive (AGENTS.md → src/utils admission, bar 2)"
 
+const VAULT_OPERATIONS_FOLDER = "src/vault-mcp/vault-operations"
+
 /** The named list: files that stay as they are although a check would report
  *  them. An entry exempts its file from the one check it names. */
 const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
@@ -71,27 +73,25 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
     reason:
       "a port of remark-parse whose two long functions match the original; splitting them loses that match",
   },
-]
-
-const VAULT_OPERATIONS_FOLDER = "src/vault-mcp/vault-operations"
-
-/**
- * The folders whose root holds one file per operation. `contractFiles` names
- * the other root files: the folder's factory and what other folders import.
- * eslint.config.ts lists the same folders, to keep their subfolders private.
- */
-const CAPABILITY_FOLDERS: ReadonlyArray<{
-  folder: string
-  contractFiles: ReadonlyArray<string>
-}> = [
   {
-    folder: `${VAULT_OPERATIONS_FOLDER}/version-history`,
-    contractFiles: [
-      "version-history.ts",
-      "disabled-version-history.ts",
-      "change-recorder.ts",
-      "file-state.ts",
-    ],
+    path: `${VAULT_OPERATIONS_FOLDER}/version-history/version-history.ts`,
+    check: "capability-folder-root",
+    reason: "the folder's factory, which server.ts calls, with the types of what it builds",
+  },
+  {
+    path: `${VAULT_OPERATIONS_FOLDER}/version-history/disabled-version-history.ts`,
+    check: "capability-folder-root",
+    reason: "the factory server.ts calls while version history is switched off",
+  },
+  {
+    path: `${VAULT_OPERATIONS_FOLDER}/version-history/change-recorder.ts`,
+    check: "capability-folder-root",
+    reason: "the contract every module that changes the vault imports to have its changes recorded",
+  },
+  {
+    path: `${VAULT_OPERATIONS_FOLDER}/version-history/file-state.ts`,
+    check: "capability-folder-root",
+    reason: "holds the size limit of a file with versions, which tool modules import",
   },
 ]
 
@@ -276,30 +276,30 @@ const toOperationName = (path: string): string => {
   return [firstWord, ...capitalizedWords].join("")
 }
 
+/** Every folder in vault-operations/ is a capability folder. */
+const isCapabilityRootFile = (path: string): boolean => {
+  return dirname(dirname(path)) === VAULT_OPERATIONS_FOLDER && isProductionFile(path)
+}
+
 const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
-  return CAPABILITY_FOLDERS.flatMap(({ folder, contractFiles }) => {
-    const rootFiles = [...tree.textByPath].filter(([path]) => {
-      return dirname(path) === folder && isProductionFile(path)
-    })
-    return rootFiles.flatMap(([path, text]) => {
-      if (contractFiles.includes(basename(path))) return []
+  return [...tree.textByPath].flatMap(([path, text]) => {
+    if (!isCapabilityRootFile(path)) return []
 
-      const runtimeExports = parseSource(path, text).statements.flatMap(listStatementExports)
-      const [operation] = runtimeExports
-      const operationName = toOperationName(path)
-      const isOperationFile =
-        runtimeExports.length === 1 && operation?.isFunction && operation.name === operationName
+    const runtimeExports = parseSource(path, text).statements.flatMap(listStatementExports)
+    const [operation] = runtimeExports
+    const operationName = toOperationName(path)
+    const isOperationFile =
+      runtimeExports.length === 1 && operation?.isFunction && operation.name === operationName
 
-      if (isOperationFile) return []
+    if (isOperationFile) return []
 
-      const exportedNames = runtimeExports.map((runtimeExport) => runtimeExport.name).join(", ")
-      return [
-        {
-          path,
-          found: `exports ${exportedNames || "nothing at runtime"}, not the one function ${operationName}`,
-        },
-      ]
-    })
+    const exportedNames = runtimeExports.map((runtimeExport) => runtimeExport.name).join(", ")
+    return [
+      {
+        path,
+        found: `exports ${exportedNames || "nothing at runtime"}, not the one function ${operationName}`,
+      },
+    ]
   })
 }
 
@@ -336,7 +336,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "capability-folder-root",
-    rule: "A capability folder's root holds operation files and the contract files scripts/lint-structure.ts names",
+    rule: "A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names",
     fix: "name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject",
     findViolations: findMisplacedCapabilityRootFiles,
   },

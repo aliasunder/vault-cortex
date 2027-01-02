@@ -34,7 +34,7 @@ const LOOSE_FILE_ADVICE =
   "  Rule: vault-operations/ holds folders, not files\n" + "  Fix: put it in a capability folder"
 
 const CAPABILITY_ROOT_ADVICE =
-  "  Rule: A capability folder's root holds operation files and the contract files scripts/lint-structure.ts names\n" +
+  "  Rule: A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names\n" +
   "  Fix: name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject"
 
 /** A function of 21 branches, one over the limit, on one line. */
@@ -344,7 +344,9 @@ describe("loose files in vault-operations/", () => {
   })
 
   it("accepts a module in a folder of vault-operations/", () => {
-    const result = lintFiles({ "src/vault-mcp/vault-operations/moves/move-note.ts": "" })
+    const result = lintFiles({
+      "src/vault-mcp/vault-operations/moves/move-note.ts": "export const moveNote = () => 1\n",
+    })
     expect(result).toEqual(CLEAN_RESULT)
   })
 })
@@ -403,6 +405,22 @@ describe("capability folder root", () => {
     })
   })
 
+  it("reports a root file with two operations in a folder nothing registers", () => {
+    const result = lintFiles({
+      "src/vault-mcp/vault-operations/moves/move-note.ts":
+        "export const moveNote = () => 1\nexport const moveFile = () => 2\n",
+      "src/vault-mcp/vault-operations/moves/links/rewrite-links.ts":
+        "export const findLinks = () => 1\nexport const replaceLinks = () => 2\n",
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        "✕ src/vault-mcp/vault-operations/moves/move-note.ts [capability-folder-root]\n" +
+        "  Found: exports moveNote, moveFile, not the one function moveNote\n" +
+        CAPABILITY_ROOT_ADVICE,
+    })
+  })
+
   it("accepts an operation file with type exports beside its function", () => {
     const text =
       "type RestoreScope = { path: string }\n" +
@@ -420,7 +438,7 @@ describe("capability folder root", () => {
     expect(lintFiles({ [`${HISTORY_FOLDER}/restore-version.ts`]: text })).toEqual(CLEAN_RESULT)
   })
 
-  it("accepts the folder's contract files and the files of its subfolders", () => {
+  it("accepts the root files the named list allows, and the files of subfolders", () => {
     const severalExports = "export const first = () => 1\nexport const second = 2\n"
     const result = lintFiles({
       [`${HISTORY_FOLDER}/version-history.ts`]: severalExports,

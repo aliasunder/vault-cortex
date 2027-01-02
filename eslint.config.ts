@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import js from "@eslint/js"
 import stylistic from "@stylistic/eslint-plugin"
@@ -241,11 +242,13 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
-/**
- * The folders in vault-operations/ whose root is their public surface.
- * scripts/lint-structure.ts lists the same folders, to check their root files.
- */
-const CAPABILITY_FOLDERS = ["version-history"]
+/** Every folder in vault-operations/: its root is its public surface. */
+const CAPABILITY_FOLDERS = readdirSync(
+  new URL("src/vault-mcp/vault-operations/", import.meta.url),
+  { withFileTypes: true },
+)
+  .filter((entry) => entry.isDirectory() && entry.name !== "__tests__")
+  .map((entry) => entry.name)
 
 /**
  * AGENTS.md → Module layering: no other folder imports a capability folder's
