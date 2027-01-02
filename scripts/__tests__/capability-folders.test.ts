@@ -91,6 +91,11 @@ it.each([
     path: "src/vault-mcp/http/utils/page-html.ts",
     toVaultOperations: "../../vault-operations",
   },
+  {
+    label: "a script",
+    path: "scripts/tool-surface-capture.ts",
+    toVaultOperations: "../src/vault-mcp/vault-operations",
+  },
 ])(
   "refuses $label a type from a private subfolder, and allows one from contract/",
   async ({ path, toVaultOperations }) => {

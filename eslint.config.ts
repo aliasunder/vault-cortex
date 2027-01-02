@@ -400,8 +400,9 @@ export default defineConfig(
   },
   {
     // Only this block and the utils/ block below set core no-restricted-imports,
-    // so the capability-folder rule cannot lapse under the layer blocks.
-    files: ["src/**/*.ts"],
+    // so the capability-folder rule cannot lapse under the layer blocks. A script
+    // is another folder too, so it gets the same rule.
+    files: ["src/**/*.ts", "scripts/**/*.ts"],
     ignores: TEST_FILES,
     rules: {
       "no-restricted-imports": ["error", { patterns: [CAPABILITY_SUBFOLDER_RESTRICTION] }],
