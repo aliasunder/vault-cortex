@@ -1,5 +1,5 @@
-/** __tests__/ holds tests, and a domain's utils/ holds its shared helpers, which
- *  export what they need. */
+/** __tests__/ holds tests, and utils/ holds shared helpers, whose files may
+ *  export several functions. */
 const SUPPORT_FOLDERS = ["__tests__", "utils"]
 
 /**

@@ -280,8 +280,9 @@ const findFunctionsOverLimitInFile = ({
 
 /**
  * Finds the functions over ESLint's complexity limit whose file turns the rule
- * off for them. `npm run lint` reports every other one, so it is enough to run
- * the rule again without the comments, in the files that hold one for ESLint.
+ * off for them. `npm run lint` reports a function over the limit that no comment
+ * exempts. This check therefore ignores ESLint's comments, and reads only files
+ * that contain "eslint".
  */
 const findFunctionsOverLimit = (tree: SourceTree): Violation[] => {
   return [...tree.textByPath]
@@ -614,7 +615,8 @@ export const lintStructure = ({
   const problems = [
     ...describeNewViolations({ results, baseline }),
     ...describeStaleEntries({ baseline, violationCounts }),
-    // An empty ref, such as an unset variable, goes to git, which refuses it
+    // An unset variable in CI gives an empty ref. It still goes to git, which
+    // refuses it, because skipping the comparison would let the run pass.
     ...(gitRef === undefined ? [] : describeBaselineGrowth({ repoRoot, baseline, gitRef })),
   ]
 

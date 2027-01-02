@@ -40,8 +40,8 @@ export type FileVersion = FileChange &
 /** An operation in the list of the vault's newest ones. */
 export type OperationSummary = Operation &
   Readonly<{
-    /** One path for each file it changed, or for each note with `notesOnly`, in the
-     *  order it was done. */
+    /** The path the operation left each file at, or a deleted file's old path, in
+     *  the order it changed them. With `notesOnly`, only notes are named. */
     changedPaths: readonly string[]
   }>
 

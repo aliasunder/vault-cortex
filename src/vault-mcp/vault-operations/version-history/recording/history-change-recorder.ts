@@ -254,8 +254,7 @@ export const createHistoryChangeRecorder = ({
   /** Removes the record of a change that threw, unless it has to stay
    *  (mustKeepRecordOfFailedChange).
    *  - The caller gets the change's own error, so a failure here is only logged.
-   *  - The check and the removal share one `try`, because a failure of either
-   *    means the same: the record stays. */
+   *  - When the check or the removal fails, the record stays. */
   const removeRecordUnlessChangeApplied = async (
     params: { changeId: number; operationId: string; plannedChange: PlannedChange },
     logger: Logger,
