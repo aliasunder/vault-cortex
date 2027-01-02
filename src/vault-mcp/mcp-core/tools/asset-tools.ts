@@ -31,6 +31,7 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   FIND_VERSION_CLAUSE,
+  NO_TOOL_RESTORES_SENTENCE,
   formatVersionRetention,
   buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
@@ -202,7 +203,7 @@ const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: Restor
   const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
-    const wayBackSentence = deletedFileVersionsSentence || " No tool puts it back."
+    const wayBackSentence = deletedFileVersionsSentence || NO_TOOL_RESTORES_SENTENCE
     return {
       opener: `Delete a non-markdown file.${wayBackSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
       trashOutcomeEntries: "",
