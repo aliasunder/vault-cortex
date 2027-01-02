@@ -221,7 +221,9 @@ violation.
 **Judge a structure by the listing it leaves.** Before settling a folder's
 layout, a file's name or a module's split, read the resulting listing as someone
 who did not make the change: what does the folder do, which file would I open
-for a given task, what kind is each file, and where would a new one go.
+for a given task, what kind is each file, and where would a new one go. A
+structure that passes lint and fails that reading is not done. What a tool can
+enforce decides how a rule is checked, never what the rule is.
 
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches. A move that needs a new folder is
@@ -267,18 +269,25 @@ decides. An importer is a production file with a runtime or a type import.
 | Domain util                   | No header covers it, and two or more files of one domain import it               | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
 | Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge            | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
+If folding a function into its one caller would make that file's header need an
+"and", the function is a step: it gets a named file where "Main logic" puts it.
+
 **A capability folder's listing says what kind each file is.** Every folder
 directly under `vault-operations/` is one, except `utils/` and `__tests__/`, and
 `version-history/` is the model.
 
 - **The root** holds only tool operations, one file each, exporting it by its
   full name (`restore-version.ts` exports `restoreVersion`).
-- **`contract/`** holds the types, errors and constants other folders depend on,
-  and exports no function.
+- **`contract/`** holds the types, errors and constants other folders depend on.
+  It exports no function and imports none of the folder's other subfolders. The
+  result type of one operation stays in that operation's file (`RestoreResult`
+  in `restore-version.ts`).
 - **`factory/`** holds what `server.ts` calls to build the capability, one
-  `create…` function per file.
-- **Every other subfolder** is how the capability works inside. Other folders
-  never import one, types included (lint-enforced; tests exempt).
+  `create…` function per file. A `create…` function that builds one part stays
+  in that part's subfolder (`createHistoryReader` in `reading/`).
+- **Every other subfolder** is how the capability works inside, named for its
+  subject (`recording/`) or its kind (`db/`). Other folders never import one,
+  types included (lint-enforced; tests exempt).
 - `npm run lint:structure` checks the three places.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
