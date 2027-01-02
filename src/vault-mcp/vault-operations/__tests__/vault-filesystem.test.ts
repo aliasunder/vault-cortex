@@ -2199,7 +2199,7 @@ describe("checkNewNamesAndCreateParents", () => {
       ])
 
       expect(outcomes).toEqual([
-        { status: "fulfilled", value: [] },
+        { status: "fulfilled", value: { nameAdvisories: [] } },
         {
           status: "rejected",
           reason: secondSpellingError({ newPath: "notes", existingPath: "Notes" }),
@@ -2220,7 +2220,7 @@ describe("checkNewNamesAndCreateParents", () => {
           fullPath: join(vault, "plan.md"),
           ignoredSiblingName: "Plan.md",
         }),
-      ).resolves.toEqual([])
+      ).resolves.toEqual({ nameAdvisories: [] })
     },
   )
 
@@ -2242,23 +2242,23 @@ describe("checkNewNamesAndCreateParents", () => {
   )
 
   it("creates a folder whose colon the source path holds", async () => {
-    const advisories = await checkNewNamesAndCreateParents({
+    const { nameAdvisories } = await checkNewNamesAndCreateParents({
       vaultPath: vault,
       fullPath: join(vault, "Archive 10:30/a.md"),
       sourcePath: "Meeting 10:30/a.md",
     })
 
-    expect(advisories).toEqual([])
+    expect(nameAdvisories).toEqual([])
     expect(await readdir(vault)).toEqual(["Archive 10:30"])
   })
 
   it("returns what limits a new folder's name and creates the folder", async () => {
-    const advisories = await checkNewNamesAndCreateParents({
+    const { nameAdvisories } = await checkNewNamesAndCreateParents({
       vaultPath: vault,
       fullPath: join(vault, "C#/a.md"),
     })
 
-    expect(advisories).toEqual([linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/a.md" })])
+    expect(nameAdvisories).toEqual([linkAdvisory({ quotedCharacter: '"#"', addedPath: "C#/a.md" })])
     expect(await readdir(vault)).toEqual(["C#"])
   })
 
@@ -6519,21 +6519,27 @@ describe("version history", () => {
       },
     },
   ])("$label keeps the note's earlier text", async ({ write }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Plan.md", NOTE)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Plan.md", NOTE)
 
     await write({ vaultPath, path: "Plan.md", changeRecorder: startCall("the_write_tool") })
 
     expect(await readFile(join(vaultPath, "Plan.md"), "utf8")).not.toBe(NOTE)
     expect(describeHistory("Plan.md")).toEqual([
-      { change: "edited", path: "Plan.md", tool: "the_write_tool", earlierText: NOTE },
+      { changeKind: "edited", path: "Plan.md", tool: "the_write_tool", earlierText: NOTE },
     ])
-    expect(await isAsLastRecorded("Plan.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Plan.md")).toBe(true)
   })
 
   it("writeNote records a note it creates", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath } = await createTestHistory()
+    const { describeHistory, isUnchangedSinceLastRecord, startCall, vaultPath } =
+      await createTestHistory()
 
     await recordedVaultFs.writeNote(
       {
@@ -6547,9 +6553,9 @@ describe("version history", () => {
     )
 
     expect(describeHistory("Plan.md")).toEqual([
-      { change: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
+      { changeKind: "created", path: "Plan.md", tool: "vault_write_note", earlierText: null },
     ])
-    expect(await isAsLastRecorded("Plan.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Plan.md")).toBe(true)
   })
 
   it.each([
@@ -6562,8 +6568,8 @@ describe("version history", () => {
     },
     { label: "deleteAsset", path: "Map.canvas", text: "{}", trashOption: "none" as const },
   ])("$label keeps the text it deletes", async ({ path, text, trashOption }) => {
-    const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside(path, text)
+    const { describeHistory, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer(path, text)
     const deleteFile = path.endsWith(".md")
       ? recordedVaultFs.deleteNote
       : recordedVaultFs.deleteAsset
@@ -6582,16 +6588,17 @@ describe("version history", () => {
 
     expect(await entryExists(join(vaultPath, path))).toBe(false)
     expect(describeHistory(path)).toEqual([
-      { change: "deleted", path, tool: "the_delete_tool", earlierText: text },
+      { changeKind: "deleted", path, tool: "the_delete_tool", earlierText: text },
     ])
   })
 
   it.skipIf(runsAsRoot).each([{ trashOption: "none" as const }, { trashOption: "local" as const }])(
     "deleteAsset refuses a file the server may not read, with trashOption $trashOption",
     async ({ trashOption }) => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
       const fullPath = join(vaultPath, "private.csv")
-      await writeOutside("private.csv", "a,b")
+      await writeOutsideServer("private.csv", "a,b")
       await chmod(fullPath, 0o000)
 
       await expect(
@@ -6617,8 +6624,8 @@ describe("version history", () => {
   )
 
   it("keeps the text another program saved while the new one was being written", async () => {
-    const { startCall, readEarlierTexts, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "first")
+    const { startCall, readEarlierTexts, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "first")
     const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
     vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
       await actualFs.writeFile(join(vaultPath, "Plan.md"), "saved in Obsidian")
@@ -6635,8 +6642,8 @@ describe("version history", () => {
   })
 
   it("leaves no record of a save that failed", async () => {
-    const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", "first")
+    const { describeHistory, startCall, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", "first")
     vi.mocked(rename).mockRejectedValueOnce(new Error("EIO: the rename failed"))
 
     await expect(
@@ -6651,8 +6658,8 @@ describe("version history", () => {
   })
 
   it("saves nothing when the earlier text cannot be kept", async () => {
-    const { vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Plan.md", NOTE)
+    const { vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Plan.md", NOTE)
     const changeRecorder = createRefusingRecorder()
     const refusal = Object.assign(new Error(textNotKeptMessage("Plan.md")), { code: "ENOSPC" })
 

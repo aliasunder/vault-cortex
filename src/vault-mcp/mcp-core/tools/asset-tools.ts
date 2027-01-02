@@ -19,7 +19,7 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import { getRestoreAvailability } from "../utils/restore-availability.js"
 import type { RestoreAvailability } from "../utils/restore-availability.js"
 import { formatAssetWriteResult } from "../utils/write-result-text.js"
-import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import type { UploadLink } from "../../uploads/upload-links.js"
 import {
@@ -31,6 +31,7 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   FIND_VERSION_CLAUSE,
+  NO_TOOL_RESTORES_SENTENCE,
   formatVersionRetention,
   buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
@@ -168,10 +169,10 @@ const buildReplacedFileRecoveryText = (
     const imageOrPdfText = syncRecoverySentence
       ? `.${syncRecoverySentence}`
       : "; a replaced image or PDF cannot."
-    return ` A replaced UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}${imageOrPdfText}`
+    return ` A replaced UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB can be put back with vault_restore_version for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}${imageOrPdfText}`
   }
   if (restoreAvailability.canReadVersions) {
-    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
+    return ` vault_read_version can show the text of a replaced UTF-8 file of up to ${MAX_VERSIONED_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.${syncRecoverySentence}`
   }
   return ` No tool puts a replaced file back.${syncRecoverySentence}`
 }
@@ -185,10 +186,10 @@ const buildDeletedFileVersionsSentence = (
   const retentionPeriod = formatVersionRetention(config)
 
   if (restoreAvailability.canRestoreNonNoteFiles) {
-    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_KEPT_FILE_MIB} MiB back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
+    return ` vault_restore_version can put a UTF-8 text file of up to ${MAX_VERSIONED_FILE_MIB} MiB back for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}, but not an image (${getExtensionsOfKind("image").join("/")}) or a PDF.`
   }
   if (restoreAvailability.canReadVersions) {
-    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_KEPT_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
+    return ` vault_read_version can show the text of a deleted UTF-8 file of up to ${MAX_VERSIONED_FILE_MIB} MiB for up to ${retentionPeriod}${FIND_VERSION_CLAUSE}.`
   }
   return ""
 }
@@ -202,7 +203,7 @@ const buildFileDeletionTexts = (config: VaultConfig, restoreAvailability: Restor
   const deletedFileVersionsSentence = buildDeletedFileVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
-    const wayBackSentence = deletedFileVersionsSentence || " No tool puts it back."
+    const wayBackSentence = deletedFileVersionsSentence || NO_TOOL_RESTORES_SENTENCE
     return {
       opener: `Delete a non-markdown file.${wayBackSentence} The vault's owner may recover it from Obsidian Sync's version history, which keeps attachment versions for two weeks.`,
       trashOutcomeEntries: "",

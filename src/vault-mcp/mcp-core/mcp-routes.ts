@@ -7,7 +7,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { MAX_CLIENT_TEXT_BYTES } from "../vault-operations/client-text-limit.js"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
-import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
+import type { VersionHistory } from "../vault-operations/version-history/contract/version-history-contract.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import {
   classifyInboundRequest,

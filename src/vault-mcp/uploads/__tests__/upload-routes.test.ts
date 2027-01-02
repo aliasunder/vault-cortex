@@ -16,7 +16,7 @@ import {
   type LogCall,
 } from "../../mcp-core/prompts/__tests__/prompt-test-harness.js"
 import { unusedVersionHistory } from "../../../__tests__/helpers/version-history.js"
-import type { VersionHistory } from "../../vault-operations/version-history/version-history.js"
+import type { VersionHistory } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import { createTestHistory } from "../../vault-operations/version-history/__tests__/helpers/create-test-history.js"
 import {
   createRefusingRecorder,
@@ -822,8 +822,8 @@ describe("PUT /upload", () => {
 
 describe("version history", () => {
   it("records an upload under the link's tool, member and app, with the text it replaces", async () => {
-    const { describeHistory, history, vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Map.canvas", '{"nodes":[]}')
+    const { describeHistory, history, vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Map.canvas", '{"nodes":[]}')
     const server = await startUploadServer({ vaultPath, versionHistory: history })
     const { code } = server.uploadLinks.createLink(
       { path: "Map.canvas", overwrite: true, approvedBy: "Robin", clientName: "Test App" },
@@ -835,21 +835,21 @@ describe("version history", () => {
     expect(answer.status).toBe(200)
     expect(describeHistory("Map.canvas")).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "Map.canvas",
         tool: "vault_get_upload_link",
         earlierText: '{"nodes":[]}',
       },
     ])
-    expect(history.listVersions("Map.canvas", logger)[0]?.operation).toMatchObject({
+    expect(history.listFileVersions("Map.canvas", logger)[0]?.operation).toMatchObject({
       member: "Robin",
       app: "Test App",
     })
   })
 
   it("keeps a link's attempts when the earlier text cannot be kept", async () => {
-    const { vaultPath, writeOutside } = await createTestHistory()
-    await writeOutside("Map.canvas", '{"nodes":[]}')
+    const { vaultPath, writeOutsideServer } = await createTestHistory()
+    await writeOutsideServer("Map.canvas", '{"nodes":[]}')
     const server = await startUploadServer({
       vaultPath,
       versionHistory: { startRecorder: () => createRefusingRecorder() },

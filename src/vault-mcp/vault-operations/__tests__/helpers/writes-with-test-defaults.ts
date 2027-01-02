@@ -11,8 +11,8 @@ import {
   vaultFs as recordedVaultFs,
 } from "../../vault-filesystem.js"
 import { vaultPatcher as recordedVaultPatcher } from "../../vault-patcher.js"
-import { unrecordedChanges } from "../../version-history/change-recorder.js"
-import type { ChangeRecording } from "../../version-history/change-recorder.js"
+import { unrecordedChanges } from "../../version-history/contract/change-recorder-contract.js"
+import type { ChangeRecording } from "../../version-history/contract/change-recorder-contract.js"
 
 const withoutRecording = <Params extends object, Result>(
   write: (params: Params & ChangeRecording, logger: Logger) => Result,

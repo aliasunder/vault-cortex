@@ -3,8 +3,8 @@
 
 import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
-import type { ChangeRecorder } from "../vault-operations/version-history/change-recorder.js"
-import type { VersionHistory } from "../vault-operations/version-history/version-history.js"
+import type { ChangeRecorder } from "../vault-operations/version-history/contract/change-recorder-contract.js"
+import type { VersionHistory } from "../vault-operations/version-history/contract/version-history-contract.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"

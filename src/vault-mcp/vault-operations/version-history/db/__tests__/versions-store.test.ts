@@ -22,15 +22,16 @@ const createTestStore = async (): Promise<VersionsStore> => {
 const addEdit = (
   store: VersionsStore,
   operationId: string,
+  { baseId = null }: { baseId?: number | null } = {},
 ): { changeId: number; textId: number } => {
-  const textId = store.addText({
-    baseId: null,
-    keptAt: 1,
+  const { textId } = store.addText({
+    baseId,
+    storedAt: 1,
     byteLength: 4,
     data: Buffer.from("text"),
   })
-  store.addOperation({ operationId, startedAt: 1, tool: "test", member: null, app: null })
-  const changeId = store.addChange({
+  store.addOperationIfMissing({ operationId, startedAt: 1, tool: "test", member: null, app: null })
+  const { changeId } = store.addChange({
     operationId,
     pathBefore: "Plan.md",
     pathAfter: "Plan.md",
@@ -49,8 +50,23 @@ describe("removeChange", () => {
     store.removeChange({ changeId, operationId: "failed edit" })
 
     expect(store.listChangesOfPath("Plan.md")).toEqual([])
-    expect(store.readText(textId)).toBeUndefined()
+    expect(store.findStoredText(textId)).toBeUndefined()
     expect(store.findOldestOperation()).toBeUndefined()
+  })
+
+  it("keeps the whole text a removed difference was made from while a change needs it", async () => {
+    const store = await createTestStore()
+    const firstEdit = addEdit(store, "first edit")
+    const failedEdit = addEdit(store, "failed edit", { baseId: firstEdit.textId })
+
+    store.removeChange({ changeId: failedEdit.changeId, operationId: "failed edit" })
+
+    expect(store.findStoredText(failedEdit.textId)).toBeUndefined()
+    expect(store.findStoredText(firstEdit.textId)).toEqual({
+      data: Buffer.from("text"),
+      baseId: null,
+      baseData: null,
+    })
   })
 
   it("leaves a change of another operation that got the same ID in a new file", async () => {
@@ -73,11 +89,11 @@ describe("listChangesOfPath", () => {
       const store = stores[sizes.indexOf(moveCount)]
 
       if (!store) throw new Error(`no store for ${moveCount} moves`)
-      store.inTransaction(() => {
+      store.runInTransaction(() => {
         for (const index of Array.from({ length: moveCount }).keys()) {
           const [pathBefore, pathAfter] = index % 2 === 0 ? ["A.md", "B.md"] : ["B.md", "A.md"]
           const operationId = `move ${index}`
-          store.addOperation({
+          store.addOperationIfMissing({
             operationId,
             startedAt: index,
             tool: "move",

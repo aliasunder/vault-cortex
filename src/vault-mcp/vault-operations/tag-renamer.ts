@@ -42,8 +42,8 @@ import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { atomicWriteFile, resolveStoredPath, vaultFs } from "./vault-filesystem.js"
-import { EarlierTextNotKeptError } from "./version-history/change-recorder.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import { EarlierTextNotKeptError } from "./version-history/contract/change-recorder-contract.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 
 /** The notes read or written at once. It bounds the open files, and the notes of
  *  one rename that wait for the body-tag parser, which the file watcher also

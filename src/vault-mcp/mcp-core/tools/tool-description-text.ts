@@ -112,6 +112,10 @@ export const PRUNE_BEST_EFFORT_SENTENCE =
  *  vault_write_file and vault_get_upload_link. */
 export const FIND_VERSION_CLAUSE = " (find the version with vault_list_versions)"
 
+/** What both delete tools say under Obsidian Sync while no tool can restore or
+ *  read the deleted text, starting with a space because it follows a sentence. */
+export const NO_TOOL_RESTORES_SENTENCE = " No tool puts it back."
+
 /** The Errors entry of a tool that filters by one tag. */
 export const EMPTY_TAG_ERROR_ENTRY = '- tag must not be empty — tag is "#" alone; pass the tag name'
 

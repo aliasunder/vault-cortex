@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import js from "@eslint/js"
 import stylistic from "@stylistic/eslint-plugin"
@@ -5,6 +6,12 @@ import type { Linter } from "eslint"
 import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
+import {
+  CONTRACT_FOLDER,
+  FACTORY_FOLDER,
+  isCapabilityFolder,
+} from "./scripts/capability-folders.js"
+import { COMPLEXITY_LIMIT } from "./scripts/complexity-limit.js"
 
 // A rule's options replace rather than merge across overlapping config blocks,
 // so any block that narrows the file set has to restate every selector or
@@ -240,6 +247,30 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
+/** The capability folders in vault-operations/. */
+const CAPABILITY_FOLDERS = readdirSync(
+  new URL("src/vault-mcp/vault-operations/", import.meta.url),
+  { withFileTypes: true },
+)
+  .filter((entry) => entry.isDirectory() && isCapabilityFolder(entry.name))
+  .map((entry) => entry.name)
+
+/**
+ * AGENTS.md → Module layering: other folders import a capability folder's root,
+ * its contract/ and its factory/, and no other subfolder, not even for a type.
+ * - An import from outside has to name the folder ("./version-history/db/x.js"),
+ *   and one from inside never does ("../db/x.js"), so the folder's own files
+ *   need no exemption.
+ * - It is a pattern of core no-restricted-imports, which reports a type-only
+ *   import too. In the layer blocks below it would not: typescript-eslint's rule
+ *   lets a type-only import pass as soon as one matching pattern allows types.
+ */
+const CAPABILITY_SUBFOLDER_RESTRICTION = {
+  regex: `/(?:${CAPABILITY_FOLDERS.join("|")})/(?!(?:${CONTRACT_FOLDER}|${FACTORY_FOLDER})/)[^/]+/`,
+  message:
+    "import a tool operation from the capability folder's root, a type, error or constant from its contract/, and what start-up builds from its factory/; its other subfolders are private, for types too (AGENTS.md → Module layering)",
+}
+
 /**
  * A layer's no-restricted-imports blocks: one for the layer, and one for any
  * utils/ or pages/ folder inside it that keeps the layer's patterns and adds
@@ -313,7 +344,7 @@ export default defineConfig(
       //   function-valued property at its key. The directive sits on the line
       //   above the reported line, inside the signature when the signature
       //   spans lines.
-      complexity: ["error", { max: 20 }],
+      complexity: ["error", { max: COMPLEXITY_LIMIT }],
       "max-depth": ["error", 4],
     },
   },
@@ -368,9 +399,18 @@ export default defineConfig(
     },
   },
   {
-    // AGENTS.md → Module layering: a utils/ helper knows no Express. Core
-    // no-restricted-imports reports a type-only import too, and no other block
-    // sets it, so it cannot lapse under the layer blocks below.
+    // Only this block and the utils/ block below set core no-restricted-imports,
+    // so the capability-folder rule cannot lapse under the layer blocks. A script
+    // is another folder too, so it gets the same rule.
+    files: ["src/**/*.ts", "scripts/**/*.ts"],
+    ignores: TEST_FILES,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [CAPABILITY_SUBFOLDER_RESTRICTION] }],
+    },
+  },
+  {
+    // AGENTS.md → Module layering: a utils/ helper knows no Express, not even its
+    // types. The block restates the capability-folder pattern it replaces.
     files: ["src/**/utils/**/*.ts"],
     ignores: TEST_FILES,
     rules: {
@@ -384,22 +424,17 @@ export default defineConfig(
                 "utils/ holds helpers that know no Express — an Express-typed step goes at the top of its domain folder, and middleware in a middleware/ folder (AGENTS.md → Module layering)",
             },
           ],
+          patterns: [CAPABILITY_SUBFOLDER_RESTRICTION],
         },
       ],
     },
   },
-  {
-    // utils/ and pages/ folders outside a layer block below; a layer's own
-    // utils/ and pages/ get the same rule from layerImportBlocks.
-    files: ["src/**/utils/**/*.ts", "src/**/pages/**/*.ts"],
-    ignores: TEST_FILES,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [PARENT_FOLDER_IMPORT_RESTRICTION] },
-      ],
-    },
-  },
+  // Every file outside a layer block below: oauth/, setup/, uploads/, the loose
+  // files and functions/. They get only the utils/ and pages/ rule.
+  ...layerImportBlocks({
+    files: "src/**/*.ts",
+    patterns: [],
+  }),
   // Layering boundaries (see AGENTS.md → Module layering): lower layers never
   // import upward or sideways at runtime. Type-only imports are allowed — they
   // are erased at compile time. Tests are exempt (they may compose layers to
@@ -635,7 +670,7 @@ export default defineConfig(
       },
     ],
   }),
-  // The rest of mcp-core/; tools/ and prompts/ carry the same uploads/ ban in
+  // The rest of mcp-core/; tools/ and prompts/ carry the same pattern in
   // their own blocks below, because a later block's options replace this one's.
   ...layerImportBlocks({
     files: "src/vault-mcp/mcp-core/**/*.ts",

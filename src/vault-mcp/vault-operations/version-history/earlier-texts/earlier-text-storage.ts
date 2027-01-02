@@ -1,0 +1,117 @@
+/** Stores and reads the earlier texts, each whole or as its difference to a whole
+ *  text of the same path.
+ *  - A difference takes far less room for a large note that changes often: a small
+ *    edit then takes a few kilobytes at most.
+ *  - Mercurial's revlog mixes the two in the same way
+ *    (https://www.mercurial-scm.org/wiki/Revlog), but takes each difference to
+ *    the version before. Here each is to a whole text, so removing one text never
+ *    rewrites another. */
+
+import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib"
+import { DateTime } from "luxon"
+import { describeError } from "../../../../utils/describe-error.js"
+import type { Logger } from "../../../../logger.js"
+import type { VersionsStore } from "../db/versions-store.js"
+
+/** How long a whole text serves as the base of later ones.
+ *  - A base outlives its own operation while a difference needs it.
+ *  - So this is also how much longer than the retention time a text can stay. */
+const MAX_BASE_TEXT_AGE = { hours: 24 }
+
+/** A text whose difference is larger than this part of it is stored whole.
+ *  - Each later difference to the same base would be about as large.
+ *  - Four of them would take 40% of the text's size, more than a new base, which
+ *    compresses to about a third of it. */
+const MAX_DIFFERENCE_SHARE = 0.1
+
+/** zstd's settings for a difference.
+ *  - zstd makes it by using the base text as its dictionary
+ *    (https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine).
+ *  - zstd's default tables index only the last megabyte or so of a dictionary.
+ *    Tables of 2^20 entries (`hashLog` and `chainLog`) index about 8 MB, so a
+ *    small edit to a text of several megabytes stays a small difference.
+ *  - The window of 2^23 bytes (`windowLog`) lets a match reach back that far. In a
+ *    larger note, part of the text finds no match, and the note is stored whole
+ *    once the difference passes MAX_DIFFERENCE_SHARE. */
+const DIFFERENCE_COMPRESSION_PARAMS = {
+  [constants.ZSTD_c_windowLog]: 23,
+  [constants.ZSTD_c_hashLog]: 20,
+  [constants.ZSTD_c_chainLog]: 20,
+}
+
+type EarlierTextToStore = Readonly<{
+  store: VersionsStore
+  /** The path the text was at. */
+  path: string
+  bytes: Uint8Array
+  /** Epoch milliseconds. */
+  now: number
+}>
+
+const compressAsDifference = (params: { text: Uint8Array; baseText: Uint8Array }): Buffer => {
+  return zstdCompressSync(params.text, {
+    dictionary: params.baseText,
+    params: DIFFERENCE_COMPRESSION_PARAMS,
+  })
+}
+
+/** Needs the same base text that made the difference. */
+const rebuildTextFromDifference = (params: {
+  difference: Uint8Array
+  baseText: Uint8Array
+}): Buffer => {
+  return zstdDecompressSync(params.difference, { dictionary: params.baseText })
+}
+
+/** Returns null when the text has to be stored whole:
+ *  - the path has no whole text recent enough to be the base;
+ *  - the difference to the base saves too little room;
+ *  - the base cannot be read or used. */
+const buildDifferenceOrNull = (
+  { store, path, bytes, now }: EarlierTextToStore,
+  logger: Logger,
+): { baseId: number; data: Buffer } | null => {
+  const storedSince = DateTime.fromMillis(now).minus(MAX_BASE_TEXT_AGE).toMillis()
+  const base = store.findNewestWholeText({ path, storedSince })
+
+  if (!base) return null
+  try {
+    const baseText = zstdDecompressSync(base.data)
+    const data = compressAsDifference({ text: bytes, baseText })
+    const savesRoom = data.length <= bytes.length * MAX_DIFFERENCE_SHARE
+    return savesRoom ? { baseId: base.textId, data } : null
+  } catch (error) {
+    logger.warn("a kept text could not serve as a base, so the next one is stored whole", {
+      path,
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
+const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { textId: number } => {
+  const { store, bytes, now } = textToStore
+  const difference = buildDifferenceOrNull(textToStore, logger)
+  return store.addText({
+    baseId: difference?.baseId ?? null,
+    storedAt: now,
+    byteLength: bytes.length,
+    data: difference?.data ?? zstdCompressSync(bytes),
+  })
+}
+
+const readEarlierText = (store: VersionsStore, textId: number): Buffer => {
+  const storedText = store.findStoredText(textId)
+
+  if (!storedText) throw new Error("the earlier text is no longer kept")
+  if (storedText.baseId === null) return zstdDecompressSync(storedText.data)
+  if (!storedText.baseData) {
+    throw new Error("the earlier text cannot be read, because the text it differs from is missing")
+  }
+  return rebuildTextFromDifference({
+    difference: storedText.data,
+    baseText: zstdDecompressSync(storedText.baseData),
+  })
+}
+
+export const earlierTextStorage = { storeEarlierText, readEarlierText }

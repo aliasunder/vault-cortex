@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # job only lints, tests, and builds; no git pushes
+          fetch-depth: 2 # the structure check reads the parent commit's baseline
 
       # The two description guards deliberately measure differently: the MCP
       # Registry counts code points (jq's `length` on a string), while Docker
@@ -61,6 +62,13 @@ jobs:
       - run: npm run markdownlint
 
       - run: npm run lint:shell
+
+      # On a pull request HEAD is the merge commit, and its first parent is the
+      # base branch's commit it was built on. On a push to main the first parent
+      # is the previous main commit. Both stay the same when a run is repeated,
+      # so a baseline that shrank on main since then never fails it.
+      - name: Check the source structure, and that its baseline only shrinks
+        run: npm run lint:structure -- --compare-with HEAD^1
 
       - run: npm run knip
 

@@ -13,7 +13,7 @@ import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
 import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
-import { createVersionHistory } from "../src/vault-mcp/vault-operations/version-history/version-history.js"
+import { createVersionHistory } from "../src/vault-mcp/vault-operations/version-history/factory/version-history-factory.js"
 import { UPLOAD_ROUTE_PATH } from "../src/vault-mcp/uploads/upload-routes.js"
 import { MCP_JSON_BODY_LIMIT_BYTES } from "../src/vault-mcp/mcp-core/mcp-routes.js"
 

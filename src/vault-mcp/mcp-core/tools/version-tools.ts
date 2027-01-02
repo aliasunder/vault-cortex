@@ -3,15 +3,17 @@
 import { z } from "zod"
 import { epochMsToIso } from "../../../utils/epoch-ms-to-iso.js"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
-import type { Operation } from "../../vault-operations/version-history/db/versions-store.js"
-import { MAX_KEPT_FILE_MIB } from "../../vault-operations/version-history/file-state.js"
+import { MAX_VERSIONED_FILE_MIB } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import type {
   FileVersion,
+  Operation,
   OperationSummary,
-} from "../../vault-operations/version-history/version-history.js"
-import { versionReader } from "../../vault-operations/version-history/version-reader.js"
-import { versionRestorer } from "../../vault-operations/version-history/version-restorer.js"
-import type { RestoreResult } from "../../vault-operations/version-history/version-restorer.js"
+} from "../../vault-operations/version-history/contract/version-history-contract.js"
+import { listVersions } from "../../vault-operations/version-history/list-versions.js"
+import type { VersionList } from "../../vault-operations/version-history/list-versions.js"
+import { readVersion } from "../../vault-operations/version-history/read-version.js"
+import { restoreVersion } from "../../vault-operations/version-history/restore-version.js"
+import type { RestoreResult } from "../../vault-operations/version-history/restore-version.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import { appendSentences } from "../utils/write-result-text.js"
 import { formatTextWindow } from "./tool-helpers.js"
@@ -65,6 +67,10 @@ ${FILESYSTEM_ERROR_ENTRY}`,
 
 // ── Results ────────────────────────────────────────────────────
 
+/** How many paths first_paths names. The tool's description gives the number in
+ *  words. */
+const MAX_FIRST_PATHS = 5
+
 /** An operation's own fields in a result. A name nobody gave is left out. */
 const formatOperation = ({ operationId, startedAt, tool, member, app }: Operation) => {
   return {
@@ -79,18 +85,18 @@ const formatOperation = ({ operationId, startedAt, tool, member, app }: Operatio
 /** What an operation did to one file, without the file's path. */
 const formatChange = (version: FileVersion) => {
   return {
-    change: version.change,
-    ...(version.change === "moved" && { new_path: version.newPath }),
-    ...(version.earlierText && { earlier_bytes: version.earlierText.bytes }),
+    change: version.changeKind,
+    ...(version.changeKind === "moved" && { new_path: version.newPath }),
+    ...(version.earlierText && { earlier_bytes: version.earlierText.byteLength }),
   }
 }
 
-const formatFileVersion = (version: FileVersion, requestedPath: string) => {
-  const hadAnotherPath = version.path !== requestedPath
+const formatFileVersion = (version: FileVersion, storedPath: string) => {
+  const hadAnotherPath = version.path !== storedPath
   return {
     ...formatOperation(version.operation),
     // A moved file's entry names both paths, so that new_path never stands alone
-    ...((hadAnotherPath || version.change === "moved") && { path: version.path }),
+    ...((hadAnotherPath || version.changeKind === "moved") && { path: version.path }),
     ...formatChange(version),
   }
 }
@@ -102,14 +108,40 @@ const formatOperationFile = (version: FileVersion) => {
 const formatOperationSummary = (operation: OperationSummary) => {
   return {
     ...formatOperation(operation),
-    file_count: operation.fileCount,
-    first_paths: operation.firstPaths,
+    file_count: operation.changedPaths.length,
+    first_paths: operation.changedPaths.slice(0, MAX_FIRST_PATHS),
   }
 }
 
-const formatRestoreConfirmation = ({ path, outcome, bytes, advisories }: RestoreResult): string => {
+const formatVersionList = (versionList: VersionList) => {
+  switch (versionList.kind) {
+    case "fileVersions": {
+      const { path, versions, total } = versionList
+      return { versions: versions.map((version) => formatFileVersion(version, path)), total }
+    }
+    case "operationFiles": {
+      const { operation, files, total } = versionList
+      return {
+        ...(operation && { operation: formatOperation(operation) }),
+        files: files.map(formatOperationFile),
+        total,
+      }
+    }
+    case "recentOperations": {
+      const { operations, total } = versionList
+      return { operations: operations.map(formatOperationSummary), total }
+    }
+  }
+}
+
+const formatRestoreConfirmation = ({
+  path,
+  outcome,
+  byteLength,
+  advisories,
+}: RestoreResult): string => {
   if (outcome === "unchanged") return `${path} has that text already, so nothing was changed`
-  return appendSentences(`Restored ${path} (${bytes} bytes)`, advisories)
+  return appendSentences(`Restored ${path} (${byteLength} bytes)`, advisories)
 }
 
 // ── Registration ───────────────────────────────────────────────
@@ -140,11 +172,11 @@ export const registerVersionTools = ({
   // broken link can be in the way of restoring one
   const obstacleErrorEntry = restoresNotesOnly
     ? "- cannot restore, a folder has this name now; or not a file, a broken link has this name — ask the user to move it away first"
-    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_KEPT_FILE_MIB} MiB; or not a file, a broken link has this name — ask the user to move it away first`
+    : `- cannot restore, what is there now is a folder, is not UTF-8 text or is larger than ${MAX_VERSIONED_FILE_MIB} MiB; or not a file, a broken link has this name — ask the user to move it away first`
 
   const keptFilesText = notesOnly
     ? "Every note's text is kept."
-    : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_KEPT_FILE_MIB} MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.`
+    : `The text of every note is kept, and of any other UTF-8 file up to ${MAX_VERSIONED_FILE_MIB} MiB. Any other file, such as an image or a PDF, is listed, but no version of it can be read or restored.`
 
   const operationIdRemedy = isToolEnabled("vault_list_versions")
     ? "copy operation_id from vault_list_versions with the same path; the version can also have expired"
@@ -209,52 +241,14 @@ Returns: JSON, always with total (the full count before limit).
     },
     async ({ path, operation_id: operationId, limit }, reqLogger) => {
       reqLogger.info("tool_call", { path, operationId, limit })
-
-      if (path) {
-        return safeHandler(
-          reqLogger,
-          () => {
-            return versionReader.listFileVersions(
-              { ...historyScope, path, operationId, limit },
-              reqLogger,
-            )
-          },
-          (result) => {
-            reqLogger.info("tool_result", { total: result.total })
-            return JSON.stringify({
-              versions: result.versions.map((version) => formatFileVersion(version, result.path)),
-              total: result.total,
-            })
-          },
-        )
-      }
-
-      if (operationId) {
-        return safeHandler(
-          reqLogger,
-          () => {
-            return versionReader.listOperationFiles(
-              { ...historyScope, operationId, limit },
-              reqLogger,
-            )
-          },
-          ({ operation, files, total }) => {
-            reqLogger.info("tool_result", { total })
-            return JSON.stringify({
-              ...(operation && { operation: formatOperation(operation) }),
-              files: files.map(formatOperationFile),
-              total,
-            })
-          },
-        )
-      }
-
       return safeHandler(
         reqLogger,
-        () => versionReader.listOperations({ ...historyScope, limit }, reqLogger),
-        ({ operations, total }) => {
-          reqLogger.info("tool_result", { total })
-          return JSON.stringify({ operations: operations.map(formatOperationSummary), total })
+        () => {
+          return listVersions({ ...historyScope, path, operationId, limit }, reqLogger)
+        },
+        (versionList) => {
+          reqLogger.info("tool_result", { total: versionList.total })
+          return JSON.stringify(formatVersionList(versionList))
         },
       )
     },
@@ -301,10 +295,7 @@ Returns: The whole text, a note's properties block included. When start_line or 
       return safeHandlerContent(
         reqLogger,
         () => {
-          return versionReader.readVersion(
-            { ...historyScope, path, operationId, startLine, limit },
-            reqLogger,
-          )
+          return readVersion({ ...historyScope, path, operationId, startLine, limit }, reqLogger)
         },
         ({ text, path: storedPath, lineWindow }) => {
           reqLogger.info("tool_result", { textBytes: Buffer.byteLength(text), ...lineWindow })
@@ -358,7 +349,7 @@ Returns: Confirmation message — "Restored <path> (<bytes> bytes)", or that the
       return safeHandler(
         reqLogger,
         () => {
-          return versionRestorer.restoreVersion(
+          return restoreVersion(
             {
               ...restoreScope,
               path,

@@ -12,7 +12,7 @@ import {
   vaultFs,
 } from "./vault-filesystem.js"
 import { listNewNames, readVisibleStoredPath } from "./stored-path.js"
-import type { ChangeRecording } from "./version-history/change-recorder.js"
+import type { ChangeRecording } from "./version-history/contract/change-recorder-contract.js"
 import type { StoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
@@ -688,7 +688,7 @@ const saveAsset = async (
     // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, prepared })
-    const advisories = await checkNewNamesAndCreateParents({
+    const { nameAdvisories } = await checkNewNamesAndCreateParents({
       vaultPath: params.vaultPath,
       fullPath,
     })
@@ -734,7 +734,7 @@ const saveAsset = async (
       beforeBytes: existingStats?.size ?? 0,
       afterBytes: Buffer.byteLength(content),
     })
-    return { ...toSavedContent(prepared), advisories }
+    return { ...toSavedContent(prepared), advisories: nameAdvisories }
   })
 }
 

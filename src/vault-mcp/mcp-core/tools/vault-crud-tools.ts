@@ -38,6 +38,7 @@ import {
   LISTING_FILESYSTEM_ERROR_ENTRY,
   RETRY_REREAD_CLAUSE,
   FIND_VERSION_CLAUSE,
+  NO_TOOL_RESTORES_SENTENCE,
   formatVersionRetention,
   buildRelinkedNotesVersionsSentence,
   describeDailyNotesConfigErrorEntry,
@@ -184,7 +185,7 @@ const buildNoteDeletionTexts = (config: VaultConfig, restoreAvailability: Restor
   const deletedNoteVersionsSentence = buildDeletedNoteVersionsSentence(config, restoreAvailability)
 
   if (config.obsidianSyncEnabled) {
-    const wayBackSentence = deletedNoteVersionsSentence || " No tool puts it back."
+    const wayBackSentence = deletedNoteVersionsSentence || NO_TOOL_RESTORES_SENTENCE
     return {
       opener: `Delete a markdown note.${wayBackSentence} The vault's owner can recover it from Obsidian Sync's version history (1 month on Standard, 12 months on Plus).`,
       trashOutcomeEntries: "",

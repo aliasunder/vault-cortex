@@ -1,6 +1,6 @@
 import { basename } from "node:path"
-import { EarlierTextNotKeptError } from "../../change-recorder.js"
-import type { ChangeRecorder, VaultChange } from "../../change-recorder.js"
+import { EarlierTextNotKeptError } from "../../contract/change-recorder-contract.js"
+import type { ChangeRecorder, VaultChange } from "../../contract/change-recorder-contract.js"
 
 /** A recorder on a full data disk: it refuses the changes `isRefused` picks, all
  *  by default, and makes the others. */

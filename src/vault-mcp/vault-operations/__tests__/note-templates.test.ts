@@ -6,7 +6,7 @@ import { logger } from "../../../logger.js"
 import { UnsupportedPropertiesBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { noteTemplates } from "../note-templates.js"
 import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
 /** A vault that holds the given files, keyed by vault-relative path. */
@@ -557,9 +557,14 @@ describe("noteTemplates.createNote", () => {
 
 describe("version history", () => {
   it("records the note a template starts, and nothing for the template", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Templates/Meeting.md", "# {{title}}\n")
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Templates/Meeting.md", "# {{title}}\n")
 
     await createNote({
       vaultPath,
@@ -569,9 +574,9 @@ describe("version history", () => {
     })
 
     expect(describeHistory("Kickoff.md")).toEqual([
-      { change: "created", path: "Kickoff.md", tool: "vault_write_note", earlierText: null },
+      { changeKind: "created", path: "Kickoff.md", tool: "vault_write_note", earlierText: null },
     ])
-    expect(await isAsLastRecorded("Kickoff.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Kickoff.md")).toBe(true)
     expect(describeHistory("Templates/Meeting.md")).toEqual([])
   })
 })

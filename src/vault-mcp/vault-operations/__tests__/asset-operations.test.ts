@@ -46,7 +46,7 @@ import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identi
 
 import { atomicCreateFile } from "../vault-filesystem.js"
 import { assetOperations as recordedAssetOperations } from "../asset-operations.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { createTestHistory } from "../version-history/__tests__/helpers/create-test-history.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
@@ -2436,9 +2436,14 @@ describe("version history", () => {
       },
     },
   ])("$label records a new file, and keeps the text of one it replaces", async ({ write }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("Old.canvas", '{"nodes":[]}')
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("Old.canvas", '{"nodes":[]}')
     const writeFileAt = (path: string): Promise<unknown> => {
       const changeRecorder = startCall("the_write_tool")
       return write({ vaultPath, path, overwrite: true, windowsBindMount: false, changeRecorder })
@@ -2449,17 +2454,17 @@ describe("version history", () => {
 
     expect(describeHistory("Old.canvas")).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "Old.canvas",
         tool: "the_write_tool",
         earlierText: '{"nodes":[]}',
       },
     ])
     expect(describeHistory("New.canvas")).toEqual([
-      { change: "created", path: "New.canvas", tool: "the_write_tool", earlierText: null },
+      { changeKind: "created", path: "New.canvas", tool: "the_write_tool", earlierText: null },
     ])
-    expect(await isAsLastRecorded("Old.canvas")).toBe(true)
-    expect(await isAsLastRecorded("New.canvas")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("Old.canvas")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("New.canvas")).toBe(true)
   })
 
   it.skipIf(runsAsRoot).each([
@@ -2493,9 +2498,10 @@ describe("version history", () => {
   ])(
     "$label the server may not read is refused and leaves the file as it is",
     async ({ path, write }) => {
-      const { describeHistory, startCall, vaultPath, writeOutside } = await createTestHistory()
+      const { describeHistory, startCall, vaultPath, writeOutsideServer } =
+        await createTestHistory()
       const fullPath = join(vaultPath, path)
-      await writeOutside(path, "earlier text")
+      await writeOutsideServer(path, "earlier text")
       await chmod(fullPath, 0o000)
 
       await expect(

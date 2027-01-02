@@ -19,7 +19,7 @@ import {
   createRefusingRecorder,
   textNotKeptMessage,
 } from "../version-history/__tests__/helpers/create-refusing-recorder.js"
-import { unrecordedChanges } from "../version-history/change-recorder.js"
+import { unrecordedChanges } from "../version-history/contract/change-recorder-contract.js"
 import { atomicWriteFile, vaultFs } from "../vault-filesystem.js"
 import { createTempVault } from "./helpers/create-temp-vault.js"
 
@@ -978,25 +978,34 @@ describe("renameTag", () => {
 
 describe("version history", () => {
   it("keeps every note's earlier text under one operation", async () => {
-    const { describeHistory, history, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("a.md", "#project\n")
-    await writeOutside("b.md", "---\ntags: [project]\n---\n")
-    await writeOutside("c.md", "No tag\n")
+    const {
+      describeHistory,
+      history,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("a.md", "#project\n")
+    await writeOutsideServer("b.md", "---\ntags: [project]\n---\n")
+    await writeOutsideServer("c.md", "No tag\n")
 
     await renameTag({ vaultPath, changeRecorder: startCall("vault_rename_tag") })
 
-    const edit = { change: "edited", tool: "vault_rename_tag" }
+    const edit = { changeKind: "edited", tool: "vault_rename_tag" }
     expect(describeHistory("a.md")).toEqual([{ ...edit, path: "a.md", earlierText: "#project\n" }])
     expect(describeHistory("b.md")).toEqual([
       { ...edit, path: "b.md", earlierText: "---\ntags: [project]\n---\n" },
     ])
-    const { operations } = history.listOperations({ limit: 20, notesOnly: false }, createLogger())
+    const { operations } = history.listRecentOperations(
+      { limit: 20, notesOnly: false },
+      createLogger(),
+    )
     expect(
-      operations.map(({ tool, firstPaths }) => ({ tool, paths: firstPaths.toSorted() })),
+      operations.map(({ tool, changedPaths }) => ({ tool, paths: changedPaths.toSorted() })),
     ).toEqual([{ tool: "vault_rename_tag", paths: ["a.md", "b.md"] }])
-    expect(await isAsLastRecorded("a.md")).toBe(true)
-    expect(await isAsLastRecorded("b.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("a.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("b.md")).toBe(true)
   })
 
   it("says why a note was left alone when its earlier text cannot be kept", async () => {

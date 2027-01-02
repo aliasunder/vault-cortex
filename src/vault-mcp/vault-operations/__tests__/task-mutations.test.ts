@@ -11562,9 +11562,14 @@ describe("version history", () => {
   const statusRegistry = DEFAULT_STATUS_REGISTRY
 
   it("keeps the note's earlier text when a task is created", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("TASKS.md", BOARD)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("TASKS.md", BOARD)
 
     await recordedTaskMutations.createTask(
       {
@@ -11579,18 +11584,23 @@ describe("version history", () => {
     )
 
     expect(describeHistory("TASKS.md")).toEqual([
-      { change: "edited", path: "TASKS.md", tool: "vault_create_task", earlierText: BOARD },
+      { changeKind: "edited", path: "TASKS.md", tool: "vault_create_task", earlierText: BOARD },
     ])
-    expect(await isAsLastRecorded("TASKS.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("TASKS.md")).toBe(true)
   })
 
   it.each([
     { label: "edited", update: { description: "Write the whole plan" } },
     { label: "deleted on completion", update: { status: "done" as const } },
   ])("keeps the note's earlier text when a task is $label", async ({ update }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("TASKS.md", BOARD)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("TASKS.md", BOARD)
 
     await recordedTaskMutations.updateTask(
       {
@@ -11605,8 +11615,8 @@ describe("version history", () => {
     )
 
     expect(describeHistory("TASKS.md")).toEqual([
-      { change: "edited", path: "TASKS.md", tool: "vault_update_task", earlierText: BOARD },
+      { changeKind: "edited", path: "TASKS.md", tool: "vault_update_task", earlierText: BOARD },
     ])
-    expect(await isAsLastRecorded("TASKS.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("TASKS.md")).toBe(true)
   })
 })

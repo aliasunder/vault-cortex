@@ -1,11 +1,11 @@
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { logger } from "../../../../../logger.js"
-import type { ChangeRecorder } from "../../change-recorder.js"
-import { readFileState } from "../../file-state.js"
-import { createVersionHistory } from "../../version-history.js"
-import type { FileVersion, VersionHistory } from "../../version-history.js"
-import { createDataFolders } from "./create-data-folders.js"
+import type { ChangeRecorder } from "../../contract/change-recorder-contract.js"
+import { readFileState } from "../../versioned-files/file-state.js"
+import { createVersionHistory } from "../../factory/version-history-factory.js"
+import type { FileVersion, VersionHistory } from "../../contract/version-history-contract.js"
+import { createVaultAndDataFolder } from "./create-vault-and-data-folder.js"
 
 export type TestHistory = {
   vaultPath: string
@@ -14,9 +14,9 @@ export type TestHistory = {
   /** A recorder for one tool call. */
   startCall: (tool?: string) => ChangeRecorder
   /** Writes a file as an outside program does, with no record. */
-  writeOutside: (path: string, content: string | Uint8Array) => Promise<void>
+  writeOutsideServer: (path: string, content: string | Uint8Array) => Promise<void>
   /** Saves a file through a recorder. */
-  save: (path: string, content: string | Uint8Array, recorder?: ChangeRecorder) => Promise<void>
+  saveFile: (path: string, content: string | Uint8Array, recorder?: ChangeRecorder) => Promise<void>
   deleteFile: (path: string, recorder?: ChangeRecorder) => Promise<void>
   /** Moves a file through a recorder, with one rename. */
   moveFile: (
@@ -29,11 +29,11 @@ export type TestHistory = {
   /** A path's history without its IDs and times, newest first. */
   describeHistory: (path: string) => DescribedVersion[]
   /** Whether the file at a path is what the newest record says a change left. */
-  isAsLastRecorded: (path: string) => Promise<boolean>
+  isUnchangedSinceLastRecord: (path: string) => Promise<boolean>
 }
 
 type DescribedVersion = {
-  change: FileVersion["change"]
+  changeKind: FileVersion["changeKind"]
   path: string
   newPath?: string
   tool: string
@@ -45,7 +45,7 @@ type DescribedVersion = {
 export const createTestHistory = async (
   settings: { retentionDays?: number; maxBytes?: number } = {},
 ): Promise<TestHistory> => {
-  const { vaultPath, dbPath } = await createDataFolders()
+  const { vaultPath, dbPath } = await createVaultAndDataFolder()
   const history = createVersionHistory(
     { vaultPath, dbPath, retentionDays: 30, maxBytes: 500_000_000, ...settings },
     logger,
@@ -54,12 +54,12 @@ export const createTestHistory = async (
   const startCall: TestHistory["startCall"] = (tool = "vault_write_note") => {
     return history.startRecorder({ tool, member: undefined, app: undefined })
   }
-  const writeOutside: TestHistory["writeOutside"] = async (path, content) => {
+  const writeOutsideServer: TestHistory["writeOutsideServer"] = async (path, content) => {
     await mkdir(dirname(join(vaultPath, path)), { recursive: true })
     await writeFile(join(vaultPath, path), content)
   }
   const readEarlierText = ({ earlierText }: FileVersion): string | null => {
-    return earlierText ? history.readText(earlierText.textId, logger).toString("utf8") : null
+    return earlierText ? history.readEarlierText(earlierText.textId, logger).toString("utf8") : null
   }
 
   return {
@@ -67,13 +67,13 @@ export const createTestHistory = async (
     dbPath,
     history,
     startCall,
-    writeOutside,
-    save: async (path, content, recorder = startCall()) => {
+    writeOutsideServer,
+    saveFile: async (path, content, recorder = startCall()) => {
       const fullPath = join(vaultPath, path)
       await recorder.recordChange(
         {
           change: { kind: "saved", fullPath, content },
-          applyChange: () => writeOutside(path, content),
+          applyChange: () => writeOutsideServer(path, content),
         },
         logger,
       )
@@ -97,21 +97,21 @@ export const createTestHistory = async (
         logger,
       )
     },
-    readEarlierTexts: (path) => history.listVersions(path, logger).map(readEarlierText),
+    readEarlierTexts: (path) => history.listFileVersions(path, logger).map(readEarlierText),
     describeHistory: (path) => {
-      return history.listVersions(path, logger).map((version) => ({
-        change: version.change,
+      return history.listFileVersions(path, logger).map((version) => ({
+        changeKind: version.changeKind,
         path: version.path,
-        ...(version.change === "moved" && { newPath: version.newPath }),
+        ...(version.changeKind === "moved" && { newPath: version.newPath }),
         tool: version.operation.tool,
         earlierText: readEarlierText(version),
       }))
     },
-    isAsLastRecorded: async (path) => {
+    isUnchangedSinceLastRecord: async (path) => {
       const state = await readFileState(join(vaultPath, path))
 
       if (state.kind === "absent") throw new Error(`no file at ${path}`)
-      return history.isAsLastRecorded({ path, fingerprint: state.fingerprint }, logger)
+      return history.isUnchangedSinceLastRecord({ path, fingerprint: state.fingerprint }, logger)
     },
   }
 }

@@ -72,6 +72,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
     "lint:shell": "tsx scripts/lint-shell.ts",
+    "lint:structure": "tsx scripts/lint-structure.ts",
     "markdownlint": "markdownlint-cli2 \"**/*.md\"",
     "markdownlint:fix": "markdownlint-cli2 --fix \"**/*.md\"",
     "test": "vitest run",

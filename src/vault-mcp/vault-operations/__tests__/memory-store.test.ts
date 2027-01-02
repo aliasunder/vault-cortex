@@ -5419,9 +5419,14 @@ describe("version history", () => {
     { label: "an entry is added", section: "Style" },
     { label: "a section is added", section: "Tools" },
   ])("keeps a memory file's earlier text when $label", async ({ section }) => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("About Me/Principles.md", PRINCIPLES)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("About Me/Principles.md", PRINCIPLES)
 
     await memoryStore.updateMemory(
       {
@@ -5436,17 +5441,18 @@ describe("version history", () => {
 
     expect(describeHistory("About Me/Principles.md")).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "About Me/Principles.md",
         tool: "vault_update_memory",
         earlierText: PRINCIPLES,
       },
     ])
-    expect(await isAsLastRecorded("About Me/Principles.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("About Me/Principles.md")).toBe(true)
   })
 
   it("records a memory file that an entry starts", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath } = await createTestHistory()
+    const { describeHistory, isUnchangedSinceLastRecord, startCall, vaultPath } =
+      await createTestHistory()
 
     await memoryStore.updateMemory(
       {
@@ -5461,19 +5467,24 @@ describe("version history", () => {
 
     expect(describeHistory("About Me/Opinions.md")).toEqual([
       {
-        change: "created",
+        changeKind: "created",
         path: "About Me/Opinions.md",
         tool: "vault_update_memory",
         earlierText: null,
       },
     ])
-    expect(await isAsLastRecorded("About Me/Opinions.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("About Me/Opinions.md")).toBe(true)
   })
 
   it("keeps a memory file's earlier text when an entry is deleted", async () => {
-    const { describeHistory, isAsLastRecorded, startCall, vaultPath, writeOutside } =
-      await createTestHistory()
-    await writeOutside("About Me/Principles.md", PRINCIPLES)
+    const {
+      describeHistory,
+      isUnchangedSinceLastRecord,
+      startCall,
+      vaultPath,
+      writeOutsideServer,
+    } = await createTestHistory()
+    await writeOutsideServer("About Me/Principles.md", PRINCIPLES)
 
     await memoryStore.deleteMemory(
       {
@@ -5489,12 +5500,12 @@ describe("version history", () => {
 
     expect(describeHistory("About Me/Principles.md")).toEqual([
       {
-        change: "edited",
+        changeKind: "edited",
         path: "About Me/Principles.md",
         tool: "vault_delete_memory",
         earlierText: PRINCIPLES,
       },
     ])
-    expect(await isAsLastRecorded("About Me/Principles.md")).toBe(true)
+    expect(await isUnchangedSinceLastRecord("About Me/Principles.md")).toBe(true)
   })
 })

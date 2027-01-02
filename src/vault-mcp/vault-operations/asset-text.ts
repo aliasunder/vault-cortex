@@ -1,5 +1,5 @@
-/** Builds the text form of an asset read: line window, output cap, PDF text and
- *  open-failure wording. */
+/** Builds the text form of an asset read, or of an earlier version of a note or
+ *  file: line window, output cap, PDF text and open-failure wording. */
 
 import { pageTextByLines } from "../obsidian-markdown/lines.js"
 import type { LineWindow } from "../obsidian-markdown/lines.js"
