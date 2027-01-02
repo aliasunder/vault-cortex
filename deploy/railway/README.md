@@ -423,14 +423,21 @@ the trial plan, upgrade to Hobby first: a volume created on the trial plan is
 0.5 GB, and upgrading does not enlarge it. Then make the volume larger from its
 settings on the project canvas.
 
-If Railway offers no larger size for the volume, replace it when it was created
-on the trial plan, or when files you can leave out of sync filled it. Otherwise,
-move to a plan with larger volumes. The earlier versions of your notes are
-deleted with the old volume.
+If Railway offers no larger size for the volume:
 
-1. If archives, office files or other files under **Sync all other types**
-   filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
-   **Variables** and apply the staged change, so they stay off the new volume.
+- **It was created on the trial plan, or files you can leave out of sync filled
+  it:** replace it with the steps below. The earlier versions of your notes are
+  deleted with the old volume.
+- **Anything else filled it:** move to a plan with larger volumes, then make the
+  volume larger.
+
+To replace the volume:
+
+1. If files you can leave out of sync filled it, first leave them out under
+   **Variables** and apply the staged change, so they stay off the new volume:
+   set `SYNC_FILE_TYPES` to `image,audio,video,pdf` for archives, office files
+   and other files under **Sync all other types**, or list a folder in
+   `SYNC_EXCLUDED_FOLDERS`.
 2. Delete the volume (**Settings → Volumes**), add a new one at `/persist`,
    then **Redeploy**.
 3. If you signed in on the setup page,
