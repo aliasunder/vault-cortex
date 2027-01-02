@@ -20,22 +20,23 @@ const TEST_SUPPORT_ADVICE =
 
 const SINGLE_USE_ADVICE =
   "  Rule: A file in a domain's utils/ has two or more production importers\n" +
-  "  Fix: used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason"
+  "  Fix: used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; otherwise imported by nothing: delete it"
 
 const SINGLE_DOMAIN_ADVICE =
   "  Rule: A src/utils/ file has importers in two or more domains\n" +
-  "  Fix: used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason"
+  "  Fix: used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, or a complete standalone primitive (AGENTS.md → src/utils admission, bar 2): add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; otherwise imported by nothing: delete it"
 
 const COMPLEXITY_ADVICE =
   "  Rule: No function turns off ESLint's complexity rule\n" +
   "  Fix: split the function; never add a disable"
 
 const LOOSE_FILE_ADVICE =
-  "  Rule: vault-operations/ holds folders, not files\n" + "  Fix: put it in a capability folder"
+  "  Rule: vault-operations/ holds folders, not files\n" +
+  "  Fix: put it in a capability folder, or in vault-operations/utils/ when two or more files use it and no module's header covers it"
 
 const CAPABILITY_ROOT_ADVICE =
   "  Rule: A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names\n" +
-  "  Fix: name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject"
+  "  Fix: an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); the folder's factory, or a contract file other folders import: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; anything else: move it into a subfolder named for its subject or its kind"
 
 /** A function of 21 branches, one over the limit, on one line. */
 const OVER_LIMIT_FUNCTION = `export const run = (value: number) => ${Array(21).fill("value").join(" || ")}\n`
@@ -343,7 +344,7 @@ describe("complexity directives", () => {
       status: 1,
       report:
         `✕ ${REMARK_LIST_PORT} [complexity-directive]\n` +
-        "  Found: a function over the complexity limit on line 2; a function over the complexity limit on line 4; a function over the complexity limit on line 6 (the named list allows 2)\n" +
+        "  Found: a function over the complexity limit on line 2; a function over the complexity limit on line 4; a function over the complexity limit on line 6 (ALLOWED_FILES allows 2)\n" +
         COMPLEXITY_ADVICE,
     })
   })
@@ -432,7 +433,7 @@ describe("capability folder root", () => {
     })
   })
 
-  it("reports a root file with two operations in a folder nothing registers", () => {
+  it("reports a root file with two operations in any capability folder, and accepts the files of its subfolders", () => {
     const result = lintFiles({
       "src/vault-mcp/vault-operations/moves/move-note.ts":
         "export const moveNote = () => 1\nexport const moveFile = () => 2\n",

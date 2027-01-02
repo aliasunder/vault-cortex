@@ -386,13 +386,13 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "single-use-helper",
     rule: "A file in a domain's utils/ has two or more production importers",
-    fix: "used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    fix: "used by one file: move it into that file, or into a named file in a subject folder if it is a step of the main logic; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; otherwise imported by nothing: delete it",
     findViolations: findSingleUseHelpers,
   },
   {
     name: "single-domain-helper",
     rule: "A src/utils/ file has importers in two or more domains",
-    fix: "used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, so no file imports it: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason",
+    fix: "used by one domain: move it to that domain's utils/ (or its one file); used only inside src/utils/: move it into the file that uses it; started by URL, or a complete standalone primitive (AGENTS.md → src/utils admission, bar 2): add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; otherwise imported by nothing: delete it",
     findViolations: findSingleDomainHelpers,
   },
   {
@@ -404,13 +404,13 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "loose-vault-operation",
     rule: "vault-operations/ holds folders, not files",
-    fix: "put it in a capability folder",
+    fix: "put it in a capability folder, or in vault-operations/utils/ when two or more files use it and no module's header covers it",
     findViolations: findLooseVaultOperations,
   },
   {
     name: "capability-folder-root",
     rule: "A capability folder's root holds operation files, and the files ALLOWED_FILES in scripts/lint-structure.ts names",
-    fix: "name the file for the one function it exports (restore-version.ts exports restoreVersion), or move it into a subfolder named for its subject",
+    fix: "an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); the folder's factory, or a contract file other folders import: add it to ALLOWED_FILES in scripts/lint-structure.ts with a reason; anything else: move it into a subfolder named for its subject or its kind",
     findViolations: findMisplacedCapabilityRootFiles,
   },
 ]
@@ -509,7 +509,7 @@ const describeViolationsInFile = ({
   const namedListCount = countAllowedViolations(check.name, path)
   const allowances = [
     baselineCount > 0 && ` (the baseline allows ${baselineCount})`,
-    namedListCount > 0 && ` (the named list allows ${namedListCount})`,
+    namedListCount > 0 && ` (ALLOWED_FILES allows ${namedListCount})`,
   ]
   const allowance = allowances.filter(Boolean).join("")
   return (
