@@ -20,19 +20,19 @@ const BASE_TEXT_LIFETIME = { hours: 24 }
 
 /** A text whose difference is larger than this part of it is stored whole.
  *  - Each later difference to the same base would be about as large.
- *  - Four of them would take more room than a new base, which compresses to about
- *    a third of the text. */
+ *  - Four of them would take 40% of the text's size, more than a new base, which
+ *    compresses to about a third of it. */
 const MAX_DIFFERENCE_SHARE = 0.1
 
 /** zstd's settings for a difference.
  *  - zstd makes it by using the base text as its dictionary
  *    (https://github.com/facebook/zstd/wiki/Zstandard-as-a-patching-engine).
  *  - zstd's default tables index only the last megabyte or so of a dictionary.
- *    Tables of 2^20 entries index about 8 MB, so a small edit to a text of
- *    several megabytes stays a small difference.
- *  - The window of 2^23 bytes lets a match reach back that far. In a larger note,
- *    part of the text finds no match, and the note is stored whole once the
- *    difference passes MAX_DIFFERENCE_SHARE. */
+ *    Tables of 2^20 entries (`hashLog` and `chainLog`) index about 8 MB, so a
+ *    small edit to a text of several megabytes stays a small difference.
+ *  - The window of 2^23 bytes (`windowLog`) lets a match reach back that far. In a
+ *    larger note, part of the text finds no match, and the note is stored whole
+ *    once the difference passes MAX_DIFFERENCE_SHARE. */
 const DIFFERENCE_COMPRESSION_PARAMS = {
   [constants.ZSTD_c_windowLog]: 23,
   [constants.ZSTD_c_hashLog]: 20,

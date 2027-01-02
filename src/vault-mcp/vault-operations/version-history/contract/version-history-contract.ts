@@ -40,8 +40,9 @@ export type FileChange =
   | Readonly<{ changeKind: "created" | "edited" | "deleted"; path: string }>
   | Readonly<{ changeKind: "moved"; path: string; newPath: string }>
 
-/** One entry of a file's history: the operation, what it did to the file, and
- *  the text the file had before.
+/** One entry of a file's history, which the tools call a version: the operation,
+ *  what it did to the file, and the text the file had before.
+ *  - A path and an operation ID name one.
  *  - `path` is the one from before the operation, or a created file's own path. */
 export type FileVersion = FileChange &
   Readonly<{
@@ -55,13 +56,16 @@ export type FileVersion = FileChange &
 
 export type VersionHistory = {
   /** A recorder for one tool call.
-   *  - The changes it records form one operation. A text that somebody saves at a
-   *    file's old path while a move runs gets an operation of its own.
-   *  - The operation is stored with the first of them, so a call that changes
+   *  - The changes it records form one operation, with one exception. When
+   *    somebody saves another text at a file's old path while a move runs, the
+   *    move's last step deletes that text, and the delete gets an operation of
+   *    its own.
+   *  - The operation is stored with its first change, so a call that changes
    *    nothing leaves none. */
   startRecorder: (source: OperationSource) => ChangeRecorder
   /** The history of a vault-relative path, newest first: the changes made at the
-   *  path, and for a file that was moved there, its changes from before. */
+   *  path, and for a file that was moved there, its changes from before. An
+   *  operation has one entry at most. */
   listFileVersions: (path: string, logger: Logger) => FileVersion[]
   /** What one operation did to each file, in the order it was done. */
   listOperationFiles: (
