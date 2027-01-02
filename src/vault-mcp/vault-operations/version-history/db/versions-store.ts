@@ -239,7 +239,10 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
    *    move.
    *  - Each change of a path is read once, however many moves lead there.
    *    Otherwise a note that was moved back and forth a few thousand times would
-   *    hold up every request for seconds. */
+   *    hold up every request for seconds.
+   *  - For a note moved from A to B and back, reading A finds the second move, so
+   *    B is read up to it. Reading B finds the first move, and A has been read by
+   *    then. */
   const listChangesOfPath = (path: string): RecordedChange[] => {
     const changesById = new Map<number, RecordedChange>()
     // For each path, every change with a lower ID has been read
@@ -271,7 +274,7 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
 
   /** Deletes a text whose change is gone.
    *  - The whole text it differs from goes with it when no other difference needs
-   *    that one.
+   *    that one. A whole text has no base itself, so the deletion ends there.
    *  - The change of that whole text can have left earlier. */
   const deleteTextIfUnused = (textId: number): void => {
     // Read first, because the delete removes the row that names the base

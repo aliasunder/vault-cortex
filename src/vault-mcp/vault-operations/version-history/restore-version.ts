@@ -48,8 +48,8 @@ const didVaultHavePath = (
   return newestVersion.changeKind !== "moved"
 }
 
-/** Creates the file with the earlier text. It gets the permission bits it had, less
- *  those carriedMode never gives a new file. */
+/** Creates the file with the earlier text. It gets the permission bits it had,
+ *  except write access for the group and others (carriedMode). */
 const createRestoredFile = async (
   params: {
     versionHistory: VersionHistory
@@ -108,9 +108,11 @@ const buildOriginAdvisories = (path: string, version: FileVersion): string[] => 
 }
 
 /** Puts back the text a file had before an operation, at the path the caller
- *  names. It checks in this order:
- *  1. A missing file is created again.
- *  2. A file whose current text could not be stored is never replaced.
+ *  names. It first refuses a version that does not exist or has no text. Then it
+ *  checks what is at the path, in this order:
+ *  1. A missing file is created again, unless a broken link has its name.
+ *  2. A folder, or a file whose current text could not be stored, is never
+ *     replaced.
  *  3. A file that has the text already is left as it is.
  *  4. A file that somebody changed outside the server is replaced only with
  *     `overwrite`. */
@@ -180,6 +182,8 @@ export const restoreVersion = async (
 
     if (!isReplaceable) throw new Error(changedSinceMessage(path))
 
+    // The file keeps the permission bits it has now. Only a file that is created
+    // again gets the ones it had.
     await atomicWriteFile({ filePath: fullPath, content: text, changeRecorder }, logger)
     logger.info("restored version", { path, operationId, created: false })
     return { ...restoredResult, advisories: originAdvisories }

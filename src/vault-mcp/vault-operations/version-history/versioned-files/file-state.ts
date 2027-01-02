@@ -1,5 +1,6 @@
-/** Reads the state version history compares a file by: whether it exists, its
- *  text when it has versions, and a fingerprint. */
+/** Decides which files have versions, and reads the state version history
+ *  compares a file by: whether it exists, its text when it has versions, and a
+ *  fingerprint. */
 
 import { isUtf8 } from "node:buffer"
 import { createHash } from "node:crypto"

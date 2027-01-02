@@ -71,7 +71,9 @@ const setAsideDamagedDatabase = (
   deleteFiles(listDatabaseFilePaths(copyPath))
 
   // The database first, because a later run finds the copy only by it. A stop in
-  // between then never leaves a side file of the copy alone.
+  // between then never leaves a side file of the copy alone. A side file left at
+  // the old name does no harm, because SQLite does not apply a write-ahead log it
+  // finds beside a new database.
   for (const suffix of DATABASE_FILE_SUFFIXES.toReversed()) {
     const filePath = `${dbPath}${suffix}`
 

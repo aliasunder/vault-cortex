@@ -4,8 +4,6 @@
  *    changes, stored in history.db outside the vault.
  *  - Each tool call gets a recorder, which stores a file's text just before the
  *    call changes it (history-change-recorder.ts).
- *  - A version is named by a path and an operation. It is the text the file at
- *    that path had before that operation.
  *  - restore-version.ts puts a version back. */
 
 import { resolve } from "node:path"
@@ -30,6 +28,7 @@ export const createVersionHistory = (
       { historyDatabase, retentionDays, maxBytes },
       retentionLogger,
     )
+    // While the history is on, new operations keep arriving that expire later
     return { needsNextRun: true }
   })
 

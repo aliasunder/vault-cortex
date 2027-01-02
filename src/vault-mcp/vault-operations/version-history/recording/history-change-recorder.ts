@@ -111,6 +111,8 @@ const wasFailedChangeApplied = async (params: {
   const { vaultRoot, plannedChange } = params
   const { change, stateBefore, pathBefore, resultFingerprint } = plannedChange
 
+  // For a delete, `resultFingerprint` is null, and so is the fingerprint of an
+  // absent file, so a delete that was applied matches too
   if (change.kind !== "moved") {
     return hasFingerprint({ fullPath: change.fullPath, fingerprint: resultFingerprint })
   }
@@ -134,9 +136,10 @@ const wasFailedChangeApplied = async (params: {
  *  - True when the change was applied all the same.
  *  - Also true when the old path no longer holds the earlier text, whoever
  *    changed it.
- *  - Always false for a new file whose text is not stored, such as an image,
- *    because its record holds another kind of fingerprint. No text is lost with
- *    it. */
+ *  - Always false for a new file whose text is not stored, such as an image. Its
+ *    record holds a fingerprint of the content, and the file on disk is judged by
+ *    its size and time (file-state.ts), so the two never match. No text is lost
+ *    with it. */
 const mustKeepRecordOfFailedChange = async (params: {
   vaultRoot: string
   plannedChange: PlannedChange
@@ -165,7 +168,8 @@ export const createHistoryChangeRecorder = ({
   vaultRoot: string
   historyDatabase: HistoryDatabase
   maxBytes: number
-  /** Called when a change could not prune the history to its limit by itself. */
+  /** Called when a change could not prune the history to its limit by itself. It
+   *  logs its own failure and never rejects, so nothing waits for it. */
   runRetention: (logger: Logger) => Promise<unknown>
   source: OperationSource
 }): ChangeRecorder => {
@@ -262,8 +266,6 @@ export const createHistoryChangeRecorder = ({
 
   /** Removes the record of a change that threw, unless it may hold the only copy
    *  of the earlier text (mustKeepRecordOfFailedChange).
-   *  - It stays when the change was applied all the same, and when the old path no
-   *    longer holds the earlier text.
    *  - The caller gets the change's own error, so a failure here is only logged.
    *  - When the check or the removal fails, the record stays. */
   const removeUnneededRecordOfFailedChange = async (
@@ -301,8 +303,9 @@ export const createHistoryChangeRecorder = ({
 
       if (isSameFileAgain) return applyChange()
 
-      // Somebody saved another text at the old path while the move ran. An
-      // operation names one text per path, so this one gets its own operation.
+      // This assumes that no tool saves one path twice in one call, so another
+      // text at the old path is one that somebody else saved while the move ran.
+      // An operation names one text per path, so that text gets its own operation.
       const operation = hasCallChangedPath ? createOperation(source) : toolCallOperation
       const { changeId } = storeChangeRecord({ operation, plannedChange }, logger)
       try {

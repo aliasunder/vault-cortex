@@ -17,8 +17,10 @@ export type VersionLookupScope = Readonly<{
   notesOnly: boolean
 }>
 
-/** A file a caller asked for. `path` is vault-relative, in the spelling the vault
- *  stores, which is also the one history.db holds. */
+/** A file a caller asked for.
+ *  - `fullPath` is absolute, in the caller's spelling.
+ *  - `path` is vault-relative, in the spelling the vault stores, which is also the
+ *    one history.db holds. */
 type VersionedPath = Readonly<{ fullPath: string; path: string }>
 
 /** Refuses a path outside the vault or with a hidden name, judged by the names its
