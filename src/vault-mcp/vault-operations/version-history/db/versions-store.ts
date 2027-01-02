@@ -7,7 +7,7 @@
  *    to a whole one. */
 
 import type { Operation } from "../contract/version-history-contract.js"
-import { openDatabaseWithTables } from "./history-schema.js"
+import { createHistoryDatabaseConnection } from "./history-schema.js"
 
 /** One file that an operation changed. */
 type Change = Readonly<{
@@ -47,15 +47,15 @@ export type VersionsStore = {
   removeChange: (params: { changeId: number; operationId: string }) => void
   addText: (text: {
     baseId: number | null
-    keptAt: number
+    storedAt: number
     byteLength: number
     data: Uint8Array
   }) => { textId: number }
   findStoredText: (textId: number) => StoredText | undefined
-  /** The newest whole text stored for a path, unless it is older than `keptSince`. */
+  /** The newest whole text stored for a path, unless it is older than `storedSince`. */
   findNewestWholeText: (params: {
     path: string
-    keptSince: number
+    storedSince: number
   }) => Readonly<{ textId: number; data: Buffer }> | undefined
   /** The newest change recorded at the path itself. */
   findNewestChangeAtPath: (path: string) => RecordedChange | undefined
@@ -108,7 +108,7 @@ const RECORDED_CHANGE_JOINS_SQL = `
 const IS_NOTE_CHANGE_SQL = `substr(COALESCE(changes.path_before, changes.path_after), -3) = '.md'`
 
 export const createVersionsStore = (dbPath: string): VersionsStore => {
-  const db = openDatabaseWithTables(dbPath)
+  const db = createHistoryDatabaseConnection(dbPath)
 
   const insertOperationStmt = db.prepare<[Operation]>(`
     INSERT OR IGNORE INTO operations (operation_id, started_at, tool, member, app)
@@ -120,11 +120,13 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     VALUES
       (@operationId, @pathBefore, @pathAfter, @textId, @modeBefore, @resultFingerprint)
   `)
+  // The time a text was stored is in the column `kept_at`. Renaming the column
+  // would change the layout, and a file with another layout is set aside.
   const insertTextStmt = db.prepare<
-    [{ baseId: number | null; keptAt: number; byteLength: number; data: Uint8Array }]
+    [{ baseId: number | null; storedAt: number; byteLength: number; data: Uint8Array }]
   >(`
     INSERT INTO texts (base_id, kept_at, byte_length, data)
-    VALUES (@baseId, @keptAt, @byteLength, @data)
+    VALUES (@baseId, @storedAt, @byteLength, @data)
   `)
   const selectTextStmt = db.prepare<[number], StoredText>(`
     SELECT texts.data AS data, texts.base_id AS baseId, base_texts.data AS baseData
@@ -133,13 +135,13 @@ export const createVersionsStore = (dbPath: string): VersionsStore => {
     WHERE texts.text_id = ?
   `)
   const selectNewestWholeTextStmt = db.prepare<
-    [{ path: string; keptSince: number }],
+    [{ path: string; storedSince: number }],
     { textId: number; data: Buffer }
   >(`
     SELECT texts.text_id AS textId, texts.data AS data
     FROM changes
     JOIN texts ON texts.text_id = changes.text_id
-    WHERE changes.path_before = @path AND texts.base_id IS NULL AND texts.kept_at > @keptSince
+    WHERE changes.path_before = @path AND texts.base_id IS NULL AND texts.kept_at > @storedSince
     ORDER BY changes.change_id DESC
     LIMIT 1
   `)

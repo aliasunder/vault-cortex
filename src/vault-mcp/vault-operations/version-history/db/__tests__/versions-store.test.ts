@@ -25,7 +25,7 @@ const addEdit = (
 ): { changeId: number; textId: number } => {
   const { textId } = store.addText({
     baseId: null,
-    keptAt: 1,
+    storedAt: 1,
     byteLength: 4,
     data: Buffer.from("text"),
   })

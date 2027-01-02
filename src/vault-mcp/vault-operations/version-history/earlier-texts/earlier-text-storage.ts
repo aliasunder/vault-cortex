@@ -71,8 +71,8 @@ const buildDifferenceOrNull = (
   { store, path, bytes, now }: EarlierTextToStore,
   logger: Logger,
 ): { baseId: number; data: Buffer } | null => {
-  const keptSince = DateTime.fromMillis(now).minus(BASE_TEXT_LIFETIME).toMillis()
-  const base = store.findNewestWholeText({ path, keptSince })
+  const storedSince = DateTime.fromMillis(now).minus(BASE_TEXT_LIFETIME).toMillis()
+  const base = store.findNewestWholeText({ path, storedSince })
 
   if (!base) return null
   try {
@@ -94,7 +94,7 @@ const storeEarlierText = (textToStore: EarlierTextToStore, logger: Logger): { te
   const difference = buildDifferenceOrNull(textToStore, logger)
   return store.addText({
     baseId: difference?.baseId ?? null,
-    keptAt: now,
+    storedAt: now,
     byteLength: bytes.length,
     data: difference?.data ?? zstdCompressSync(bytes),
   })

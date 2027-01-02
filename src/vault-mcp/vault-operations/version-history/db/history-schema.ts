@@ -71,7 +71,7 @@ const prepareTables = (db: Database.Database): void => {
 
 /** Opens the file with its settings and tables. A file that cannot be used is
  *  closed again before the error leaves. */
-export const openDatabaseWithTables = (dbPath: string): Database.Database => {
+export const createHistoryDatabaseConnection = (dbPath: string): Database.Database => {
   const db = new Database(dbPath)
   try {
     // auto_vacuum has to come first: SQLite ignores it once the file has a page,

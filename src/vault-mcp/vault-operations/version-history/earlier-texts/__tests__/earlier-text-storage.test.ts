@@ -199,7 +199,7 @@ describe("earlier text storage", () => {
     )
     const { textId: orphanedTextId } = store.addText({
       baseId: textId + 100,
-      keptAt: 0,
+      storedAt: 0,
       byteLength: 4,
       data: Buffer.from("text"),
     })
