@@ -452,6 +452,16 @@ describe("capability folder root", () => {
       found: "exports default, not the one function restoreVersion",
     },
     {
+      label: "with a default function of the operation's name",
+      text: "export default function restoreVersion() {}\n",
+      found: "exports default, not the one function restoreVersion",
+    },
+    {
+      label: "that only declares its function",
+      text: "export declare function restoreVersion(): void\n",
+      found: "exports nothing at runtime, not the one function restoreVersion",
+    },
+    {
       label: "that exports a class",
       text: "export class RestoreVersion {}\n",
       found: "exports a class, enum or namespace, not the one function restoreVersion",
@@ -525,6 +535,13 @@ describe("capability folder root", () => {
     {
       label: "behind satisfies",
       text: "export const restoreVersion = (() => 1) satisfies () => number\n",
+    },
+    {
+      label: "with overloads",
+      text:
+        "export function restoreVersion(id: string): string\n" +
+        "export function restoreVersion(id: number): number\n" +
+        "export function restoreVersion(id: unknown) {\n  return id\n}\n",
     },
   ])("accepts an operation file that exports a function $label", ({ text }) => {
     expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual(CLEAN_RESULT)
@@ -863,6 +880,11 @@ describe("capability folder contract/", () => {
       label: "a star re-export with a name",
       text: 'export * as lookup from "../lookup/restore.js"\n',
       reportedNames: "*",
+    },
+    {
+      label: "an export import",
+      text: "export import restoreVersion = lookup.restoreVersion\n",
+      reportedNames: "restoreVersion",
     },
     {
       label: "a default export",
