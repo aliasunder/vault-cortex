@@ -71,7 +71,7 @@ const ALLOWED_FILES: ReadonlyArray<AllowedFile> = [
     check: "complexity-directive",
     functionsOverLimit: 2,
     reason:
-      "a port of remark-parse whose two long functions match the original; splitting them loses that match",
+      "a port of remark-parse's list tokenizer, one long function there and two here; splitting them further makes the port harder to read against the original",
   },
 ]
 
@@ -289,11 +289,19 @@ const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
  *  - `value`: any other exported `const`, or a class.
  *  - `other`: every other statement that exports, such as an export list, a
  *    default export, a `function` declaration or an enum. The check does not read
- *    what such a statement exports, so every place refuses it. */
+ *    what such a statement exports: `name` is its first line, and every place
+ *    refuses it. */
 type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "other" }>
 
 const isExportingStatement = (statement: ts.Statement): boolean => {
-  if (ts.isExportDeclaration(statement)) return !statement.isTypeOnly
+  if (ts.isExportDeclaration(statement)) {
+    const { exportClause } = statement
+    const listsOnlyTypes =
+      exportClause !== undefined &&
+      ts.isNamedExports(exportClause) &&
+      exportClause.elements.every((element) => element.isTypeOnly)
+    return !statement.isTypeOnly && !listsOnlyTypes
+  }
   if (ts.isExportAssignment(statement)) return true
   if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) return false
 
@@ -427,7 +435,7 @@ const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
     const hasCaller = listImporters(tree, path).some(isOperationCaller)
     return toFileViolation(path, [
       !exportsOnlyItsOperation &&
-        `${describeExports(runtimeExports)}, not only the const ${operationName} with a function written as its value`,
+        `${describeExports(runtimeExports)} instead of only the const ${operationName} with a function written as its value`,
       !hasCaller && "imported by no tool or prompt module, route, handler or page",
     ])
   })
@@ -472,7 +480,7 @@ const findFactoryViolations = (tree: SourceTree): Violation[] => {
       const isImportedAtStartUp = listImporters(tree, path).includes(SERVER_ENTRY_POINT)
       return [
         !exportsOnlyAFactory &&
-          `${describeExports(runtimeExports)}, not only one const create… with a function written as its value`,
+          `${describeExports(runtimeExports)} instead of only one const create… with a function written as its value`,
         !isImportedAtStartUp && `not imported by ${SERVER_ENTRY_POINT}, which starts the server`,
       ]
     },
@@ -554,7 +562,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "capability-folder-contract",
     rule: "A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders",
-    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; an export list, a default export or another statement the check does not read: export each name as a const, a class or a type where it is defined, and a type in a list as `export type { … }`; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; an export list, a default export or another statement the check does not read: export each name as a const, a class or a type where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findContractViolations,
   },
 ]
