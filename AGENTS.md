@@ -241,10 +241,8 @@ that `utils/` and `pages/` never import the folder above them.
 - **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
-- **Helpers without Express:** `src/utils/` with no domain (admission below),
-  named for their function; `http/utils/` when any route can use them; else the
-  domain's `utils/`, and only once a second file of that domain imports them
-  (the table below).
+- **Helpers without Express:** by kind, as the table below says; `http/utils/`
+  holds the ones any route can use.
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
 **What kind a function is decides where it lives.** Two facts decide most
@@ -252,15 +250,15 @@ kinds: what the header sentence of the function's file says that file is for,
 and who imports the function. An importer is a production file with a
 runtime or a type import.
 
-| Kind                          | Test                                                                   | Home                                                                                                                 |
-| ----------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
-| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                             |
-| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it    | That module, exported from it                                                                                        |
-| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                       |
-| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
-| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                         |
-| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
+| Kind                          | Test                                                                                        | Home                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked                      | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
+| Step of the main logic        | You would name it while explaining how the folder does its job                              | Where "Main logic" above puts it, also with one importer                                                             |
+| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it                         | That module, exported only when another file imports it                                                              |
+| Private helper                | No header covers it, and one file uses it                                                   | Inside that file, not exported                                                                                       |
+| Domain util                   | No header covers it, and two or more files of one domain import it                          | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
+| Generic primitive             | It clears the `src/utils/` admission below                                                  | `src/utils/`                                                                                                         |
+| Shared domain building block  | No row above fits it, files of two or more domains need it, and it carries domain knowledge | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
 - Wrong: a compression helper in `version-history/utils/` that one file imports.
 - Right: private functions of the module that stores the texts.
@@ -790,8 +788,8 @@ The rest are the author's responsibility at write time.
   `#!/command/with-contenv sh`, so s6 scripts that start with it carry
   `# shellcheck shell=sh`. A disable directive gets a comment saying why.
 - **Structure check** (`npm run lint:structure`, pre-commit + CI) reports what
-  ESLint does not, such as a helper one domain imports or a new loose file at
-  the root of `vault-operations/`. Fix what it reports;
+  ESLint does not, such as a `src/utils/` file that one domain imports or a new
+  loose file at the root of `vault-operations/`. Fix what it reports;
   `scripts/structure-baseline.json` only shrinks. The one way to allow a file is
   the named list in `scripts/lint-structure.ts`, with its reason.
 
