@@ -386,6 +386,10 @@ const isOperationCaller = (path: string): boolean => {
   return OPERATION_CALLER_GLOBS.some((glob) => matchesGlob(path, glob))
 }
 
+/** The file that starts the server. A capability's factory is what this file
+ *  imports to build the capability. */
+const SERVER_ENTRY_POINT = "src/vault-mcp/server.ts"
+
 /** Joins a file's problems into one violation, because these checks count files. */
 const toFileViolation = (path: string, problems: ReadonlyArray<string | false>): Violation[] => {
   const found = problems.filter(Boolean).join("; ")
@@ -446,8 +450,10 @@ const findFactoryViolations = (tree: SourceTree): Violation[] => {
       const [factory] = runtimeExports
       const exportsOnlyAFactory =
         runtimeExports.length === 1 && factory?.isFunction && factory.name.startsWith("create")
+      const isImportedAtStartUp = listImporters(tree, path).includes(SERVER_ENTRY_POINT)
       return [
         !exportsOnlyAFactory && `${describeExports(runtimeExports)}, not one create… function`,
+        !isImportedAtStartUp && `not imported by ${SERVER_ENTRY_POINT}, which starts the server`,
       ]
     },
   })
@@ -459,6 +465,9 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
     tree,
     folderName: CONTRACT_FOLDER,
     findProblems: ({ path, capabilityFolder }) => {
+      const exportedFunctionNames = listRuntimeExports(tree, path)
+        .filter((runtimeExport) => runtimeExport.isFunction)
+        .map((runtimeExport) => runtimeExport.name)
       const hasOutsideImporter = listImporters(tree, path).some((importerPath) => {
         return !importerPath.startsWith(`${capabilityFolder}/`)
       })
@@ -470,6 +479,8 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
         .map((file) => file.path)
         .filter((subfolderPath) => listImporters(tree, subfolderPath).includes(path))
       return [
+        exportedFunctionNames.length > 0 &&
+          `exports a function: ${exportedFunctionNames.join(", ")}`,
         !hasOutsideImporter && "imported by no production file outside the capability folder",
         importedSubfolderPaths.length > 0 && `imports ${importedSubfolderPaths.join(", ")}`,
       ]
@@ -516,14 +527,14 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   },
   {
     name: "capability-folder-factory",
-    rule: "A capability folder's factory/ holds its files ending -factory, and each exports one create… function",
-    fix: "what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    rule: "A capability folder's factory/ holds its files ending -factory; each exports one create… function, and src/vault-mcp/server.ts imports it",
+    fix: "what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; a create… function that start-up does not call, and anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findFactoryViolations,
   },
   {
     name: "capability-folder-contract",
-    rule: "A capability folder's contract/ holds its files ending -contract; each has an importer outside the capability folder and imports nothing from the folder's other subfolders",
-    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    rule: "A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findContractViolations,
   },
 ]

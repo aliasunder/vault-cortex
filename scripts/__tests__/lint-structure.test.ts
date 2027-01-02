@@ -39,14 +39,22 @@ const CAPABILITY_ROOT_ADVICE =
   "  Fix: an operation: give it a file of its own, named for the one function it exports (restore-version.ts exports restoreVersion); what start-up calls to build the capability: move it to factory/, in a file ending -factory; types, errors and constants other folders depend on: move them to contract/, in a file ending -contract; anything else: move it into a subfolder named for its subject or its kind"
 
 const CAPABILITY_FACTORY_ADVICE =
-  "  Rule: A capability folder's factory/ holds its files ending -factory, and each exports one create… function\n" +
-  "  Fix: what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+  "  Rule: A capability folder's factory/ holds its files ending -factory; each exports one create… function, and src/vault-mcp/server.ts imports it\n" +
+  "  Fix: what start-up calls to build the capability: give each create… function a file of its own in factory/, ending -factory; a create… function that start-up does not call, and anything else: move it into a subfolder named for its subject or its kind, without that ending"
 
 const CAPABILITY_CONTRACT_ADVICE =
-  "  Rule: A capability folder's contract/ holds its files ending -contract; each has an importer outside the capability folder and imports nothing from the folder's other subfolders\n" +
-  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+  "  Rule: A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders\n" +
+  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; anything else: move it into a subfolder named for its subject or its kind, without that ending"
 
 const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
+
+const SERVER_PATH = "src/vault-mcp/server.ts"
+
+/** The server's entry point, with one import: the file at `path`. */
+const serverImporting = (path: string): Record<string, string> => {
+  const modulePath = path.slice("src/vault-mcp/".length, -".ts".length)
+  return { [SERVER_PATH]: `import "./${modulePath}.js"\n` }
+}
 
 /** A function of 21 branches, one over the limit, on one line. */
 const OVER_LIMIT_FUNCTION = `export const run = (value: number) => ${Array(21).fill("value").join(" || ")}\n`
@@ -572,7 +580,9 @@ describe("capability folder factory/", () => {
   it("accepts a file ending -factory that exports one create… function beside types", () => {
     const text =
       "export type VersionHistory = { path: string }\nexport const createVersionHistory = () => 1\n"
-    expect(lintFiles({ [FACTORY_PATH]: text })).toEqual(CLEAN_RESULT)
+    expect(lintFiles({ ...serverImporting(FACTORY_PATH), [FACTORY_PATH]: text })).toEqual(
+      CLEAN_RESULT,
+    )
   })
 
   it.each([
@@ -597,7 +607,7 @@ describe("capability folder factory/", () => {
       found: "exports nothing at runtime, not one create… function",
     },
   ])("reports a factory file $label", ({ text, found }) => {
-    expect(lintFiles({ [FACTORY_PATH]: text })).toEqual({
+    expect(lintFiles({ ...serverImporting(FACTORY_PATH), [FACTORY_PATH]: text })).toEqual({
       status: 1,
       report:
         `✕ ${FACTORY_PATH} [capability-folder-factory]\n` +
@@ -611,11 +621,47 @@ describe("capability folder factory/", () => {
     { label: "named factory.ts", path: `${HISTORY_FOLDER}/factory/factory.ts` },
     { label: "in a folder inside it", path: `${HISTORY_FOLDER}/factory/db/open-history.ts` },
   ])("reports a file in factory/ without the ending: one $label", ({ path }) => {
-    expect(lintFiles({ [path]: "export const createVersionHistory = () => 1\n" })).toEqual({
+    const result = lintFiles({
+      ...serverImporting(path),
+      [path]: "export const createVersionHistory = () => 1\n",
+    })
+    expect(result).toEqual({
       status: 1,
       report:
         `✕ ${path} [capability-folder-factory]\n` +
         "  Found: in factory/, without the ending -factory\n" +
+        CAPABILITY_FACTORY_ADVICE,
+    })
+  })
+
+  it.each([
+    { label: "that no file imports", importers: {} },
+    {
+      label: "that only its own capability folder imports",
+      importers: {
+        [`${HISTORY_FOLDER}/recording/recorder.ts`]:
+          'import "../factory/version-history-factory.js"\n',
+      },
+    },
+    {
+      label: "that only a tool module and a test of the server import",
+      importers: {
+        "src/vault-mcp/mcp-core/tools/version-tools.ts":
+          'import "../../vault-operations/version-history/factory/version-history-factory.js"\n',
+        "src/vault-mcp/__tests__/server.test.ts":
+          'import "../vault-operations/version-history/factory/version-history-factory.js"\n',
+      },
+    },
+  ])("reports a factory file $label, because start-up does not import it", ({ importers }) => {
+    const result = lintFiles({
+      ...importers,
+      [FACTORY_PATH]: "export const createVersionHistory = () => 1\n",
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${FACTORY_PATH} [capability-folder-factory]\n` +
+        `  Found: not imported by ${SERVER_PATH}, which starts the server\n` +
         CAPABILITY_FACTORY_ADVICE,
     })
   })
@@ -706,12 +752,41 @@ describe("capability folder contract/", () => {
         'import type { Operation } from "../db/versions-store.js"\nimport { createHistory } from "../factory/history-factory.js"\n',
       [`${HISTORY_FOLDER}/db/versions-store.ts`]: "",
       [`${HISTORY_FOLDER}/factory/history-factory.ts`]: "export const createHistory = () => 1\n",
+      ...serverImporting(`${HISTORY_FOLDER}/factory/history-factory.ts`),
     })
     expect(result).toEqual({
       status: 1,
       report:
         `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
         `  Found: imports ${HISTORY_FOLDER}/db/versions-store.ts, ${HISTORY_FOLDER}/factory/history-factory.ts\n` +
+        CAPABILITY_CONTRACT_ADVICE,
+    })
+  })
+
+  it("accepts a contract that exports a class, an object with a method and a constant", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "export class EarlierTextNotKeptError extends Error {}\n" +
+        "export const unrecordedChanges = { recordChange: () => 1 }\n" +
+        "export const MAX_BYTES = 5\n",
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("reports a contract that exports functions, and names them", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "export const createRecorder = () => 1\n" +
+        "export const MAX_BYTES = 5\n" +
+        "export function restoreVersion() {}\n",
+    })
+    expect(result).toEqual({
+      status: 1,
+      report:
+        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
+        "  Found: exports a function: createRecorder, restoreVersion\n" +
         CAPABILITY_CONTRACT_ADVICE,
     })
   })
