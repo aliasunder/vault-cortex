@@ -711,6 +711,7 @@ it("prints its report and exits with its status when it runs as a script", () =>
     "package.json": '{ "type": "module" }',
     "scripts/lint-structure.ts": readScript("lint-structure.ts"),
     "scripts/complexity-limit.ts": readScript("complexity-limit.ts"),
+    "scripts/non-capability-folders.ts": readScript("non-capability-folders.ts"),
   })
   symlinkSync(join(checkoutRoot, "node_modules"), join(repoRoot, "node_modules"))
   const runScript = (): { status: number | null; stdout: string; stderr: string } => {

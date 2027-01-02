@@ -24,6 +24,7 @@ import ts from "typescript"
 import tseslint from "typescript-eslint"
 import { z } from "zod"
 import { COMPLEXITY_LIMIT } from "./complexity-limit.js"
+import { NON_CAPABILITY_FOLDERS } from "./non-capability-folders.js"
 
 type CheckName =
   | "test-support-placement"
@@ -264,11 +265,6 @@ const toOperationName = (path: string): string => {
   return [firstWord, ...capitalizedWords].join("")
 }
 
-/** Not capability folders: __tests__/ holds tests, and a domain's utils/ holds
- *  its shared helpers, which export what they need. */
-const NON_CAPABILITY_FOLDERS = ["__tests__", "utils"]
-
-/** Every other folder in vault-operations/ is a capability folder. */
 const isCapabilityRootFile = (path: string): boolean => {
   const folder = dirname(path)
   return (

@@ -7,6 +7,7 @@ import { defineConfig, includeIgnoreFile } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
 import { COMPLEXITY_LIMIT } from "./scripts/complexity-limit.js"
+import { NON_CAPABILITY_FOLDERS } from "./scripts/non-capability-folders.js"
 
 // A rule's options replace rather than merge across overlapping config blocks,
 // so any block that narrows the file set has to restate every selector or
@@ -242,11 +243,8 @@ const UPLOADS_TYPES_ONLY_RESTRICTION: ImportPattern = {
     "uploads/ builds on mcp-core/ — mcp-core/ imports its types only, and the link tool reads its limits from the store (AGENTS.md → Module layering)",
 }
 
-/** Not capability folders: __tests__/ holds tests, and a domain's utils/ holds
- *  its shared helpers, which export what they need. */
-const NON_CAPABILITY_FOLDERS = ["__tests__", "utils"]
-
-/** Every other folder in vault-operations/: its root is its public surface. */
+/** The capability folders in vault-operations/: the root of each is its public
+ *  surface. */
 const CAPABILITY_FOLDERS = readdirSync(
   new URL("src/vault-mcp/vault-operations/", import.meta.url),
   { withFileTypes: true },
