@@ -284,13 +284,14 @@ const findLooseVaultOperations = (tree: SourceTree): Violation[] => {
 }
 
 /** One name a file exports at runtime.
- *  - `function`: an arrow function, a function expression or a `function`
- *    declaration.
+ *  - `function`: written as a function at its export. That is an arrow function
+ *    or a function expression, also behind `satisfies`, `as` or parentheses, or a
+ *    `function` declaration.
  *  - `value`: anything else that is defined where it is exported, such as a
  *    constant, an object or a class.
- *  - `unreadable`: a name in an export list, an `export import`, a default export
- *    or `export *`. The statement does not define the value, so the check cannot
- *    tell what it is. */
+ *  - `unreadable`: a name in an export list, an `export import`, the expression
+ *    after `export default`, or `export *`. The check does not look up what such
+ *    a name stands for, and does not read that expression. */
 type RuntimeExport = Readonly<{ name: string; kind: "function" | "value" | "unreadable" }>
 
 const hasModifier = (statement: ts.Statement, modifierKind: ts.ModifierSyntaxKind): boolean => {
@@ -311,9 +312,10 @@ const unwrapExpression = (expression: ts.Expression): ts.Expression => {
   return expression
 }
 
-/** What one statement exports at runtime, which leaves out types. A function that
- *  a call returns, such as `wrap(() => 1)`, counts as a value: the check reads no
- *  types. */
+/** What one statement exports at runtime, which leaves out types. The check reads
+ *  no types, so a function that is not written at its export counts as a value:
+ *  an alias of one, a call's result such as `wrap(() => 1)`, or a destructured
+ *  name. */
 const listStatementExports = (statement: ts.Statement): RuntimeExport[] => {
   if (ts.isExportAssignment(statement)) return [{ name: "default", kind: "unreadable" }]
 
@@ -445,7 +447,7 @@ const findMisplacedCapabilityRootFiles = (tree: SourceTree): Violation[] => {
     const hasCaller = listImporters(tree, path).some(isOperationCaller)
     return toFileViolation(path, [
       !exportsOnlyItsOperation &&
-        `${describeExports(runtimeExports)}, not the one function ${operationName}`,
+        `${describeExports(runtimeExports)}, not the one function ${operationName} written at its export`,
       !hasCaller && "imported by no tool or prompt module, route, handler or page",
     ])
   })
@@ -489,7 +491,8 @@ const findFactoryViolations = (tree: SourceTree): Violation[] => {
         factory.name.startsWith("create")
       const isImportedAtStartUp = listImporters(tree, path).includes(SERVER_ENTRY_POINT)
       return [
-        !exportsOnlyAFactory && `${describeExports(runtimeExports)}, not one create… function`,
+        !exportsOnlyAFactory &&
+          `${describeExports(runtimeExports)}, not one create… function written at its export`,
         !isImportedAtStartUp && `not imported by ${SERVER_ENTRY_POINT}, which starts the server`,
       ]
     },
@@ -525,7 +528,7 @@ const findContractViolations = (tree: SourceTree): Violation[] => {
           `exports a function: ${exportedFunctionNames.join(", ")}`,
         // Refused, because such a name could be a function, which the rule keeps out
         unreadableExportNames.length > 0 &&
-          `exports ${unreadableExportNames.join(", ")} through an export list or as the default, where the check cannot read what it is`,
+          `exports ${unreadableExportNames.join(", ")} in a form that does not show what it is: an export list, a re-export, an export import or a default export`,
         !hasOutsideImporter && "imported by no production file outside the capability folder",
         importedSubfolderPaths.length > 0 && `imports ${importedSubfolderPaths.join(", ")}`,
       ]
@@ -579,7 +582,7 @@ const STRUCTURE_CHECKS: ReadonlyArray<StructureCheck> = [
   {
     name: "capability-folder-contract",
     rule: "A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders",
-    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list or a default export: export it where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending",
+    fix: "types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list, a re-export, an export import or a default export: export it by name where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending",
     findViolations: findContractViolations,
   },
 ]

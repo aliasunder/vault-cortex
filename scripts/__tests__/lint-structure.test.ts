@@ -44,7 +44,7 @@ const CAPABILITY_FACTORY_ADVICE =
 
 const CAPABILITY_CONTRACT_ADVICE =
   "  Rule: A capability folder's contract/ holds its files ending -contract; each exports no function, has an importer outside the capability folder and imports nothing from the folder's other subfolders\n" +
-  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list or a default export: export it where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending"
+  "  Fix: types, errors and constants other folders depend on: put them in contract/, in a file ending -contract, with the types they are made of; a function: a tool operation goes to the folder's root, what start-up calls to factory/, any other into a subfolder named for its subject; a name in an export list, a re-export, an export import or a default export: export it by name where it is defined; anything else: move it into a subfolder named for its subject or its kind, without that ending"
 
 const HISTORY_FOLDER = "src/vault-mcp/vault-operations/version-history"
 
@@ -414,62 +414,67 @@ describe("capability folder root", () => {
     {
       label: "whose function has another name",
       text: "export const restore = () => 1\n",
-      found: "exports restore, not the one function restoreVersion",
+      found: "exports restore, not the one function restoreVersion written at its export",
     },
     {
       label: "with a second function",
       text: "export const restoreVersion = () => 1\nexport const readVersion = () => 2\n",
-      found: "exports restoreVersion, readVersion, not the one function restoreVersion",
+      found:
+        "exports restoreVersion, readVersion, not the one function restoreVersion written at its export",
     },
     {
       label: "with a second function in the same statement",
       text: "export const restoreVersion = () => 1, readVersion = () => 2\n",
-      found: "exports restoreVersion, readVersion, not the one function restoreVersion",
+      found:
+        "exports restoreVersion, readVersion, not the one function restoreVersion written at its export",
     },
     {
       label: "that exports a value under the operation's name",
       text: "export const restoreVersion = { run: () => 1 }\n",
-      found: "exports restoreVersion, not the one function restoreVersion",
+      found: "exports restoreVersion, not the one function restoreVersion written at its export",
     },
     {
       label: "that re-exports the function of another file",
       text: 'export { restoreVersion } from "./lookup/restore.js"\n',
-      found: "exports restoreVersion, not the one function restoreVersion",
+      found: "exports restoreVersion, not the one function restoreVersion written at its export",
     },
     {
       label: "that re-exports all of another file",
       text: 'export * from "./lookup/restore.js"\n',
-      found: "exports *, not the one function restoreVersion",
+      found: "exports *, not the one function restoreVersion written at its export",
     },
     {
       label: "with a default export",
       text: "export default () => 1\n",
-      found: "exports default, not the one function restoreVersion",
+      found: "exports default, not the one function restoreVersion written at its export",
     },
     {
       label: "with an unnamed default function",
       text: "export default function () {}\n",
-      found: "exports default, not the one function restoreVersion",
+      found: "exports default, not the one function restoreVersion written at its export",
     },
     {
       label: "with a default function of the operation's name",
       text: "export default function restoreVersion() {}\n",
-      found: "exports default, not the one function restoreVersion",
+      found: "exports default, not the one function restoreVersion written at its export",
     },
     {
       label: "that only declares its function",
       text: "export declare function restoreVersion(): void\n",
-      found: "exports nothing at runtime, not the one function restoreVersion",
+      found:
+        "exports nothing at runtime, not the one function restoreVersion written at its export",
     },
     {
       label: "that exports a class",
       text: "export class RestoreVersion {}\n",
-      found: "exports a class, enum or namespace, not the one function restoreVersion",
+      found:
+        "exports a class, enum or namespace, not the one function restoreVersion written at its export",
     },
     {
       label: "that exports only types",
       text: "export type RestoreResult = { path: string }\n",
-      found: "exports nothing at runtime, not the one function restoreVersion",
+      found:
+        "exports nothing at runtime, not the one function restoreVersion written at its export",
     },
   ])("reports a root file $label", ({ text, found }) => {
     expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual({
@@ -494,7 +499,7 @@ describe("capability folder root", () => {
       status: 1,
       report:
         "✕ src/vault-mcp/vault-operations/moves/move-note.ts [capability-folder-root]\n" +
-        "  Found: exports moveNote, moveFile, not the one function moveNote\n" +
+        "  Found: exports moveNote, moveFile, not the one function moveNote written at its export\n" +
         CAPABILITY_ROOT_ADVICE,
     })
   })
@@ -513,7 +518,7 @@ describe("capability folder root", () => {
       status: 1,
       report:
         "✕ src/vault-mcp/vault-operations/moves/move-file.ts [capability-folder-root]\n" +
-        "  Found: exports move, not the one function moveFile\n" +
+        "  Found: exports move, not the one function moveFile written at its export\n" +
         CAPABILITY_ROOT_ADVICE,
     })
   })
@@ -589,7 +594,7 @@ describe("capability folder root", () => {
       status: 1,
       report:
         `✕ ${helperPath} [capability-folder-root]\n` +
-        "  Found: exports MAX_BYTES, not the one function fileState; imported by no tool or prompt module, route, handler or page\n" +
+        "  Found: exports MAX_BYTES, not the one function fileState written at its export; imported by no tool or prompt module, route, handler or page\n" +
         CAPABILITY_ROOT_ADVICE,
     })
   })
@@ -617,27 +622,28 @@ describe("capability folder factory/", () => {
     {
       label: "whose function does not start with create",
       text: "export const openVersionHistory = () => 1\n",
-      found: "exports openVersionHistory, not one create… function",
+      found: "exports openVersionHistory, not one create… function written at its export",
     },
     {
       label: "with a second function",
       text: "export const createHistory = () => 1\nexport const createDisabledHistory = () => 2\n",
-      found: "exports createHistory, createDisabledHistory, not one create… function",
+      found:
+        "exports createHistory, createDisabledHistory, not one create… function written at its export",
     },
     {
       label: "that exports a value under a create… name",
       text: "export const createHistory = { run: () => 1 }\n",
-      found: "exports createHistory, not one create… function",
+      found: "exports createHistory, not one create… function written at its export",
     },
     {
       label: "that re-exports the create… function of another file",
       text: 'export { createHistory } from "../db/history.js"\n',
-      found: "exports createHistory, not one create… function",
+      found: "exports createHistory, not one create… function written at its export",
     },
     {
       label: "that exports only types",
       text: "export type VersionHistory = { path: string }\n",
-      found: "exports nothing at runtime, not one create… function",
+      found: "exports nothing at runtime, not one create… function written at its export",
     },
   ])("reports a factory file $label", ({ text, found }) => {
     expect(lintFiles({ ...serverImporting(FACTORY_PATH), [FACTORY_PATH]: text })).toEqual({
@@ -896,9 +902,24 @@ describe("capability folder contract/", () => {
       status: 1,
       report:
         `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
-        `  Found: exports ${reportedNames} through an export list or as the default, where the check cannot read what it is\n` +
+        `  Found: exports ${reportedNames} in a form that does not show what it is: an export list, a re-export, an export import or a default export\n` +
         CAPABILITY_CONTRACT_ADVICE,
     })
+  })
+
+  it("reads a function that is not written at its export as a value, which is the check's limit", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]:
+        "const run = () => 1\n" +
+        "const helpers = { run }\n" +
+        "export const startAlias = run\n" +
+        "export const startMember = helpers.run\n" +
+        "export const startCall = wrap(() => 1)\n" +
+        "export const startBound = run.bind(null)\n" +
+        "export const { run: startDestructured } = helpers\n",
+    })
+    expect(result).toEqual(CLEAN_RESULT)
   })
 
   it("accepts a type exported through a list and a type-only re-export", () => {
