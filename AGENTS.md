@@ -218,13 +218,10 @@ how an overlapping block replaces a rule's options and how import patterns
 match the specifier, and confirm any new rule fires on a deliberately added
 violation.
 
-**Judge a structure as the person who will work in it.** Before settling a
-folder's layout, a file's name or a module's split, read the listing that
-results without this change's context and answer four questions: what does the
-folder do, which file would I open for a given task, what kind is each file,
-and where would a new one go. A structure that passes lint and fails that
-reading is not done. What a tool can enforce decides how a rule is checked,
-never what the rule is.
+**Judge a structure by the listing it leaves.** Before settling a folder's
+layout, a file's name or a module's split, read the resulting listing as someone
+who did not make the change: what does the folder do, which file would I open
+for a given task, what kind is each file, and where would a new one go.
 
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches. A move that needs a new folder is
@@ -257,10 +254,8 @@ that `utils/` and `pages/` never import the folder above them.
   the table below says; `http/utils/` holds the ones any route can use.
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
-**What kind a function is decides where it lives.** Two facts decide most
-kinds: what the header sentence of the function's file says that file is for,
-and who imports the function. An importer is a production file with a
-runtime or a type import. The first row that fits decides.
+**What kind a function is decides where it lives.** The first row that fits
+decides. An importer is a production file with a runtime or a type import.
 
 | Kind                          | Test                                                                             | Home                                                                                                                 |
 | ----------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -272,42 +267,21 @@ runtime or a type import. The first row that fits decides.
 | Domain util                   | No header covers it, and two or more files of one domain import it               | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
 | Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge            | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
-- Wrong: a compression helper in `version-history/utils/` that one file imports.
-- Right: private functions of the module that stores the texts.
-- If folding a function into its one caller would make that file's header need
-  an "and", the function is a step: it gets a named file where "Main logic"
-  puts it.
+**A capability folder's listing says what kind each file is.** Every folder
+directly under `vault-operations/` is one, except `utils/` and `__tests__/`, and
+`version-history/` is the model.
 
-**A folder's listing says what a tool calls, what kind each file is, and how
-the rest relates,** before any file is opened. Every folder directly under
-`vault-operations/` is a capability folder, except `utils/` and `__tests__/`,
-and `version-history/` is the model.
-
-- **The root holds only tool operations:** one file per operation, named for it
+- **The root** holds only tool operations: one file per operation, named for it
   and exporting it by its full name (`restore-version.ts` exports
-  `restoreVersion`). A tool or prompt handler, a route or a page imports it.
-- **`contract/` holds what other folders depend on:** the types they are handed
-  or get back, the errors they catch and the constants their texts quote. Each
-  file ends `-contract` (`change-recorder-contract.ts`), exports no function
-  and imports nothing from the folder's other subfolders. The result type of
-  one operation stays in that operation's file (`RestoreResult` in
-  `restore-version.ts`).
-- **`factory/` holds what start-up calls to build the capability.** Each file
-  ends `-factory`, exports one `create…` function
-  (`version-history-factory.ts` exports `createVersionHistory`) and is imported
-  by `server.ts`. It opens what the capability keeps open and joins its parts.
-  How a part works stays in that part's subfolder, also when a `create…`
-  function builds the part (`createHistoryReader` in `reading/`).
-- **Every other file is how the capability works inside,** in a subfolder named
-  for its subject (`reading/`, `recording/`, `retention/`) or its kind (`db/`,
-  `utils/`).
-- **Other folders import the root, `contract/` and `factory/`, and nothing
-  else,** type-only imports included (lint-enforced; tests exempt).
+  `restoreVersion`).
+- **`contract/`** holds the types, errors and constants other folders depend on,
+  in files ending `-contract` that export no function.
+- **`factory/`** holds what `server.ts` calls to build the capability, in files
+  ending `-factory` that export one `create…` function.
+- **Every other subfolder** is how the capability works inside, named for its
+  subject (`recording/`) or its kind (`db/`). Other folders never import one,
+  type-only imports included (lint-enforced; tests exempt).
 - `npm run lint:structure` checks the three places.
-- Wrong: the factory and the contract at the root beside the tool operations,
-  told apart by a list in a script.
-- Right: `factory/version-history-factory.ts` and
-  `contract/change-recorder-contract.ts`, whose place and name say it.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
