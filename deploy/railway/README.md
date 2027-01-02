@@ -419,16 +419,22 @@ each attempt longer, raise `RAILWAY_HEALTHCHECK_TIMEOUT_SEC` under
 **Variables**.
 
 **The logs repeat `ENOSPC: no space left on device`.** The volume is full.
-If archives, office files or other files under **Sync all other types**
-filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
-**Variables**, so they stay off the new volume. A volume created on the trial
-plan is 0.5 GB and stays that size after an upgrade. Upgrade to Hobby, delete
-the volume (**Settings → Volumes**), add a new one at `/persist`, then
-**Redeploy**. If you signed in on the setup page,
-[sign in there again](#sign-in-to-obsidian-sync). The container then downloads
-the vault again, like a first deploy. Remove and re-add the server in each MCP
-client, because the new volume has no record of them. The earlier versions of
-your notes are deleted with the old volume.
+
+- **A volume created on a paid plan:** make it larger from its settings on the
+  project canvas.
+- **A volume created on the trial plan** is 0.5 GB and stays that size after an
+  upgrade, so it has to be replaced. The earlier versions of your notes are
+  deleted with the old volume.
+  1. If archives, office files or other files under **Sync all other types**
+     filled it, first set `SYNC_FILE_TYPES` to `image,audio,video,pdf` under
+     **Variables**, so they stay off the new volume.
+  2. Upgrade to Hobby, delete the volume (**Settings → Volumes**), add a new
+     one at `/persist`, then **Redeploy**.
+  3. If you signed in on the setup page,
+     [sign in there again](#sign-in-to-obsidian-sync). The container then
+     downloads the vault again, like a first deploy.
+  4. Remove and re-add the server in each MCP client, because the new volume
+     has no record of them.
 
 **Every edit is refused with "no space left on device" or "its earlier text
 could not be kept".** The volume is full, or the server can't write to it. An
@@ -436,14 +442,16 @@ edit is refused rather than made with no way back.
 
 - **If the volume is full,** make it larger from its settings on the project
   canvas. For a volume created on the trial plan, follow the entry above
-  instead. Then, to let versions take less of it, add
-  `VERSION_HISTORY_MAX_BYTES` or `VERSION_HISTORY_RETENTION_DAYS` under
-  **Variables** with a value below its default, and apply the staged change.
-  The remote guide's [Configuration](../remote/README.md#configuration) table
-  has the defaults.
+  instead. Then, to let the
+  [earlier versions](../remote/README.md#version-history) of your notes take
+  less of it, add `VERSION_HISTORY_MAX_BYTES` or
+  `VERSION_HISTORY_RETENTION_DAYS` under **Variables** with a value below its
+  default, and apply the staged change. The remote guide's
+  [Configuration](../remote/README.md#configuration) table has the defaults.
 - **If the volume already has room,** the service's logs (**Deployments → View
-  logs**) name the reason. To edit without versions meanwhile, add
-  `VERSION_HISTORY_ENABLED=false` under **Variables** and apply the staged change.
+  logs**) name the reason. To edit without keeping earlier versions meanwhile,
+  add `VERSION_HISTORY_ENABLED=false` under **Variables** and apply the staged
+  change.
 
 **A redeploy took as long as the first deploy and downloaded the whole vault
 again.** The volume was replaced, or `/persist/config` was removed, so the

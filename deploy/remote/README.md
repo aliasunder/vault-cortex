@@ -1401,10 +1401,12 @@ behind your tunnel, proxy or gateway as one address. Your option's section under
 
 **Every edit is refused with "no space left on device" or "its earlier text
 could not be kept".** The disk that holds the data volume is full, or the server
-can't write to it. An edit is refused rather than made with no way back. Free
-space on that disk. If the disk already has room, the [server logs](#verify)
-name the reason. To edit without versions meanwhile, turn
-[version history](#version-history) off.
+can't write to it. An edit is refused rather than made with no way back.
+
+- **If the disk is full,** free space on it.
+- **If the disk already has room,** the [server logs](#verify) name the reason.
+  To edit without versions meanwhile, turn [version history](#version-history)
+  off.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is
