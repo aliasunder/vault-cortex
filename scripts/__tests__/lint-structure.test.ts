@@ -1,13 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process"
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
@@ -693,15 +685,11 @@ it("prints its report and exits with its status when it runs as a script", () =>
   const readScript = (name: string): string => {
     return readFileSync(join(checkoutRoot, "scripts", name), "utf-8")
   }
-  // The script compares its real path with the one it was started by, and
-  // macOS's temporary folder is a link
-  const repoRoot = realpathSync(
-    createRepo({
-      "package.json": '{ "type": "module" }',
-      "scripts/lint-structure.ts": readScript("lint-structure.ts"),
-      "scripts/is-main-module.ts": readScript("is-main-module.ts"),
-    }),
-  )
+  const repoRoot = createRepo({
+    "package.json": '{ "type": "module" }',
+    "scripts/lint-structure.ts": readScript("lint-structure.ts"),
+    "scripts/is-main-module.ts": readScript("is-main-module.ts"),
+  })
   symlinkSync(join(checkoutRoot, "node_modules"), join(repoRoot, "node_modules"))
   const runScript = (): { status: number | null; stdout: string; stderr: string } => {
     const tsxCli = join(checkoutRoot, "node_modules/tsx/dist/cli.mjs")
