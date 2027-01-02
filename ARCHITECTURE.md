@@ -675,7 +675,7 @@ sequenceDiagram
 
 **Storage.** `history.db` lies beside the OAuth database in the data folder, outside the vault and the search index. A note's first version in 24 hours is stored whole, compressed with zstd. Each later one is stored as its difference to that text, which takes about 1 to 3 KB for a small edit, even in a note of 1.5 MB. Reading a version therefore touches two rows at most.
 
-**Prior art.**
+**Known techniques.**
 
 - **The records are an undo log.** A database keeps the earlier image of each row a transaction changes ([InnoDB's undo logs](https://dev.mysql.com/doc/refman/8.4/en/innodb-undo-logs.html)); here a tool call is the transaction and a file the row.
 - **The storage mixes whole texts and differences, as Mercurial's [revlog](https://www.mercurial-scm.org/wiki/Revlog) does.** A revlog takes each difference to the version before; here each is to the day's whole text, so removing a version never rewrites another.
