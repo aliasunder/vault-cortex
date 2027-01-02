@@ -219,17 +219,16 @@ match the specifier, and confirm any new rule fires on a deliberately added
 violation.
 
 **A file's name and folder show what kind of file it is.** This covers every new
-file and every file a change already touches. A pull request reorganises a
-folder only when that is its one concern, never beside a behaviour change. Lint
+file and every file a change already touches. A move that needs a new folder is
+a pull request of its own, never part of a behaviour change. Lint
 checks the handler, route and page endings, where middleware and pages go, and
 that `utils/` and `pages/` never import the folder above them.
 `npm run lint:structure` checks where files sit and how many files use a helper.
 
 - **Main logic** stays at the top of the folder, or, when the folder covers more
   than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
-  who is asking, `oauth/sign-ins/` for what a person approved). In a capability
-  folder it always goes in a subject subfolder, because that folder's root is
-  its public surface (below). A file is main
+  who is asking, `oauth/sign-ins/` for what a person approved). A capability
+  folder has its own rule (below). A file is main
   logic when it is a step you would name while explaining to a newcomer how the
   folder does its job. In `oauth/`, checking an app's document against the rules
   is such a step, and telling whether an IP address is public is a detail inside
@@ -248,20 +247,20 @@ that `utils/` and `pages/` never import the folder above them.
   (the table below).
 - **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
-**What kind a function is decides where it lives.** Two facts decide the kind,
-in this order: what the header sentence of the function's file says that file is
-for, then who imports the function. An importer is a production file with a
+**What kind a function is decides where it lives.** Two facts decide most
+kinds: what the header sentence of the function's file says that file is for,
+and who imports the function. An importer is a production file with a
 runtime or a type import.
 
-| Kind                          | Test                                                                   | Home                                                                                                             |
-| ----------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style) |
-| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                         |
-| Part of a module's stated job | The module's header sentence covers it                                 | That module, exported from it                                                                                    |
-| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                   |
-| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported only inside the domain                                                           |
-| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                     |
-| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | The lower layer's module that owns the concept, never a `utils/` folder                                          |
+| Kind                          | Test                                                                   | Home                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Tool operation                | A tool handler, a route or a page calls it to do what its caller asked | In a capability folder, its own file at the root, named for it; elsewhere, its module's namespace (Export style)     |
+| Step of the main logic        | You would name it while explaining how the folder does its job         | Where "Main logic" above puts it, also with one importer                                                             |
+| Part of a module's stated job | It is no tool operation, and the module's header sentence covers it    | That module, exported from it                                                                                        |
+| Private helper                | No header covers it, and one file uses it                              | Inside that file, not exported                                                                                       |
+| Domain util                   | No header covers it, and two or more files of one domain import it     | The domain's `utils/`, imported inside the domain or by a layer above it                                             |
+| Generic primitive             | It clears the `src/utils/` admission below                             | `src/utils/`                                                                                                         |
+| Shared domain building block  | Files of two or more domains need it, and it carries domain knowledge  | HTTP code: `http/`, as above. Anything else: the lower layer's module that owns the concept, never a `utils/` folder |
 
 - Wrong: a compression helper in `version-history/utils/` that one file imports.
 - Right: private functions of the module that stores the texts.
@@ -291,8 +290,8 @@ clears one of two bars:
 - **(2) It's a complete, standalone primitive** — you could name, describe, and
   test it without mentioning any caller or the vault, and it would look at home in
   a standard library (`mapWithConcurrency` — a bounded-concurrency async map). This
-  bar admits a single-caller helper, through the structure check's named list;
-  bar (1) does not.
+  bar admits a helper that only one domain uses, through the structure check's
+  named list; bar (1) does not.
 
 Premature-abstraction guard: if the only way to explain the helper is "the part of
 `someFunction` that does X," it fails bar (2) — it's a _fragment_, not a primitive,
@@ -564,10 +563,11 @@ The rest are the author's responsibility at write time.
   change already touches it. A docstring never excuses a vague name.
 - An exported name reads complete at its call site, and the file's name never
   stands in for part of it: `restore-version.ts` exports `restoreVersion`, never
-  `restore`. Private functions need no such prefix.
+  `restore`. A private function may leave out what its file's name already
+  says.
 - A function that acts and also returns a value returns an object whose field
   names the value (`{ nameAdvisories }`, `{ needsRetentionPass }`), or is named
-  for what it returns. Never a bare boolean or array from a command.
+  for what it returns. It never returns a bare boolean or array.
 - One word means one thing within a folder. Use the domain's word for each act
   (a change is recorded, its earlier text is stored, an operation is pruned),
   never an everyday stand-in (`keep` for all three), and never one name
@@ -791,9 +791,9 @@ The rest are the author's responsibility at write time.
   `# shellcheck shell=sh`. A disable directive gets a comment saying why.
 - **Structure check** (`npm run lint:structure`, lint-staged + CI) reports what
   ESLint does not, such as a helper one domain imports or a new loose file at
-  the root of `vault-operations/`. Fix a violation:
-  `scripts/structure-baseline.json` only shrinks, and the named list in
-  `scripts/lint-structure.ts` is the one way to allow a file, with its reason.
+  the root of `vault-operations/`. Fix what it reports;
+  `scripts/structure-baseline.json` only shrinks. The one way to allow a file is
+  the named list in `scripts/lint-structure.ts`, with its reason.
 
 ### Comments
 
