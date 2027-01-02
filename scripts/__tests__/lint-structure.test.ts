@@ -484,6 +484,21 @@ describe("capability folder root", () => {
         "exports `export function restoreVersion() {}`, not only the const restoreVersion with a function written as its value",
     },
     {
+      label: "with a declaration of several lines, and quotes the first",
+      text: "export function restoreVersion() {\n  return 1\n}\n",
+      found:
+        "exports `export function restoreVersion() {`, not only the const restoreVersion with a function written as its value",
+    },
+    {
+      label: "with a call's result and a destructured name beside its function",
+      text:
+        "export const restoreVersion = () => 1\n" +
+        "export const restoreLater = wrap(restoreVersion)\n" +
+        "export const { run: startRestore } = helpers\n",
+      found:
+        "exports restoreVersion, restoreLater, { run: startRestore }, not only the const restoreVersion with a function written as its value",
+    },
+    {
       label: "with a type inside a list of values",
       text: "export { type RestoreScope as Scope }\nexport const restoreVersion = () => 1\n",
       found:
@@ -828,7 +843,7 @@ describe("capability folder contract/", () => {
     expect(result).toEqual(CLEAN_RESULT)
   })
 
-  it("reports a contract that exports functions, and names them", () => {
+  it("reports a contract that exports functions, and leaves out its constant", () => {
     const result = lintFiles({
       ...OUTSIDE_IMPORTER,
       [CONTRACT_PATH]:
@@ -857,20 +872,6 @@ describe("capability folder contract/", () => {
       report:
         `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
         "  Found: exports createRecorder, restoreVersion: a contract exports only types, classes and consts with no function written as their value\n" +
-        CAPABILITY_CONTRACT_ADVICE,
-    })
-  })
-
-  it("reports a contract whose default export is a function declaration", () => {
-    const result = lintFiles({
-      ...OUTSIDE_IMPORTER,
-      [CONTRACT_PATH]: "export default function () {}\n",
-    })
-    expect(result).toEqual({
-      status: 1,
-      report:
-        `✕ ${CONTRACT_PATH} [capability-folder-contract]\n` +
-        "  Found: exports `export default function () {}`: a contract exports only types, classes and consts with no function written as their value\n" +
         CAPABILITY_CONTRACT_ADVICE,
     })
   })
@@ -909,6 +910,11 @@ describe("capability folder contract/", () => {
       label: "a default export",
       text: "export default () => 1\n",
       reportedNames: "`export default () => 1`",
+    },
+    {
+      label: "a default function declaration",
+      text: "export default function () {}\n",
+      reportedNames: "`export default function () {}`",
     },
     {
       label: "an enum",
