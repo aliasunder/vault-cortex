@@ -414,6 +414,11 @@ describe("capability folder root", () => {
       found: "exports restoreVersion, readVersion, not the one function restoreVersion",
     },
     {
+      label: "with a second function in the same statement",
+      text: "export const restoreVersion = () => 1, readVersion = () => 2\n",
+      found: "exports restoreVersion, readVersion, not the one function restoreVersion",
+    },
+    {
       label: "that exports a value under the operation's name",
       text: "export const restoreVersion = { run: () => 1 }\n",
       found: "exports restoreVersion, not the one function restoreVersion",
@@ -431,6 +436,11 @@ describe("capability folder root", () => {
     {
       label: "with a default export",
       text: "export default () => 1\n",
+      found: "exports default, not the one function restoreVersion",
+    },
+    {
+      label: "with an unnamed default function",
+      text: "export default function () {}\n",
       found: "exports default, not the one function restoreVersion",
     },
     {
@@ -495,6 +505,7 @@ describe("capability folder root", () => {
       "type RestoreScope = { path: string }\n" +
       "export type RestoreResult = { path: string }\n" +
       "export type { RestoreScope }\n" +
+      "export interface RestoreOptions { path: string }\n" +
       "export { type RestoreScope as Scope }\n" +
       "export const restoreVersion = async () => 1\n"
     expect(lintFiles({ ...RESTORE_TOOL, [RESTORE_VERSION]: text })).toEqual(CLEAN_RESULT)
@@ -595,8 +606,11 @@ describe("capability folder factory/", () => {
     })
   })
 
-  it("reports a file in factory/ without the ending", () => {
-    const path = `${HISTORY_FOLDER}/factory/version-history.ts`
+  it.each([
+    { label: "with another name", path: `${HISTORY_FOLDER}/factory/version-history.ts` },
+    { label: "named factory.ts", path: `${HISTORY_FOLDER}/factory/factory.ts` },
+    { label: "in a folder inside it", path: `${HISTORY_FOLDER}/factory/db/open-history.ts` },
+  ])("reports a file in factory/ without the ending: one $label", ({ path }) => {
     expect(lintFiles({ [path]: "export const createVersionHistory = () => 1\n" })).toEqual({
       status: 1,
       report:
@@ -644,6 +658,26 @@ describe("capability folder contract/", () => {
       [`${HISTORY_FOLDER}/contract/version-history-contract.ts`]: "",
       "src/vault-mcp/server.ts":
         'import "./vault-operations/version-history/contract/version-history-contract.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("accepts a contract that imports an operation at the root of its capability folder", () => {
+    const result = lintFiles({
+      ...OUTSIDE_IMPORTER,
+      [CONTRACT_PATH]: 'import type { RestoreResult } from "../restore-version.js"\n',
+      [`${HISTORY_FOLDER}/restore-version.ts`]: "export const restoreVersion = () => 1\n",
+      "src/vault-mcp/mcp-core/tools/version-tools.ts":
+        'import "../../vault-operations/version-history/restore-version.js"\n',
+    })
+    expect(result).toEqual(CLEAN_RESULT)
+  })
+
+  it("accepts a contract whose only importer sits in a capability folder that starts with the same name", () => {
+    const result = lintFiles({
+      [CONTRACT_PATH]: "",
+      [`${HISTORY_FOLDER}-export/files/write-export.ts`]:
+        'import "../../version-history/contract/change-recorder-contract.js"\n',
     })
     expect(result).toEqual(CLEAN_RESULT)
   })

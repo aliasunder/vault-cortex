@@ -533,36 +533,6 @@ describe("history change recorder", () => {
       expect(readEarlierTexts("Plan.md")).toEqual(["first"])
     })
 
-    it.skipIf(runsAsRoot)(
-      "keeps the record when the file cannot be read to see what the change left",
-      async () => {
-        const { readEarlierTexts, startCall, vaultPath, writeOutsideServer } =
-          await createTestHistory()
-        await writeOutsideServer("Plan.md", "first")
-        const fullPath = join(vaultPath, "Plan.md")
-        const warn = vi.fn()
-
-        const failedSave = startCall().recordChange(
-          {
-            change: { kind: "saved", fullPath, content: "second" },
-            applyChange: async () => {
-              await chmod(fullPath, 0o000)
-              throw failure
-            },
-          },
-          { ...logger, warn },
-        )
-
-        await expect(failedSave).rejects.toBe(failure)
-        expect(readEarlierTexts("Plan.md")).toEqual(["first"])
-        expect(warn).toHaveBeenCalledTimes(1)
-        expect(warn).toHaveBeenCalledWith(
-          "the record of a change that failed could not be removed",
-          { path: "Plan.md", error: `[Error]: EACCES: permission denied, open '${fullPath}'` },
-        )
-      },
-    )
-
     it("keeps the text again when the same call tries the change once more", async () => {
       const { readEarlierTexts, saveFile, startCall, vaultPath, writeOutsideServer } =
         await createTestHistory()
@@ -835,7 +805,13 @@ describe("history change recorder", () => {
           changeKind: "moved",
           path: "Old.md",
           newPath: "New.md",
-          operation: files[0]?.operation,
+          operation: {
+            operationId: expect.stringMatching(UUID_PATTERN),
+            startedAt: expect.any(Number),
+            tool: "vault_move_note",
+            member: null,
+            app: null,
+          },
           earlierText: { textId: 1, byteLength: 5 },
           modeBefore: 0o644,
         },

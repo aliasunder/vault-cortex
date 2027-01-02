@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
+import { cpSync, globSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { ESLint } from "eslint"
@@ -112,3 +112,30 @@ it.each([
   },
   30_000,
 )
+
+// A later config block that sets no-restricted-imports for some files replaces the
+// rule's options there, and lint then reports nothing
+it("refuses a type from a private subfolder in every production file of src/", async () => {
+  const repoRoot = createLintedRepo(["moves"])
+  const eslint = new ESLint({ cwd: repoRoot })
+  const productionPaths = globSync("src/**/*.ts", {
+    cwd: CHECKOUT_ROOT,
+    exclude: ["**/__tests__/**", "**/*.test.ts"],
+  })
+  const specifier = "./moves/db/moves-store.js"
+  const refusal = `'${specifier}' import is restricted from being used by a pattern. ${PRIVATE_SUBFOLDER_ADVICE}`
+
+  const pathsWithoutRefusal: string[] = []
+  for (const path of productionPaths) {
+    const results = await eslint.lintText(`export type { MoveRow } from "${specifier}"\n`, {
+      filePath: join(repoRoot, path),
+    })
+    const messages = results.flatMap((result) => result.messages.map(({ message }) => message))
+
+    if (!messages.includes(refusal)) pathsWithoutRefusal.push(path)
+  }
+
+  // An empty list of files would pass the check below
+  expect(productionPaths).toContain("src/vault-mcp/server.ts")
+  expect(pathsWithoutRefusal).toEqual([])
+}, 30_000)
