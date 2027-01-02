@@ -11,8 +11,8 @@ Vault Cortex is a standalone, remote-capable MCP server that gives any AI
 agent hybrid search, task management, structured memory, and read/write
 access to your Obsidian vault, from your laptop or your phone. It reads
 images, PDFs, and canvases as well as notes. It saves canvases, images, and
-PDFs: small ones from any client and, once you turn upload links on, large
-ones from an agent that can run `curl`. It keeps a version history, so the
+PDFs: small ones from any client, large ones from an agent that can run
+`curl` once you turn upload links on. It keeps a version history, so the
 agent can put back a note or text file it changed or deleted. See the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
 
