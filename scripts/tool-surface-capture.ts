@@ -79,8 +79,8 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
 }
 
 /** One combo per subset of SURFACE_AXES, because some text renders only when
- *  several settings are flipped together. Five more combos pin the other
- *  settings that change a text:
+ *  several settings are flipped together. Five more combos each pin text that no
+ *  subset of the axes shows:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the
