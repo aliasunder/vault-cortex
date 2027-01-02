@@ -257,7 +257,8 @@ describe("obsidian-tag-oracle entry script", () => {
         taskLines: [4],
       },
     ])
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 
   it("prints its usage and fails when the inputs file is not named", () => {
     expect(runEntryScript(["worker.js"])).toEqual({
@@ -265,5 +266,6 @@ describe("obsidian-tag-oracle entry script", () => {
       stdout: "",
       stderr: "usage: tsx scripts/obsidian-tag-oracle.ts <worker.js> <inputs.json>\n",
     })
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 })

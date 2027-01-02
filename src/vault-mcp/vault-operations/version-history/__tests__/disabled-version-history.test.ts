@@ -90,6 +90,26 @@ describe("disabled version history", () => {
     expect(existsSync(`${dbPath}-wal`)).toBe(false)
   })
 
+  it("runs no retention pass when the data folder holds no history", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
+    const { dbPath } = await createVaultAndDataFolder()
+    const log = vi.fn()
+
+    createDisabledHistory(dbPath).startRetentionSchedule({
+      ...logger,
+      info: log,
+      warn: log,
+      error: log,
+    })
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+
+    // A pass logs that it is complete or that it failed, and a failed one sets a
+    // timer for the next day
+    expect(log).toHaveBeenCalledTimes(0)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(existsSync(dbPath)).toBe(false)
+  })
+
   it("runs again each day until the last version has expired, and then no more", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })
     setClock("2026-01-01T12:00:00Z")

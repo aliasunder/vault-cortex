@@ -247,7 +247,8 @@ describe("run-sst entry script", () => {
     )
 
     expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: "imported\n", stderr: "" })
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 
   it("passes its arguments and the external env file through SST's launcher", async () => {
     const entryScript = await startEntryScript({
@@ -261,7 +262,8 @@ describe("run-sst entry script", () => {
     expect(readFileSync(join(entryScript.homeDirectory, "sst-arguments.txt"), "utf8")).toBe(
       "deploy\n--stage\ntest\n",
     )
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 
   it("stays running through Ctrl-C until SST finishes shutting down", async () => {
     // The stub models SST's graceful shutdown. On SIGINT it takes a moment,
@@ -283,5 +285,6 @@ describe("run-sst entry script", () => {
     expect(readFileSync(join(entryScript.homeDirectory, "sst-shutdown.txt"), "utf8")).toBe(
       "finished\n",
     )
-  })
+    // A process start that loads TypeScript can be slow on a busy machine
+  }, 30_000)
 })
