@@ -4,7 +4,7 @@ import { logger } from "../../../../../logger.js"
 import type { ChangeRecorder } from "../../contract/change-recorder-contract.js"
 import { readFileState } from "../../utils/file-state.js"
 import { createVersionHistory } from "../../factory/version-history-factory.js"
-import type { FileVersion, VersionHistory } from "../../factory/version-history-factory.js"
+import type { FileVersion, VersionHistory } from "../../contract/version-history-contract.js"
 import { createVaultAndDataFolder } from "./create-vault-and-data-folder.js"
 
 export type TestHistory = {

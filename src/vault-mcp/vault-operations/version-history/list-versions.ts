@@ -2,8 +2,11 @@
  *  operation, or the whole vault's newest operations. */
 
 import type { Logger } from "../../../logger.js"
-import type { Operation, OperationSummary } from "./contract/version-history-contract.js"
-import type { FileVersion } from "./factory/version-history-factory.js"
+import type {
+  FileVersion,
+  Operation,
+  OperationSummary,
+} from "./contract/version-history-contract.js"
 import { versionLookup } from "./lookup/version-lookup.js"
 import type { VersionLookupScope } from "./lookup/version-lookup.js"
 

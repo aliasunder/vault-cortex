@@ -1,5 +1,5 @@
 import { unrecordedChanges } from "../../vault-mcp/vault-operations/version-history/contract/change-recorder-contract.js"
-import type { VersionHistory } from "../../vault-mcp/vault-operations/version-history/factory/version-history-factory.js"
+import type { VersionHistory } from "../../vault-mcp/vault-operations/version-history/contract/version-history-contract.js"
 
 const failUnexpectedRead = (): never => {
   throw new Error("unexpected version history read")

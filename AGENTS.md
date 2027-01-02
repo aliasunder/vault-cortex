@@ -297,8 +297,7 @@ and `version-history/` is the model.
   for its subject (`recording/`, `retention/`) or its kind (`db/`, `utils/`).
 - **Other folders import the root, `contract/` and `factory/`, and nothing
   else,** type-only imports included (lint-enforced; tests exempt).
-- `npm run lint:structure` checks the three places, so no list of allowed files
-  is kept by hand.
+- `npm run lint:structure` checks the three places.
 - Wrong: the factory and the contract at the root beside the tool operations,
   told apart by a list in a script.
 - Right: `factory/version-history-factory.ts` and

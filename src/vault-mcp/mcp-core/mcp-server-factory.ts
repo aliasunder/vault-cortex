@@ -9,7 +9,7 @@ import { McpServer } from "@modelcontextprotocol/server"
 import packageJson from "#package.json" with { type: "json" }
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { UploadLinks } from "../uploads/upload-links.js"
-import type { VersionHistory } from "../vault-operations/version-history/factory/version-history-factory.js"
+import type { VersionHistory } from "../vault-operations/version-history/contract/version-history-contract.js"
 import type { BodyTagParser } from "../search/body-tag-parser.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"

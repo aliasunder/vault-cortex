@@ -20,7 +20,7 @@ import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.j
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
 import type { ChangeRecorder } from "../../vault-operations/version-history/contract/change-recorder-contract.js"
-import type { VersionHistory } from "../../vault-operations/version-history/factory/version-history-factory.js"
+import type { VersionHistory } from "../../vault-operations/version-history/contract/version-history-contract.js"
 import { UnusableTemplateError } from "../../vault-operations/note-templates.js"
 import { SectionEndLostError } from "../../vault-operations/vault-patcher.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"

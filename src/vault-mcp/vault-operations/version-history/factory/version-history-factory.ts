@@ -9,11 +9,10 @@
 import { resolve } from "node:path"
 import { describeError } from "../../../../utils/describe-error.js"
 import type { Logger } from "../../../../logger.js"
-import type { ChangeRecorder } from "../contract/change-recorder-contract.js"
 import type {
-  Operation,
-  OperationSource,
-  OperationSummary,
+  FileChange,
+  FileVersion,
+  VersionHistory,
 } from "../contract/version-history-contract.js"
 import type { RecordedChange, VersionsStore } from "../db/versions-store.js"
 import { earlierTextStorage } from "../db/earlier-text-storage.js"
@@ -21,58 +20,6 @@ import { openHistoryDatabase } from "../db/history-database.js"
 import { contentFingerprint } from "../utils/file-state.js"
 import { createHistoryChangeRecorder } from "../recording/history-change-recorder.js"
 import { historyRetention } from "../retention/history-retention.js"
-
-/** What an operation did to one file. */
-type FileChange =
-  | Readonly<{ changeKind: "created" | "edited" | "deleted"; path: string }>
-  | Readonly<{ changeKind: "moved"; path: string; newPath: string }>
-
-/** One entry of a file's history: the operation, what it did to the file, and
- *  the text the file had before.
- *  - `path` is the one from before the operation, or a created file's own path. */
-export type FileVersion = FileChange &
-  Readonly<{
-    operation: Operation
-    /** Null when no earlier text is stored: the operation created the file, or the
-     *  file is an image, a PDF, another file that is no text, too large, or one the
-     *  server may not read. */
-    earlierText: Readonly<{ textId: number; byteLength: number }> | null
-    /** The file's permission bits before the operation. */
-    modeBefore: number | null
-  }>
-
-export type VersionHistory = {
-  /** A recorder for one tool call.
-   *  - The changes it records form one operation. A text that somebody saves at a
-   *    file's old path while a move runs gets an operation of its own.
-   *  - The operation is stored with the first of them, so a call that changes
-   *    nothing leaves none. */
-  startRecorder: (source: OperationSource) => ChangeRecorder
-  /** The history of a vault-relative path, newest first: the changes made at the
-   *  path, and for a file that was moved there, its changes from before. */
-  listFileVersions: (path: string, logger: Logger) => FileVersion[]
-  /** What one operation did to each file, in the order it was done. */
-  listOperationFiles: (
-    params: { operationId: string; notesOnly: boolean },
-    logger: Logger,
-  ) => FileVersion[]
-  /** The newest operations in the vault, and how many there are in all. */
-  listRecentOperations: (
-    params: { limit: number; notesOnly: boolean },
-    logger: Logger,
-  ) => Readonly<{ operations: OperationSummary[]; total: number }>
-  readEarlierText: (textId: number, logger: Logger) => Buffer
-  /** True when nobody has changed the file at a path in Obsidian or elsewhere
-   *  since the server's newest recorded change. Its fingerprint is then one of:
-   *  - the one that change left;
-   *  - the one from before a change that was recorded and never applied. */
-  isUnchangedSinceLastRecord: (
-    params: { path: string; fingerprint: string },
-    logger: Logger,
-  ) => boolean
-  /** Removes expired operations now and once a day. */
-  startRetentionSchedule: (logger: Logger) => void
-}
 
 const toFileChange = ({ changeId, pathBefore, pathAfter }: RecordedChange): FileChange => {
   if (pathBefore && pathAfter) {

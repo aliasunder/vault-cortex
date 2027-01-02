@@ -6,7 +6,7 @@ import { DateTime } from "luxon"
 import { runsAsRoot } from "../../../../../__tests__/runs-as-root.js"
 import { logger } from "../../../../../logger.js"
 import { createDisabledVersionHistory } from "../disabled-version-history-factory.js"
-import type { VersionHistory } from "../version-history-factory.js"
+import type { VersionHistory } from "../../contract/version-history-contract.js"
 import { createVaultAndDataFolder } from "../../__tests__/helpers/create-vault-and-data-folder.js"
 import { createTestHistory } from "../../__tests__/helpers/create-test-history.js"
 
